@@ -10,9 +10,11 @@ use formwork_core::message::{self, Text};
 use formwork_core::profile::PdfEngine;
 use formwork_core::{Error, Output};
 
+mod found;
 mod libreoffice;
 mod process;
 mod raster;
+mod skeleton;
 mod version;
 mod word;
 #[cfg(any(target_os = "macos", test))]
@@ -21,7 +23,7 @@ mod word_macos;
 mod word_windows;
 mod workspace;
 
-pub use raster::{PageImages, page_images};
+pub use raster::{PageImages, page_images, page_images_owned};
 
 /// A PDF engine Formwork can drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,16 +57,23 @@ impl Engine {
 /// LibreOffice.
 const AUTO_ORDER: [Engine; 2] = [Engine::Word, Engine::LibreOffice];
 
-/// The engines found on this computer.
+/// The engines found on this computer, looked up now, so that an engine installed or
+/// removed since the last call is seen. Exports reuse the answer.
 pub fn available() -> Vec<Engine> {
-    let mut engines = Vec::new();
-    if word::is_installed() {
-        engines.push(Engine::Word);
-    }
-    if libreoffice::find().is_some() {
-        engines.push(Engine::LibreOffice);
-    }
-    engines
+    engines(word::search(), libreoffice::search().is_some())
+}
+
+/// The engines the last search found, for an export.
+fn found() -> Vec<Engine> {
+    engines(word::is_installed(), libreoffice::find().is_some())
+}
+
+/// The engines, in the order of [`Engine`], that `word` and `libreoffice` say are found.
+fn engines(word: bool, libreoffice: bool) -> Vec<Engine> {
+    [(Engine::Word, word), (Engine::LibreOffice, libreoffice)]
+        .into_iter()
+        .filter_map(|(engine, found)| found.then_some(engine))
+        .collect()
 }
 
 /// What to do when no engine is found (`pdf.no-engine`): install LibreOffice from its
@@ -83,9 +92,12 @@ pub fn version(engine: Engine) -> Option<String> {
 /// Exports `docx` to `pdf` with the engine `choice` names, replacing `pdf` if it exists.
 ///
 /// Returns the engine used. Only one export runs at a time per engine, across processes,
-/// and each run stops after 120 s. Nothing is left behind in the temp folder.
+/// and each run stops after 120 s. Nothing is left behind in the temp folder but the lock
+/// files and the LibreOffice profile skeleton (PDF-04).
 pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
-    let engine = choose(choice, &available(), &AUTO_ORDER)?;
+    // An engine installed since the last search is found by a new one.
+    let engine = choose(choice, &found(), &AUTO_ORDER)
+        .or_else(|_| choose(choice, &available(), &AUTO_ORDER))?;
     let _lock = process::lock(engine)?;
     match engine {
         Engine::Word => word::export(docx, pdf)?,

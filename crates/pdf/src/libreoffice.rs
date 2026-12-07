@@ -1,5 +1,6 @@
-//! The LibreOffice engine: `soffice` run headless with a private profile (PDF-04), and a
-//! Basic macro that updates the table of contents before export (PDF-03).
+//! The LibreOffice engine: `soffice` run headless with a private profile, copied from a
+//! skeleton when one is kept (PDF-04), and a Basic macro that updates the table of
+//! contents before export (PDF-03).
 
 use std::env;
 use std::ffi::OsString;
@@ -12,12 +13,29 @@ use formwork_core::{Error, message};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::Engine;
+use crate::found::Found;
 use crate::process::{self, Run};
+use crate::skeleton::Skeleton;
 use crate::workspace::Workspace;
 
-/// The `soffice` program: `$SOFFICE`, else `soffice` on `PATH`, else the default install
-/// folder of this OS.
+/// The `soffice` the last search found.
+static SOFFICE: Found<Option<PathBuf>> = Found::new();
+
+/// The `soffice` program, as the last search found it; searched again when it is gone.
 pub(crate) fn find() -> Option<PathBuf> {
+    SOFFICE.get(scan, |found| {
+        found.as_ref().is_none_or(|path| path.is_file())
+    })
+}
+
+/// The `soffice` program, looked up now.
+pub(crate) fn search() -> Option<PathBuf> {
+    SOFFICE.refresh(scan)
+}
+
+/// Looks for `soffice`: `$SOFFICE`, else `soffice` on `PATH`, else the default install
+/// folder of this OS.
+fn scan() -> Option<PathBuf> {
     locate(
         env::var_os("SOFFICE"),
         env::var_os("PATH"),
@@ -93,10 +111,14 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
     let profile = workspace.path().join("profile");
     let status = workspace.path().join("status.txt");
 
-    // The time limit covers both runs. A new profile is filled on first start; the macro
-    // goes in afterwards.
+    // The time limit covers both runs. Without a skeleton to copy, a new profile is filled
+    // on first start, then kept as the skeleton; the macro goes in afterwards.
     let deadline = Instant::now() + process::TIMEOUT;
-    run(&soffice, init_args(&profile), &workspace, deadline)?;
+    let skeleton = Skeleton::new(&env::temp_dir(), &soffice);
+    if !skeleton.copy_to(&profile, workspace.path()) {
+        run(&soffice, init_args(&profile), &workspace, deadline)?;
+        skeleton.save(&profile);
+    }
     install_macro(&profile)?;
     let export = export_args(&profile, &workspace.input(), &workspace.output(), &status);
     run(&soffice, export, &workspace, deadline)?;

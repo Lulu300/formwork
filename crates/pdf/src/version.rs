@@ -26,7 +26,7 @@ fn word() -> Option<String> {
 }
 
 /// The version of the LibreOffice whose program is `soffice`, a link to it included.
-fn libreoffice(soffice: &Path) -> Option<String> {
+pub(crate) fn libreoffice(soffice: &Path) -> Option<String> {
     let soffice = fs::canonicalize(soffice).ok()?;
     // `LibreOffice.app/Contents/MacOS/soffice` on macOS, `<install>/program/soffice` elsewhere.
     let install = soffice.parent()?.parent()?;
