@@ -369,6 +369,18 @@ impl Reader<'_> {
         let mut content = nest(atoms);
         trim_edges(&mut content);
         if content.is_empty() {
+            // Formwork writes an item that starts with another block as an empty numbered
+            // paragraph: it is that item, so the blocks after it stay in or after it (LST-04).
+            if self.metadata.is_some()
+                && let Some(list) = self.list_of(role, ppr)
+            {
+                out.push(Item::Para(Para {
+                    role,
+                    list: Some(list),
+                    ..plain_para(ppr)
+                }));
+                return;
+            }
             let bordered = ppr.is_some_and(|n| {
                 n.child("w:pBdr")
                     .is_some_and(|b| b.child("w:bottom").is_some())

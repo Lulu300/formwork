@@ -379,8 +379,16 @@ impl<'a> Reader<'a> {
             match node.name.as_str() {
                 "w:p" => self.paragraph(node, out),
                 "w:tbl" => {
+                    // Word moves the bound of a quote that starts or ends with a table
+                    // into its cells: the quote still holds the table (QUO-02).
+                    for start in node.descendants("w:bookmarkStart", &[]) {
+                        out.extend(self.quote_bound(start));
+                    }
                     if let Some(table) = self.table(node) {
                         out.push(Item::Block(table));
+                    }
+                    for end in node.descendants("w:bookmarkEnd", &[]) {
+                        out.extend(self.quote_bound(end));
                     }
                 }
                 "w:sdt" => {
@@ -670,7 +678,9 @@ impl<'a> Reader<'a> {
             if list_ref.level < level {
                 break;
             }
-            let content = run[*position].take_blocks();
+            let mut content = run[*position].take_blocks();
+            // An item that starts with another block has no text of its own (LST-04).
+            content.retain(|block| !matches!(block, Block::Paragraph(c) if c.is_empty()));
             *position += 1;
             let same_list = lists.last().is_some_and(|l| {
                 std::mem::discriminant(&l.kind) == std::mem::discriminant(&list_ref.kind)

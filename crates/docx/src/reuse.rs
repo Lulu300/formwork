@@ -237,7 +237,9 @@ fn read_back_hashes(source: &[Block], read: &[Block]) -> Vec<String> {
                 continue;
             }
             from = first + 1;
-            if let Some(count) = lost_blocks(block, &new_blocks[first], new_blocks[from..].iter()) {
+            if let Some(count) =
+                lost_blocks(block, &new_blocks[first], new_blocks[from..].iter(), false)
+            {
                 let start = new_range.start + first;
                 paired[old_range.start + old] = group_hash(&new[start..=start + count]);
                 grouped_old.insert(old);
@@ -429,12 +431,13 @@ fn letters(block: &Block) -> String {
 
 /// Unmatches each read block whose source is a container (an alert, a quote, a list) and
 /// lost blocks that come back whole, in order, as the first unmatched read blocks right
-/// after it: reusing that source would give them twice (QUO-05). That is where the
-/// blocks of an alert land when the alert has no bookmark (Formwork 3.0.1 and before),
-/// and those of an alert, a quote, a table or a heading in a list item in files without
-/// group hashes (before 4.1). The lost text must be exactly the text of whole blocks: a
-/// paragraph typed in Word that only starts with it is no lost block. Returns the source
-/// blocks of the read blocks it unmatched.
+/// after it, or right before it: reusing that source would give them twice (QUO-05).
+/// That is where the blocks of an alert land when the alert has no bookmark (Formwork
+/// 3.0.1 and before), and those of an alert, a quote, a table or a heading in a list item
+/// in files without group hashes (before 4.1). Those of an item that starts with a
+/// heading or a table come back right before it in files before 4.4. The lost text must
+/// be exactly the text of whole blocks: a paragraph typed in Word that only starts with
+/// it is no lost block. Returns the source blocks of the read blocks it unmatched.
 fn unmatch_lost_text<'s>(
     source: &'s Source,
     read: &[Block],
@@ -456,7 +459,17 @@ fn unmatch_lost_text<'s>(
             .zip(&found[index + 1..])
             .take_while(|(_, found)| found.is_none())
             .map(|(block, _)| block);
-        if lost_blocks(source_block, block, after).is_some() {
+        // Before 4.4, an item that starts with a heading or a table lost them before
+        // the rest of its list (LST-04).
+        let before = read[..index]
+            .iter()
+            .zip(&found[..index])
+            .rev()
+            .take_while(|(_, found)| found.is_none())
+            .map(|(block, _)| block);
+        if lost_blocks(source_block, block, after, false).is_some()
+            || lost_blocks(source_block, block, before, true).is_some()
+        {
             matched[index] = None;
             unmatched.push(source_block);
         }
@@ -464,21 +477,27 @@ fn unmatch_lost_text<'s>(
     unmatched
 }
 
-/// How many of the blocks `after` hold exactly the text `container` lost when it was
-/// read as `read`, as whole blocks, in order; `None` when it lost nothing or they do not.
+/// How many of `blocks` hold exactly the text `container` lost when it was read as
+/// `read`, as whole blocks, in order; `None` when it lost nothing or they do not.
+/// `blocks` follow `read`, or precede it, nearest first, when `before` is set.
 fn lost_blocks<'b>(
     container: &Block,
     read: &Block,
-    after: impl Iterator<Item = &'b Block>,
+    blocks: impl Iterator<Item = &'b Block>,
+    before: bool,
 ) -> Option<usize> {
     let lost = lost_letters(&letters(container), &letters(read));
     let mut text = String::new();
     let mut count = 0;
-    for block in after {
+    for block in blocks {
         if text.len() >= lost.len() {
             break;
         }
-        text += &letters(block);
+        if before {
+            text.insert_str(0, &letters(block));
+        } else {
+            text += &letters(block);
+        }
         count += 1;
     }
     (!lost.is_empty() && text == lost).then_some(count)
@@ -975,6 +994,18 @@ mod tests {
         let edited = "- a\n\n| k |\n| --- |\n| w |\n\n- b\n\n> q\n\n- c\n";
         let out = reused_after(source, generated, edited);
         assert_eq!(out.value, edited);
+        assert_eq!(ids(&out), ["LST-04"]);
+    }
+
+    #[test]
+    fn lst_04_an_item_that_starts_with_a_heading_comes_back_once_from_an_older_file() {
+        // Before 4.4, the empty paragraph of such an item was dropped: its heading read
+        // back before the list, and the stored hash pairs the list with its later items.
+        let source = "- # H\n\n  t\n- b\n";
+        let generated = "# H\n\nt\n\n- b\n";
+        let read = "-\n\n# H\n\nt\n\n- b\n";
+        let out = reused_after(source, generated, read);
+        assert_eq!(out.value, read);
         assert_eq!(ids(&out), ["LST-04"]);
     }
 
