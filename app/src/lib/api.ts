@@ -707,6 +707,9 @@ export interface CommandError {
 /** The OS language tag, e.g. `fr-FR`; empty when unknown. */
 export const locale = () => invoke<string>("locale");
 
+/** The screens a measuring tour visits (`FORMWORK_TOUR`); `null` in a normal run. */
+export const tour = () => invoke<string | null>("tour");
+
 /** Sets the language of the warnings and errors the commands return. */
 export const setLanguage = (language: Language) => invoke<void>("set_language", { language });
 

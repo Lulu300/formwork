@@ -12,6 +12,7 @@
   import IconButton from "$lib/ui/IconButton.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";
+  import { picture } from "$lib/ui/picture.svelte";
   import PreviewPage from "$lib/ui/PreviewPage.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
@@ -153,7 +154,7 @@
           aria-label={t("preview.goTo", { page: index + 1 })}
           onclick={() => (view.page = index)}
         >
-          <img src={imageUrl(file)} alt="" draggable="false" loading="lazy" decoding="async" />
+          <img {@attach picture(imageUrl(file))} alt="" draggable="false" loading="lazy" decoding="async" />
         </button>
       {/each}
     </div>

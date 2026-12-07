@@ -18,6 +18,7 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu from "$lib/ui/Menu.svelte";
+  import { picture } from "$lib/ui/picture.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
@@ -349,7 +350,7 @@
       {#if part.logo}
         <span class="logo-file">
           {#if logoFile}
-            <img class="logo-picture" src={`${imageUrl(logoFile)}?logo=${encodeURIComponent(editor.saved.modified ?? "")}`} alt={t("appearance.logo")} loading="lazy" decoding="async" />
+            <img class="logo-picture" {@attach picture(`${imageUrl(logoFile)}?logo=${encodeURIComponent(editor.saved.modified ?? "")}`)} alt={t("appearance.logo")} loading="lazy" decoding="async" />
           {:else}
             <Icon name="file" size={15} />
           {/if}

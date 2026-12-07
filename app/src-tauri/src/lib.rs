@@ -13,6 +13,8 @@ mod pinned;
 mod profiles;
 mod settings;
 mod themes;
+#[cfg(target_os = "macos")]
+mod webkit;
 
 pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
 pub use profiles::FormworkHome;
@@ -27,6 +29,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
     generate_handler![
         commands::locale,
         commands::set_language,
+        commands::tour,
         profiles::list_profiles,
         profiles::is_installed,
         profiles::slug,
@@ -130,11 +133,21 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         // The window shows the preview images and the theme files of the Formwork folder
-        // in use, which `FORMWORK_HOME` may move out of the static asset scope.
+        // in use, which `FORMWORK_HOME` may move out of the static asset scope. On macOS,
+        // WebKit frees the pictures no screen shows.
         .setup({
             let previews = home.join("cache").join("previews");
             let theme_files = themes::theme_files(&home);
             move |app| {
+                #[cfg(target_os = "macos")]
+                if let Some(window) = app.get_webview_window("main") {
+                    webkit::release_pictures(window.as_ref());
+                    // Before the window shows: WebKit reads the setting on a change of
+                    // the window's visibility.
+                    if commands::tour().is_some() {
+                        webkit::keep_drawing(window.as_ref());
+                    }
+                }
                 let scope = app.asset_protocol_scope();
                 scope.allow_directory(previews, true)?;
                 Ok(scope.allow_directory(theme_files, true)?)

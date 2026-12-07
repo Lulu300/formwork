@@ -49,6 +49,8 @@
         await getCurrentWindow().show().catch(() => undefined);
       }
       await reloadProfiles().catch(show);
+      const steps = await api.tour().catch(() => null);
+      if (steps) void import("$lib/tour").then((tour) => tour.run(steps));
     })();
     return () => stop?.();
   });
