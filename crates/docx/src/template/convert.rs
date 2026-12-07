@@ -54,6 +54,8 @@ pub struct PreparedMarkdown<'m> {
     source: &'m str,
     /// The body blocks.
     body: ParsedBody,
+    /// The options the document reads with: the profile's, its front matter's winning.
+    options: Options,
 }
 
 /// The blocks of a body, read with or without math (MTH-01), and their warnings, which
@@ -81,24 +83,36 @@ impl ParsedBody {
 }
 
 impl<'m> PreparedMarkdown<'m> {
-    /// Parses `markdown` for the variant `package`: the options of its front matter win
-    /// over the profile's, as every output reads them, to say whether the body has math.
+    /// Parses `markdown` for the variant `package` ([`PreparedMarkdown::with_options`]).
     pub(crate) fn new(markdown: &'m str, package: &ProfilePackage) -> Result<Self, Error> {
+        Self::with_options(markdown, &package.profile.options)
+    }
+
+    /// Parses `markdown` with the profile `options`: the options of its front matter win
+    /// over them, as every output reads them, to say whether the body has math.
+    fn with_options(markdown: &'m str, options: &Options) -> Result<Self, Error> {
         let Output {
             value: (front_matter, source),
             warnings: head_warnings,
         } = front_matter::parse(markdown)?;
-        let options = package
-            .profile
-            .options
-            .with_overrides(&front_matter.formwork);
+        let options = options.with_overrides(&front_matter.formwork);
         Ok(Self {
             body: ParsedBody::parse(markdown, source, math::enabled(&options)),
             markdown,
             front_matter,
             head_warnings,
             source,
+            options,
         })
+    }
+
+    /// The title a conversion uses (HDG-05): the front matter `title`, else the leading
+    /// `# Heading` as the `first_h1` option takes it. Explicit values are not applied.
+    pub fn title(&self) -> Option<String> {
+        let mut front_matter = self.front_matter.clone();
+        let mut first: Vec<Block> = self.body.blocks.first().cloned().into_iter().collect();
+        first_h1(&mut first, &mut front_matter, self.options.first_h1);
+        front_matter.title
     }
 
     /// The body as an output with `math` on or off reads it: the parsed one, or a new
@@ -114,10 +128,11 @@ impl<'m> PreparedMarkdown<'m> {
 
 /// Converts the Markdown `prepared` holds to a DOCX built on the profile template, at time
 /// `now` (TPL-12). `lang` is the language asked for the conversion (TPL-14). `diagrams`
-/// draws the Mermaid diagrams (MER-01).
+/// draws the Mermaid diagrams (MER-01). Unless `save`, only the warnings are wanted: the
+/// DOCX is neither recorded (block hashes, metadata) nor zipped, and its bytes are empty.
 #[allow(
     clippy::too_many_arguments,
-    reason = "the arguments of the public `markdown_to_docx`, and the time"
+    reason = "the arguments of the public `markdown_to_docx`, the time and whether to save"
 )]
 pub(crate) fn markdown_to_docx(
     prepared: &PreparedMarkdown,
@@ -128,6 +143,7 @@ pub(crate) fn markdown_to_docx(
     lang: Option<&str>,
     diagrams: &dyn DiagramRenderer,
     now: SystemTime,
+    save: bool,
 ) -> Result<Output<Vec<u8>>, Error> {
     // What an earlier writing on this thread replaced is not this document's (TXT-12).
     take_replaced();
@@ -152,8 +168,8 @@ pub(crate) fn markdown_to_docx(
     let profile = &profile;
     let options = &profile.options;
     let markdown = prepared.markdown;
-    // The body as written, for source reuse: the steps below change the blocks for Word.
-    let parsed = prepared.body(math::enabled(options));
+    // The document as written, for source reuse: the steps below change the blocks.
+    let as_written = prepared;
 
     let mut levels = Vec::new();
     visit_blocks(&blocks, &mut |block| {
@@ -291,6 +307,13 @@ pub(crate) fn markdown_to_docx(
         record_fields(&docx, range.clone())?
     };
     warnings.extend(fields.warnings);
+    if !save {
+        warnings.extend(take_replaced());
+        return Ok(Output {
+            value: Vec::new(),
+            warnings,
+        });
+    }
 
     let mut metadata = EmbeddedMetadata {
         schema_version: SCHEMA_VERSION,
@@ -320,7 +343,7 @@ pub(crate) fn markdown_to_docx(
     metadata.block_hashes = crate::reuse::block_hashes(
         &docx,
         &metadata,
-        &parsed.blocks,
+        &as_written.body(math::enabled(options)).blocks,
         range,
         profile,
         base_dir,
@@ -596,11 +619,7 @@ fn embedded_front_matter(markdown: &str, fm: &FrontMatter) -> Result<String, Err
 /// the leading `# Heading` as `first_h1` takes it. `options` are the profile options; the
 /// document's `formwork:` options win over them.
 pub(crate) fn document_title(markdown: &str, options: &Options) -> Result<Option<String>, Error> {
-    let (mut fm, source) = front_matter::parse(markdown)?.value;
-    let options = options.with_overrides(&fm.formwork);
-    let mut blocks = parse_with_math(source, math::enabled(&options)).value;
-    first_h1(&mut blocks, &mut fm, options.first_h1);
-    Ok(fm.title)
+    Ok(PreparedMarkdown::with_options(markdown, options)?.title())
 }
 
 /// Applies `first_h1` to a leading `# Heading` (HDG-05); unset means `title`.

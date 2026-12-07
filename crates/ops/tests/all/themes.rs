@@ -991,6 +991,101 @@ fn smp_19_is_one_warning_for_a_pdf_and_a_web_page() {
     );
 }
 
+/// A DOCX, a PDF and a web page parse the document once: each output and each warning is
+/// the one its format alone gives, and the English words of the PDF and the page are one
+/// SMP-19.
+#[test]
+fn a_multi_format_conversion_gives_what_each_format_gives_alone() {
+    let home = Home::new();
+    let store = home.store();
+    set_theme(&store, CORP, Some("report".parse().unwrap()), None).unwrap();
+    add_variant(&store, CORP, "pl", None, None).unwrap();
+    let input = home.write(
+        "pl.md",
+        "---\nprofile: corp\nlang: pl\n---\n# Tytul\n\nTekst $x^2$.\n\n> [!NOTE]\n> Tekst.[^1]\n\n[^1]: Przypis.\n\n<!-- uwaga -->\n",
+    );
+    let into = |folder: &str, to: &[Format], name: &str| ConvertRequest {
+        output: Some(home.work().join(folder).join(name)),
+        pdf_engine: Some(formwork_ops::PdfEngine::Theme),
+        ..request(input.clone(), to)
+    };
+    let three = [Format::Docx, Format::Pdf, Format::Html];
+    let all = convert(&store, &into("all", &three, "pl.docx")).unwrap();
+    let docx = convert(&store, &into("docx", &[Format::Docx], "pl.docx")).unwrap();
+    let html = convert(&store, &into("html", &[Format::Html], "pl.html")).unwrap();
+
+    // Without the CLI the PDF fails beside the written outputs (D18).
+    assert!(all.value.pdf_error.is_some());
+    assert_eq!(
+        common::docx_text(&all.value.output),
+        common::docx_text(&docx.value.output)
+    );
+    let page = |converted: &formwork_ops::Converted| {
+        std::fs::read_to_string(converted.html.as_ref().unwrap()).unwrap()
+    };
+    assert_eq!(page(&all.value), page(&html.value));
+    let warnings = &all.warnings;
+    for alone in docx.warnings.iter().chain(&html.warnings) {
+        assert!(
+            alone.id == "SMP-19" || warnings.contains(alone),
+            "{alone:?} missing from {warnings:?}"
+        );
+    }
+    let smp_19: Vec<_> = warnings.iter().filter(|w| w.id == "SMP-19").collect();
+    assert_eq!(smp_19.len(), 1, "{warnings:?}");
+    let message = &smp_19[0].message;
+    assert!(
+        message.contains("Note") && message.contains("Page"),
+        "{message}"
+    );
+    let unique: std::collections::BTreeSet<_> = warnings.iter().map(|w| &w.message).collect();
+    assert_eq!(unique.len(), warnings.len(), "{warnings:?}");
+}
+
+/// A document output that fails stops the theme PDF compiling beside it: the error comes
+/// at once and the helper is killed.
+#[cfg(unix)]
+#[test]
+fn a_failed_document_stops_the_theme_pdf_compiling_beside_it() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    let home = Home::new();
+    let store = home.store();
+    set_theme(&store, CORP, Some("report".parse().unwrap()), None).unwrap();
+    let started = home.root().join("helper.pid");
+    let cli = home.root().join("formwork");
+    let helper = format!(
+        "#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n",
+        started.display()
+    );
+    std::fs::write(&cli, helper).unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let input = home.write("plan.md", "---\nprofile: corp\ntitle: Plan\n---\nText.\n");
+    // The DOCX cannot be written over a folder.
+    let output = home.work().join("plan.docx");
+    std::fs::create_dir_all(&output).unwrap();
+    let both = ConvertRequest {
+        output: Some(output),
+        pdf_engine: Some(formwork_ops::PdfEngine::Theme),
+        force: true,
+        diagram_cli: Some(cli),
+        ..request(input, &[Format::Docx, Format::Pdf])
+    };
+
+    let begun = Instant::now();
+    assert!(convert(&store, &both).is_err());
+    assert!(begun.elapsed() < Duration::from_secs(10));
+    let pid = std::fs::read_to_string(&started).unwrap_or_default();
+    while !pid.trim().is_empty() && running(pid.trim()) {
+        assert!(
+            begun.elapsed() < Duration::from_secs(10),
+            "the helper was not killed"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Whether the process `pid` still runs.
 #[cfg(unix)]
 fn running(pid: &str) -> bool {
@@ -1002,9 +1097,11 @@ fn running(pid: &str) -> bool {
 }
 
 /// Runs `render` while a fake helper that tells its pid and then waits is the CLI, cancels
-/// it once the helper started, and checks that the helper is killed.
+/// it once the helper started, and checks that the helper is killed and that no file
+/// named `cached` (the render's cache entry) was kept.
 #[cfg(unix)]
 fn cancelled_render_kills_its_helper(
+    cached: &str,
     render: impl FnOnce(&ProfileStore, &Path, &Path, &formwork_ops::Cancel) -> Result<(), Error> + Send,
 ) {
     use std::os::unix::fs::PermissionsExt;
@@ -1043,13 +1140,29 @@ fn cancelled_render_kills_its_helper(
         assert!(Instant::now() < deadline, "the helper was not killed");
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(!home.root().join("cache/previews/acme/theme").exists());
+    let kept = files_under(&home.root().join("cache/previews/acme"));
+    assert!(!kept.iter().any(|path| path.ends_with(cached)), "{kept:?}");
+}
+
+/// The files anywhere under `folder`, none when it does not exist.
+#[cfg(unix)]
+fn files_under(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .flat_map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => files_under(&entry.path()),
+            _ => vec![entry.path()],
+        })
+        .collect()
 }
 
 #[cfg(unix)]
 #[test]
 fn a_cancelled_theme_render_kills_its_helper_and_fails_quietly() {
-    cancelled_render_kills_its_helper(|store, home, cli, cancel| {
+    cancelled_render_kills_its_helper("render.json", |store, home, cli, cancel| {
         formwork_ops::render_theme_pages(store, home, "acme", None, Some(cli), 1, cancel).map(drop)
     });
 }
@@ -1057,7 +1170,7 @@ fn a_cancelled_theme_render_kills_its_helper_and_fails_quietly() {
 #[cfg(unix)]
 #[test]
 fn a_cancelled_web_page_render_kills_its_helper_and_is_never_cached() {
-    cancelled_render_kills_its_helper(|store, home, cli, cancel| {
+    cancelled_render_kills_its_helper("page.html", |store, home, cli, cancel| {
         formwork_ops::render_theme_page_cached(store, home, "acme", None, Some(cli), cancel)
             .map(drop)
     });

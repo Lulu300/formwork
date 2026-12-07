@@ -37,6 +37,23 @@ pub(crate) fn spawn(cli: &Path, command: &str) -> io::Result<Child> {
     }
 }
 
+/// How long a helper that sent its whole answer may take to exit before it is stopped.
+pub(crate) const TIME_TO_EXIT: Duration = Duration::from_secs(1);
+
+/// Ends the helper `child`. After a `clean` exchange it exits by itself and is given up to
+/// [`TIME_TO_EXIT`]; a slow, confused or cancelled one is killed at once.
+pub(crate) fn stop(child: &mut Child, clean: bool) {
+    let exit_by = Instant::now() + if clean { TIME_TO_EXIT } else { Duration::ZERO };
+    let running = |child: &mut Child| matches!(child.try_wait(), Ok(None));
+    while running(child) && Instant::now() < exit_by {
+        thread::sleep(Duration::from_millis(1));
+    }
+    if running(child) {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
 /// Writes `input` on the helper's stdin from another thread, beside the reading, so that
 /// neither pipe fills up; the stdin closes once written.
 pub(crate) fn send(child: &mut Child, input: Vec<u8>) {
@@ -70,7 +87,12 @@ const CANCEL_POLL: Duration = Duration::from_millis(25);
 /// waiting for its helper looks at it, kills the helper and gives up with the error
 /// [`Cancel::caused`] tells apart, which is no message for the user.
 #[derive(Debug, Clone, Default)]
-pub struct Cancel(Arc<AtomicBool>);
+pub struct Cancel {
+    /// Set by [`Cancel::cancel`].
+    own: Arc<AtomicBool>,
+    /// The flags of the cancels this one follows ([`Cancel::follower`]).
+    followed: Vec<Arc<AtomicBool>>,
+}
 
 /// Two cancels are equal when both are, or both are not, cancelled.
 impl PartialEq for Cancel {
@@ -82,12 +104,25 @@ impl PartialEq for Cancel {
 impl Cancel {
     /// Asks the render holding `self` to stop.
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.own.store(true, Ordering::SeqCst);
     }
 
-    /// Whether [`Cancel::cancel`] was called.
+    /// Whether [`Cancel::cancel`] was called, on `self` or on a cancel it follows.
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        std::iter::once(&self.own)
+            .chain(&self.followed)
+            .any(|flag| flag.load(Ordering::SeqCst))
+    }
+
+    /// A cancel that is cancelled with `self`, and that can also be cancelled alone, e.g.
+    /// to stop one render of a conversion when another of its outputs fails.
+    pub(crate) fn follower(&self) -> Cancel {
+        let mut followed = self.followed.clone();
+        followed.push(self.own.clone());
+        Cancel {
+            own: Arc::default(),
+            followed,
+        }
     }
 
     /// Whether `error` is the failure of a cancelled render.

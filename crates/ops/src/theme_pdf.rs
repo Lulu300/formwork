@@ -254,9 +254,7 @@ impl CliCompiler {
         let lines = helper::read_lines(&mut child);
         let deadline = Instant::now() + self.time_limit;
         let outcome = receive(&lines, deadline, self.time_limit, &self.cancel);
-        // A finished helper exits by itself; a slow or confused one is stopped.
-        let _ = child.kill();
-        let _ = child.wait();
+        helper::stop(&mut child, outcome.is_ok());
         outcome
     }
 }
