@@ -70,6 +70,18 @@ export const inherits = (family: api.ProfileFamily, lang: string, which: ThemeTe
   lang !== family.default_lang && family.variants[lang]?.theme?.[which] === undefined && !!family.theme?.[which];
 
 /**
+ * What the empty field of the text `which` says in the language `lang`: the default
+ * language's text it takes, as "As FR: {title}" (no tag of its own), that it is empty on
+ * purpose, or an example.
+ */
+export function textPlaceholder(family: api.ProfileFamily, lang: string, which: ThemeText): string {
+  if (inherits(family, lang, which)) {
+    return t("appearance.asDefault", { lang: family.default_lang.toUpperCase(), text: family.theme?.[which] ?? "" });
+  }
+  return family.variants[lang]?.theme?.[which] === "" ? t("appearance.emptyHere") : t("appearance.textPlaceholder");
+}
+
+/**
  * Sets the text `which` of the language `lang` to `text`. The default language without
  * a text of its own sets the family's, which every language follows; another language
  * keeps its own text, dropped once it equals the family's. Clearing a text another

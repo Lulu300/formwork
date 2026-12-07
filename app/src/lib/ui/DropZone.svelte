@@ -1,8 +1,8 @@
 <!-- Where files are dropped: a jade dashed area in light, a thin jade edge in the dark
      themes, highlighted while a file is dragged over the window. The files themselves come
-     through Tauri's drop events, which the screen listens to. A compact zone is one row,
-     e.g. above a folder on the home page; a large one is the start of a new profile, with a
-     note under its buttons. -->
+     through Tauri's drop events, which the screen listens to. A compact zone is one row
+     (its buttons go under the texts when narrow), e.g. above a folder on the home page; a
+     large one is the start of a new profile, with a note under its buttons. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
 
@@ -82,9 +82,11 @@
     margin: 0;
   }
 
+  /* The buttons go under the texts when the row is too narrow for both. */
   .compact {
     flex-direction: row;
-    gap: 14px;
+    flex-wrap: wrap;
+    gap: 10px 14px;
     padding: 12px 14px;
     text-align: left;
   }
@@ -96,7 +98,7 @@
   }
 
   .compact .texts {
-    flex: 1;
+    flex: 1 1 260px;
     gap: 2px;
   }
 
@@ -108,6 +110,7 @@
 
   .compact .actions {
     margin-top: 0;
+    margin-left: auto;
   }
 
   .title {

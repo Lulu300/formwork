@@ -166,8 +166,9 @@
     font-size: 12px;
   }
 
+  /* Under the wide tier, seven in a row would cut the names. */
   @media (max-width: 1099.98px) {
-    .gallery.big {
+    .gallery {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }

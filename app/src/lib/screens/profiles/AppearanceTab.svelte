@@ -40,6 +40,7 @@
     setText,
     swatches,
     textOf,
+    textPlaceholder,
     type ThemeText,
     THEME_TEXTS,
     themeFileName,
@@ -170,15 +171,6 @@
     closing: { title: "appearance.closing", hint: "appearance.closingHint" },
   };
 
-  /** What an empty field says: the default language's text it takes, that it is empty on purpose, or an example. */
-  function placeholderOf(which: ThemeText): string {
-    const family = editor.family;
-    if (inherits(family, shownLang, which)) {
-      return t("appearance.asDefault", { lang: family.default_lang.toUpperCase(), text: family.theme?.[which] ?? "" });
-    }
-    return family.variants[shownLang]?.theme?.[which] === "" ? t("appearance.emptyHere") : t("appearance.textPlaceholder");
-  }
-
   /** Inserts the token of the field `key` at the end of a text. */
   function insertToken(which: ThemeText, key: string) {
     setText(editor.family, shownLang, which, `${valueOf(which)}{${key}}`);
@@ -246,7 +238,7 @@
           class="mono"
           rows="2"
           aria-labelledby={`theme-${which}`}
-          placeholder={placeholderOf(which)}
+          placeholder={textPlaceholder(editor.family, shownLang, which)}
           value={valueOf(which)}
           oninput={(event) => setText(editor.family, shownLang, which, event.currentTarget.value)}
         ></textarea>
@@ -255,7 +247,7 @@
           class="mono"
           type="text"
           aria-labelledby={`theme-${which}`}
-          placeholder={placeholderOf(which)}
+          placeholder={textPlaceholder(editor.family, shownLang, which)}
           value={valueOf(which)}
           oninput={(event) => setText(editor.family, shownLang, which, event.currentTarget.value)}
         />

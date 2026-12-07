@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { render } from "svelte/server";
+import { describe, expect, it, vi } from "vitest";
 
 import type * as api from "$lib/api";
 import { familyParts, languageCards, partsMatch } from "$lib/parts";
@@ -17,6 +18,7 @@ import {
   setWords,
   swatches,
   textOf,
+  textPlaceholder,
   themeChanges,
   themeLine,
   typographyDifferences,
@@ -25,6 +27,7 @@ import {
   withoutTexts,
 } from "./theme";
 import { builtInTexts, builtInWords, hasBuiltInWords } from "./theme-catalog.svelte";
+import ThemeWordsDialog from "./ThemeWordsDialog.svelte";
 
 /** A profile with a French and an English variant and a theme. Acme is made up. */
 function acme(): api.ProfileFamily {
@@ -215,6 +218,15 @@ describe("the five texts of a language", () => {
     expect(textOf(family, "en", "notice")).toBe("PRIVATE");
   });
 
+  it("show an inherited text as the placeholder of the empty field, a cleared one as empty on purpose", () => {
+    const family = acme();
+    family.theme = { ...family.theme, header: "{title}", closing: "Questions? Ask us." };
+    expect(textPlaceholder(family, "en", "header")).toBe("As FR: {title}");
+    expect(textPlaceholder(family, "fr", "header")).toBe("e.g. {title}");
+    setText(family, "en", "closing", "");
+    expect(textPlaceholder(family, "en", "closing")).toBe("Nothing in this language");
+  });
+
   it("store an empty string when an inherited text is cleared", () => {
     const family = acme();
     family.theme = { ...family.theme, closing: "Questions? Ask us." };
@@ -291,5 +303,42 @@ describe("the theme line of a language card", () => {
     expect(builtInTexts("pl")).toEqual({});
     expect(builtInTexts("en")).toEqual({ contents: "Contents" });
     expect(themeLine(acme(), "pl", hasBuiltInWords("pl"))).toContain("Words: English (SMP-19)");
+  });
+});
+
+describe("the theme words window", () => {
+  // Language names follow the language of the page.
+  vi.stubGlobal("document", { documentElement: { lang: "en" } });
+
+  /** The window on `lang`, the profile changing `words` in each language. */
+  function window(lang: string, words: Record<string, Record<string, string>>): string {
+    const props = { name: "Acme report", languages: ["fr", "pl"], lang, words, onapply: () => {}, onclose: () => {} };
+    return render(ThemeWordsDialog, { props }).body;
+  }
+
+  it("shows each word under its plain label, the built-in word as placeholder and a reset for a changed one", () => {
+    builtInWords.set("fr", [
+      { key: "contents", text: "Sommaire", source: "built-in" },
+      { key: "page", text: "Page", source: "built-in" },
+      { key: "of", text: "sur", source: "built-in" },
+    ]);
+    const body = window("fr", { fr: { page: "Feuille" } });
+    expect(body).toContain("Theme words");
+    expect(body).toContain("Acme report");
+    expect(body).toContain("Contents title");
+    expect(body).toContain('placeholder="Sommaire"');
+    expect(body).toContain('value="Feuille"');
+    expect(body.match(/aria-label="Back to the default word"/g)).toHaveLength(1);
+    expect(body).toContain("1 word changed");
+    expect(body).toContain("example: “Feuille 3 sur 12”");
+    expect(body).not.toContain("No default words");
+  });
+
+  it("warns that a language without built-in words writes English (SMP-19)", () => {
+    builtInWords.set("pl", [{ key: "contents", text: "Contents", source: "english" }]);
+    const body = window("pl", {});
+    expect(body).toContain("No default words in Polish.");
+    expect(body).toContain("SMP-19");
+    expect(body).not.toContain("Back to the default word");
   });
 });
