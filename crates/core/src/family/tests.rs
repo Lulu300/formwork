@@ -588,6 +588,49 @@ fn the_layout_reads_writes_and_reaches_the_profile() {
     assert_eq!(&family.variants["en"].layout, layout);
 }
 
+/// `align_proofing` (TPL-14) is a variant key, written only when set: a profile without it
+/// is written byte for byte as before (PRF-06).
+#[test]
+fn tpl_14_align_proofing_is_a_variant_key_written_only_when_set() {
+    let package = layout_package();
+    assert!(!package.family.variants["fr"].align_proofing);
+    assert_eq!(package.yaml().unwrap(), LAYOUT_YAML);
+
+    let mut aligned = package.clone();
+    aligned.family.variants["fr"].align_proofing = true;
+    let yaml = aligned.yaml().unwrap();
+    assert_eq!(yaml.matches("align_proofing: true").count(), 1, "{yaml}");
+    let again = FamilyPackage::from_bytes(&aligned.to_bytes().unwrap()).unwrap();
+    assert_eq!(again, aligned);
+    assert!(
+        again
+            .resolve(Some("fr"))
+            .unwrap()
+            .value
+            .profile
+            .align_proofing
+    );
+
+    // A variant mapping sets it; one that leaves it out keeps it.
+    let settings = |yaml: &str| match Mapping::from_yaml(yaml).unwrap() {
+        Mapping::Variant(settings) => settings,
+        Mapping::Family(_) => panic!("{yaml} is one variant"),
+    };
+    let fr = &package.family.variants["fr"];
+    let on = settings("align_proofing: true\n").apply(fr);
+    assert!(on.align_proofing);
+    assert!(
+        settings("body: {start: marker}\n")
+            .apply(&on)
+            .align_proofing
+    );
+    assert!(
+        !settings("align_proofing: false\n")
+            .apply(&on)
+            .align_proofing
+    );
+}
+
 /// Formwork 3.0.x has no `layout` and reads a variant without `deny_unknown_fields`, so it
 /// reads a profile with `layout:` and converts without the rules (V4-D5).
 #[test]

@@ -1028,6 +1028,10 @@ catalog! {
         en: "the template TOC has an unusual layout; its entries are kept as they are",
         fr: "La table des matières du modèle a une mise en page inhabituelle ; ses entrées restent telles quelles",
     }
+    tpl_14_other_languages(styles, lang) "TPL-14.other-languages" {
+        en: "styles of the template proof their text in another language than {lang}: {styles}; the variant option align_proofing proofs them in the document's language",
+        fr: "Des styles du modèle vérifient leur texte dans une autre langue que {lang} : {styles} ; l’option de variante align_proofing les vérifie dans la langue du document",
+    }
     tpl_14_no_region(lang) "TPL-14.no-region" {
         en: "Word cannot proof in the language {lang} without a region, and Formwork knows none for it; the template's proofing language is kept",
         fr: "Word ne peut pas corriger la langue {lang} sans région, et Formwork n’en connaît aucune pour elle ; la langue de correction du modèle est gardée",

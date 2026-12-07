@@ -1481,6 +1481,44 @@ fn a_blank_profile_does_not_take_the_previews_of_the_built_in() {
 }
 
 #[test]
+fn tpl_14_styles_in_another_proofing_language_warn_at_inspect_new_and_check() {
+    let home = Home::new();
+    let store = home.store();
+    // A French template whose `Heading 2` proofs in English.
+    let french = common::rewrite_parts(template(), |name, data| {
+        Some(match name {
+            "word/styles.xml" => data.replacen(
+                "<w:style ",
+                r#"<w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="fr-FR"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:rPr><w:lang w:val="en-US"/></w:rPr></w:style><w:style "#,
+                1,
+            ),
+            _ => data,
+        })
+    });
+    let french = home.write("french.docx", french);
+    let named = |warnings: &[formwork_core::Warning]| {
+        let found: Vec<_> = warnings.iter().filter(|w| w.id == "TPL-14").collect();
+        assert_eq!(found.len(), 1, "{warnings:#?}");
+        found[0].text.arg("styles").map(str::to_owned)
+    };
+    let inspected = formwork_ops::inspect_template_file(&french).unwrap();
+    assert_eq!(named(&inspected.warnings).as_deref(), Some("heading 2"));
+    let none = FamilyInfo::default();
+    let created = new_profile(&store, &french, "fr", "French", &none, false).unwrap();
+    assert_eq!(named(&created.warnings).as_deref(), Some("heading 2"));
+    let check = formwork_ops::check_template(&store, "fr", None).unwrap();
+    let ids: Vec<&str> = check.problems.iter().map(|p| p.warning.id).collect();
+    assert_eq!(ids, ["TPL-14"]);
+
+    // With the option on, the check says nothing more.
+    let on = Mapping::from_yaml("align_proofing: true\n").unwrap();
+    save_mapping(&store, "fr", on, None).unwrap();
+    assert!(store.load("fr").unwrap().family.variants["fr"].align_proofing);
+    let check = formwork_ops::check_template(&store, "fr", None).unwrap();
+    assert!(check.problems.is_empty(), "{:#?}", check.problems);
+}
+
+#[test]
 fn a_variant_template_is_exported_and_a_template_language_read() {
     let home = Home::new();
     let store = home.store();

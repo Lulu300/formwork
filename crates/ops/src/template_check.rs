@@ -18,7 +18,8 @@ use crate::templates::{ReplacedField, TemplateReport, place_name};
 /// What checking the Word template of a variant found.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct TemplateCheck {
-    /// The problems, in check order: the body start, the field places, then what the test
+    /// The problems, in check order: the body start, the styles in another proofing
+    /// language (TPL-14, which only informs), the field places, then what the test
     /// conversion and its reading back found. None: the template works.
     pub problems: Vec<CheckProblem>,
     /// The fields the last replace matched at the same position (TPL-22), to review;
@@ -184,7 +185,8 @@ pub fn check_template(
 }
 
 /// Checks the Word template of the variant `key` of `package`, without Word or
-/// LibreOffice: where the body starts (TPL-21); the place of each field (TPL-20), and the
+/// LibreOffice: where the body starts (TPL-21); the styles a conversion leaves in another
+/// proofing language (TPL-14); the place of each field (TPL-20), and the
 /// fields `report` disabled for want of one; then a test conversion of the sample
 /// document a preview draws, which fills every field and the version table, and the
 /// result read back and compared with it (TPL-23). One problem per field at most.
@@ -202,6 +204,10 @@ pub(crate) fn check_variant(
     };
     let missing_start = formwork_docx::missing_body_start(template, profile, &shown_key(key))?;
     check.add(missing_start.clone().into_iter());
+    // Styles in another proofing language: only informs, the template works (TPL-14).
+    if let Some(warning) = formwork_docx::proofing_warning(template, profile, key)? {
+        check.problems.push(CheckProblem { warning, fix: None });
+    }
 
     let targeted: Vec<(&String, &Target)> = (profile.fields.iter())
         .filter_map(|(key, field)| Some((key, field.target.as_ref()?)))

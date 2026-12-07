@@ -101,6 +101,8 @@ variants:                    # keyed by language code
       format: page_of_total  # number (3) | of_total (3 / 12) | page_of_total (Page 3 of 12)
       position: right        # left | center | right
 
+    align_proofing: true     # 4.4, optional: styles in another proofing language take the document's (TPL-14)
+
     theme:                   # 4.1, optional: what this language changes in the theme (below)
       footer: "{organization} · Diffusion interne"
 ```
@@ -110,6 +112,7 @@ variants:                    # keyed by language code
 **Variant choice**, by primary language subtag (`fr-FR` finds `fr`): the explicit language (`--lang`, MCP `lang`), else the front matter `lang` of a Markdown file, else `default_lang`. For a DOCX, the variant language recorded in its metadata (`ProfileRef.lang`) comes before its embedded front matter `lang`: it is the variant the file was built with, and the front matter `lang` only serves files written by 2.0.0, which record none. A language the family lacks gives the `default_lang` variant + warning naming both languages (PRF-03). The document's language counts only for a family with several variants: a family of one variant has no choice to make, so a document `lang` gives it no PRF-03; an explicit language it lacks does. The engine converts with one variant merged with the family data.
 
 **Proofing language.** The output proofs in the document `lang`, else in the language asked for the conversion (`--lang`, MCP `lang`) as given, region included, else in the variant language when the template proofs in another one (a variant copied from another language's template). It replaces the template's proofing language (as found above: `Normal`, else the defaults) in the document defaults and in every style that holds it, except the code styles; a style in another language keeps it. A bare subtag is written with the template's tag for that language, else its usual region (`de` → `de-DE`), since Word proofs no text in a bare one; a bare subtag with no known region leaves the template's language + warning (TPL-14).
+- **One proofing language** (`align_proofing`, 4.4): a variant key, `true` or absent (off). On, every style the template sets in another proofing language takes the document's as well (an English `Heading 2` in a French template is proofed in French), except the code styles and the styles that are not proofed (`w:noProof`), which keep theirs. Off, the styles keep their language as above, and `inspect`, `profile new`, `profile template check` and a template replace warn, naming them and the option (TPL-14). A variant without it is written byte for byte as before; it is a variant key, not an `options` key, so that Formwork 4.3 and older keep it as a key they do not know (PRF-06) and convert without it. It counts in the profile hash. A variant mapping (`profile save`, MCP `save_profile`) sets it, and one that leaves it out keeps it.
 
 **Typography** (`typography`, V3): the typography rules of the variant, rule by rule (§7.1). A variant without the record, or a rule it leaves unset, takes the default of the variant language.
 
