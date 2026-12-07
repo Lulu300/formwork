@@ -1,9 +1,10 @@
 //! Format-neutral building blocks shared by every Formwork output format:
 //! profiles and their families, front matter, embedded metadata, versions, warnings and
 //! their messages, typography and layout settings, the Formwork folder, and the previous
-//! templates kept until a replace is accepted.
+//! templates kept until a replace is accepted, and bounded reads of zip entries.
 //! See SPEC §6 and §10 (`docs/spec/`).
 
+pub mod archive;
 pub mod diagram;
 pub mod edit;
 pub mod error;

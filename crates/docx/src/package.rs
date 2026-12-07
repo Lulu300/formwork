@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Read, Write};
 use std::sync::OnceLock;
 
+use formwork_core::archive::{MAX_DOCX_BYTES, MAX_DOCX_PART_BYTES, read_limited};
 use formwork_core::metadata::NAMESPACE;
 use formwork_core::{EmbeddedMetadata, Error, message};
 use quick_xml::Reader;
@@ -134,8 +135,14 @@ impl Package {
     /// mark at the start of an XML part is dropped (ENC-01).
     ///
     /// A legacy `.doc` file fails with [`Error::Unsupported`] (WRD-10); anything
-    /// else that is not an Office package fails with [`Error::Docx`].
+    /// else that is not an Office package fails with [`Error::Docx`], as does a part past
+    /// [`MAX_DOCX_PART_BYTES`] or parts past [`MAX_DOCX_BYTES`] in all, unpacked.
     pub fn open(bytes: &[u8]) -> Result<Self, Error> {
+        Self::open_within(bytes, Budget::docx())
+    }
+
+    /// Opens a package as [`Package::open`] does, unpacking no more than `budget` allows.
+    fn open_within(bytes: &[u8], mut budget: Budget) -> Result<Self, Error> {
         let mut zip = archive(bytes)?;
         let mut package = Self {
             parts: Vec::with_capacity(zip.len()),
@@ -149,7 +156,7 @@ impl Package {
             }
             let name = file.name().map_err(zip_err)?.into_owned();
             let size = file.size();
-            let data = read_part(file, size, &name, bytes.len())?;
+            let data = read_part(file, size, &name, &mut budget)?;
             package.put(&name, data);
         }
         if package.part(CONTENT_TYPES).is_none() {
@@ -728,6 +735,7 @@ impl Package {
 /// the main document links to are read, never its pictures or its body.
 pub(crate) fn read_metadata(bytes: &[u8]) -> Result<Option<EmbeddedMetadata>, Error> {
     let mut zip = archive(bytes)?;
+    let mut budget = Budget::docx();
     if zip.index_for_name(CONTENT_TYPES).is_none() {
         return Err(missing_content_types());
     }
@@ -740,7 +748,7 @@ pub(crate) fn read_metadata(bytes: &[u8]) -> Result<Option<EmbeddedMetadata>, Er
             return Ok(None);
         }
         let size = file.size();
-        Ok(String::from_utf8(read_part(file, size, name, bytes.len())?).ok())
+        Ok(String::from_utf8(read_part(file, size, name, &mut budget)?).ok())
     };
     let rels = |source: &str, xml: Option<String>| match xml {
         Some(xml) => parse_relationships(source, &xml),
@@ -771,20 +779,58 @@ fn missing_content_types() -> Error {
     Error::Docx(format!("missing {CONTENT_TYPES}"))
 }
 
-/// The bytes of the part `name`, read from its zip entry `file` of declared `size` in an
-/// archive of `archive_len` bytes. The buffer is reserved ahead, never beyond the size of
-/// the archive, which a hostile size cannot make larger. A UTF-8 byte order mark at the
-/// start of an XML part is dropped: it is optional in XML, and the XML reader's positions do
-/// not count it, so every edit would land three bytes early (ENC-01).
+/// How many bytes may be unpacked from one `.docx` file, so that a crafted one cannot
+/// fill the memory.
+struct Budget {
+    /// Most bytes of one part.
+    part: u64,
+    /// Most bytes of all the parts together.
+    total: u64,
+    /// Bytes of the parts read so far.
+    used: u64,
+}
+
+impl Budget {
+    /// The caps of a real `.docx` file: [`MAX_DOCX_PART_BYTES`] and [`MAX_DOCX_BYTES`].
+    fn docx() -> Self {
+        Self::new(MAX_DOCX_PART_BYTES, MAX_DOCX_BYTES)
+    }
+
+    fn new(part: u64, total: u64) -> Self {
+        Self {
+            part,
+            total,
+            used: 0,
+        }
+    }
+}
+
+/// The bytes of the part `name`, read from its zip entry `file` of declared `size` within
+/// `budget`, which it uses up; past a cap, an error names the part and the cap. A UTF-8
+/// byte order mark at the start of an XML part is dropped: it is optional in XML, and the
+/// XML reader's positions do not count it, so every edit would land three bytes early
+/// (ENC-01).
 fn read_part(
-    mut file: impl Read,
+    file: impl Read,
     size: u64,
     name: &str,
-    archive_len: usize,
+    budget: &mut Budget,
 ) -> Result<Vec<u8>, Error> {
-    let capacity = usize::try_from(size).unwrap_or(usize::MAX).min(archive_len);
-    let mut data = Vec::with_capacity(capacity);
-    file.read_to_end(&mut data)?;
+    let left = budget.total - budget.used;
+    let Some(mut data) = read_limited(file, size, budget.part.min(left))? else {
+        let megabytes = |bytes: u64| bytes / (1024 * 1024);
+        return Err(Error::Docx(match left < budget.part {
+            true => format!(
+                "{name} takes the parts of the file past {} MB unpacked",
+                megabytes(budget.total)
+            ),
+            false => format!(
+                "{name} is larger than {} MB unpacked",
+                megabytes(budget.part)
+            ),
+        }));
+    };
+    budget.used += data.len() as u64;
     if is_xml(name) && data.starts_with(UTF8_BOM) {
         data.drain(..UTF8_BOM.len());
     }
@@ -1086,6 +1132,43 @@ mod tests {
         let package = Package::open(&bytes).unwrap();
         assert_eq!(package.part("word/a.xml"), Some(&b"second"[..]));
         assert_eq!(package.parts.len(), 2);
+    }
+
+    const MEGABYTE: usize = 1024 * 1024;
+
+    /// The message of opening `parts` with one megabyte a part and two in all.
+    fn open_past_cap(parts: &[(&str, &str)]) -> String {
+        let budget = Budget::new(MEGABYTE as u64, 2 * MEGABYTE as u64);
+        Package::open_within(&zip_of(parts), budget)
+            .unwrap_err()
+            .to_string()
+    }
+
+    /// A part that declares more than the cap of one part fails, naming the part and the
+    /// cap. (`formwork_core::archive` tests a part that unpacks past what it declares.)
+    #[test]
+    fn a_part_past_the_cap_fails_naming_it() {
+        let big = "0".repeat(MEGABYTE + 1);
+        let message = open_past_cap(&[(CONTENT_TYPES, "<Types/>"), ("word/big.xml", &big)]);
+        assert!(
+            message.contains("word/big.xml is larger than 1 MB unpacked"),
+            "{message}"
+        );
+    }
+
+    /// Parts within the cap of one part each still fail past the cap of all the parts.
+    #[test]
+    fn parts_past_the_total_cap_fail_naming_the_last() {
+        let one = "0".repeat(MEGABYTE);
+        let message = open_past_cap(&[
+            (CONTENT_TYPES, "<Types/>"),
+            ("word/a.xml", &one),
+            ("word/b.xml", &one),
+        ]);
+        assert!(
+            message.contains("word/b.xml takes the parts of the file past 2 MB unpacked"),
+            "{message}"
+        );
     }
 
     fn rel(id: &str, ty: &str, target: &str) -> String {
