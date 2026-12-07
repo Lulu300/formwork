@@ -533,6 +533,7 @@ fn blank_profile() -> Profile {
         typography: Default::default(),
         layout: Default::default(),
         page_numbers: Default::default(),
+        align_proofing: false,
         option_aliases: Default::default(),
     }
 }

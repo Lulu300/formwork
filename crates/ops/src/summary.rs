@@ -5,7 +5,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 use formwork_core::archive::{MAX_DOCX_PART_BYTES, docx_part_too_large, read_limited};
-use formwork_core::family::{UNDETERMINED, template_lang};
+use formwork_core::family::{UNDETERMINED, primary_subtag, proofing_tag, template_lang};
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::profile::Options;
 use formwork_core::{Error, metadata::EmbeddedMetadata};
@@ -58,7 +58,8 @@ pub struct DetectedLanguage {
 pub enum LanguageSource {
     /// The front matter `lang` of a Markdown file, or the one embedded in a DOCX.
     FrontMatter,
-    /// The profile variant a DOCX was made with.
+    /// The profile variant a DOCX was made with, as the document proofs it: the language
+    /// the conversion wrote (`en-GB` for `--lang en-GB`, TPL-14).
     Variant,
     /// The default proofing language of a DOCX without Formwork metadata.
     Proofing,
@@ -85,12 +86,12 @@ pub fn document_summary(path: &Path) -> Result<DocumentSummary, Error> {
     })
 }
 
-/// The language of a `.md` or `.docx` file, and its source: the front matter `lang`, else
-/// for a DOCX the variant it records, its embedded front matter `lang` or its default
-/// proofing language, else a guess from the text when it has at least 20 words and the
-/// guess is reliable. `None` when nothing tells. A guess only picks among the languages
-/// Formwork writes dates in: English, French, German, Spanish, Italian, Dutch and
-/// Portuguese.
+/// The language of a `.md` or `.docx` file, and where it comes from. In order: the front
+/// matter `lang`; for a DOCX, the variant it records, with the region of its proofing
+/// language (`en-GB`), then its embedded front matter `lang`, then its default proofing
+/// language; else a guess from the text, when it has at least 20 words and the guess is
+/// reliable. `None` when nothing tells. A guess only picks among the languages Formwork
+/// writes dates in: English, French, German, Spanish, Italian, Dutch and Portuguese.
 pub fn detect_language(path: &Path) -> Result<Option<DetectedLanguage>, Error> {
     Ok(Document::read(path)?.language())
 }
@@ -101,7 +102,8 @@ struct Document {
     front_matter: FrontMatter,
     /// The profile id it names.
     profile: Option<String>,
-    /// The variant language a DOCX records.
+    /// The language a Formwork DOCX was made in: the variant it records, as its default
+    /// proofing language writes it when that is in the variant's language (TPL-14).
     variant: Option<String>,
     /// The default proofing language of a plain Word file.
     proofing: Option<String>,
@@ -127,21 +129,30 @@ impl Document {
         }
         let docx = read(path)?;
         Ok(match formwork_docx::read_metadata(&docx)? {
-            Some(metadata) => Document::formwork(metadata),
+            Some(metadata) => Document::formwork(metadata, proofing_tag(&docx)),
             None => Document::plain(&docx)?,
         })
     }
 
-    /// A DOCX made by Formwork: its embedded front matter, profile and source text.
-    fn formwork(metadata: EmbeddedMetadata) -> Document {
+    /// A DOCX made by Formwork: its embedded front matter, profile and source text, and the
+    /// language it was made in: the variant it records, with the region of its default
+    /// `proofing` language, which the conversion wrote (TPL-14).
+    fn formwork(metadata: EmbeddedMetadata, proofing: Option<String>) -> Document {
         let front_matter = embedded_front_matter(&metadata).unwrap_or_default();
         let reference = metadata.profile;
+        let variant = reference
+            .as_ref()
+            .and_then(|reference| reference.lang.clone());
         Document {
             profile: reference
                 .as_ref()
                 .map(|reference| reference.id.clone())
                 .or_else(|| front_matter.profile.clone()),
-            variant: reference.and_then(|reference| reference.lang),
+            variant: variant.map(|variant| {
+                proofing
+                    .filter(|tag| primary_subtag(tag) == primary_subtag(&variant))
+                    .unwrap_or(variant)
+            }),
             front_matter,
             proofing: None,
             text: metadata.source,

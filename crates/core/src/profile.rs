@@ -62,6 +62,10 @@ pub struct Profile {
     /// Page numbers in the footer; unset settings leave the template as it is (4.1).
     #[serde(default, skip_serializing_if = "PageNumbers::is_unset")]
     pub page_numbers: PageNumbers,
+    /// One proofing language: every style of the template in another language takes the
+    /// document's, except code styles and styles that are not proofed (TPL-14).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub align_proofing: bool,
     /// The option labels of other languages of the `choice:` fields (TPL-22).
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub option_aliases: OptionAliases,
@@ -922,7 +926,7 @@ impl From<Target> for String {
 }
 
 /// Lets serde skip `false` flags when writing `profile.yaml`.
-fn is_false(flag: &bool) -> bool {
+pub(crate) fn is_false(flag: &bool) -> bool {
     !flag
 }
 

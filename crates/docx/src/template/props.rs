@@ -8,6 +8,7 @@ use formwork_core::front_matter::read_date;
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, FrontMatter, Profile, Warning, message};
 
+use super::bake::{Align, align_languages};
 use super::xml::{Edit, Element, field_kind, fields, parse, run_with_text, splice};
 use crate::package::{Package, REL_BASE, REL_STYLES};
 use crate::write::xml::esc;
@@ -311,10 +312,58 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
 /// The template's proofing language is the `w:lang` of `Normal`, else of the document
 /// defaults. The new language goes in the defaults, and replaces the template's one in
 /// every style that sets it, `Normal` first: a style's language wins over the defaults.
-/// A style in another language sets it on purpose and keeps it, and so do the code styles.
-/// A bare language subtag is written as a full tag ([`full_tag`]); a language with no
-/// known region leaves the template's language as it is, with a warning.
+/// A style in another language sets it on purpose and keeps it, unless the profile sets
+/// `align_proofing`: then it takes the document's language too. The code styles and the
+/// styles that are not proofed always keep theirs. A bare language subtag is written as a
+/// full tag ([`full_tag`]); a language with no known region leaves the template's
+/// language as it is, with a warning.
 pub(crate) fn set_language(
+    package: &mut Package,
+    profile: &Profile,
+    asked: Option<&str>,
+    variant: &str,
+    warnings: &mut Vec<Warning>,
+) -> Result<(), Error> {
+    replace_proofing_language(package, profile, asked, variant, warnings)?;
+    if profile.align_proofing {
+        align_languages(package, profile, asked.unwrap_or(variant), Align::All)?;
+    }
+    Ok(())
+}
+
+/// The TPL-14 warning naming the styles of `template` that a conversion of `profile`, the
+/// variant `lang`, leaves in another proofing language, and the option that aligns them;
+/// `None` when they all agree or the profile aligns them already.
+pub(crate) fn proofing_warning(
+    template: &[u8],
+    profile: &Profile,
+    lang: &str,
+) -> Result<Option<Warning>, Error> {
+    if profile.align_proofing {
+        return Ok(None);
+    }
+    let mut package = Package::open(template)?;
+    replace_proofing_language(&mut package, profile, None, lang, &mut Vec::new())?;
+    let (styles, _) = align_languages(&mut package, profile, lang, Align::Named(&[]))?;
+    let Some(to) = styles.first().map(|style| style.to.clone()) else {
+        return Ok(None);
+    };
+    let mut names: Vec<&str> = styles.iter().map(|style| style.style.as_str()).collect();
+    if names.len() > LISTED_STYLES {
+        names.truncate(LISTED_STYLES);
+        names.push("…");
+    }
+    Ok(Some(Warning::new(message::tpl_14_other_languages(
+        names.join(", "),
+        to,
+    ))))
+}
+
+/// How many styles a warning names before it cuts the list short.
+const LISTED_STYLES: usize = 5;
+
+/// The TPL-14 replacement of [`set_language`], without `align_proofing`.
+fn replace_proofing_language(
     package: &mut Package,
     profile: &Profile,
     asked: Option<&str>,

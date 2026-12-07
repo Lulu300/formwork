@@ -21,7 +21,7 @@ mod learn;
 pub(crate) mod mark;
 mod page_numbers;
 pub(crate) mod places;
-mod props;
+pub(crate) mod props;
 pub(crate) mod read_back;
 #[cfg(test)]
 mod synthetic;

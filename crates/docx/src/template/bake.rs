@@ -269,7 +269,7 @@ pub(crate) fn bake(
         page_numbers: profile.page_numbers.clone(),
         ..BakeReport::default()
     };
-    let (languages, aligned) = align_languages(&mut docx, profile, lang, align)?;
+    let (languages, aligned) = align_languages(&mut docx, profile, lang, Align::Named(align))?;
     report.languages = languages;
 
     let set: Vec<LayoutKey> = RULES
@@ -493,18 +493,26 @@ fn redundant(baked: &[u8], profile: &Profile, lang: &str, rule: LayoutKey) -> Re
     }
 }
 
+/// Which styles in another proofing language [`align_languages`] aligns.
+#[derive(Clone, Copy)]
+pub(super) enum Align<'a> {
+    /// Those named, by name or id (a bake, V4-D4); a name not listed fails.
+    Named(&'a [String]),
+    /// Every one (a conversion with `align_proofing`, TPL-14).
+    All,
+}
+
 /// The styles of `docx` whose own proofing language is not `lang`'s (V4-D4): never a code
 /// style of `profile` or a style based on one, nor a style that turns proofing off
-/// (`w:noProof`), itself or through `w:basedOn` (LAY-10). Each one named in `align`, by
-/// name or id, takes the variant's language with a region, as TPL-14 writes it, and so do
-/// the styles that inherit its language through `w:basedOn`; a code or no-proof style
-/// among them gets its current language written on itself, so that it keeps it. A name in
-/// `align` that is not listed fails. Returns the list and the changes made.
-fn align_languages(
+/// (`w:noProof`), itself or through `w:basedOn` (LAY-10). Each one `align` asks for takes
+/// `lang` with a region, as TPL-14 writes it, and so do the styles that inherit its
+/// language through `w:basedOn`; a code or no-proof style among them gets its current
+/// language written on itself, so that it keeps it. Returns the list and the changes made.
+pub(super) fn align_languages(
     docx: &mut Package,
     profile: &Profile,
     lang: &str,
-    align: &[String],
+    align: Align,
 ) -> Result<(Vec<StyleLanguage>, Vec<BakeChange>), Error> {
     let mut listed: Vec<(String, StyleLanguage)> = Vec::new();
     let mut changes = Vec::new();
@@ -554,9 +562,12 @@ fn align_languages(
                 continue;
             }
             let name = styles.stored_name(&id).unwrap_or(&id).to_owned();
-            let aligned = align
-                .iter()
-                .any(|asked| asked.eq_ignore_ascii_case(&name) || *asked == id);
+            let aligned = match align {
+                Align::Named(names) => names
+                    .iter()
+                    .any(|asked| asked.eq_ignore_ascii_case(&name) || *asked == id),
+                Align::All => true,
+            };
             let mut inherited = Vec::new();
             let mut kept = Vec::new();
             for heir in &all {
@@ -604,7 +615,11 @@ fn align_languages(
             docx.set_part(&part, splice(&xml, edits).into_bytes());
         }
     }
-    let unknown: Vec<&str> = align
+    let asked = match align {
+        Align::Named(names) => names,
+        Align::All => &[],
+    };
+    let unknown: Vec<&str> = asked
         .iter()
         .filter(|asked| {
             !listed

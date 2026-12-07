@@ -595,6 +595,97 @@ fn tpl_14_without_a_document_language_the_variant_one_applies() {
     assert!(styles_with_language(None, "und").1.is_empty());
 }
 
+/// A heading style proofing in English, a style that is not proofed and the code style,
+/// both in English too (TPL-14).
+const ENGLISH_STYLES: [&str; 3] = [
+    r#"<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:rPr><w:lang w:val="en-US" w:eastAsia="ja-JP"/></w:rPr></w:style>"#,
+    r#"<w:style w:type="paragraph" w:styleId="Verbatim"><w:name w:val="Verbatim"/><w:rPr><w:noProof/><w:lang w:val="en-US"/></w:rPr></w:style>"#,
+    r#"<w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/><w:rPr><w:lang w:val="en-US"/></w:rPr></w:style>"#,
+];
+
+/// A template proofing in French on `Normal`, with the styles `extra`.
+fn french_template(extra: &[&str]) -> Vec<u8> {
+    let body = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NAMESPACES}><w:body><w:p/></w:body></w:document>"#
+    );
+    let styles = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {NAMESPACES}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:lang w:val="fr-FR"/></w:rPr></w:style>{}</w:styles>"#,
+        extra.concat()
+    );
+    build(&body, &styles, None)
+}
+
+/// [`profile`] with `align_proofing` set to `align`.
+fn aligning(align: bool) -> Profile {
+    Profile {
+        align_proofing: align,
+        ..profile()
+    }
+}
+
+#[test]
+fn tpl_14_styles_in_another_language_warn_until_the_option_aligns_them() {
+    let template = french_template(&ENGLISH_STYLES);
+    let warning = props::proofing_warning(&template, &aligning(false), "fr")
+        .unwrap()
+        .unwrap();
+    assert_eq!(warning.id, "TPL-14");
+    // The code style and the style that is not proofed never count.
+    assert_eq!(warning.text.arg("styles"), Some("heading 2"));
+    assert_eq!(warning.text.arg("lang"), Some("fr-FR"));
+    assert!(
+        warning.message.contains("align_proofing"),
+        "{}",
+        warning.message
+    );
+    // Silent when every proofed style agrees, and once the option is on.
+    let agreeing = french_template(&ENGLISH_STYLES[1..]);
+    assert_eq!(
+        props::proofing_warning(&agreeing, &aligning(false), "fr").unwrap(),
+        None
+    );
+    assert_eq!(
+        props::proofing_warning(&template, &aligning(true), "fr").unwrap(),
+        None
+    );
+    // In an English variant, the French template language is replaced: nothing to say.
+    assert_eq!(
+        props::proofing_warning(&template, &aligning(false), "en").unwrap(),
+        None
+    );
+}
+
+#[test]
+fn tpl_14_align_proofing_gives_the_proofed_styles_the_document_language() {
+    let template = french_template(&ENGLISH_STYLES);
+    let styles = |align: bool, asked: Option<&str>| {
+        let mut package = Package::open(&template).unwrap();
+        let mut warnings = Vec::new();
+        props::set_language(&mut package, &aligning(align), asked, "fr", &mut warnings).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        part(&package, "word/styles.xml")
+    };
+    let lang = |styles: &str, id: &str| {
+        let style = style_xml(styles, id);
+        let at = style.find(r#"<w:lang w:val=""#).unwrap() + r#"<w:lang w:val=""#.len();
+        style[at..at + style[at..].find('"').unwrap()].to_owned()
+    };
+    // Off, as before: the heading keeps the language the template gives it.
+    let off = styles(false, None);
+    assert_eq!(lang(&off, "Heading2"), "en-US");
+    // On, it takes the document language, its East Asian language kept; the style that
+    // is not proofed and the code style keep theirs.
+    let on = styles(true, None);
+    assert!(style_xml(&on, "Heading2").contains(r#"<w:lang w:val="fr-FR" w:eastAsia="ja-JP"/>"#));
+    assert_eq!(lang(&on, "Verbatim"), "en-US");
+    assert_eq!(lang(&on, "CodeChar"), "en-US");
+    // The language asked for the document wins, as for `Normal`.
+    let german = styles(true, Some("de"));
+    assert_eq!(lang(&german, "Normal"), "de-DE");
+    assert_eq!(lang(&german, "Heading2"), "de-DE");
+    assert_eq!(lang(&german, "Verbatim"), "en-US");
+}
+
 #[test]
 fn property_target_sets_the_property_and_refreshes_its_fields() {
     let package = filled();

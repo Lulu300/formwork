@@ -589,8 +589,9 @@ fn install_new(
     };
     let Output {
         value: template,
-        warnings,
+        mut warnings,
     } = formwork_docx::add_missing_styles(&template, &profile)?;
+    warnings.extend(formwork_docx::proofing_warning(&template, &profile, &lang)?);
     let profile = Profile {
         template: Some(template_path(&lang, source)),
         ..profile

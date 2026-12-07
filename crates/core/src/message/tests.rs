@@ -884,6 +884,10 @@ fn english_texts_are_unchanged() {
             "the template TOC has an unusual layout; its entries are kept as they are",
         ),
         (
+            tpl_14_other_languages("heading 2, Quote", "fr-FR"),
+            "styles of the template proof their text in another language than fr-FR: heading 2, Quote; the variant option align_proofing proofs them in the document's language",
+        ),
+        (
             tpl_14_no_region("eo"),
             "Word cannot proof in the language eo without a region, and Formwork knows none for it; the template's proofing language is kept",
         ),

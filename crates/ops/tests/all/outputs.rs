@@ -346,7 +346,20 @@ fn summaries_read_markdown_and_word_files_without_converting() {
     let lang = summary.lang.unwrap();
     assert_eq!(
         (lang.lang.as_str(), lang.source),
-        ("en", LanguageSource::Variant)
+        ("en-US", LanguageSource::Variant)
+    );
+    // The language the document was made in, as its proofing language stores it, not the
+    // variant's bare language (TPL-14).
+    let british = ConvertRequest {
+        lang: Some("en-GB".into()),
+        on_existing: OnExisting::Replace,
+        ..request(&without_lang)
+    };
+    let docx = convert(&home.store(), &british).unwrap().value.output;
+    let lang = document_summary(&docx).unwrap().lang.unwrap();
+    assert_eq!(
+        (lang.lang.as_str(), lang.source),
+        ("en-GB", LanguageSource::Variant)
     );
 
     // Other files are refused.

@@ -404,6 +404,19 @@ pub fn template_layout(template: &[u8], profile: &Profile) -> Result<LayoutRepor
     template::layout_report::template_layout(template, profile)
 }
 
+/// The TPL-14 warning naming the styles of `template` that a conversion of `profile`, the
+/// variant `lang`, leaves in another proofing language (an English heading style in a
+/// French template), with the option that aligns them (`align_proofing`); `None` when
+/// every style agrees, or the profile sets the option. Code styles and styles that are
+/// not proofed never count.
+pub fn proofing_warning(
+    template: &[u8],
+    profile: &Profile,
+    lang: &str,
+) -> Result<Option<Warning>, Error> {
+    template::props::proofing_warning(template, profile, lang)
+}
+
 /// Bakes the layout rules of `profile`, a variant in the language `lang`, that a template
 /// can carry into `template` (L5, SPEC §10): heading page breaks, keep with next and widow
 /// control into its styles, the TOC depth into its TOC, the page numbers into its footers.

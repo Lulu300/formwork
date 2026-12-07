@@ -29,7 +29,7 @@ use crate::layout::{Layout, PageNumbers};
 use crate::message;
 use crate::profile::{
     Body, BodyStart, Field, OptionAliases, Options, PdfEngine, Profile, ProfilePackage, StyleRole,
-    VersionTable,
+    VersionTable, is_false,
 };
 use crate::theme::{
     CustomFiles, HtmlSettings, Parts, THEME_FOLDER, Theme, ThemeFonts, ThemeId, ThemePdf,
@@ -172,6 +172,11 @@ pub struct Variant {
     /// of its own, which Formwork 4.0 keeps as an unknown key.
     #[serde(default, skip_serializing_if = "PageNumbers::is_unset")]
     pub page_numbers: PageNumbers,
+    /// One proofing language: every style of the template in another language takes the
+    /// document's, except code styles and styles that are not proofed (TPL-14). Off when
+    /// absent; a key of its own, which Formwork 4.3 and older keep as an unknown key.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub align_proofing: bool,
     /// What this language changes in the family's theme: its header and footer, and
     /// whether its PDF comes from the theme. Only in a family with a theme.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -199,6 +204,7 @@ impl Variant {
             typography: Typography::default(),
             layout: Layout::default(),
             page_numbers: PageNumbers::default(),
+            align_proofing: false,
             theme: None,
             option_aliases: OptionAliases::new(),
             unknown: UnknownKeys::new(),
@@ -421,6 +427,8 @@ pub struct VariantSettings {
     pub layout: Option<Layout>,
     /// Page numbers in the footer.
     pub page_numbers: Option<PageNumbers>,
+    /// One proofing language across the template's styles.
+    pub align_proofing: Option<bool>,
     /// The theme override; `Some(None)` (`theme: null`) removes it, and so does an override
     /// that sets nothing (`theme: {}`, [`VariantTheme::over`]).
     #[serde(default, deserialize_with = "present")]
@@ -459,6 +467,7 @@ impl VariantSettings {
             typography: self.typography.unwrap_or(installed.typography),
             layout: self.layout.unwrap_or(installed.layout),
             page_numbers: self.page_numbers.unwrap_or(installed.page_numbers),
+            align_proofing: self.align_proofing.unwrap_or(installed.align_proofing),
             theme: match self.theme {
                 Some(Some(edited)) => edited.over(installed.theme),
                 Some(None) => None,
@@ -487,6 +496,7 @@ impl From<Variant> for VariantSettings {
             typography: Some(variant.typography),
             layout: Some(variant.layout),
             page_numbers: Some(variant.page_numbers),
+            align_proofing: Some(variant.align_proofing),
             theme: variant.theme.map(Some),
             option_aliases: Some(variant.option_aliases),
             unknown: variant.unknown,
@@ -557,6 +567,7 @@ impl ProfileFamily {
             typography: variant.typography,
             layout: variant.layout,
             page_numbers: variant.page_numbers,
+            align_proofing: variant.align_proofing,
             option_aliases: variant.option_aliases,
         })
     }
@@ -625,6 +636,7 @@ impl ProfileFamily {
             typography,
             layout,
             page_numbers,
+            align_proofing,
             option_aliases,
             ..
         } = profile;
@@ -649,6 +661,7 @@ impl ProfileFamily {
                 typography,
                 layout,
                 page_numbers,
+                align_proofing,
                 theme,
                 option_aliases,
                 unknown,
@@ -1671,11 +1684,17 @@ pub fn built_in_default() -> Result<FamilyPackage, Error> {
 }
 
 /// The default proofing language of a template, reduced to its primary subtag (`fr-FR` →
-/// `fr`): the `w:lang` of its `Normal` style (the default paragraph style) in
-/// `word/styles.xml`, else the one of the default run properties, else [`UNDETERMINED`].
-/// Word users set the proofing language on `Normal`, and often leave English in the
-/// defaults. A styles part past [`MAX_DOCX_PART_BYTES`] counts as missing.
+/// `fr`), as [`proofing_tag`] finds it, else [`UNDETERMINED`].
 pub fn template_lang(docx: &[u8]) -> String {
+    proofing_tag(docx).map_or_else(|| UNDETERMINED.to_owned(), |tag| primary_subtag(&tag))
+}
+
+/// The default proofing language of a Word file, as written (`fr-FR`): the `w:lang` of its
+/// `Normal` style (the default paragraph style) in `word/styles.xml`, else the one of the
+/// default run properties. Word users set the proofing language on `Normal`, and often
+/// leave English in the defaults. A styles part past [`MAX_DOCX_PART_BYTES`] counts as
+/// missing.
+pub fn proofing_tag(docx: &[u8]) -> Option<String> {
     static STYLE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?s)<w:style\b([^>]*)>(.*?)</w:style>").expect("valid regex")
     });
@@ -1688,14 +1707,14 @@ pub fn template_lang(docx: &[u8]) -> String {
     });
     static LANG: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"<w:lang\b[^>]*?\sw:val="([^"]*)""#).expect("valid regex"));
-    let Some(styles) = ZipArchive::new(Cursor::new(docx)).ok().and_then(|mut zip| {
-        let entry = zip.by_name("word/styles.xml").ok()?;
-        let size = entry.size();
-        let xml = crate::archive::read_limited(entry, size, MAX_DOCX_PART_BYTES).ok()??;
-        String::from_utf8(xml).ok()
-    }) else {
-        return UNDETERMINED.to_owned();
-    };
+    let styles = ZipArchive::new(Cursor::new(docx))
+        .ok()
+        .and_then(|mut zip| {
+            let entry = zip.by_name("word/styles.xml").ok()?;
+            let size = entry.size();
+            let xml = crate::archive::read_limited(entry, size, MAX_DOCX_PART_BYTES).ok()??;
+            String::from_utf8(xml).ok()
+        })?;
     let normal = STYLE
         .captures_iter(&styles)
         .find(|style| PARAGRAPH.is_match(&style[1]) && DEFAULT.is_match(&style[1]))
@@ -1706,7 +1725,7 @@ pub fn template_lang(docx: &[u8]) -> String {
         .into_iter()
         .flatten()
         .find_map(|xml| LANG.captures(xml))
-        .map_or_else(|| UNDETERMINED.to_owned(), |lang| primary_subtag(&lang[1]))
+        .map(|lang| lang[1].to_owned())
 }
 
 /// The primary subtag of a language tag, lower case: `fr-FR` → `fr`. A tag that does not

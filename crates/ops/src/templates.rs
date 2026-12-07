@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use formwork_core::family::template_lang;
 use formwork_core::layout::{Layout, LayoutReport, PageNumbers};
 use formwork_core::profile::{Field, FieldDefault, OptionAliases, ProfileStore, Target};
 use formwork_core::{Error, FamilyPackage, Output, Profile, Warning, message};
@@ -131,14 +132,19 @@ pub struct InspectedTemplate {
 }
 
 /// Inspects the template file at `path`, read once: the profile it proposes, with the
-/// warnings of inspecting it, and what it already does for each layout rule of that
-/// profile.
+/// warnings of inspecting it, those of styles in another proofing language than the
+/// template's (TPL-14), and what it already does for each layout rule of that profile.
 pub fn inspect_template_file(path: &Path) -> Result<Output<InspectedTemplate>, Error> {
     let template = read(path)?;
     let Output {
         value: profile,
-        warnings,
+        mut warnings,
     } = formwork_docx::inspect(&template)?;
+    warnings.extend(formwork_docx::proofing_warning(
+        &template,
+        &profile,
+        &template_lang(&template),
+    )?);
     let layout_report = formwork_docx::template_layout(&template, &profile)?;
     Ok(Output {
         value: InspectedTemplate {
