@@ -6,10 +6,9 @@
 //! `rowspan`, `colspan` and `align` as the only attributes, every row filled to the table
 //! width, and cell content in the form the DOCX reader gives back.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use comrak::nodes::NodeValue;
-use comrak::{Arena, Options, parse_document};
 use formwork_core::message::{self, Text};
 use regex::{Captures, Regex};
 
@@ -497,16 +496,32 @@ fn decode_entities(text: &str) -> String {
         .into_owned()
 }
 
-/// One character reference, decoded with the HTML entity table of comrak.
+/// One character reference, `&…;`, decoded as comrak decodes it: a numeric one that names
+/// no character (zero, a surrogate, past U+10FFFF) gives U+FFFD, and an unknown name stays
+/// as written.
 fn decode_entity(entity: &str) -> String {
-    let arena = Arena::new();
-    let root = parse_document(&arena, entity, &Options::default());
-    root.descendants()
-        .find_map(|node| match &node.data.borrow().value {
-            NodeValue::Text(text) => Some(text.to_string()),
-            _ => None,
-        })
-        .unwrap_or_else(|| entity.to_owned())
+    static NAMED: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
+        entities::ENTITIES
+            .iter()
+            .filter(|e| e.entity.ends_with(';'))
+            .map(|e| (e.entity, e.characters))
+            .collect()
+    });
+    let Some(number) = entity.strip_prefix("&#") else {
+        return NAMED.get(entity).map_or(entity, |text| text).to_owned();
+    };
+    let number = number.trim_end_matches(';');
+    let code = match number.strip_prefix(['x', 'X']) {
+        Some(hex) => u32::from_str_radix(hex, 16),
+        None => number.parse(),
+    }
+    .unwrap_or(0);
+    // comrak's range, which counts U+E000 in.
+    let invalid = code == 0 || (0xD800..=0xE000).contains(&code);
+    char::from_u32(code)
+        .filter(|_| !invalid)
+        .unwrap_or('\u{FFFD}')
+        .to_string()
 }
 
 /// The alignment an `align` value or a `text-align` property names.

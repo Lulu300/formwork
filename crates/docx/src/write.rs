@@ -150,7 +150,11 @@ pub fn write_body(
     diagrams: &dyn DiagramRenderer,
     lang: &str,
 ) -> Result<Output<WrittenBody>, Error> {
-    let typed = typography.map(|typographer| typographer.blocks(blocks));
+    let typed = typography.map(|typographer| {
+        let mut typed = blocks.to_vec();
+        typographer.apply(&mut typed);
+        typed
+    });
     let written = typed.as_deref().unwrap_or(blocks);
     let mut writer = Writer::new(package, profile, base_dir, lang, written, blocks)?;
     writer.draw_diagrams(written, diagrams)?;

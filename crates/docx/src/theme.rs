@@ -167,7 +167,7 @@ pub fn theme_input(
     }
     let slugs = slugs(&blocks);
     if let Some(typographer) = &typographer {
-        blocks = typographer.blocks(&blocks);
+        typographer.apply(&mut blocks);
     }
     let fields = resolved
         .into_iter()

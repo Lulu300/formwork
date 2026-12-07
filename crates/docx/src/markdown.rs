@@ -83,6 +83,7 @@ fn convert<'a>(
         footnotes_cut: false,
         quote_depth: 0,
         quotes_flattened: false,
+        line_offset: 0,
     };
     let line_starts: Vec<usize> = std::iter::once(0)
         .chain(body.match_indices('\n').map(|(at, _)| at + 1))
@@ -622,6 +623,9 @@ pub(crate) struct TagStack<L> {
     /// The open tags, outermost first. Those past `MAX_DEPTH` hold no content: theirs
     /// goes to the deepest one that does.
     open: Vec<OpenTag<L>>,
+    /// How many HTML tags of each name are open, so that an end tag that matches none is
+    /// told apart without scanning them all.
+    open_names: HashMap<String, usize>,
     root: Vec<Inline>,
     warnings: Vec<(Text, L)>,
     /// Whether a tag past `MAX_DEPTH` was flattened, which warns once.
@@ -646,6 +650,7 @@ impl<L: Clone> TagStack<L> {
         Self {
             paired,
             open: Vec::new(),
+            open_names: HashMap::new(),
             root: Vec::new(),
             warnings: Vec::new(),
             flattened: false,
@@ -689,7 +694,7 @@ impl<L: Clone> TagStack<L> {
             self.warnings
                 .push((message::htm_01_too_deep(MAX_DEPTH), at.clone()));
         }
-        self.open.push(OpenTag {
+        self.push_open(OpenTag {
             name: name.to_owned(),
             attributes,
             at,
@@ -699,8 +704,28 @@ impl<L: Clone> TagStack<L> {
         });
     }
 
+    fn push_open(&mut self, tag: OpenTag<L>) {
+        if !tag.markdown {
+            *self.open_names.entry(tag.name.clone()).or_default() += 1;
+        }
+        self.open.push(tag);
+    }
+
+    fn pop_open(&mut self) -> Option<OpenTag<L>> {
+        let tag = self.open.pop()?;
+        if !tag.markdown
+            && let Some(count) = self.open_names.get_mut(&tag.name)
+        {
+            *count -= 1;
+        }
+        Some(tag)
+    }
+
     /// Closes the innermost open tag `name`. False when none is open.
     pub(crate) fn close(&mut self, name: &str) -> bool {
+        if self.open_names.get(name).is_none_or(|&count| count == 0) {
+            return false;
+        }
         match self
             .open
             .iter()
@@ -728,7 +753,7 @@ impl<L: Clone> TagStack<L> {
         let markdown = self.open[index].markdown;
         let mut crossing = Vec::new();
         while self.open.len() > index + 1 {
-            let Some(tag) = self.open.pop() else { break };
+            let Some(tag) = self.pop_open() else { break };
             if tag.markdown == markdown {
                 self.unpaired(tag);
                 continue;
@@ -743,10 +768,12 @@ impl<L: Clone> TagStack<L> {
             });
             self.wrap_into_sink(tag);
         }
-        if let Some(tag) = self.open.pop() {
+        if let Some(tag) = self.pop_open() {
             self.wrap_into_sink(tag);
         }
-        self.open.extend(crossing.into_iter().rev());
+        for tag in crossing.into_iter().rev() {
+            self.push_open(tag);
+        }
     }
 
     /// The warnings raised since the last call, each with where its tag was found.
@@ -900,6 +927,9 @@ struct Converter<'a> {
     quote_depth: usize,
     /// Whether quotes past `MAX_DEPTH` were flattened, which warns once (QUO-01).
     quotes_flattened: bool,
+    /// Added to the lines of the inline nodes: the cells comrak drops are parsed on their
+    /// own (TBL-08), and their warnings give their line in the document.
+    line_offset: usize,
 }
 
 impl<'a> Converter<'a> {
@@ -1081,11 +1111,10 @@ impl<'a> Converter<'a> {
     /// Parses raw cell texts as inline Markdown, with the GFM cell rules (`\|`).
     ///
     /// The cells become the body row of a table of their own, so that comrak reads them
-    /// as it reads any cell. Blank lines put that row on `line`, the line warnings give.
+    /// as it reads any cell. That row is on line 3; its warnings give `line`.
     fn parse_cells(&mut self, cells: &[&str], line: usize) -> Vec<Cell> {
         let source = format!(
-            "{}{}|\n{}|\n| {} |\n",
-            "\n".repeat(line.saturating_sub(3)),
+            "{}|\n{}|\n| {} |\n",
             "| x ".repeat(cells.len()),
             "| - ".repeat(cells.len()),
             cells.join(" | "),
@@ -1094,9 +1123,12 @@ impl<'a> Converter<'a> {
         let body_row = root
             .descendants()
             .find(|node| matches!(node.data.borrow().value, NodeValue::TableRow(false)));
-        body_row.map_or_else(Vec::new, |row| {
+        let outer = std::mem::replace(&mut self.line_offset, line.saturating_sub(3));
+        let cells = body_row.map_or_else(Vec::new, |row| {
             row.children().map(|cell| self.inlines(cell)).collect()
-        })
+        });
+        self.line_offset = outer;
+        cells
     }
 
     /// Maps an HTML block: leading comments become markers, a table becomes its canonical
@@ -1143,6 +1175,11 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Where an inline node is in the document.
+    fn inline_line(&self, node: &AstNode) -> Location {
+        Location::Line(node.data.borrow().sourcepos.start.line + self.line_offset)
+    }
+
     /// Converts the children of an inline container, pairing the start and end tags
     /// of `PAIRED_TAGS`.
     fn inlines(&mut self, parent: &'a AstNode<'a>) -> Vec<Inline> {
@@ -1176,12 +1213,12 @@ impl<'a> Converter<'a> {
     fn inline(&mut self, node: &'a AstNode<'a>, scope: &mut InlineScope) {
         let value = node.data.borrow().value.clone();
         if let Some((name, attributes)) = markdown_tag(&value) {
-            scope.tags.open_markdown(name, attributes, line_of(node));
+            scope.tags.open_markdown(name, attributes, self.inline_line(node));
             return;
         }
         let inline = match value {
             NodeValue::HtmlInline(html) => {
-                self.html_inline(&html, line_of(node), scope);
+                self.html_inline(&html, self.inline_line(node), scope);
                 return;
             }
             NodeValue::Text(text) => Inline::Text(text.to_string()),
@@ -1192,7 +1229,7 @@ impl<'a> Converter<'a> {
             NodeValue::Link(link) => {
                 if let Some(scheme) = script_scheme(&link.url) {
                     let text = message::lnk_10_script_link(&scheme);
-                    self.warnings.push(Warning::new(text).at(line_of(node)));
+                    self.warnings.push(Warning::new(text).at(self.inline_line(node)));
                 }
                 return;
             }
@@ -1202,14 +1239,14 @@ impl<'a> Converter<'a> {
                 title: Some(image.title).filter(|title| !title.is_empty()),
             },
             NodeValue::FootnoteReference(reference) => {
-                match self.footnote(&reference.name, line_of(node)) {
+                match self.footnote(&reference.name, self.inline_line(node)) {
                     Some(footnote) => footnote,
                     None => return,
                 }
             }
             NodeValue::Math(math) => {
                 let latex = math_literal(&math.literal);
-                self.check_formula(&latex, Display::Inline, line_of(node));
+                self.check_formula(&latex, Display::Inline, self.inline_line(node));
                 Inline::Math(latex)
             }
             _ => return,

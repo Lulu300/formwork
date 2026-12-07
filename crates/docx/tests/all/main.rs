@@ -8,6 +8,7 @@ mod default_profile;
 mod docx_round_trip;
 mod field_read_back;
 mod fixtures;
+mod linear;
 mod marks;
 mod marks_libreoffice;
 mod mermaid;
