@@ -173,6 +173,18 @@ fn typ_01_code_urls_field_codes_and_links_are_left() {
     assert!(document.contains("w:anchor=\"bonjour_\""), "{document}");
 }
 
+/// TYP-01: the texts of hundreds of code-like tags, far too many for one regex, are left
+/// as written, without a panic.
+#[test]
+fn typ_01_hundreds_of_code_tags_are_left_as_written() {
+    let tags: String = (0..400)
+        .map(|i| format!("Tag <samp>c{i}: {}</samp>\n\n", "y".repeat(1000)))
+        .collect();
+    let markdown = format!("---\ntitle: Tags\n---\n\n{tags}");
+    let document = part(&convert(&markdown, &french()), "word/document.xml");
+    assert!(document.contains("c399: yyy"), "the code text was typeset");
+}
+
 #[test]
 fn typ_04_an_unchanged_document_comes_back_byte_for_byte() {
     let package = french();

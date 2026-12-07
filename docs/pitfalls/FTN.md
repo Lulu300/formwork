@@ -2,5 +2,5 @@
 
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
-| FTN-01 | → | A footnote that references itself, directly or through another footnote. | Cut the cycle at the repeated reference + warning. |
-| FTN-02 | → | A footnote definition that is never referenced. | Dropped + warning. |
+| FTN-01 | → | A footnote that references itself, directly or through another footnote. | Cut the cycle at the repeated reference + warning. Footnotes inside footnotes more than 16 deep, or past a budget of the document's node count + 10 000 expanded nodes (a label referenced over and over), are cut + one warning. |
+| FTN-02 | → | A footnote definition that is never referenced, or that a later one of the same label replaces. | Dropped + warning. |

@@ -524,6 +524,10 @@ catalog! {
         en: "A footnote inside a footnote is written in parentheses",
         fr: "Une note dans une note est écrite entre parenthèses",
     }
+    ftn_01_cut(name) "FTN-01.cut" {
+        en: "Footnotes inside footnotes nest too deep or repeat too often: the reference to `{name}` and the later ones past the limit are cut",
+        fr: "Les notes dans des notes sont trop imbriquées ou trop répétées : l’appel de la note `{name}` et les suivants au-delà de la limite sont supprimés",
+    }
     ftn_01_self_reference(name) "FTN-01.self-reference" {
         en: "Footnote `{name}` references itself; the repeated reference is cut",
         fr: "La note `{name}` renvoie à elle-même ; l’appel répété est supprimé",
@@ -531,6 +535,10 @@ catalog! {
     ftn_02_unreferenced(name) "FTN-02.unreferenced" {
         en: "Footnote `{name}` is never referenced and is dropped",
         fr: "La note `{name}` n’est jamais appelée ; elle est supprimée",
+    }
+    ftn_02_duplicate(name) "FTN-02.duplicate" {
+        en: "Footnote `{name}` is defined again further down; this definition is dropped",
+        fr: "La note `{name}` est définie à nouveau plus bas ; cette définition est supprimée",
     }
     hdg_01_level(level) "HDG-01.level" {
         en: "Heading {level} was written as a level 6 heading",
@@ -563,6 +571,10 @@ catalog! {
     htm_01_tag(tag) "HTM-01.tag" {
         en: "HTML tag `{tag}` is not supported; its text content is kept",
         fr: "La balise HTML `{tag}` n’est pas prise en charge ; son texte est gardé",
+    }
+    htm_01_too_deep(depth) "HTM-01.too-deep" {
+        en: "Formatting nested more than {depth} levels deep is flattened; its text is kept",
+        fr: "La mise en forme imbriquée sur plus de {depth} niveaux est aplatie ; son texte est gardé",
     }
     htm_01_unclosed(name) "HTM-01.unclosed" {
         en: "HTML tag <{name}> has no matching end tag; its text content is kept",
@@ -627,6 +639,10 @@ catalog! {
     inl_09_code() "INL-09.code" {
         en: "Formatting inside <code> is dropped; its text is kept",
         fr: "La mise en forme dans <code> est supprimée ; son texte est gardé",
+    }
+    inl_09_dropped(tag) "INL-09.dropped" {
+        en: "A line break, an image, a footnote or a comment inside <{tag}> is dropped; its text is kept",
+        fr: "Un saut de ligne, une image, une note ou un commentaire dans <{tag}> est supprimé ; son texte est gardé",
     }
     inl_09_kbd() "INL-09.kbd" {
         en: "Formatting inside <kbd> is dropped; its text is kept",

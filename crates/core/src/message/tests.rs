@@ -350,12 +350,20 @@ fn english_texts_are_unchanged() {
             "A footnote inside a footnote is written in parentheses",
         ),
         (
+            ftn_01_cut("c"),
+            "Footnotes inside footnotes nest too deep or repeat too often: the reference to `c` and the later ones past the limit are cut",
+        ),
+        (
             ftn_01_self_reference("a"),
             "Footnote `a` references itself; the repeated reference is cut",
         ),
         (
             ftn_02_unreferenced("b"),
             "Footnote `b` is never referenced and is dropped",
+        ),
+        (
+            ftn_02_duplicate("d"),
+            "Footnote `d` is defined again further down; this definition is dropped",
         ),
         (
             hdg_01_level(7),
@@ -385,6 +393,10 @@ fn english_texts_are_unchanged() {
         (
             htm_01_tag("<span>"),
             "HTML tag `<span>` is not supported; its text content is kept",
+        ),
+        (
+            htm_01_too_deep(64),
+            "Formatting nested more than 64 levels deep is flattened; its text is kept",
         ),
         (
             htm_01_unclosed("b"),
@@ -445,6 +457,10 @@ fn english_texts_are_unchanged() {
         (
             inl_09_code(),
             "Formatting inside <code> is dropped; its text is kept",
+        ),
+        (
+            inl_09_dropped("kbd"),
+            "A line break, an image, a footnote or a comment inside <kbd> is dropped; its text is kept",
         ),
         (
             inl_09_kbd(),

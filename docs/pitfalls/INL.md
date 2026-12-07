@@ -10,7 +10,7 @@
 | INL-06 | ← | Word splits one word into several identical runs (spell check, revision IDs). | Normalize runs before emitting. |
 | INL-07 | ⇄ | Inline code that contains backticks. | Use a longer backtick fence. Pad with a space if the content starts or ends with a backtick. |
 | INL-08 | ← | Word has no "inline code". | Only `Code Char` becomes code. Fallback heuristic: a run fully in a monospace font. |
-| INL-09 | ⇄ | Bold or italic inside inline code. | Drop the formatting, keep the text. → Inside `<kbd>`, or `<code>` in an HTML table cell, with a warning. |
+| INL-09 | ⇄ | Bold or italic inside inline code. | Drop the formatting, keep the text. → Inside `<kbd>`, or `<code>` in an HTML table cell, with a warning. There a formula keeps its `$…$` text; a line break becomes a space, and an image, a footnote or a comment is dropped + warning. |
 | INL-10 | ⇄ | Formatting inside link text. | Keep it: `[**x**](url)`. |
 | INL-11 | ← | Underline, sub and superscript have no Markdown syntax. | Emit `<u>`, `<sub>`, `<sup>`. Drop colors, highlight, font and size (warning). Marks without text, such as comment and note references, raise no warning. |
 | INL-12 | → | GFM accepts `~x~` and `~~x~~`. | Read both. Emit `~~`. |
