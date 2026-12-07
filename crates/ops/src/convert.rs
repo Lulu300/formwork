@@ -969,153 +969,159 @@ fn from_markdown(
         None => (Vec::new(), None),
     };
     // The theme PDF compiles in its helper while the other outputs are made; it is written
-    // after them (D18).
+    // after them (D18). When they fail, the compile is stopped at once.
+    let compile_cancel = request.cancel.follower();
     std::thread::scope(|scope| {
         let compiling = typst_job.as_ref().map(|typst_job| {
             scope.spawn(|| {
                 crate::theme_pdf::render_pdf(
                     request.diagram_cli.as_deref(),
                     typst_job,
-                    &request.cancel,
+                    &compile_cancel,
                 )
             })
         });
-        let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
-        let docx = if paths.document.is_some() || word_pdf {
-            Some(
-                formwork_docx::markdown_to_docx_prepared(
-                    &prepared,
-                    folder_of(&request.input),
-                    &job.package,
-                    &explicit_values(request),
-                    request.allow_missing,
-                    request.lang.as_deref(),
-                    &renderer,
-                )
-                .map_err(|error| {
-                    let package = &job.package;
-                    formwork_docx::with_body_start_lang(
-                        error,
-                        package.profile.body.start,
-                        &package.lang,
+        let made = (|| {
+            let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
+            let docx = if paths.document.is_some() || word_pdf {
+                Some(
+                    formwork_docx::markdown_to_docx_prepared(
+                        &prepared,
+                        folder_of(&request.input),
+                        &job.package,
+                        &explicit_values(request),
+                        request.allow_missing,
+                        request.lang.as_deref(),
+                        &renderer,
                     )
-                })?,
-            )
-        } else {
-            None
-        };
-        // The web page is made in memory, before anything is written: written here, its
-        // fonts embedded by the CLI's helper.
-        let html = match paths.html {
-            Some(_) => {
-                let page = formwork_html_writer::write_prepared(
-                    &prepared,
-                    folder_of(&request.input),
-                    &job.package,
-                    &explicit_values(request),
-                    request.allow_missing,
-                    &renderer,
-                )?;
-                let mut finished = crate::web_page::render_page(
-                    request.diagram_cli.as_deref(),
-                    &page.value,
-                    &request.cancel,
-                );
-                finished.warnings.splice(0..0, page.warnings);
-                Some(finished)
-            }
-            None => None,
-        };
-        let mut warnings = Vec::new();
-        // Without a DOCX, a template that names no body font is the theme's own case: its
-        // diagrams are outlines of the bundled font, as for a language without a template,
-        // so the Word wording of MER-03 has nothing to tell.
-        let theme_only = docx.is_none();
-        let docx = docx.map(|docx| {
-            warnings.extend(docx.warnings);
-            docx.value
-        });
-        warnings.extend(job.warnings);
-        let mut converted = paths.converted(&job.package, job.theme.as_ref(), false);
-        if let (Some(path), Some(docx)) = (&paths.document, &docx) {
-            write(path, docx)?;
-        }
-        if let (Some(path), Some(html)) = (&paths.html, html) {
-            // The document's own warnings were given by the DOCX, if any, once.
-            html.warnings
-                .into_iter()
-                .for_each(|warning| add_once(&mut warnings, warning));
-            write(path, html.value.as_bytes())?;
-            converted.html = Some(path.clone());
-        }
-        // A written document or web page stays when the PDF fails (D18).
-        let document_written = paths.document.is_some() || converted.html.is_some();
-        if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
-            let export = match (&paths.document, &docx) {
-                (Some(document), _) => export_to(document, pdf, choice),
-                (None, docx) => {
-                    let work = temp_folder()?;
-                    let source = work.path().join("document.docx");
-                    write(&source, docx.as_deref().expect("a Word PDF has its DOCX"))?;
-                    export_to(&source, pdf, choice)
-                }
+                    .map_err(|error| {
+                        let package = &job.package;
+                        formwork_docx::with_body_start_lang(
+                            error,
+                            package.profile.body.start,
+                            &package.lang,
+                        )
+                    })?,
+                )
+            } else {
+                None
             };
-            record_pdf(
-                export,
-                choice,
-                pdf,
-                document_written,
-                &mut converted,
-                &mut warnings,
-            )?;
-        }
-        if let (Some(pdf), Some(compiling)) = (&paths.pdf, compiling) {
-            // The document's own warnings were given by the DOCX, if any, once.
-            theme_warnings
-                .into_iter()
-                .for_each(|warning| add_once(&mut warnings, warning));
-            let compiled = compiling
-                .join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-            let rendered = compiled.and_then(|rendered| {
-                write(pdf, &rendered.value)?;
-                Ok(Output {
-                    value: THEME_ENGINE,
-                    warnings: rendered.warnings,
-                })
+            // The web page is made in memory, before anything is written: written here, its
+            // fonts embedded by the CLI's helper.
+            let html = match paths.html {
+                Some(_) => {
+                    let page = formwork_html_writer::write_prepared(
+                        &prepared,
+                        folder_of(&request.input),
+                        &job.package,
+                        &explicit_values(request),
+                        request.allow_missing,
+                        &renderer,
+                    )?;
+                    let mut finished = crate::web_page::render_page(
+                        request.diagram_cli.as_deref(),
+                        &page.value,
+                        &request.cancel,
+                    );
+                    finished.warnings.splice(0..0, page.warnings);
+                    Some(finished)
+                }
+                None => None,
+            };
+            let mut warnings = Vec::new();
+            // Without a DOCX, a template that names no body font is the theme's own case: its
+            // diagrams are outlines of the bundled font, as for a language without a template,
+            // so the Word wording of MER-03 has nothing to tell.
+            let theme_only = docx.is_none();
+            let docx = docx.map(|docx| {
+                warnings.extend(docx.warnings);
+                docx.value
             });
-            record_pdf(
-                rendered,
-                PdfEngine::Theme,
-                pdf,
-                document_written,
-                &mut converted,
-                &mut warnings,
-            )?;
-        }
+            warnings.extend(job.warnings);
+            let mut converted = paths.converted(&job.package, job.theme.as_ref(), false);
+            if let (Some(path), Some(docx)) = (&paths.document, &docx) {
+                write(path, docx)?;
+            }
+            if let (Some(path), Some(html)) = (&paths.html, html) {
+                // The document's own warnings were given by the DOCX, if any, once.
+                html.warnings
+                    .into_iter()
+                    .for_each(|warning| add_once(&mut warnings, warning));
+                write(path, html.value.as_bytes())?;
+                converted.html = Some(path.clone());
+            }
+            // A written document or web page stays when the PDF fails (D18).
+            let document_written = paths.document.is_some() || converted.html.is_some();
+            if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
+                let export = match (&paths.document, &docx) {
+                    (Some(document), _) => export_to(document, pdf, choice),
+                    (None, docx) => {
+                        let work = temp_folder()?;
+                        let source = work.path().join("document.docx");
+                        write(&source, docx.as_deref().expect("a Word PDF has its DOCX"))?;
+                        export_to(&source, pdf, choice)
+                    }
+                };
+                record_pdf(
+                    export,
+                    choice,
+                    pdf,
+                    document_written,
+                    &mut converted,
+                    &mut warnings,
+                )?;
+            }
+            if let (Some(pdf), Some(compiling)) = (&paths.pdf, compiling) {
+                // The document's own warnings were given by the DOCX, if any, once.
+                theme_warnings
+                    .into_iter()
+                    .for_each(|warning| add_once(&mut warnings, warning));
+                let compiled = compiling
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                let rendered = compiled.and_then(|rendered| {
+                    write(pdf, &rendered.value)?;
+                    Ok(Output {
+                        value: THEME_ENGINE,
+                        warnings: rendered.warnings,
+                    })
+                });
+                record_pdf(
+                    rendered,
+                    PdfEngine::Theme,
+                    pdf,
+                    document_written,
+                    &mut converted,
+                    &mut warnings,
+                )?;
+            }
 
-        // Beside a failed PDF, the written page is the conversion's output.
-        if let (None, Some(_), Some(html)) =
-            (&paths.document, &converted.pdf_error, &converted.html)
-        {
-            converted.output = html.clone();
-        }
+            // Beside a failed PDF, the written page is the conversion's output.
+            if let (None, Some(_), Some(html)) =
+                (&paths.document, &converted.pdf_error, &converted.html)
+            {
+                converted.output = html.clone();
+            }
 
-        if theme_only {
-            let no_font = message::mer_03_no_font();
-            warnings.retain(|warning| warning.text.key() != no_font.key());
-        }
+            if theme_only {
+                let no_font = message::mer_03_no_font();
+                warnings.retain(|warning| warning.text.key() != no_font.key());
+            }
 
-        converted.input_updated = request.write_back && job.changed;
-        if converted.input_updated {
-            let rewritten = front_matter::update(&markdown, &job.front_matter)?;
-            warnings.extend(rewritten.warnings);
-            write(&request.input, rewritten.value.as_bytes())?;
-        }
-        Ok(Output {
-            value: converted,
-            warnings,
-        })
+            converted.input_updated = request.write_back && job.changed;
+            if converted.input_updated {
+                let rewritten = front_matter::update(&markdown, &job.front_matter)?;
+                warnings.extend(rewritten.warnings);
+                write(&request.input, rewritten.value.as_bytes())?;
+            }
+            Ok(Output {
+                value: converted,
+                warnings,
+            })
+        })();
+        // A compile still running here belongs to a conversion that failed.
+        compile_cancel.cancel();
+        made
     })
 }
 

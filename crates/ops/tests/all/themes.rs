@@ -1042,6 +1042,50 @@ fn a_multi_format_conversion_gives_what_each_format_gives_alone() {
     assert_eq!(unique.len(), warnings.len(), "{warnings:?}");
 }
 
+/// A document output that fails stops the theme PDF compiling beside it: the error comes
+/// at once and the helper is killed.
+#[cfg(unix)]
+#[test]
+fn a_failed_document_stops_the_theme_pdf_compiling_beside_it() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    let home = Home::new();
+    let store = home.store();
+    set_theme(&store, CORP, Some("report".parse().unwrap()), None).unwrap();
+    let started = home.root().join("helper.pid");
+    let cli = home.root().join("formwork");
+    let helper = format!(
+        "#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n",
+        started.display()
+    );
+    std::fs::write(&cli, helper).unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let input = home.write("plan.md", "---\nprofile: corp\ntitle: Plan\n---\nText.\n");
+    // The DOCX cannot be written over a folder.
+    let output = home.work().join("plan.docx");
+    std::fs::create_dir_all(&output).unwrap();
+    let both = ConvertRequest {
+        output: Some(output),
+        pdf_engine: Some(formwork_ops::PdfEngine::Theme),
+        force: true,
+        diagram_cli: Some(cli),
+        ..request(input, &[Format::Docx, Format::Pdf])
+    };
+
+    let begun = Instant::now();
+    assert!(convert(&store, &both).is_err());
+    assert!(begun.elapsed() < Duration::from_secs(10));
+    let pid = std::fs::read_to_string(&started).unwrap_or_default();
+    while !pid.trim().is_empty() && running(pid.trim()) {
+        assert!(
+            begun.elapsed() < Duration::from_secs(10),
+            "the helper was not killed"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Whether the process `pid` still runs.
 #[cfg(unix)]
 fn running(pid: &str) -> bool {
