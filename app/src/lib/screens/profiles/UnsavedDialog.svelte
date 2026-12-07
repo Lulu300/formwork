@@ -45,6 +45,7 @@
         return t(key, { name: change.name, where });
       }
       case "typography":
+      case "proofing":
       case "math":
       case "mermaid":
       case "layout":

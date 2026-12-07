@@ -3,11 +3,13 @@
      says what the template already does, marks a choice that changes nothing as such
      without disabling it, and the heading page breaks warn when they also reach the cover
      (LAY-02). The page numbers group sets the variant's `page_numbers` record, which the
-     same switch turns off. "Bake into the template…" writes the rules into the variant's
-     Word template (L5). -->
+     same switch turns off. Two options follow the rules: the page break after the TOC and
+     one proofing language (`align_proofing`, TPL-14). "Bake into the template…" writes the
+     rules into the variant's Word template (L5). -->
 <script lang="ts">
   import * as api from "$lib/api";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
+  import { languageInText } from "$lib/profiles.svelte";
   import Badge from "$lib/ui/Badge.svelte";
   import Button from "$lib/ui/Button.svelte";
   import ChoiceChip from "$lib/ui/ChoiceChip.svelte";
@@ -359,6 +361,16 @@
     {@render about(t("layout.tocBreak"), t("layout.tocBreakHint"), chips?.tocBreak, tocBreakNoEffect(tocBreak, report))}
     <div class="control">
       <Switch checked={tocBreak} onchange={setTocBreak}><span class="sr-only">{t("layout.tocBreak")}</span></Switch>
+    </div>
+  </div>
+
+  <!-- Not a layout rule either: the language Word checks each style of the template in (TPL-14). -->
+  <div class="rule">
+    {@render about(t("layout.proofing"), t("layout.proofingHint", { language: languageInText(editor.lang) }), null, false)}
+    <div class="control">
+      <Switch checked={!!variant.align_proofing} onchange={(on) => editor.setAlignProofing(editor.lang, on)}>
+        <span class="sr-only">{t("layout.proofing")}</span>
+      </Switch>
     </div>
   </div>
 

@@ -19,6 +19,7 @@ import {
   patternKeys,
   profileDetails,
   profileTitle,
+  remarkedLanguages,
   renderFailure,
   setOn,
   splitPlaces,
@@ -331,6 +332,29 @@ describe("unsaved changes", () => {
     setOn(edited.variants.fr, option, true);
     expect(edited.variants.fr.options).toEqual({});
     expect(changes(saved, edited)).toEqual([]);
+  });
+
+  it("name the one proofing language of a variant, off when absent (TPL-14)", () => {
+    const edited = structuredClone(saved);
+    edited.variants.en.align_proofing = true;
+    expect(changes(saved, edited)).toEqual([{ kind: "proofing", lang: "en" }]);
+  });
+
+  it("tpl_29 tell the languages whose marked template a save marks again", () => {
+    const marked = structuredClone(saved);
+    marked.variants.fr.template = "templates/fr.docx";
+    marked.variants.fr.fields.client.target = "cc:formwork:client";
+    marked.variants.en.template = "templates/en.docx";
+    const edited = structuredClone(marked);
+    expect(remarkedLanguages(marked, edited)).toEqual([]);
+    edited.variants.fr.fields.client.label = "Customer";
+    // English is not marked: its save changes no template.
+    edited.variants.en.fields = { ref: { target: "text:REF" } };
+    expect(remarkedLanguages(marked, edited)).toEqual(["fr"]);
+    // A variant that keeps its original is marked, whatever its fields target.
+    marked.variants.en.original = "originals/en.docx";
+    edited.variants.en.original = "originals/en.docx";
+    expect(remarkedLanguages(marked, edited)).toEqual(["fr", "en"]);
   });
 
   it("do not name the variant of a profile with one language", () => {

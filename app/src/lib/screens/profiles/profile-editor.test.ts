@@ -416,6 +416,19 @@ describe("the check of a replaced template", () => {
       expect(renderInBackground).toHaveBeenCalledWith("acme", "fr");
     });
 
+    it("tpl_29 says why the previews went stale after a save that marked the template again", async () => {
+      marked();
+      const editor = new ProfileEditor("acme");
+      vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+      await editor.save();
+      expect(editor.remarked).toEqual([]);
+      editor.rows.fr[0].label = "Titre du document";
+      await editor.save();
+      expect(editor.remarked).toEqual(["fr"]);
+      // Nothing renders on its own after a save.
+      expect(renderInBackground).not.toHaveBeenCalled();
+    });
+
     it("shows the fields marked by a replace in the check", async () => {
       const editor = new ProfileEditor("acme");
       const replaced: api.Replaced = { found: [], matched: [], lost: [], new: {}, marked: ["title"], check: check(false) };
@@ -423,6 +436,17 @@ describe("the check of a replaced template", () => {
       await editor.replaceTemplate("fr", "/w/new.docx", { title: "Titre" });
       expect(editor.checked?.marked).toEqual(["Titre"]);
     });
+  });
+
+  it("tpl_14 turns the one proofing language of a variant on in the draft, and off without the key", async () => {
+    const editor = new ProfileEditor("acme");
+    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    editor.setAlignProofing("fr", true);
+    expect(editor.changes).toEqual([{ kind: "proofing", lang: "fr" }]);
+    await editor.save();
+    expect(vi.mocked(api.saveProfile).mock.calls[0][0].variants.fr.align_proofing).toBe(true);
+    editor.setAlignProofing("fr", false);
+    expect(editor.family.variants.fr).not.toHaveProperty("align_proofing");
   });
 
   it("tpl_29 splits a field over its places, the new fields following it", () => {

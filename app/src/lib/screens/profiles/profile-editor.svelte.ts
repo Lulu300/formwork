@@ -20,6 +20,7 @@ import {
   type FieldRow,
   fileStem,
   type OptionsMapping,
+  remarkedLanguages,
   splitRow,
   toField,
   toFields,
@@ -102,6 +103,11 @@ export class ProfileEditor {
   checked = $state<PendingCheck | null>(null);
   /** What a fix of the check asks the sections to show; the section clears it once shown. */
   focus = $state<api.CheckFix | null>(null);
+  /**
+   * The languages whose template the last save marked again (TPL-29): their previews went
+   * out of date though their pages look the same, which the preview column says.
+   */
+  remarked = $state<string[]>([]);
   /** The language whose theme words window is open, from a card or Apparence; `null` when closed. */
   wordsFor = $state<string | null>(null);
   /** The rows of the variant before its last new template, by key: what undoing a match brings back. */
@@ -391,11 +397,13 @@ export class ProfileEditor {
       const fields = toFields(rows, this.wordLanguages.includes(lang));
       if ("key" in fields) return fields;
     }
+    const remarked = this.isNew ? [] : remarkedLanguages(this.saved, edited);
     try {
       const baked = await this.makeBakes();
       const saved = this.isNew ? await this.install(edited) : await api.saveProfile(edited);
       if (!saved) return null;
       this.warnings = [...baked.warnings, ...saved.warnings];
+      this.remarked = remarked;
       profileSaved(saved.value.id);
       await reloadProfiles();
       if (this.isNew && this.start === "word") await renderMissingPreviews(saved.value.id);
@@ -684,6 +692,17 @@ export class ProfileEditor {
   fix(fix: api.CheckFix): void {
     if (this.checked) this.lang = this.checked.lang;
     this.focus = fix;
+  }
+
+  /**
+   * Turns the variant `lang`'s one proofing language on or off (`align_proofing`, TPL-14);
+   * saved with the profile. Off removes the key, as the profile stores it.
+   */
+  setAlignProofing(lang: string, on: boolean): void {
+    const variant = this.family.variants[lang];
+    if (!variant) return;
+    if (on) variant.align_proofing = true;
+    else delete variant.align_proofing;
   }
 
   // The theme part of an installed profile

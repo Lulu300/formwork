@@ -468,7 +468,7 @@ export type Change =
   | { kind: "name" | "organization" | "kind" | "outputName" | "defaultLang" }
   | { kind: "field"; name: string; lang: string | null; parts: FieldPart[] }
   | { kind: "fieldAdded" | "fieldRemoved"; name: string; lang: string | null }
-  | { kind: "typography" | Switchable; lang: string };
+  | { kind: "typography" | "proofing" | Switchable; lang: string };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const text = (value: string | undefined) => value?.trim() ?? "";
@@ -526,8 +526,34 @@ export function changes(saved: api.ProfileFamily, edited: api.ProfileFamily): Ch
     for (const option of SWITCHES) {
       if (isOn(before.options, option) !== isOn(after.options, option)) out.push({ kind: option, lang });
     }
+    if (!!before.align_proofing !== !!after.align_proofing) out.push({ kind: "proofing", lang });
   }
   return out;
+}
+
+/** Whether the fields of a variant differ between `before` and `after`: one added, removed or changed. */
+function fieldsChanged(before: Record<string, api.ProfileField>, after: Record<string, api.ProfileField>): boolean {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].some((key) => !before[key] || !after[key] || fieldParts(before[key], after[key]).length > 0);
+}
+
+/** Whether a variant is marked (TPL-28): it keeps the user's original, or a field targets a mark. */
+export function isMarked(variant: api.Variant): boolean {
+  return variant.original !== undefined || Object.values(variant.fields).some((field) => field.target?.startsWith("cc:formwork:"));
+}
+
+/**
+ * The languages whose Word template a save of `edited` over `saved` marks again, as the
+ * save does for a marked variant whose fields changed (TPL-29): the template changes, so
+ * its preview goes out of date although its pages look the same.
+ */
+export function remarkedLanguages(saved: api.ProfileFamily, edited: api.ProfileFamily): string[] {
+  return Object.entries(edited.variants)
+    .filter(([lang, after]) => {
+      const before = saved.variants[lang];
+      return before?.template !== undefined && isMarked(after) && fieldsChanged(before.fields, after.fields);
+    })
+    .map(([lang]) => lang);
 }
 
 // Import
