@@ -31,7 +31,7 @@ mod review_tests;
 mod tests;
 
 pub use images::ImagePlacer;
-use inline::Field;
+use inline::{Field, Following};
 pub(crate) use inline::{canonical as canonical_inlines, on_off};
 pub use review::Review;
 pub(crate) use review::read as read_review;
@@ -375,9 +375,13 @@ impl<'a> Reader<'a> {
 
     /// Turns block-level XML into items: paragraphs, tables, content controls.
     fn blocks_of<'n>(&mut self, nodes: impl Iterator<Item = &'n Node>, out: &mut Vec<Item>) {
-        for node in nodes {
+        let nodes: Vec<&Node> = nodes.collect();
+        for (index, node) in nodes.iter().copied().enumerate() {
             match node.name.as_str() {
-                "w:p" => self.paragraph(node, out),
+                "w:p" => {
+                    let following = Following::of(nodes[index + 1..].iter().copied());
+                    self.paragraph(node, following, out);
+                }
                 "w:tbl" => {
                     // Word moves the bound of a quote that starts or ends with a table
                     // into its cells: the quote still holds the table (QUO-02).

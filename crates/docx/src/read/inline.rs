@@ -208,8 +208,14 @@ fn apply_format(fmt: &mut u8, rpr: &Node) {
 }
 
 impl Reader<'_> {
-    /// Reads a paragraph into items. Empty paragraphs give none (TXT-11).
-    pub(super) fn paragraph(&mut self, p: &Node, out: &mut Vec<Item>) {
+    /// Reads a paragraph into items. Empty paragraphs give none (TXT-11), except the one
+    /// that starts a list item, which `following` tells (LST-04).
+    pub(super) fn paragraph(
+        &mut self,
+        p: &Node,
+        following: Option<Following>,
+        out: &mut Vec<Item>,
+    ) {
         self.paragraphs_seen += 1;
         if self.note_depth == 0 {
             self.location = Some(Location::Paragraph {
@@ -280,7 +286,7 @@ impl Reader<'_> {
                 if index > 0 {
                     out.push(Item::Block(Block::PageBreak));
                 }
-                self.segment(role, ppr, segment, out);
+                self.segment(role, ppr, segment, following, out);
             }
         }
         let first_para = out[first..].iter_mut().find_map(|item| match item {
@@ -317,7 +323,14 @@ impl Reader<'_> {
     }
 
     /// Turns the atoms of one paragraph (or of the part between page breaks) into an item.
-    fn segment(&mut self, role: Role, ppr: Option<&Node>, atoms: Vec<Atom>, out: &mut Vec<Item>) {
+    fn segment(
+        &mut self,
+        role: Role,
+        ppr: Option<&Node>,
+        atoms: Vec<Atom>,
+        following: Option<Following>,
+        out: &mut Vec<Item>,
+    ) {
         let atoms = self.resolve_hidden(atoms);
         if role == Role::CodeBlock {
             let line = atoms.iter().fold(String::new(), |mut line, atom| {
@@ -370,15 +383,18 @@ impl Reader<'_> {
         trim_edges(&mut content);
         if content.is_empty() {
             // Formwork writes an item that starts with another block as an empty numbered
-            // paragraph: it is that item, so the blocks after it stay in or after it (LST-04).
-            if self.metadata.is_some()
-                && let Some(list) = self.list_of(role, ppr)
-            {
-                out.push(Item::Para(Para {
-                    role,
-                    list: Some(list),
-                    ..plain_para(ppr)
-                }));
+            // paragraph, with that block inside the item: it is that item, so the blocks
+            // after it stay in or after it (LST-04). Any other one is spacing.
+            let para = Para {
+                role,
+                list: self.list_of(role, ppr),
+                ..plain_para(ppr)
+            };
+            let starts_item = para.list.as_ref().is_some_and(|list| {
+                following.is_some_and(|next| next.inside(list.level, para.indent))
+            });
+            if self.metadata.is_some() && starts_item {
+                out.push(Item::Para(para));
                 return;
             }
             let bordered = ppr.is_some_and(|n| {
@@ -1141,6 +1157,53 @@ impl Reader<'_> {
         self.note_rels.insert(prefix.to_owned(), own_rels);
         self.note_depth -= 1;
         Some(blocks).filter(|b| !b.is_empty())
+    }
+}
+
+/// Where the paragraph or table after an empty list paragraph starts: its left indent
+/// and, for a list item, its level (LST-04).
+#[derive(Clone, Copy)]
+pub(super) struct Following {
+    indent: i32,
+    level: Option<u32>,
+}
+
+impl Following {
+    /// The first paragraph or table of `nodes`, past bookmarks; `None` for anything else.
+    pub(super) fn of<'n>(mut nodes: impl Iterator<Item = &'n Node>) -> Option<Self> {
+        let node =
+            nodes.find(|n| !matches!(n.name.as_str(), "w:bookmarkStart" | "w:bookmarkEnd"))?;
+        match node.name.as_str() {
+            "w:p" => {
+                let ppr = node.child("w:pPr");
+                Some(Self {
+                    indent: plain_para(ppr).indent,
+                    level: ppr
+                        .and_then(|n| n.child("w:numPr"))
+                        .and_then(|n| n.child_val("w:ilvl"))
+                        .and_then(|v| v.parse().ok()),
+                })
+            }
+            "w:tbl" => Some(Self {
+                indent: node
+                    .child("w:tblPr")
+                    .and_then(|n| n.child("w:tblInd"))
+                    .and_then(|n| n.attr("w:w"))
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0),
+                level: None,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether the block starts inside a list item at `level` whose paragraph has
+    /// `indent`: a deeper item, or a block indented as far as the item's text.
+    fn inside(self, level: u32, indent: i32) -> bool {
+        let text = indent.max(
+            super::STEP * (i32::try_from(level).expect("list levels are capped at MAX_LEVEL") + 1),
+        );
+        self.level.map_or(self.indent >= text, |next| next > level)
     }
 }
 

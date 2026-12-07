@@ -794,6 +794,27 @@ fn lst_04_an_item_that_starts_with_another_block_comes_back_as_that_item() {
     }
 }
 
+/// LST-04, TXT-11: an empty numbered paragraph left in Word, at the end of a list or in
+/// place of an emptied item, is spacing: only one followed by a block inside its item
+/// starts that item.
+#[test]
+fn lst_04_an_empty_numbered_paragraph_left_in_word_is_dropped() {
+    let markdown = "- a\n- b\n- c\n\nAfter.\n";
+    let edited = edited(markdown, |mut xml| {
+        let last = paragraph(&xml, ">c<");
+        let empty = regex::Regex::new(r"(?s)<w:r>.*?</w:r>").expect("regex");
+        let trailing = empty.replace_all(&xml[last.clone()], "").into_owned();
+        xml.insert_str(last.end, &trailing);
+        let mut xml = xml.replace(">a<", ">a2<");
+        let middle = paragraph(&xml, ">b<");
+        let emptied = empty.replace_all(&xml[middle.clone()], "").into_owned();
+        xml.replace_range(middle, &emptied);
+        xml
+    });
+    assert_eq!(edited.value.markdown, "- a2\n- c\n\nAfter.\n");
+    assert!(edited.warnings.is_empty(), "{:?}", edited.warnings);
+}
+
 /// QUO-02: Word moves the start bookmark of a quote that starts with a table into the
 /// table's first cell. The quote still holds the table, with or without the metadata,
 /// and once edited.
