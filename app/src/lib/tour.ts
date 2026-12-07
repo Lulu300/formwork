@@ -1,18 +1,34 @@
-// A measuring tour (`scripts/app-memory.sh --tour`): with no one at the keyboard, it walks
-// the app's own navigation through the screens `FORMWORK_TOUR` names, then goes back to the
-// home page. Only that variable starts it, and a normal run never loads this module.
+// A tour with no one at the keyboard, which `FORMWORK_TOUR` starts. Only that variable
+// starts it, and a normal run never loads this module.
+// - Measuring (`scripts/app-memory.sh --tour`): it walks the app's own navigation through
+//   the screens it names, then goes back to the home page.
+// - Screenshots (`scripts/app-screenshots.sh`): `show:<screen>` goes to one screen and stays.
 
+import type * as api from "./api";
 import { history } from "./history.svelte";
+import { t } from "./i18n/current.svelte";
 import { nav } from "./nav.svelte";
 import { pinned } from "./pinned.svelte";
 import { profileList } from "./profiles.svelte";
 import { homeView } from "./screens/home/view.svelte";
 import { openSettingsAt } from "./screens/settings/help.svelte";
 import { SECTIONS } from "./screens/settings/sections";
-import { closeFile, openFile, useProfile } from "./work.svelte";
+import { closeFile, openFile, useProfile, work } from "./work.svelte";
 
 const pause = (seconds = 3) => new Promise((done) => setTimeout(done, seconds * 1000));
 const click = (selector: string, index = 0) => document.querySelectorAll<HTMLElement>(selector)[index]?.click();
+
+const hasTemplate = (profile: api.ProfileFamily) =>
+  Object.values(profile.variants).some((variant) => variant.template);
+
+/** A theme-only profile, for the theme screens; else one with a theme, else the first one. */
+const themed = () =>
+  profileList.profiles.find((profile) => profile.theme && !hasTemplate(profile)) ??
+  profileList.profiles.find((profile) => profile.theme) ??
+  profileList.profiles[0];
+
+/** A profile with a Word template, for the Word screens; else the first one. */
+const word = () => profileList.profiles.find(hasTemplate) ?? profileList.profiles[0];
 
 const STEPS: Record<string, () => Promise<void>> = {
   async convert() {
@@ -29,11 +45,10 @@ const STEPS: Record<string, () => Promise<void>> = {
   async profiles() {
     nav.showTab("profiles");
     await pause(5);
-    click(".actions button");
+    click("article.card .actions button");
     await pause(5);
     document.querySelector<HTMLDialogElement>("dialog[open]")?.close();
-    const themed = profileList.profiles.find((profile) => profile.theme) ?? profileList.profiles[0];
-    await nav.push({ name: "profile", id: themed.id }, "profiles");
+    await nav.push({ name: "profile", id: themed().id }, "profiles");
     await pause();
     click(".rail .section", document.querySelectorAll(".rail .section").length - 1);
     await pause(8);
@@ -52,8 +67,81 @@ const STEPS: Record<string, () => Promise<void>> = {
   },
 };
 
-/** Waits past the idle measure, visits each screen of `steps` (comma-separated), then shows the home page. */
+/** Opens the most recent Markdown file in the profile picker. */
+async function openRecent(): Promise<void> {
+  const file = history.recents.find((conversion) => conversion.input.endsWith(".md")) ?? history.recents[0];
+  if (file) await openFile(file.input);
+}
+
+/** Opens the profile editor on the section `section` of `profile`'s id. */
+async function editor(id: string, section: string): Promise<void> {
+  nav.showTab("profiles");
+  await nav.push({ name: "profile", id }, "profiles");
+  await pause(1);
+  click(`.rail [data-section="${section}"]`);
+}
+
+/**
+ * The screens a screenshot shows, by name: the Convert home page, a pinned folder, the
+ * profile picker, the work screen of a profile or of a built-in theme, the Profiles list
+ * and a preview window, each section of the editor (`editor-<section>`, `-theme` for the
+ * theme-only profile, `editor-layout-end` for the end of Layout), the theme words window,
+ * and each Settings section (`settings-<section>`).
+ */
+const SCREENS: Record<string, () => Promise<void>> = {
+  home: async () => nav.showTab("convert"),
+  folder: async () => {
+    nav.showTab("convert");
+    homeView.place = pinned.folders[0]?.path ?? null;
+  },
+  picker: openRecent,
+  work: async () => {
+    await openRecent();
+    useProfile({ id: word().id, lang: word().default_lang, reason: "picked" });
+  },
+  "work-theme": async () => {
+    await openRecent();
+    useProfile({ id: "paper", lang: work.picking?.detected?.lang ?? "", reason: "picked", theme: true });
+  },
+  profiles: async () => nav.showTab("profiles"),
+  preview: async () => {
+    nav.showTab("profiles");
+    await pause(2);
+    click("article.card .actions button");
+  },
+  words: async () => {
+    await editor(themed().id, "appearance");
+    await pause(2);
+    [...document.querySelectorAll("button")].find((button) => button.textContent?.trim() === t("card.words"))?.click();
+  },
+};
+// A theme-only profile has no Layout section.
+for (const section of ["general", "fields", "typography", "appearance"]) {
+  SCREENS[`editor-${section}`] = () => editor(word().id, section);
+  SCREENS[`editor-${section}-theme`] = () => editor(themed().id, section);
+}
+SCREENS["editor-layout"] = () => editor(word().id, "layout");
+// The end of Layout: the TOC page break, the proofing language and the bake.
+SCREENS["editor-layout-end"] = async () => {
+  await editor(word().id, "layout");
+  await pause(1);
+  document.querySelector(".rule.bake")?.scrollIntoView({ block: "end" });
+};
+for (const section of SECTIONS) {
+  SCREENS[`settings-${section}`] = async () => openSettingsAt(section);
+}
+
+/**
+ * With `show:<screen>`, goes to that screen once the lists are read and stays there.
+ * Otherwise waits past the idle measure, visits each screen of `steps` (comma-separated),
+ * then shows the home page.
+ */
 export async function run(steps: string): Promise<void> {
+  if (steps.startsWith("show:")) {
+    await pause(2);
+    await SCREENS[steps.slice("show:".length)]?.();
+    return;
+  }
   await pause(15);
   for (const step of steps.split(",")) await STEPS[step]?.();
   nav.showTab("convert");

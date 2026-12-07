@@ -144,12 +144,21 @@
     font-size: 11.5px;
   }
 
+  /* A long list scrolls in its own box in a tall window; in a short one, where that box
+     would leave a few rows, the page scrolls instead (D15). */
   ul {
     max-height: 190px;
     margin: 0;
     padding: 4px;
     overflow: auto;
     list-style: none;
+  }
+
+  @media (max-height: 799.98px) {
+    ul {
+      max-height: none;
+      overflow: visible;
+    }
   }
 
   .place {

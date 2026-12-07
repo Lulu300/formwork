@@ -119,18 +119,32 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
 }
 
 /**
+ * The profile variant "Convert again" uses: the one of the last conversion. A built-in
+ * theme whose language was not known (`und`) takes the language the file states or seems
+ * to be in now, as the picker gives it to a file opened afresh.
+ */
+export function rerunProfile(conversion: api.Conversion, detected: api.DetectedLanguage | null): WorkProfile {
+  if (!conversion.theme) return { id: conversion.profile, lang: conversion.lang, reason: "picked" };
+  const lang = knownLanguage(conversion.lang) || (detected?.lang ?? "");
+  return { id: conversion.theme, lang, reason: "picked", theme: true };
+}
+
+/**
  * Converts a file again as it was last converted (the home page's "Convert again"): the
- * work screen opens with its profile, variant, formats, PDF source and output, and
- * converts at once through the same steps as the Convert button, existing-file question
- * included. The document's PDF choices are read again, so that a PDF from Word stays from
- * Word against its `formwork: pdf: theme`. The options give the pinned folder's output,
- * the default one of the work screen.
+ * work screen opens with its profile, variant (`rerunProfile`), formats, PDF source and
+ * output, and converts at once through the same steps as the Convert button,
+ * existing-file question included. The document's PDF choices and language are read
+ * again, so that a PDF from Word stays from Word against its `formwork: pdf: theme`. The
+ * options give the pinned folder's output, the default one of the work screen.
  */
 export async function reconvertFile(conversion: api.Conversion, options: OpenOptions = {}): Promise<void> {
   nav.showTab("convert");
   opening += 1;
   const mine = opening;
-  const choice = await api.documentChoice(conversion.input).catch(() => null);
+  const [choice, detected] = await Promise.all([
+    api.documentChoice(conversion.input).catch(() => null),
+    api.detectLanguage(conversion.input).catch(() => null),
+  ]);
   if (mine !== opening) return;
   sessions += 1;
   work.session = {
@@ -141,12 +155,10 @@ export async function reconvertFile(conversion: api.Conversion, options: OpenOpt
       namedTheme: null,
       pdfAsked: choice?.pdf ?? null,
       pdfEngine: choice?.pdf_engine ?? null,
-      detected: null,
+      detected,
       folderOutput: options.folderOutput,
     },
-    profile: conversion.theme
-      ? { id: conversion.theme, lang: knownLanguage(conversion.lang), reason: "picked", theme: true }
-      : { id: conversion.profile, lang: conversion.lang, reason: "picked" },
+    profile: rerunProfile(conversion, detected),
     rerun: { formats: conversion.formats, output: conversion.output, pdfSource: sourceOf(conversion.pdf_engine) },
   };
   work.picking = null;

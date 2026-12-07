@@ -1,7 +1,8 @@
 <!-- The template preview column of the editor: the language pills of the languages with a
      Word template, the page shown, the page thumbnails and "Open in Word". A language whose
      preview is being made has a dot. A preview, once made, is saved at once in the profile;
-     pages made before a change in the profile say so and offer an update. A profile with a
+     pages made before a change in the profile say so and offer an update, and say why when
+     the last save marked the template again (TPL-29). A profile with a
      theme too puts the Word / Theme switch in the heading. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -85,6 +86,7 @@
     {#if shown === "stale"}
       <div class="stale" role="status">
         <p><strong>{t("preview.stale")}</strong> {t("preview.staleHint")}</p>
+        {#if editor.remarked.includes(lang)}<p class="why">{t("preview.staleMarks")}</p>{/if}
         <Button size="small" onclick={() => id !== null && renderInBackground(id, lang)}>{t("preview.update")}</Button>
       </div>
     {/if}
@@ -239,6 +241,10 @@
 
   .stale strong {
     font-weight: 600;
+  }
+
+  .stale .why {
+    color: var(--muted);
   }
 
   /* The narrow column: the button wraps instead of widening the column. */

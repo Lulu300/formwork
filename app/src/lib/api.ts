@@ -268,6 +268,11 @@ export interface Variant {
   typography?: Typography;
   layout?: Layout;
   page_numbers?: PageNumbers;
+  /**
+   * One proofing language (4.4, TPL-14): every template style in another proofing language
+   * takes the document's, except code and no-proof styles. Off when absent.
+   */
+  align_proofing?: boolean;
   /** This language's theme override (`formwork_core::theme::VariantTheme`); `pdf: "default"` makes its PDF come from the theme. */
   theme?: VariantTheme;
   /** The option labels of other languages of the check box fields, by field key: label → option (TPL-22). */
@@ -519,6 +524,8 @@ export interface Form {
 /** A non-fatal problem, identified by its pitfall ID. */
 export interface Warning {
   id: string;
+  /** The catalog key of the message, e.g. `TPL-14.other-languages`. */
+  key?: string;
   /** The explanation, in the UI language. */
   message: string;
   location: { line: number } | { paragraph: { part: string; index: number } } | null;

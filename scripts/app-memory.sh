@@ -24,42 +24,33 @@
 #             through STEPS (`convert`, `profiles`, `settings`, comma-separated; `app/src/lib/tour.ts`),
 #             in the background, then shows the home page; measures again after it.
 # Default bundle: the release bundle, else the debug bundle, built with `npm run tauri build`.
+#
+# Sourced (`scripts/app-screenshots.sh`), it only defines its helpers: `find_app`,
+# `app_processes` and `launch_app`, which launch the bundle in the background the same way.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 target_mb=100
 idle_seconds=10
 
-if [[ $(uname) != Darwin ]]; then
-    echo "error: this script measures the macOS app" >&2
-    exit 1
-fi
-
-browse=false
-tour=
-if [[ ${1:-} == --browse ]]; then
-    browse=true
-    shift
-elif [[ ${1:-} == --tour ]]; then
-    tour=${2:?--tour needs its steps, e.g. convert,profiles,settings}
-    shift 2
-fi
-
-app=${1:-}
-if [[ -z $app ]]; then
-    for candidate in "$root"/target/{release,debug}/bundle/macos/Formwork.app; do
-        if [[ -d $candidate ]]; then
-            app=$candidate
-            break
-        fi
-    done
-fi
-if [[ -z $app || ! -d $app ]]; then
-    echo "error: no Formwork.app; build it with: cd app && npm run tauri build -- --bundles app" >&2
-    exit 1
-fi
-app=$(cd "$app" && pwd -P)
-executable="$app/Contents/MacOS/$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)"
+# Sets `app` and `executable`: the bundle `$1`, else the release one, else the debug one.
+find_app() {
+    app=${1:-}
+    if [[ -z $app ]]; then
+        for candidate in "$root"/target/{release,debug}/bundle/macos/Formwork.app; do
+            if [[ -d $candidate ]]; then
+                app=$candidate
+                break
+            fi
+        done
+    fi
+    if [[ -z $app || ! -d $app ]]; then
+        echo "error: no Formwork.app; build it with: cd app && npm run tauri build -- --bundles app" >&2
+        exit 1
+    fi
+    app=$(cd "$app" && pwd -P)
+    executable="$app/Contents/MacOS/$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)"
+}
 
 # The launchd domain of a process, e.g. `application.<bundle id>.<numbers>.<UUID>`.
 launchd_domain() {
@@ -81,34 +72,34 @@ app_processes() {
     ps -axo pid=,comm= | awk -v exe="$executable" '{pid = $1; sub(/^ *[0-9]+ /, "")} $0 == exe {print pid}'
 }
 
-if [[ -n $(app_processes) ]]; then
-    echo "error: this bundle is already running; quit it first: $app" >&2
-    exit 1
-fi
-
-launch=(open -g -n "$app")
-[[ -n ${FORMWORK_HOME:-} ]] && launch+=(--env "FORMWORK_HOME=$FORMWORK_HOME")
-[[ -n $tour ]] && launch+=(--env "FORMWORK_TOUR=$tour")
-"${launch[@]}"
-app_pid=
-for _ in $(seq 100); do
-    app_pid=$(app_processes | head -n 1)
-    [[ -n $app_pid ]] && break
-    sleep 0.1
-done
-if [[ -z $app_pid ]]; then
-    # A slow start may still bring the app up: quit it rather than leave it running.
-    sleep 5
-    for pid in $(app_processes); do kill "$pid" 2>/dev/null || true; done
-    echo "error: the app did not start within 10 s: $app" >&2
-    exit 1
-fi
-trap 'kill "$app_pid" 2>/dev/null || true' EXIT
-sleep "$idle_seconds"
-if ! kill -0 "$app_pid" 2>/dev/null; then
-    echo "error: the app exited during the idle wait" >&2
-    exit 1
-fi
+# Launches the bundle in the background, never over the screen, with `FORMWORK_HOME`,
+# `FORMWORK_WINDOW` (a tour's window size) and the tour `$1` when set; sets `app_pid`. The
+# app quits when the script exits.
+launch_app() {
+    if [[ -n $(app_processes) ]]; then
+        echo "error: this bundle is already running; quit it first: $app" >&2
+        exit 1
+    fi
+    local launch=(open -g -n "$app")
+    [[ -n ${FORMWORK_HOME:-} ]] && launch+=(--env "FORMWORK_HOME=$FORMWORK_HOME")
+    [[ -n ${FORMWORK_WINDOW:-} ]] && launch+=(--env "FORMWORK_WINDOW=$FORMWORK_WINDOW")
+    [[ -n ${1:-} ]] && launch+=(--env "FORMWORK_TOUR=$1")
+    "${launch[@]}"
+    app_pid=
+    for _ in $(seq 100); do
+        app_pid=$(app_processes | head -n 1)
+        [[ -n $app_pid ]] && break
+        sleep 0.1
+    done
+    if [[ -z $app_pid ]]; then
+        # A slow start may still bring the app up: quit it rather than leave it running.
+        sleep 5
+        for pid in $(app_processes); do kill "$pid" 2>/dev/null || true; done
+        echo "error: the app did not start within 10 s: $app" >&2
+        exit 1
+    fi
+    trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+}
 
 # Bytes as MB (10^6 bytes), one decimal.
 mb() { echo "scale=1; $1 / 1000000" | bc; }
@@ -142,15 +133,41 @@ report() {
     printf '%10s %10s  total (target: under %s MB idle)\n' "$(mb "$rss_total")" "$(mb "$footprint_total")" "$target_mb"
 }
 
-report "after $idle_seconds s idle"
-if $browse; then
-    echo
-    read -r -p "Visit every screen once, then press Return to measure again. "
+# Measures the app idle, then after browsing or a tour, as the options ask.
+main() {
+    if [[ $(uname) != Darwin ]]; then
+        echo "error: this script measures the macOS app" >&2
+        exit 1
+    fi
+    local browse=false tour=
+    if [[ ${1:-} == --browse ]]; then
+        browse=true
+        shift
+    elif [[ ${1:-} == --tour ]]; then
+        tour=${2:?--tour needs its steps, e.g. convert,profiles,settings}
+        shift 2
+    fi
+    find_app "${1:-}"
+    launch_app "$tour"
     sleep "$idle_seconds"
-    report "after browsing, then $idle_seconds s idle"
-elif [[ -n $tour ]]; then
-    # The tour starts 15 s after the launch and takes under 50 s.
-    sleep $((65 + idle_seconds))
-    echo
-    report "after the tour $tour, then $idle_seconds s idle"
+    if ! kill -0 "$app_pid" 2>/dev/null; then
+        echo "error: the app exited during the idle wait" >&2
+        exit 1
+    fi
+    report "after $idle_seconds s idle"
+    if $browse; then
+        echo
+        read -r -p "Visit every screen once, then press Return to measure again. "
+        sleep "$idle_seconds"
+        report "after browsing, then $idle_seconds s idle"
+    elif [[ -n $tour ]]; then
+        # The tour starts 15 s after the launch and takes under 50 s.
+        sleep $((65 + idle_seconds))
+        echo
+        report "after the tour $tour, then $idle_seconds s idle"
+    fi
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    main "$@"
 fi

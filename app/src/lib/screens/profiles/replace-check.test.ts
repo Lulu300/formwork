@@ -10,8 +10,12 @@ import ReplaceCheck from "./ReplaceCheck.svelte";
 vi.stubGlobal("document", { documentElement: { lang: "en" } });
 
 /** The panel for `checked`, in an editor whose French variant has the field "version" labelled "Version". */
-function panel(checked: PendingCheck): string {
-  const editor = { checked, rows: { fr: [{ key: "version", label: "Version" }] } } as unknown as ProfileEditor;
+function panel(checked: PendingCheck, variant: Partial<api.Variant> = {}): string {
+  const editor = {
+    checked,
+    rows: { fr: [{ key: "version", label: "Version" }] },
+    family: { variants: { fr: variant } },
+  } as unknown as ProfileEditor;
   return render(ReplaceCheck, { props: { editor, attempt: async () => {} } }).body;
 }
 
@@ -48,5 +52,20 @@ describe("replace check panel", () => {
     const body = panel(pendingCheck("fr", check, { version: "Version" }, true, ["version"]));
     expect(body).toContain("1 field marked in the new copy of the template: Version");
     expect(body.match(/<section/g)).toHaveLength(1);
+  });
+
+  it("tpl_14 offers one proofing language for styles proofed in another language, then says it is on", () => {
+    const other: api.CheckProblem = {
+      id: "TPL-14",
+      key: "TPL-14.other-languages",
+      message: "styles of the template proof their text in another language than fr: Heading 2",
+      location: null,
+    };
+    const check = { problems: [other], matched: [], preview: true, pending: true };
+    const off = panel(pendingCheck("fr", check, {}, true));
+    expect(off).toContain("Check every style in French");
+    const on = panel(pendingCheck("fr", check, {}, true), { align_proofing: true });
+    expect(on).not.toContain("Check every style in French");
+    expect(on).toContain("On: saved with the profile");
   });
 });

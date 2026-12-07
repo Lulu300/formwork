@@ -1,12 +1,13 @@
 <!-- The check of a variant's new template (TPL-23), after a replace and, while the previous
      template is kept, on each visit of the editor: the fields that took the place at the
      same position, with Undo while the rows of before are known (TPL-22), each problem
-     with its fix (place a field again, change where the body starts), then "Keep the new
-     template" and "Go back to the previous template". A link opens the help on how fields
-     are found in a new template. -->
+     with its fix (place a field again, change where the body starts, check every style in
+     the variant's language), then "Keep the new template" and "Go back to the previous
+     template". A link opens the help on how fields are found in a new template. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
+  import { languageInText } from "$lib/profiles.svelte";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -21,6 +22,9 @@
   }
 
   let { editor, attempt }: Props = $props();
+
+  /** The warning of template styles proofed in another language than the variant's (TPL-14). */
+  const OTHER_LANGUAGES = "TPL-14.other-languages";
 
   const pending = $derived(editor.checked);
   const problems = $derived(pending?.check.problems ?? []);
@@ -58,6 +62,18 @@
   {/if}
 {/snippet}
 
+<!-- The fix of styles proofed in another language (TPL-14): the variant's one proofing
+     language, turned on in the draft as the Layout section's switch does. -->
+{#snippet proofingButton(code: string)}
+  {#if editor.family.variants[code]?.align_proofing}
+    <span class="fixed"><Icon name="check" size={13} />{t("check.fixedProofing")}</span>
+  {:else}
+    <Button size="small" variant="outline" onclick={() => editor.setAlignProofing(code, true)}>
+      {t("check.fixProofing", { language: languageInText(code) })}
+    </Button>
+  {/if}
+{/snippet}
+
 {#if pending}
   {@const lang = pending.lang.toUpperCase()}
   <section class="check" class:problems={problems.length > 0} aria-labelledby="check-title">
@@ -83,7 +99,11 @@
           <li>
             <span class="id">{problem.id}</span>
             <span class="message">{problem.message}</span>
-            {#if problem.fix}{@render fixButton(problem.fix)}{/if}
+            {#if problem.fix}
+              {@render fixButton(problem.fix)}
+            {:else if problem.key === OTHER_LANGUAGES}
+              {@render proofingButton(pending.lang)}
+            {/if}
           </li>
         {/each}
       </ul>
@@ -187,6 +207,16 @@
 
   .message {
     overflow-wrap: anywhere;
+  }
+
+  .fixed {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--jade);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .matched {

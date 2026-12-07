@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProfileFamily, Variant } from "./api";
-import { familyParts, filterByParts, partsMatch, themeBase, variantParts, wordLanguages } from "./parts";
+import {
+  familyParts,
+  filterByParts,
+  languageParts,
+  partsMatch,
+  themeBase,
+  variantParts,
+  wordLanguages,
+} from "./parts";
 
 const word: Variant = { template: "templates/fr.docx", body: null, fields: {}, options: {} };
 const themeOnly: Variant = { body: null, fields: {}, options: {} };
@@ -31,6 +39,15 @@ describe("parts (V4-D12)", () => {
     expect(variantParts(both, "fr")).toBe("word+theme");
     expect(variantParts(both, "es")).toBe("theme");
     expect(variantParts(wordOnly, "fr")).toBe("word");
+  });
+
+  it("of a conversion: a language the profile lacks takes its default language's, as the conversion does", () => {
+    expect(languageParts(both, "es")).toBe("theme");
+    expect(languageParts(both, "de")).toBe("word+theme");
+    expect(languageParts(family("acme-es", { es: themeOnly, fr: word }, {}), "de")).toBe("theme");
+    // No language: the document's decides, so whatever any language makes.
+    expect(languageParts(both, null)).toBe("word+theme");
+    expect(languageParts(both, "")).toBe("word+theme");
   });
 
   it("filter the lists, keeping the built-in default and the profiles asked for", () => {

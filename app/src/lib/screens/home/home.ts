@@ -20,7 +20,7 @@ import {
   withExtension,
 } from "$lib/convert";
 import { type MessageKey, pickLanguage, translate } from "$lib/i18n";
-import { type Parts, familyParts, variantParts } from "$lib/parts";
+import { type Parts, languageParts } from "$lib/parts";
 import { knownLanguage, profileTitle } from "$lib/profiles";
 
 /** A UI string by key, with its values, so it follows the UI language. */
@@ -271,7 +271,7 @@ export function dayAndTime(time: number, language: string): { date: string; time
 export function folderParts(profile: api.FolderProfile | null, family: api.ProfileFamily | undefined): Parts {
   if (profile?.theme) return "theme";
   if (!family) return "word";
-  return profile?.lang && family.variants[profile.lang] ? variantParts(family, profile.lang) : familyParts(family);
+  return languageParts(family, profile?.lang);
 }
 
 /**

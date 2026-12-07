@@ -2,16 +2,18 @@
      template pages large), the profile name over its organization, kind and what it
      produces, with "Change", which opens the picker, the language switch of a profile
      with several variants, and "New Markdown document", a starter for that profile and
-     language. A built-in theme shows its sketch and name, without languages or starter. -->
+     language. A built-in theme shows its sketch and name, and the language it writes in,
+     the document's as found, which a list changes; it has no starter. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { type Parts, familyParts } from "$lib/parts";
-  import { languageName, profileDetails, profileTitle } from "$lib/profiles";
+  import { knownLanguage, LANGUAGES, languageName, profileDetails, profileTitle } from "$lib/profiles";
   import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
+  import Select, { type SelectOption } from "$lib/ui/Select.svelte";
   import type { WorkProfile } from "$lib/work.svelte";
 
   interface Props {
@@ -45,6 +47,15 @@
   const name = $derived(profile?.name ?? theme?.name ?? "");
   const title = $derived(profile ? profileTitle(profile) : name);
   const sub = $derived(profile ? profileDetails(profile, t(PARTS[familyParts(profile)])) : t("work.builtInTheme"));
+  /** A built-in theme writes in any language: the one of the document as found, which the user may change. */
+  const themeLanguage = $derived(knownLanguage(lang.split("-")[0].toLowerCase()));
+  const themeLanguages = $derived<SelectOption[]>([
+    ...(themeLanguage ? [] : [{ value: "", label: t("work.languageUnknown") }]),
+    ...[...LANGUAGES, ...(LANGUAGES.includes(themeLanguage) || !themeLanguage ? [] : [themeLanguage])].map((code) => ({
+      value: code,
+      label: languageName(code),
+    })),
+  ]);
 </script>
 
 <div class="cell">
@@ -74,7 +85,12 @@
       </span>
       <span class="change">{t("work.changeShort")}</span>
     </button>
-    {#if languages.length > 1}
+    {#if theme}
+      <span class="theme-language">
+        <span class="sr-only" id="theme-language">{t("work.themeLanguage")}</span>
+        <Select options={themeLanguages} value={themeLanguage} onchange={onvariant} labelledby="theme-language" />
+      </span>
+    {:else if languages.length > 1}
       <SegmentedControl
         options={languages.map((code) => ({ value: code, label: code.toUpperCase() }))}
         value={lang}
@@ -126,6 +142,11 @@
 
   .thumb:not(.sketch):hover :global(.cover) {
     box-shadow: 0 0 0 1.5px var(--jade);
+  }
+
+  .theme-language {
+    flex: none;
+    width: 140px;
   }
 
   .field {

@@ -268,6 +268,20 @@ pub fn tour() -> Option<String> {
         .filter(|steps| !steps.is_empty())
 }
 
+/// The window size a screenshot asks for during a tour (`FORMWORK_WINDOW`, e.g. `900x600`
+/// in logical pixels, `scripts/app-screenshots.sh`); `None` in a normal run.
+pub fn tour_window() -> Option<(f64, f64)> {
+    tour()?;
+    window_size(&std::env::var("FORMWORK_WINDOW").ok()?)
+}
+
+/// A `WIDTHxHEIGHT` size in logical pixels; `None` when it is not one.
+fn window_size(text: &str) -> Option<(f64, f64)> {
+    let (width, height) = text.split_once('x')?;
+    let size = (width.trim().parse().ok()?, height.trim().parse().ok()?);
+    (size.0 > 0.0 && size.1 > 0.0).then_some(size)
+}
+
 /// Sets the language of the messages the commands return.
 #[tauri::command]
 pub fn set_language(ui: State<'_, UiLanguage>, language: Language) {
@@ -841,6 +855,15 @@ fn replace_profiles(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screenshot_window_size_is_width_by_height() {
+        assert_eq!(window_size("900x600"), Some((900.0, 600.0)));
+        assert_eq!(window_size(" 1200 x 680 "), Some((1200.0, 680.0)));
+        assert_eq!(window_size("900"), None);
+        assert_eq!(window_size("0x600"), None);
+        assert_eq!(window_size("wide x tall"), None);
+    }
 
     #[test]
     fn listed_files_past_the_cap_drop_the_older_listings() {

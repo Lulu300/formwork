@@ -146,6 +146,10 @@ pub fn run() {
                     if commands::tour().is_some() {
                         webview::keep_drawing(&window);
                     }
+                    // A screenshot of a tour at a set window size, e.g. the smallest.
+                    if let Some((width, height)) = commands::tour_window() {
+                        window.set_size(tauri::LogicalSize::new(width, height))?;
+                    }
                 }
                 let scope = app.asset_protocol_scope();
                 scope.allow_directory(previews, true)?;

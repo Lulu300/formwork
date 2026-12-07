@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Converted, FormField, Output, ProfileFamily, Variant } from "./api";
+import type { Conversion, Converted, FormField, Output, ProfileFamily, Variant } from "./api";
 import {
   allowedOnly,
   allowedOutputs,
@@ -38,6 +38,7 @@ import {
   withExtension,
   withPdf,
 } from "./convert";
+import { rerunProfile } from "./work.svelte";
 
 const WORD = allowedOutputs("md", "word");
 const BOTH = allowedOutputs("md", "word+theme");
@@ -498,5 +499,26 @@ describe("result states", () => {
       subject: null,
     };
     expect(pdfFailure(error)).toEqual({ key: "", message: "Word n’a pas pu exporter le PDF", detail: "(-1728)" });
+  });
+});
+
+describe("convert again", () => {
+  const last = (fields: Partial<Conversion>): Conversion =>
+    ({ input: "/docs/a.md", profile: "", lang: "fr", formats: ["pdf"], ...fields }) as Conversion;
+
+  it("keeps the variant and the language of the last conversion", () => {
+    expect(rerunProfile(last({ profile: "acme" }), { lang: "en", source: "guess" })).toEqual({
+      id: "acme",
+      lang: "fr",
+      reason: "picked",
+    });
+    const theme = rerunProfile(last({ theme: "report" }), { lang: "en", source: "guess" });
+    expect(theme).toEqual({ id: "report", lang: "fr", reason: "picked", theme: true });
+  });
+
+  it("gives a built-in theme of an unknown language the language the file shows now, never und", () => {
+    const unknown = last({ theme: "report", lang: "und" });
+    expect(rerunProfile(unknown, { lang: "de", source: "front_matter" }).lang).toBe("de");
+    expect(rerunProfile(unknown, null).lang).toBe("");
   });
 });
