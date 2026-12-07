@@ -6,7 +6,7 @@
 use crate::common;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use common::{CORP, Home};
 use formwork_ops::{
@@ -1102,7 +1102,13 @@ fn running(pid: &str) -> bool {
 #[cfg(unix)]
 fn cancelled_render_kills_its_helper(
     cached: &str,
-    render: impl FnOnce(&ProfileStore, &Path, &Path, &formwork_ops::Cancel) -> Result<(), Error> + Send,
+    render: impl FnOnce(
+        &ProfileStore,
+        &std::path::Path,
+        &std::path::Path,
+        &formwork_ops::Cancel,
+    ) -> Result<(), Error>
+    + Send,
 ) {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
@@ -1146,7 +1152,7 @@ fn cancelled_render_kills_its_helper(
 
 /// The files anywhere under `folder`, none when it does not exist.
 #[cfg(unix)]
-fn files_under(folder: &Path) -> Vec<PathBuf> {
+fn files_under(folder: &std::path::Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
