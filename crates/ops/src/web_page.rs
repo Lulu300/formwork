@@ -18,7 +18,7 @@ use formwork_core::{Output, Warning, message};
 use formwork_html_writer::{FontEmbedder, PageJob};
 use serde::{Deserialize, Serialize};
 
-use crate::helper::{self, NoLine};
+use crate::helper::{self, Cancel, NoLine};
 
 /// The hidden CLI subcommand that finishes web pages for another process.
 pub const HELPER_COMMAND: &str = "render-page";
@@ -129,7 +129,7 @@ fn write_line(output: &mut impl Write, value: &impl Serialize) -> io::Result<()>
 /// `formwork` CLI at `cli`. A page that embeds no font needs no helper. Without a CLI, or
 /// when the helper fails or takes too long, the page names its fonts without carrying
 /// them, with an SMP-07 warning: its content is whole either way.
-pub(crate) fn render_page(cli: Option<&Path>, job: &PageJob) -> Output<String> {
+pub(crate) fn render_page(cli: Option<&Path>, job: &PageJob, cancel: &Cancel) -> Output<String> {
     if job.faces.is_empty() {
         return Output {
             value: job.page(""),
@@ -137,7 +137,7 @@ pub(crate) fn render_page(cli: Option<&Path>, job: &PageJob) -> Output<String> {
         };
     }
     let finished = match cli {
-        Some(cli) => run(cli, job, TIME_LIMIT),
+        Some(cli) => run(cli, job, TIME_LIMIT, cancel),
         None => Err("no formwork CLI to run the page helper".to_owned()),
     };
     match finished {
@@ -154,7 +154,12 @@ pub(crate) fn render_page(cli: Option<&Path>, job: &PageJob) -> Output<String> {
 
 /// Runs the helper of the CLI at `cli` on `job`: the page and the families Formwork does
 /// not ship, or why there is none.
-fn run(cli: &Path, job: &PageJob, limit: Duration) -> Result<(String, Vec<String>), String> {
+fn run(
+    cli: &Path,
+    job: &PageJob,
+    limit: Duration,
+    cancel: &Cancel,
+) -> Result<(String, Vec<String>), String> {
     let mut child = helper::spawn(cli, HELPER_COMMAND)
         .map_err(|e| format!("cannot run the page helper {}: {e}", cli.display()))?;
     let request = WireRequest {
@@ -167,7 +172,7 @@ fn run(cli: &Path, job: &PageJob, limit: Duration) -> Result<(String, Vec<String
         serde_json::to_vec(&request).expect("a request serializes"),
     );
     let lines = helper::read_lines(&mut child);
-    let outcome = receive(&lines, Instant::now() + limit, limit);
+    let outcome = receive(&lines, Instant::now() + limit, limit, cancel);
     // A finished helper exits by itself; a slow or confused one is stopped.
     let _ = child.kill();
     let _ = child.wait();
@@ -179,8 +184,9 @@ fn receive(
     lines: &std::sync::mpsc::Receiver<String>,
     deadline: Instant,
     limit: Duration,
+    cancel: &Cancel,
 ) -> Result<(String, Vec<String>), String> {
-    let next = || match helper::next_line(lines, deadline) {
+    let next = || match helper::next_line(lines, deadline, cancel) {
         Ok(line) => Ok(line),
         Err(NoLine::TimedOut) => Err(format!(
             "the page helper took longer than {} s",
@@ -300,18 +306,26 @@ mod tests {
 
     #[test]
     fn smp_07_without_a_helper_the_page_names_its_fonts() {
-        let made = render_page(Some(Path::new("/no/such/formwork")), &job("Inter", "a"));
+        let made = render_page(
+            Some(Path::new("/no/such/formwork")),
+            &job("Inter", "a"),
+            &Cancel::default(),
+        );
         assert_eq!(made.warnings[0].text.key(), "SMP-07.page-fonts");
         assert!(made.warnings[0].message.contains("/no/such/formwork"));
         assert!(made.value.contains("<p>Orbis</p>") && !made.value.contains("@font-face"));
-        let none = render_page(None, &job("Inter", "a"));
+        let none = render_page(None, &job("Inter", "a"), &Cancel::default());
         assert_eq!(none.warnings[0].text.key(), "SMP-07.page-fonts");
         // A page without faces needs no helper.
         let system = PageJob {
             faces: Vec::new(),
             ..job("Inter", "a")
         };
-        assert!(render_page(None, &system).warnings.is_empty());
+        assert!(
+            render_page(None, &system, &Cancel::default())
+                .warnings
+                .is_empty()
+        );
     }
 
     #[cfg(unix)]
@@ -329,7 +343,7 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         let started = Instant::now();
         let limit = Duration::from_millis(200);
-        let error = run(&path, &job("Inter", "a"), limit).unwrap_err();
+        let error = run(&path, &job("Inter", "a"), limit, &Cancel::default()).unwrap_err();
         assert!(error.contains("took longer"), "{error}");
         assert!(started.elapsed() < Duration::from_secs(10));
     }

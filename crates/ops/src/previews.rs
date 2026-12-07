@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::convert::local_time;
 use crate::document::today;
 use crate::files::{ensure_absent, read, write};
-use crate::helper;
+use crate::helper::Cancel;
 use crate::profiles::variant_key;
 use crate::theme_pdf::CliCompiler;
 
@@ -327,7 +327,15 @@ pub fn render_theme_preview(
     lang: Option<&str>,
     cli: Option<&Path>,
 ) -> Result<Output<Preview>, Error> {
-    render_theme_pages(store, home, id, lang, cli, PREVIEW_PAGES)
+    render_theme_pages(
+        store,
+        home,
+        id,
+        lang,
+        cli,
+        PREVIEW_PAGES,
+        &Cancel::default(),
+    )
 }
 
 /// [`render_theme_preview`] of the first `max_pages` pages only (1 to [`PREVIEW_PAGES`]),
@@ -342,7 +350,8 @@ pub fn render_theme_preview(
 /// cache is read first: images of as many pages there come back with no render, with the
 /// warnings of their render. Nothing goes into the package. A profile without a theme
 /// fails with [`Error::Usage`]; without a CLI, or when the helper fails, with
-/// [`Error::Pdf`].
+/// [`Error::Pdf`]. Once `cancel` is cancelled, a render under way kills its helper and
+/// fails with the error [`Cancel::caused`] recognises; nothing is cached then.
 pub fn render_theme_pages(
     store: &ProfileStore,
     home: &Path,
@@ -350,6 +359,7 @@ pub fn render_theme_pages(
     lang: Option<&str>,
     cli: Option<&Path>,
     max_pages: usize,
+    cancel: &Cancel,
 ) -> Result<Output<Preview>, Error> {
     let package = store.load(id)?;
     let sample = ThemeSample::of(&package, lang)?;
@@ -387,10 +397,11 @@ pub fn render_theme_pages(
         pages: wanted,
     };
     let rendered = CliCompiler::new(cli)
+        .with_cancel(cancel.clone())
         .compile(&job.value, render)
         .map_err(|reason| {
-            if helper::cancelled() {
-                helper::Cancel::error()
+            if cancel.is_cancelled() {
+                Cancel::error()
             } else {
                 Error::Pdf(message::pdf_failed("Typst", reason))
             }
@@ -436,15 +447,17 @@ pub fn render_theme_pages(
 /// ([`crate::web_page`]). Returns the page's HTML; nothing is written in the Formwork
 /// folder ([`render_theme_page_cached`] keeps it there). A profile without a theme fails
 /// with [`Error::Usage`]; without a CLI, or when the helper fails, with the error of the
-/// conversion.
+/// conversion. Once `cancel` is cancelled, it fails with the error [`Cancel::caused`]
+/// recognises.
 pub fn render_theme_page(
     store: &ProfileStore,
     id: &str,
     lang: Option<&str>,
     cli: Option<&Path>,
+    cancel: &Cancel,
 ) -> Result<Output<String>, Error> {
     let package = store.load(id)?;
-    theme_page(store, &ThemeSample::of(&package, lang)?, cli)
+    theme_page(store, &ThemeSample::of(&package, lang)?, cli, cancel)
 }
 
 /// [`render_theme_page`], kept in the cache of the Formwork folder `home` beside the
@@ -458,6 +471,7 @@ pub fn render_theme_page_cached(
     id: &str,
     lang: Option<&str>,
     cli: Option<&Path>,
+    cancel: &Cancel,
 ) -> Result<Output<String>, Error> {
     let package = store.load(id)?;
     let sample = ThemeSample::of(&package, lang)?;
@@ -469,7 +483,7 @@ pub fn render_theme_page_cached(
             warnings: package.warnings,
         });
     }
-    let made = theme_page(store, &sample, cli)?;
+    let made = theme_page(store, &sample, cli, cancel)?;
     if made.warnings.iter().all(|w| package.warnings.contains(w)) {
         clear_other_keys(&folder)?;
         write(&page, made.value.as_bytes())?;
@@ -482,6 +496,7 @@ fn theme_page(
     store: &ProfileStore,
     sample: &ThemeSample,
     cli: Option<&Path>,
+    cancel: &Cancel,
 ) -> Result<Output<String>, Error> {
     let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
     let input = work.path().join("sample.md");
@@ -495,12 +510,13 @@ fn theme_page(
             lang: Some(sample.key.clone()),
             on_existing: crate::OnExisting::Replace,
             diagram_cli: cli.map(Path::to_path_buf),
+            cancel: cancel.clone(),
             ..crate::ConvertRequest::default()
         },
     )?;
     // A cancelled helper leaves a page without its fonts: it is never shown nor cached.
-    if helper::cancelled() {
-        return Err(helper::Cancel::error());
+    if cancel.is_cancelled() {
+        return Err(Cancel::error());
     }
     Ok(Output {
         value: crate::files::read_text(&converted.value.output)?,
@@ -1193,7 +1209,17 @@ mod tests {
         package.family.theme.as_mut().unwrap().custom = serde_json::from_value(custom).unwrap();
         (package.theme_files).insert("theme/custom.typ".into(), b"\xff".to_vec());
         store.install(&package).unwrap();
-        let render = |pages| render_theme_pages(&store, home.path(), "acme", None, None, pages);
+        let render = |pages| {
+            render_theme_pages(
+                &store,
+                home.path(),
+                "acme",
+                None,
+                None,
+                pages,
+                &Cancel::default(),
+            )
+        };
         assert!(matches!(render(1), Err(Error::Usage(_))));
 
         // The cache as a render of the first page of three leaves it.

@@ -1772,7 +1772,15 @@ fn theme_previews_and_page_come_from_the_cache_without_a_helper() {
     let report = Some("report".parse().unwrap());
     formwork_ops::set_theme(&store, CORP, report, None).unwrap();
     let pages = |cli: Option<&Path>, max| {
-        formwork_ops::render_theme_pages(&store, home.root(), CORP, None, cli, max)
+        formwork_ops::render_theme_pages(
+            &store,
+            home.root(),
+            CORP,
+            None,
+            cli,
+            max,
+            &formwork_ops::Cancel::default(),
+        )
     };
 
     let first = pages(Some(cli), 1).unwrap();
@@ -1790,7 +1798,15 @@ fn theme_previews_and_page_come_from_the_cache_without_a_helper() {
 
     // The page: made once, then read back beside the images, with no helper to run.
     let page = |cli: Option<&Path>| {
-        formwork_ops::render_theme_page_cached(&store, home.root(), CORP, None, cli).unwrap()
+        formwork_ops::render_theme_page_cached(
+            &store,
+            home.root(),
+            CORP,
+            None,
+            cli,
+            &formwork_ops::Cancel::default(),
+        )
+        .unwrap()
     };
     let made = page(Some(cli));
     assert!(made.warnings.is_empty(), "{:?}", made.warnings);
@@ -1819,7 +1835,16 @@ fn a_theme_preview_cache_hit_gives_the_warnings_of_its_render() {
     formwork_ops::set_theme(&store, CORP, None, Some(look)).unwrap();
     formwork_ops::add_variant(&store, CORP, "pl", Some("en"), None).unwrap();
     let pages = |cli: Option<&Path>| {
-        formwork_ops::render_theme_pages(&store, home.root(), CORP, Some("pl"), cli, 1).unwrap()
+        formwork_ops::render_theme_pages(
+            &store,
+            home.root(),
+            CORP,
+            Some("pl"),
+            cli,
+            1,
+            &formwork_ops::Cancel::default(),
+        )
+        .unwrap()
     };
 
     let rendered = pages(Some(cli));

@@ -6,7 +6,7 @@
 use crate::common;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use common::{CORP, Home};
 use formwork_ops::{
@@ -1001,16 +1001,18 @@ fn running(pid: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+/// Runs `render` while a fake helper that tells its pid and then waits is the CLI, cancels
+/// it once the helper started, and checks that the helper is killed.
 #[cfg(unix)]
-#[test]
-fn a_cancelled_theme_render_kills_its_helper_and_fails_quietly() {
+fn cancelled_render_kills_its_helper(
+    render: impl FnOnce(&ProfileStore, &Path, &Path, &formwork_ops::Cancel) -> Result<(), Error> + Send,
+) {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
 
     let home = Home::new();
     let store = home.store();
     acme(&store);
-    // A helper that never answers: it tells its pid, then waits.
     let started = home.root().join("helper.pid");
     let cli = home.root().join("formwork");
     std::fs::write(
@@ -1024,23 +1026,17 @@ fn a_cancelled_theme_render_kills_its_helper_and_fails_quietly() {
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let cancel = formwork_ops::Cancel::default();
-    let render = std::thread::scope(|scope| {
-        let render = scope.spawn(|| {
-            cancel.scope(|| {
-                formwork_ops::render_theme_pages(&store, home.root(), "acme", None, Some(&cli), 1)
-            })
-        });
+    let outcome = std::thread::scope(|scope| {
+        let run = scope.spawn(|| render(&store, home.root(), &cli, &cancel));
         let deadline = Instant::now() + Duration::from_secs(10);
-        while std::fs::read_to_string(&started).is_ok_and(|pid| pid.trim().is_empty())
-            || !started.exists()
-        {
+        while !std::fs::read_to_string(&started).is_ok_and(|pid| !pid.trim().is_empty()) {
             assert!(Instant::now() < deadline, "the helper never started");
             std::thread::sleep(Duration::from_millis(10));
         }
         cancel.cancel();
-        render.join().unwrap()
+        run.join().unwrap()
     });
-    assert!(formwork_ops::Cancel::caused(&render.unwrap_err()));
+    assert!(formwork_ops::Cancel::caused(&outcome.unwrap_err()));
     let pid = std::fs::read_to_string(&started).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while running(pid.trim()) {
@@ -1048,4 +1044,21 @@ fn a_cancelled_theme_render_kills_its_helper_and_fails_quietly() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!home.root().join("cache/previews/acme/theme").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cancelled_theme_render_kills_its_helper_and_fails_quietly() {
+    cancelled_render_kills_its_helper(|store, home, cli, cancel| {
+        formwork_ops::render_theme_pages(store, home, "acme", None, Some(cli), 1, cancel).map(drop)
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cancelled_web_page_render_kills_its_helper_and_is_never_cached() {
+    cancelled_render_kills_its_helper(|store, home, cli, cancel| {
+        formwork_ops::render_theme_page_cached(store, home, "acme", None, Some(cli), cancel)
+            .map(drop)
+    });
 }

@@ -1281,6 +1281,7 @@ fn convert(format: Format, request: ConvertRequest) -> Result<CallToolResult, St
     }
     let request = ConvertRequest {
         diagram_cli: crate::diagrams::helper(),
+        cancel: Default::default(),
         ..request
     };
     let Output { value, warnings } =

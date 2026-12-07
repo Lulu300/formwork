@@ -261,16 +261,15 @@ pub fn theme_preview(
 ) -> Result<Output<Preview>, CommandError> {
     let cancel = requests.start("preview", &family, &lang);
     let family = ui.value(crate::profiles::parsed_family(family))?;
-    ui.output(cancel.scope(|| {
-        render_draft(
-            Some(&store),
-            &home.0,
-            cli.0.as_deref(),
-            family,
-            &lang,
-            PREVIEW_PAGES,
-        )
-    }))
+    ui.output(render_draft(
+        Some(&store),
+        &home.0,
+        cli.0.as_deref(),
+        family,
+        &lang,
+        PREVIEW_PAGES,
+        &cancel,
+    ))
 }
 
 /// [`theme_preview`]: `family` installed in a theme-only store of its own, with the theme
@@ -287,6 +286,7 @@ fn render_draft(
     family: ProfileFamily,
     lang: &str,
     max_pages: usize,
+    cancel: &Cancel,
 ) -> Result<Output<Preview>, Error> {
     // A draft has no id until a name is typed: it is never installed.
     let installed = match store {
@@ -305,6 +305,7 @@ fn render_draft(
             Some(lang),
             cli,
             max_pages,
+            cancel,
         );
     }
     let renders = if installed {
@@ -321,6 +322,7 @@ fn render_draft(
         Some(lang),
         cli,
         max_pages,
+        cancel,
     )
 }
 
@@ -348,17 +350,15 @@ pub fn theme_gallery(
     thread::scope(|scope| {
         for _ in 0..GALLERY_RENDERS {
             scope.spawn(|| {
-                cancel.scope(|| {
-                    loop {
-                        let n = next.fetch_add(1, Ordering::SeqCst);
-                        if n >= BUILT_IN_THEMES.len() || cancel.is_cancelled() {
-                            return;
-                        }
-                        let theme = BUILT_IN_THEMES[n].id;
-                        let page = gallery_page(&home.0, cli.0.as_deref(), theme, &lang);
-                        pages.lock().unwrap_or_else(PoisonError::into_inner)[n] = page;
+                loop {
+                    let n = next.fetch_add(1, Ordering::SeqCst);
+                    if n >= BUILT_IN_THEMES.len() || cancel.is_cancelled() {
+                        return;
                     }
-                });
+                    let theme = BUILT_IN_THEMES[n].id;
+                    let page = gallery_page(&home.0, cli.0.as_deref(), theme, &lang, &cancel);
+                    pages.lock().unwrap_or_else(PoisonError::into_inner)[n] = page;
+                }
             });
         }
     });
@@ -375,31 +375,42 @@ const GALLERY_RENDERS: usize = 3;
 
 /// The latest request of each kind of theme render, so that a newer one stops the older.
 #[derive(Debug, Default)]
-pub struct ThemeRequests(Mutex<BTreeMap<(&'static str, String, String), (String, Cancel)>>);
+pub struct ThemeRequests(Mutex<BTreeMap<RequestKey, (String, Cancel)>>);
+
+/// The kind of render, the profile id and the language of a request.
+type RequestKey = (&'static str, String, String);
 
 impl ThemeRequests {
     /// Starts a request of `kind` for the profile named by `edit["id"]` in `lang`, and
     /// stops the previous one of that profile and language if it came with another `edit`:
     /// the older render has been superseded, and its helper is killed. The same edit twice
-    /// is left to run, e.g. a cover and the editor asking for one profile as saved.
+    /// shares one [`Cancel`], e.g. a cover and the editor asking for one profile as saved.
     fn start(&self, kind: &'static str, edit: &serde_json::Value, lang: &str) -> Cancel {
         let id = edit["id"].as_str().unwrap_or_default().to_owned();
         let edit = edit.to_string();
-        let cancel = Cancel::default();
         let mut latest = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let before = latest.insert((kind, id, lang.to_owned()), (edit.clone(), cancel.clone()));
-        if let Some((earlier, older)) = before
-            && earlier != edit
-        {
-            older.cancel();
+        let (earlier, cancel) = latest
+            .entry((kind, id, lang.to_owned()))
+            .or_insert_with(|| (edit.clone(), Cancel::default()));
+        if *earlier != edit || cancel.is_cancelled() {
+            // Every request of the older edit shares the one cancel.
+            cancel.cancel();
+            *earlier = edit;
+            *cancel = Cancel::default();
         }
-        cancel
+        cancel.clone()
     }
 }
 
 /// The page 1 image of the built-in theme `id` in `lang`; `None` when it cannot be rendered.
 /// A page seen before in this run is returned without building a draft package.
-fn gallery_page(home: &Path, cli: Option<&Path>, id: &str, lang: &str) -> Option<PathBuf> {
+fn gallery_page(
+    home: &Path,
+    cli: Option<&Path>,
+    id: &str,
+    lang: &str,
+    cancel: &Cancel,
+) -> Option<PathBuf> {
     let key = (home.to_path_buf(), id.to_owned(), lang.to_owned());
     let seen = GALLERY_PAGES
         .lock()
@@ -413,7 +424,7 @@ fn gallery_page(home: &Path, cli: Option<&Path>, id: &str, lang: &str) -> Option
     let base: ThemeId = id.parse().ok()?;
     let mut family = draft_family(base, std::slice::from_ref(&lang.to_owned())).ok()?;
     family.id = format!("{GALLERY_PREFIX}{id}");
-    let preview = render_draft(None, home, cli, family, lang, 1).ok()?;
+    let preview = render_draft(None, home, cli, family, lang, 1, cancel).ok()?;
     let page = preview.value.files.into_iter().next()?;
     GALLERY_PAGES
         .lock()
@@ -443,7 +454,14 @@ pub fn theme_page(
 ) -> Result<Output<PathBuf>, CommandError> {
     let cancel = requests.start("page", &family, &lang);
     let family = ui.value(crate::profiles::parsed_family(family))?;
-    ui.output(cancel.scope(|| web_page(&store, &home.0, cli.0.as_deref(), family, &lang)))
+    ui.output(web_page(
+        &store,
+        &home.0,
+        cli.0.as_deref(),
+        family,
+        &lang,
+        &cancel,
+    ))
 }
 
 /// [`theme_page`]: the page of `family` installed in a store of its own, written with a
@@ -454,11 +472,12 @@ fn web_page(
     cli: Option<&Path>,
     family: ProfileFamily,
     lang: &str,
+    cancel: &Cancel,
 ) -> Result<Output<PathBuf>, Error> {
     let work = scratch()?;
     let id = draft_store(Some(store), family, work.path())?;
     let drafts = ProfileStore::new(work.path());
-    let page = formwork_ops::render_theme_page(&drafts, &id, Some(lang), cli)?;
+    let page = formwork_ops::render_theme_page(&drafts, &id, Some(lang), cli, cancel)?;
     // Named after the language the page was made in, never the text the window sent.
     let family = drafts.load(&id)?.family;
     let key = family
@@ -600,7 +619,10 @@ mod tests {
         let same_edit = requests.start("preview", &edit("#111111"), "fr");
         assert!(!first.is_cancelled(), "the same edit is left to run");
         let newer = requests.start("preview", &edit("#222222"), "fr");
-        assert!(first.is_cancelled() && same_edit.is_cancelled());
+        assert!(
+            first.is_cancelled() && same_edit.is_cancelled(),
+            "all of the older edit"
+        );
         assert!(
             !newer.is_cancelled() && !other_language.is_cancelled() && !other_kind.is_cancelled()
         );

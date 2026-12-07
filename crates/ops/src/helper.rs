@@ -1,7 +1,6 @@
 //! What the clients of the CLI's hidden helpers share: starting the helper and reading
 //! its JSON lines as they come, so that a slow helper can be given up on.
 
-use std::cell::RefCell;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Stdio};
@@ -65,20 +64,23 @@ pub(crate) fn read_lines(child: &mut Child) -> mpsc::Receiver<String> {
 /// How often a client waiting for its helper looks at its [`Cancel`].
 const CANCEL_POLL: Duration = Duration::from_millis(25);
 
-/// A request to give up the helper runs of one caller, e.g. a preview that a newer edit
-/// supersedes. Clones share the flag. Run a render inside [`Cancel::scope`] and call
-/// [`Cancel::cancel`] from another thread: the helper is killed and the render fails with
-/// an error [`Cancel::caused`] tells apart, which is no message for the user.
+/// A request to give up a render, e.g. a preview that a newer edit supersedes. Clones
+/// share the flag; a fresh [`Cancel::default`] is never cancelled unless someone calls
+/// [`Cancel::cancel`], so the callers that cannot be superseded just pass one. A client
+/// waiting for its helper looks at it, kills the helper and gives up with the error
+/// [`Cancel::caused`] tells apart, which is no message for the user.
 #[derive(Debug, Clone, Default)]
 pub struct Cancel(Arc<AtomicBool>);
 
-thread_local! {
-    /// The cancel of the render running on this thread, if any.
-    static CURRENT: RefCell<Option<Cancel>> = const { RefCell::new(None) };
+/// Two cancels are equal when both are, or both are not, cancelled.
+impl PartialEq for Cancel {
+    fn eq(&self, other: &Self) -> bool {
+        self.is_cancelled() == other.is_cancelled()
+    }
 }
 
 impl Cancel {
-    /// Asks the renders run in [`Cancel::scope`] to stop.
+    /// Asks the render holding `self` to stop.
     pub fn cancel(&self) {
         self.0.store(true, Ordering::SeqCst);
     }
@@ -86,14 +88,6 @@ impl Cancel {
     /// Whether [`Cancel::cancel`] was called.
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::SeqCst)
-    }
-
-    /// Runs `render`, whose helper runs on this thread stop once `self` is cancelled.
-    pub fn scope<T>(&self, render: impl FnOnce() -> T) -> T {
-        let before = CURRENT.with(|current| current.replace(Some(self.clone())));
-        let result = render();
-        CURRENT.with(|current| *current.borrow_mut() = before);
-        result
     }
 
     /// Whether `error` is the failure of a cancelled render.
@@ -107,11 +101,6 @@ impl Cancel {
     }
 }
 
-/// Whether the render running on this thread was cancelled.
-pub(crate) fn cancelled() -> bool {
-    CURRENT.with(|current| current.borrow().as_ref().is_some_and(Cancel::is_cancelled))
-}
-
 /// Why no line came from a helper.
 pub(crate) enum NoLine {
     /// The deadline passed.
@@ -122,14 +111,15 @@ pub(crate) enum NoLine {
     Cancelled,
 }
 
-/// The next line of the helper before `deadline`, looking at the cancel of the render
-/// every [`CANCEL_POLL`].
+/// The next line of the helper before `deadline`, looking at `cancel` every
+/// [`CANCEL_POLL`].
 pub(crate) fn next_line(
     lines: &mpsc::Receiver<String>,
     deadline: Instant,
+    cancel: &Cancel,
 ) -> Result<String, NoLine> {
     loop {
-        if cancelled() {
+        if cancel.is_cancelled() {
             return Err(NoLine::Cancelled);
         }
         let left = deadline.saturating_duration_since(Instant::now());
