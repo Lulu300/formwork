@@ -165,7 +165,7 @@ You can then ask: "Write a specification of the billing module and give it to me
 
 Install 4.4.0 over 4.3.x with the installer of your system. Then:
 
-- **Your profiles are kept** and written back byte for byte until you change them. 4.4 adds one optional key, `align_proofing`, in a variant (off when absent, see the [guide](docs/GUIDE.md#one-proofing-language)). 4.3.x reads a profile with it and keeps the key, without using it, so its documents keep the template's proofing languages. A DOCX made by 4.4 converts back in 4.3.x.
+- **Your profiles are kept** and written back byte for byte until you change them. 4.4 adds one optional key, `align_proofing`, in a variant (off when absent, see the [guide](docs/GUIDE.md#one-proofing-language)). 4.3.x reads a profile with it and keeps the key, without using it, so its documents keep the template's proofing languages. A DOCX made by 4.4 converts back in 4.3.x (a list item that starts with a heading or a table comes back there with an LST-04 warning, as any such file does).
 - **New warning on templates:** TPL-14 names the styles of a template that proof in another language than the variant's, when you create a profile, check or replace a template. Nothing changes in your documents unless you turn `align_proofing` on.
 - **PDF-10:** `--pdf-engine` given with no PDF output now warns that it has no effect (CLI and MCP); the exit code is 2 for such a command.
 - **A `.docx` is read within limits:** a part over 256 MB unpacked, or a file over 1 GB unpacked, is refused with an error naming the part.

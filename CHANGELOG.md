@@ -9,7 +9,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - The variant option `align_proofing` checks every template style in the document language, except code and no-proof styles. Formwork warns when a template's styles use another proofing language (TPL-14), at `inspect`, `profile new`, `profile template check` and a template replace.
 - PDF-10: `--pdf-engine` (MCP `pdf_engine`) without a PDF output warns that it has no effect.
 - App: a built-in theme's work screen lets you pick the document language, and Convert again keeps it.
-- App: a "One proofing language" switch per language in the Pages tab, offered from the template check.
+- App: a "One proofing language" switch per language in the Layout tab, offered from the template check.
 - App: the preview note says when a save moved the field marks.
 - `scripts/app-screenshots.sh` takes screenshots of the app's screens in the background (for maintainers).
 
