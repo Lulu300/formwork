@@ -259,6 +259,13 @@ fn mer_01_identical_diagrams_embed_one_part_and_match_in_order() {
     assert_eq!(parts(&docx.value, r"\.svg$").len(), 1, "IMG-07");
     assert_eq!(metadata(&docx.value).mermaid.len(), 2);
     assert_eq!(back(&docx.value).value.markdown, markdown);
+    // A third one in a footnote, drawn from the same picture, links to the same parts.
+    let in_note = "```mermaid\npie\n```\n\nNote[^1].\n\n[^1]: ```mermaid\n    pie\n    ```\n";
+    let docx = convert(in_note, &Sketch);
+    assert_eq!(parts(&docx.value, r"\.(svg|png)$").len(), 2, "IMG-07");
+    let (_, footnotes) = &parts(&docx.value, r"footnotes\.xml$")[0];
+    assert!(String::from_utf8_lossy(footnotes).contains("<w:drawing>"));
+    assert_eq!(back(&docx.value).value.markdown, in_note);
 
     // Two sources drawn alike share one part, and each picture takes the next entry.
     struct Alike;
@@ -374,7 +381,8 @@ fn mer_02_each_refusal_keeps_the_fence_with_its_reason() {
             format!("Acme.\n\n```mermaid\npie\n```\n\n```mermaid\nfail: {reason}\n```\n");
         let docx = convert(&markdown, &Sketch);
         assert_eq!(keys(&docx.warnings), [key], "{reason}");
-        let message = &docx.warnings.last().unwrap().message;
+        let refusal = docx.warnings.iter().find(|w| w.id.starts_with("MER-02"));
+        let message = &refusal.unwrap().message;
         assert!(
             message.starts_with("Mermaid diagram 2 (`fail:"),
             "{message}"
