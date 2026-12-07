@@ -12,12 +12,13 @@ use comrak::{Arena, Options, parse_document};
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message::Text;
 use formwork_core::warning::Location;
-use formwork_core::{Error, Output, Warning, front_matter, message};
+use formwork_core::{Error, Output, Warning, message};
 
 use crate::model::{
     AlertKind, Alignment, Block, Cell, Inline, List, ListItem, ListKind, Table, push_inline,
 };
 
+use crate::PreparedMarkdown;
 use crate::html_table;
 use crate::math::Display;
 
@@ -144,6 +145,29 @@ fn line_range(body: &str, line_starts: &[usize], position: Sourcepos) -> Range<u
     start..start + body[start..end].trim_end().len()
 }
 
+/// What the lint reads from the tree of a body besides its blocks: the warnings of
+/// [`lint_leading_toc`] and the Mermaid fences, so that a document parsed once serves the
+/// lint and the conversion. Lines are relative to the body.
+#[derive(Debug, Clone)]
+pub(crate) struct Lint {
+    pub warnings: Vec<Warning>,
+    pub fences: Vec<(String, Location)>,
+}
+
+/// [`parse_with_math`], with what the lint reads from the same tree.
+pub(crate) fn parse_linted(body: &str, math: bool) -> (Output<Vec<Block>>, Lint) {
+    let arena = Arena::new();
+    let root = parse_tree(&arena, body, math);
+    let parsed = blocks_of(convert(&arena, root, body, math));
+    let mut warnings = Vec::new();
+    lint_leading_toc(root, &mut warnings);
+    let lint = Lint {
+        warnings,
+        fences: mermaid_fences(root),
+    };
+    (parsed, lint)
+}
+
 /// Lints Markdown, front matter included, against the pitfalls (`formwork check`).
 ///
 /// Reports the front matter warnings, the parse warnings and the lint warnings,
@@ -156,36 +180,25 @@ pub fn check(
     options: &formwork_core::profile::Options,
     diagrams: &dyn DiagramRenderer,
 ) -> Result<Vec<Warning>, Error> {
-    let Output {
-        value: (front_matter, body),
-        mut warnings,
-    } = front_matter::parse(markdown)?;
-    let options = options.with_overrides(&front_matter.formwork);
-    let math = crate::math::enabled(&options);
-    // One tree for the parse, the lint and the fences: parsing is most of the cost.
-    let arena = Arena::new();
-    let root = parse_tree(&arena, body, math);
-    let parsed = blocks_of(convert(&arena, root, body, math));
-    let mut body_warnings = parsed.warnings;
-    lint_leading_toc(root, &mut body_warnings);
-    to_file_lines(&mut body_warnings, markdown, body);
-    warnings.extend(body_warnings);
-    if crate::diagram::enabled(&options) {
-        // Each refused diagram at the line of its fence, fences taken in order.
-        let mut fences = mermaid_fences(root);
-        let mut refused: Vec<Warning> = crate::diagram::check(&parsed.value, diagrams)
-            .into_iter()
-            .map(
-                |(source, warning)| match fences.iter().position(|(code, _)| code == source) {
-                    Some(at) => warning.at(fences.remove(at).1),
-                    None => warning,
-                },
-            )
-            .collect();
-        to_file_lines(&mut refused, markdown, body);
-        warnings.extend(refused);
-    }
-    Ok(warnings)
+    Ok(PreparedMarkdown::for_check(markdown, options)?.check(diagrams))
+}
+
+/// The diagrams `diagrams` refuses in `blocks`, each at the line of its fence in
+/// `fences`, taken in order (MER-02).
+pub(crate) fn refused_diagrams(
+    blocks: &[Block],
+    mut fences: Vec<(String, Location)>,
+    diagrams: &dyn DiagramRenderer,
+) -> Vec<Warning> {
+    crate::diagram::check(blocks, diagrams)
+        .into_iter()
+        .map(
+            |(source, warning)| match fences.iter().position(|(code, _)| code == source) {
+                Some(at) => warning.at(fences.remove(at).1),
+                None => warning,
+            },
+        )
+        .collect()
 }
 
 /// The code of each ```` ```mermaid ```` fence of a body's tree, as the model holds it,

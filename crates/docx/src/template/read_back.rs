@@ -5,6 +5,8 @@
 //! The same readers run on the generated document, to record what it shows, and on the
 //! document back from Word: an unedited document always reads as recorded.
 
+use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::ops::Range;
 
 use formwork_core::EmbeddedMetadata;
@@ -60,10 +62,17 @@ pub(super) fn occurrences(
     placed: Vec<Placed>,
 ) -> Result<Vec<Occurrence>, Error> {
     let mut out = Vec::new();
+    // Each part is read and parsed once, however many fields it holds.
+    let mut parts: HashMap<String, Part> = HashMap::new();
     for placed in placed {
-        let xml = &props::text_part(package, &placed.part)?;
-        let root = parse(xml)?;
-        let paragraphs = paragraphs(&root, xml);
+        if !parts.contains_key(&placed.part) {
+            let xml = props::text_part(package, &placed.part)?;
+            parts.insert(placed.part.clone(), Part::new(placed.part.clone(), xml));
+        }
+        let part = &parts[&placed.part];
+        let xml = part.xml.as_str();
+        let root = part.root()?;
+        let paragraphs = paragraphs(root, xml);
         let key = fields[placed.field].key.clone();
         let Some(paragraph) = paragraphs.get(placed.paragraph) else {
             out.push(Occurrence {
@@ -80,14 +89,14 @@ pub(super) fn occurrences(
             ..TextOccurrence::default()
         };
         if before.trim().is_empty() && after.trim().is_empty() {
-            place.label = label_of(&root, xml, &paragraphs, placed.paragraph, placed.above);
+            place.label = label_of(root, xml, &paragraphs, placed.paragraph, placed.above);
             place.above = placed.above;
         } else {
             place.before = before.to_owned();
             place.after = after.to_owned();
         }
         // Filling left no generated body yet, so only the TOC is set aside.
-        let fitting = fitting(&root, xml, &paragraphs, None, &place);
+        let fitting = fitting(root, xml, &paragraphs, None, &place);
         let index = fitting.iter().position(|(i, _)| *i == placed.paragraph);
         out.push(Occurrence {
             key,
@@ -193,7 +202,7 @@ pub(crate) fn read_back(
 ) -> Result<Vec<Warning>, Error> {
     let document = Document::load(package, body)?;
     let had_version = front_matter.version.is_some();
-    let main = &document.parts[0].1;
+    let main = &document.parts[0].xml;
     let variant = metadata.profile.as_ref().and_then(|p| p.lang.as_deref());
     let lang = date_lang(front_matter.lang.as_deref(), variant.unwrap_or("")).map(str::to_owned);
     let assumed = match (&metadata.history_table, &profile.version_table) {
@@ -399,9 +408,34 @@ fn split_list(value: &str, separator: &str) -> Vec<String> {
 /// body of the main document, which is never searched.
 struct Document<'a> {
     package: &'a Package,
-    /// Name and text of each part; the main document comes first.
-    parts: Vec<(String, String)>,
+    /// The main document first, then the headers and footers.
+    parts: Vec<Part>,
     body: Range<usize>,
+}
+
+/// The text of a part and its tree, parsed the first time a field needs it: all the
+/// fields read from a part share one parse.
+struct Part {
+    name: String,
+    xml: String,
+    root: OnceCell<Element>,
+}
+
+impl Part {
+    fn new(name: String, xml: String) -> Self {
+        Self {
+            name,
+            xml,
+            root: OnceCell::new(),
+        }
+    }
+
+    fn root(&self) -> Result<&Element, Error> {
+        if self.root.get().is_none() {
+            let _ = self.root.set(parse(&self.xml)?);
+        }
+        Ok(self.root.get().expect("the tree was just set"))
+    }
 }
 
 impl<'a> Document<'a> {
@@ -409,7 +443,7 @@ impl<'a> Document<'a> {
         let mut parts = Vec::new();
         for name in text_parts(package)? {
             let xml = props::text_part(package, &name)?;
-            parts.push((name, xml));
+            parts.push(Part::new(name, xml));
         }
         Ok(Self {
             package,
@@ -432,18 +466,17 @@ impl<'a> Document<'a> {
                 readings.push(Ok(props::property(self.package, name)?.unwrap_or_default()));
             }
             Target::ContentControl(name) => {
-                for (_, xml) in &self.parts {
-                    readings.extend(control_texts(xml, name)?.into_iter().map(Ok));
+                for part in &self.parts {
+                    readings.extend(control_texts(part, name)?.into_iter().map(Ok));
                 }
                 if readings.is_empty() {
                     readings = not_found();
                 }
             }
             Target::Choice(label) => {
-                for (_, xml) in &self.parts {
-                    let root = parse(xml)?;
-                    let paragraphs = paragraphs(&root, xml);
-                    let groups = checkbox::groups(&paragraphs, xml);
+                for part in &self.parts {
+                    let paragraphs = paragraphs(part.root()?, &part.xml);
+                    let groups = checkbox::groups(&paragraphs, &part.xml);
                     readings.extend(checkbox::find(groups, &record.key, label).into_iter().map(
                         |group| {
                             let checked: Vec<String> = group
@@ -469,14 +502,14 @@ impl<'a> Document<'a> {
     /// read, else one that still shows the recorded text means no change.
     fn read_text(&self, record: &FieldRecord, place: &TextOccurrence) -> Result<Reading, Error> {
         let not_found = message::wrd_11_text_not_found(&record.key, &record.target);
-        let Some(index) = self.parts.iter().position(|(name, _)| *name == place.part) else {
+        let Some(index) = self.parts.iter().position(|part| part.name == place.part) else {
             return Ok(Err(not_found));
         };
-        let xml = &self.parts[index].1;
-        let root = parse(xml)?;
-        let paragraphs = paragraphs(&root, xml);
+        let xml = self.parts[index].xml.as_str();
+        let root = self.parts[index].root()?;
+        let paragraphs = paragraphs(root, xml);
         let body = (index == 0).then_some(&self.body);
-        let values: Vec<String> = fitting(&root, xml, &paragraphs, body, place)
+        let values: Vec<String> = fitting(root, xml, &paragraphs, body, place)
             .into_iter()
             .map(|(_, value)| value)
             .collect();
@@ -496,9 +529,9 @@ impl<'a> Document<'a> {
 /// The text of every content control tagged or titled `name` in a part, but those that
 /// filling leaves as they are (TPL-24). A control that shows its placeholder is empty;
 /// paragraphs are joined with line breaks.
-fn control_texts(xml: &str, name: &str) -> Result<Vec<String>, Error> {
-    let root = parse(xml)?;
-    let controls = root.descendants().into_iter().filter(|sdt| {
+fn control_texts(part: &Part, name: &str) -> Result<Vec<String>, Error> {
+    let xml = part.xml.as_str();
+    let controls = part.root()?.descendants().into_iter().filter(|sdt| {
         sdt.name == "w:sdt"
             && !is_checkbox(sdt)
             && control_name(sdt, xml).as_deref() == Some(name)
