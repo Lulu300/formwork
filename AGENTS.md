@@ -54,7 +54,15 @@ Coordinator:
 - A brief fits on one page and names the SPEC sections and pitfall IDs to read. Split larger work into WP-xxa, WP-xxb.
 - Pass the model on every spawn: `opus` for WPs marked Opus in `PLAN.md`, `sonnet` for all others and for verifiers.
 - A verifier runs "Done means", reads the diff and checks the acceptance criteria. It does not re-explore the code.
-- Start a new coordinator session at each phase gate.
+- A brief that builds on a user decision quotes it word for word, with its date, under "User decisions". The verifier checks the result against that section.
+- The coordinator commits only briefs, docs and `STATUS.md` on `main`. Code and tests go through a WP or FIX branch and a verifier, even for a one-line fix.
+- Verifiers run on the Mac only. After each wave of merges that touches Rust, dispatch the Windows lint (`windows.yml`, `jobs: lint`), so that Windows-only breakage shows before the release.
+- Timings and memory figures for a release come from a quiet machine. Note the load average with them, and measure again when it is above the number of cores.
+- One coordinator session covers one phase. When the phase ends (gate or release):
+  - bring the repository docs up to date: `STATUS.md` names the next phase and its packages, so a new session can start it from the docs alone;
+  - clean up (see Disk hygiene);
+  - end with an explicit message telling the user to start a new session for the next phase;
+  - never start the next phase in the same session.
 
 ## Disk hygiene
 
@@ -78,7 +86,11 @@ These rules cover this project only. Agents must clean up after themselves so th
   - Docker resources;
   - test installs.
 - **Report it.** Your report lists what you removed and what you kept, with the path and size of each kept item.
-- **At the end of each phase**, the coordinator runs `cargo clean` in the main checkout and deletes CI artifacts that are no longer needed.
+- **At the end of each phase**, the coordinator:
+  - runs `cargo clean` in the main checkout;
+  - deletes CI artifacts that are no longer needed;
+  - removes merged worktrees and branches;
+  - removes Formwork job containers and volumes left in the home server's CI Docker (`<ci-docker>`). A failed or cancelled job can leave them; their volumes are mounted at `/workspace/<owner>/<repo>`.
 - **Never delete:**
   - the user's installs and profiles (`/Applications/Formwork.app`, `/usr/local/bin/formwork`, the Formwork config folder);
   - `samples/`;

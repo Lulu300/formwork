@@ -136,6 +136,9 @@ Goal: <one sentence>
 Read: SPEC §… · PITFALLS <IDs> · contracts in <paths>
 Owns: <paths this WP may change; owning a Cargo.toml includes Cargo.lock>
 
+User decisions (when the work builds on one):
+- <date>: "<the user's decision, word for word>"
+
 Deliver:
 - …
 
@@ -149,7 +152,7 @@ Out of scope:
 ## Verifier checklist
 
 1. Each acceptance criterion is met, with evidence: a test name or command output.
-2. Behavior matches the SPEC sections and pitfall rules listed in the brief.
+2. Behavior matches the SPEC sections and pitfall rules listed in the brief, and the user decisions it quotes.
 3. Tests assert real behavior. None are ignored, and none test trivial code.
 4. Only owned paths changed. Contracts are unchanged, unless a change was approved.
 5. AGENTS.md principles hold: no dead code, no duplicated logic, comments match the code.
