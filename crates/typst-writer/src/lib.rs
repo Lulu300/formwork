@@ -18,7 +18,7 @@ use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::Block;
 use formwork_docx::theme::look::{self, Front, Look, Role, ThemeTexts, Word};
 use formwork_docx::theme::words::Words;
-use formwork_docx::theme::{ThemeInput, theme_assets, theme_input};
+use formwork_docx::theme::{ThemeInput, has_toc, theme_assets, theme_input};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -163,12 +163,12 @@ pub fn write(
         _ => None,
     };
     match look.toc_show {
-        TocShow::Auto => {}
-        TocShow::Always if !input.blocks.contains(&Block::Toc) => {
+        TocShow::Auto => hoist_toc(&mut input.blocks),
+        TocShow::Always if !has_toc(&input.blocks) => {
             input.blocks.insert(0, Block::Toc);
         }
-        TocShow::Always => {}
-        TocShow::Never => input.blocks.retain(|block| *block != Block::Toc),
+        TocShow::Always => hoist_toc(&mut input.blocks),
+        TocShow::Never => remove_toc(&mut input.blocks),
     }
     let (tag, lang) = look::language(&input, package);
     let body = body::write(&input, base_dir, package, diagrams)?;
@@ -559,7 +559,7 @@ fn shown_words(input: &ThemeInput, front: &Front, look: &Look, body: &Body) -> V
         shown.extend([Word::Page, Word::Of]);
     }
     let toc = look.toc_show == TocShow::Always
-        || look.toc_show == TocShow::Auto && input.blocks.contains(&Block::Toc);
+        || look.toc_show == TocShow::Auto && has_toc(&input.blocks);
     let parts = [
         (toc, Word::Contents),
         (front.draft, Word::Draft),
@@ -713,9 +713,47 @@ fn iso_date(text: &str) -> Option<(i32, u8, u8)> {
     Some((year, month, day))
 }
 
+/// Removes every `<!-- toc -->` marker of `blocks`, also in quotes, alerts and list items.
+fn remove_toc(blocks: &mut Vec<Block>) {
+    blocks.retain(|block| *block != Block::Toc);
+    blocks.iter_mut().for_each(remove_nested_toc);
+}
+
+/// Removes the `<!-- toc -->` markers that `block` holds.
+fn remove_nested_toc(block: &mut Block) {
+    match block {
+        Block::Quote(content) | Block::Alert { content, .. } => remove_toc(content),
+        Block::List(list) => {
+            for item in &mut list.items {
+                remove_toc(&mut item.content);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Moves each `<!-- toc -->` marker that a quote, an alert or a list holds right before
+/// the top-level block that holds it: a theme's contents may start a page, which no
+/// container allows. A quote left empty goes.
+fn hoist_toc(blocks: &mut Vec<Block>) {
+    let mut placed = Vec::with_capacity(blocks.len());
+    for mut block in std::mem::take(blocks) {
+        if block != Block::Toc && has_toc(std::slice::from_ref(&block)) {
+            remove_nested_toc(&mut block);
+            placed.push(Block::Toc);
+            if block == Block::Quote(Vec::new()) {
+                continue;
+            }
+        }
+        placed.push(block);
+    }
+    *blocks = placed;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use formwork_docx::model::Inline;
 
     #[test]
     fn smp_18_typst_text_cannot_pass_for_formwork() {
@@ -829,5 +867,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// INL-10: a link inside a link, also under formatting, closes the outer link and
+    /// the functions open in it, and opens them again after itself.
+    #[test]
+    fn inl_10_a_link_in_a_link_closes_and_reopens_the_outer_one() {
+        let package =
+            formwork_core::family::FamilyPackage::of_built_in_theme("paper".parse().unwrap(), "en")
+                .resolve(None)
+                .unwrap()
+                .value;
+        let input = theme_input("# X\n", &package, &[], true).unwrap().value;
+        let text = |text: &str| Inline::Text(text.into());
+        let link = |url: &str, content| Inline::Link {
+            url: url.into(),
+            title: None,
+            content,
+        };
+        let nested = link(
+            "https://a.example",
+            vec![Inline::Strong(vec![
+                text("a "),
+                link("https://b.example", vec![text("b")]),
+                text(" c"),
+            ])],
+        );
+        // An inner link at either end leaves no empty piece of the outer one.
+        let ends = link(
+            "https://a.example",
+            vec![Inline::Emphasis(vec![
+                link("https://b.example", vec![text("b")]),
+                text(" c "),
+                link("https://d.example", vec![text("d")]),
+            ])],
+        );
+        let markup = body::slot(&input, &[vec![nested], vec![ends]]).value;
+        assert_eq!(
+            markup.as_deref(),
+            Some(concat!(
+                "#link(\"https://a.example\")[#strong[a ]]",
+                "#strong[#link(\"https://b.example\")[b]]",
+                "#link(\"https://a.example\")[#strong[ c]]",
+                "\n\n",
+                "#emph[#link(\"https://b.example\")[b]]",
+                "#link(\"https://a.example\")[#emph[ c ]]",
+                "#emph[#link(\"https://d.example\")[d]]"
+            ))
+        );
     }
 }

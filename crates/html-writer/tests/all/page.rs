@@ -146,7 +146,8 @@ $$
         "line<br>",
         "<a href=\"https://acme.example\" title=\"Acme\">a link</a>",
         "<sup class=\"fn-ref\"><a href=\"#fn:1\" id=\"fnref:1\" role=\"doc-noteref\">1</a></sup>",
-        "<ul class=\"task-list\">",
+        // A mixed list keeps the bullets of its plain items (LST-06).
+        "<ul>\n<li>one</li>",
         "<li class=\"task\"><input type=\"checkbox\" disabled> todo</li>",
         "<li class=\"task\"><input type=\"checkbox\" checked disabled> done</li>",
         "<ol start=\"3\">",
@@ -419,5 +420,90 @@ fn a_repeated_picture_is_loaded_once_and_written_the_same() {
             .count(),
         1,
         "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_link_holds_no_other_link() {
+    let markdown = "[text[^1]](https://example.com) and [**b[^2]** c](#x)\n\n\
+        [![alt](https://example.com/a.png)](https://example.com/x)\n\n# X\n\n\
+        <table><tr><td><a href=\"https://a.example\">a <a href=\"https://b.example\">b</a></a></td></tr></table>\n\n\
+        [^1]: One [inner](https://example.com/in).\n[^2]: Two.\n";
+    let (html, warnings) = page(markdown);
+    super::assert_valid_nesting(&html);
+    // A footnote reference follows the link it sits in.
+    assert!(
+        html.contains(concat!(
+            "<a href=\"https://example.com\">text</a><sup class=\"fn-ref\">",
+            "<a href=\"#fn:1\" id=\"fnref:1\" role=\"doc-noteref\">1</a></sup>"
+        )),
+        "{html}"
+    );
+    assert!(html.contains(
+        "<a href=\"#x\"><strong>b</strong> c</a><sup class=\"fn-ref\"><a href=\"#fn:2\""
+    ));
+    // The note's own link is kept.
+    assert!(html.contains("<a href=\"https://example.com/in\">inner</a>"));
+    // A remote picture in a link shows its alt text there (SMP-02).
+    assert!(
+        html.contains("<a href=\"https://example.com/x\">alt</a>"),
+        "{html}"
+    );
+    assert!(warnings.iter().any(|w| w.starts_with("SMP-02")));
+    assert!(!html.contains("remote-image"));
+}
+
+#[test]
+fn a_toc_in_a_quote_shows_there() {
+    let (html, _) = page("# A\n\n> <!-- toc -->\n\n## B\n");
+    assert!(
+        html.contains("<blockquote>\n<nav class=\"fw-toc\""),
+        "{html}"
+    );
+    assert_eq!(html.matches("<nav").count(), 1);
+}
+
+#[test]
+fn lst_06_only_a_list_of_tasks_loses_its_bullets() {
+    let (html, _) = page("- [ ] a\n- [x] b\n\n<!-- -->\n\n- c\n- [ ] d\n");
+    assert!(
+        html.contains("<ul class=\"task-list\">\n<li class=\"task\">"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<ul>\n<li>c</li>\n<li class=\"task\">"),
+        "{html}"
+    );
+}
+
+#[test]
+fn a_picture_alone_in_a_list_item_is_a_figure() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("dot.png"), PNG).unwrap();
+    let (html, _) = page_with(
+        "- ![one](dot.png)\n- ![two](dot.png)\n\n  More.\n",
+        &paper("en"),
+        dir.path(),
+    );
+    super::assert_valid_nesting(&html);
+    assert_eq!(
+        html.matches("<li>\n<figure class=\"picture\">").count(),
+        2,
+        "{html}"
+    );
+}
+
+#[test]
+fn inl_10_a_link_in_a_link_closes_and_reopens_the_outer_one() {
+    let markdown = "<table><tr><td><a href=\"https://a.example\"><b>a <a href=\"https://b.example\">b</a> c</b></a></td></tr></table>\n";
+    let (html, _) = page(markdown);
+    super::assert_valid_nesting(&html);
+    assert!(
+        html.contains(concat!(
+            "<a href=\"https://a.example\"><strong>a</strong> </a>",
+            "<a href=\"https://b.example\"><strong>b</strong></a>",
+            "<a href=\"https://a.example\"> <strong>c</strong></a>"
+        )),
+        "{html}"
     );
 }

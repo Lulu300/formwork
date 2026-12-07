@@ -228,10 +228,11 @@ fn quo_05_alerts_keep_their_blocks_round_after_round() {
     }
 }
 
-/// QUO-03, LST-06, MTH-01: a quote starting with `[!NOTE]`, a task starting with code,
-/// a formula starting with a space, nested alerts of one kind and a footnote starting with
-/// a table come back through Word, with and without the stored source. Word drops the
-/// space of the formula.
+/// QUO-03, LST-06, MTH-01, INL-10: a quote starting with `[!NOTE]`, a task starting with
+/// code, a formula starting with a space, nested alerts of one kind, a footnote starting
+/// with a table, a code block or a comment, a nested list in an alert, code in a link and
+/// a bold formula come back through Word, with and without the stored source. Word drops
+/// the space of the formula.
 #[test]
 fn nested_blocks_and_edge_formulas_come_back_through_word() {
     let package = profile_package();
@@ -249,6 +250,23 @@ fn nested_blocks_and_edge_formulas_come_back_through_word() {
         (
             "Text[^1]\n\n[^1]: | A |\n    | --- |\n    | 1 |\n",
             "Text[^1]\n\n[^1]: | A |\n    | --- |\n    | 1 |\n",
+        ),
+        (
+            "Text[^1]\n\n[^1]: ```\n    code\n    ```\n",
+            "Text[^1]\n\n[^1]: ```\n    code\n    ```\n",
+        ),
+        (
+            "Text[^1]\n\n[^1]: <!-- c -->\n\n    Note.\n",
+            "Text[^1]\n\n[^1]: <!-- c -->\n\n    Note.\n",
+        ),
+        (
+            "> [!TIP]\n> a\n>\n> - b\n>   - c\n>\n> d\n",
+            "> [!TIP]\n> a\n>\n> - b\n>   - c\n>\n> d\n",
+        ),
+        (
+            "See [`code`](https://example.com) and **$x$**.\n",
+            // An equation carries no Markdown formatting of its own.
+            "See [`code`](https://example.com) and $x$.\n",
         ),
     ] {
         let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)

@@ -569,3 +569,125 @@ fn smp_19_a_numbered_figure_caption_counts_its_word() {
     let bare = "---\nlang: pl\n---\n![](site.svg)\n";
     assert!(!english_words("report", bare).contains("Figure"));
 }
+
+/// The package of `paper` that shows the contents as `show` says.
+fn paper_toc(show: TocShow) -> ProfilePackage {
+    let mut package = paper();
+    package.theme.as_mut().unwrap().toc = Some(ThemeToc {
+        show: Some(show),
+        ..ThemeToc::default()
+    });
+    package
+}
+
+#[test]
+fn a_heading_holding_a_footnote_with_a_heading_has_its_own_label() {
+    let (markup, _) = body("## A[^1]\n\n## B\n\nSee [B](#b).\n\n[^1]: Note.\n\n    ### Inner\n");
+    for n in 1..=3 {
+        assert_eq!(
+            markup.matches(&format!("]<fw-h{n}>")).count(),
+            1,
+            "{n}: {markup}"
+        );
+    }
+    assert!(markup.contains("[Inner]<fw-h2>]]<fw-h1>"), "{markup}");
+    assert!(markup.contains("#heading(level: 2)[B]<fw-h3>"), "{markup}");
+    assert!(markup.contains("#link(<fw-h3>)[B]"), "{markup}");
+}
+
+#[test]
+fn lst_05_a_list_with_a_sublist_stays_tight() {
+    let (markup, _) = body("- a\n  - b\n- c\n");
+    assert!(
+        markup.contains("#list(tight: true,\n  [a\n#list(tight: true,\n  [b],\n)],\n  [c],\n)"),
+        "{markup}"
+    );
+    let (markup, _) = body("- a\n\n  more\n- c\n");
+    assert!(
+        markup.contains("#list(tight: false,\n  [a\n\nmore],"),
+        "{markup}"
+    );
+}
+
+#[test]
+fn lst_06_a_mixed_list_shows_one_marker_per_item() {
+    let (markup, _) = body("- a\n- [ ] b\n- [x] c\n- d\n");
+    assert!(
+        markup.contains(concat!(
+            "#list(tight: true,\n  [a],\n)\n\n",
+            "#fw-tasks(tight: true,\n  [#fw-task(false) b],\n  [#fw-task(true) c],\n)\n\n",
+            "#list(tight: true,\n  [d],\n)"
+        )),
+        "{markup}"
+    );
+}
+
+#[test]
+fn a_link_holds_no_other_link() {
+    let (markup, warnings) = body(
+        "[![alt](https://example.com/a.png)](https://example.com/x) and [a[^1]](https://example.com/y)\n\n[^1]: See [n](https://example.com/n).\n",
+    );
+    assert!(
+        markup.contains("#link(\"https://example.com/x\")[alt]"),
+        "{markup}"
+    );
+    // The note's own link is kept.
+    assert!(
+        markup.contains("#link(\"https://example.com/n\")[n]"),
+        "{markup}"
+    );
+    assert_eq!(markup.matches("#link(").count(), 3, "{markup}");
+    assert!(warnings.contains(&"SMP-02"));
+}
+
+#[test]
+fn inl_10_a_link_in_a_link_closes_and_reopens_the_outer_one() {
+    let (markup, _) = body(
+        "<table><tr><td><a href=\"https://a.example\"><b>a <a href=\"https://b.example\">b</a> c</b></a></td></tr></table>\n",
+    );
+    assert!(
+        markup.contains(concat!(
+            "#link(\"https://a.example\")[#strong[a] ]",
+            "#link(\"https://b.example\")[#strong[b]]",
+            "#link(\"https://a.example\")[ #strong[c]]"
+        )),
+        "{markup}"
+    );
+}
+
+#[test]
+fn a_picture_alone_in_a_footnote_is_no_numbered_figure() {
+    let png = STANDARD.encode([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8,
+        0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ]);
+    let image = format!("![Dot](data:image/png;base64,{png})");
+    let (markup, _) = body(&format!(
+        "{image}\n\nText[^1].\n\n[^1]: See:\n\n    {image}\n"
+    ));
+    assert_eq!(markup.matches("#fw-figure(").count(), 1, "{markup}");
+    assert!(markup.contains("#fw-note[See\\:\n\n#fw-image("), "{markup}");
+}
+
+/// A TOC marker in a quote or a list counts as the document's, and moves before it: a
+/// theme's contents may start a page, which no container allows.
+#[test]
+fn a_toc_marker_in_a_quote_counts_as_the_document_s() {
+    let markdown = "# A\n\n> <!-- toc -->\n\n- a\n\n  <!-- toc -->\n";
+    let (job, _) = job_with(markdown, &paper_toc(TocShow::Never));
+    assert!(!job.main.contains("#fw-toc()"), "{}", job.main);
+    for show in [TocShow::Auto, TocShow::Always] {
+        let (job, _) = job_with(markdown, &paper_toc(show));
+        assert_eq!(job.main.matches("#fw-toc()").count(), 2, "{}", job.main);
+        assert!(!job.main.contains("#fw-quote"), "{}", job.main);
+        assert!(
+            job.main
+                .contains("#fw-toc()\n\n#list(tight: true,\n  [a],\n)"),
+            "{}",
+            job.main
+        );
+    }
+}

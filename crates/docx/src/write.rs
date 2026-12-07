@@ -32,15 +32,15 @@ use self::numbering::Numbering;
 use self::slug::{Slugger, bookmark_name};
 use self::styles::{HeaderRule, Styles, header_rule};
 use self::xml::{
-    HANGING, HIDDEN_MARK, Indent, ParaProps, RunProps, checkbox, declare_math, declare_w14, esc,
-    first_attr, run, text_run,
+    HANGING, HIDDEN_MARK, Indent, ParaProps, RunProps, checkbox, declare_math, declare_w14,
+    element, esc, first_attr, first_element, run, text_run,
 };
 use crate::diagram;
 use crate::html_table::{self, HtmlTable, alignment_name};
 use crate::markdown::is_relative_md_link;
 use crate::math::{self, Display};
 use crate::model::{AlertKind, Block, Inline, List, ListKind};
-use crate::package::{Package, REL_BASE, max_attr_value, sha256_hex};
+use crate::package::{Package, REL_BASE, REL_STYLES, max_attr_value, sha256_hex};
 use crate::typography::Typographer;
 
 const REL_HYPERLINK: &str =
@@ -400,6 +400,10 @@ struct Ctx {
     quote: u8,
     /// List level of the enclosing list item.
     list: Option<u8>,
+    /// Alert depth (QUO-03).
+    alert: u8,
+    /// Left indent of the callout style of the outermost alert, in twips.
+    alert_left: u32,
 }
 
 impl Ctx {
@@ -408,12 +412,26 @@ impl Ctx {
         role: StyleRole::Body,
         quote: 0,
         list: None,
+        alert: 0,
+        alert_left: 0,
     };
 
-    /// Left indent from quotes and enclosing list items (QUO-02, LST-04).
+    /// The context of content that starts afresh in `part` with plain paragraphs in
+    /// `role`: a footnote or a table cell.
+    fn fresh(part: Part, role: StyleRole) -> Ctx {
+        Ctx {
+            part,
+            role,
+            ..Ctx::BODY
+        }
+    }
+
+    /// Left indent from quotes, enclosing list items and nested alerts (QUO-02, LST-04).
     ///
     /// A nested quote is shifted by half a step, so that it never sits where the
     /// continuation of a list item in the quote does: the reader tells them apart (QUO-01).
+    /// An alert inside another one is a step deeper than it; a first-level alert keeps
+    /// the indent of its callout style.
     fn indent(self) -> u32 {
         let levels = u32::from(self.quote) + self.list.map_or(0, |l| u32::from(l) + 1);
         let shift = if self.quote > 1 {
@@ -421,7 +439,20 @@ impl Ctx {
         } else {
             0
         };
-        xml::INDENT_STEP * levels + shift
+        let alert = match self.alert {
+            0 | 1 => 0,
+            depth => self.alert_left + xml::INDENT_STEP * (u32::from(depth) - 1),
+        };
+        xml::INDENT_STEP * levels + shift + alert
+    }
+
+    /// Where the text of the callout paragraphs here starts: the direct indent, else
+    /// the callout style's own (QUO-03).
+    fn callout_left(self) -> u32 {
+        match self.indent() {
+            0 => self.alert_left,
+            indent => indent,
+        }
     }
 
     /// Direct indent for a paragraph in style `style`; a first-level quote keeps
@@ -441,6 +472,35 @@ struct Placed {
     hash: String,
     /// The scale its native size was drawn at, 1 or less.
     scale: f64,
+}
+
+/// A picture read once for all its uses, with the hash of its part (IMG-07). Its
+/// bytes move into the package when it is first embedded.
+struct Media {
+    picture: Picture,
+    /// The hash of its part: the SVG when it has one (IMG-04).
+    hash: String,
+}
+
+impl Media {
+    fn new(picture: Picture) -> Self {
+        let hash = sha256_hex(picture.svg.as_deref().unwrap_or(&picture.raster));
+        Self { picture, hash }
+    }
+}
+
+/// The look of a callout style that a list in its alert takes as direct formatting, so
+/// that the list stays inside the alert's border and shading (QUO-03).
+#[derive(Clone, Default)]
+struct Callout {
+    /// Its `w:pBdr` and `w:shd`.
+    frame: String,
+    /// Its `w:spacing`.
+    spacing: String,
+    /// Its left indent, in twips.
+    left: u32,
+    /// Its right indent, in twips.
+    right: Option<u32>,
 }
 
 /// The footnotes part and the next free footnote id.
@@ -469,11 +529,27 @@ struct Writer<'a> {
     /// Index in `headings` of each heading block, by address.
     heading_index: HashMap<*const Block, usize>,
     bookmarks: Vec<Bookmark>,
+    /// Bookmark name of each heading slug (LNK-01).
+    bookmark_names: HashMap<String, String>,
     next_bookmark_id: u32,
     hyperlinks: HashMap<(Part, String), String>,
+    /// The opening tag of the hyperlink being written, closed and opened again around
+    /// a link inside it: Word has no nested hyperlinks (INL-10).
+    link_open: Option<String>,
+    /// The text color of the `Hyperlink` style, once looked up, for code in a link.
+    hyperlink_color: Option<Option<String>>,
     /// Relationship ids of each embedded image (raster, SVG), per part and hash.
     images: HashMap<(Part, String), (String, Option<String>)>,
     image_entries: Vec<ImageEntry>,
+    /// The hashes in `image_entries`.
+    image_hashes: HashSet<String>,
+    /// Each picture read, by source, so that a repeated one is read once. One that cannot
+    /// be read is tried, and warned about, at each use, as `check` reports each.
+    pictures: HashMap<String, Media>,
+    /// Each diagram's picture, by Mermaid source, rasterized once (MER-01).
+    diagram_media: HashMap<String, Media>,
+    /// The look of each callout style a list in an alert takes, by style id (QUO-03).
+    callouts: HashMap<String, Callout>,
     next_drawing_id: u32,
     footnotes: Option<Footnotes>,
     code_languages: Vec<Option<String>>,
@@ -526,10 +602,17 @@ impl<'a> Writer<'a> {
             headings: Vec::new(),
             heading_index: HashMap::new(),
             bookmarks: Vec::new(),
+            bookmark_names: HashMap::new(),
             next_bookmark_id,
             hyperlinks: HashMap::new(),
+            link_open: None,
+            hyperlink_color: None,
             images: HashMap::new(),
             image_entries: Vec::new(),
+            image_hashes: HashSet::new(),
+            pictures: HashMap::new(),
+            diagram_media: HashMap::new(),
+            callouts: HashMap::new(),
             next_drawing_id,
             footnotes: None,
             code_languages: Vec::new(),
@@ -551,11 +634,13 @@ impl<'a> Writer<'a> {
 
     /// Gives every heading its slug and bookmark up front, so links and TOCs
     /// placed before a heading find it (LNK-01…03). Slugs come from the `source`
-    /// headings: the same blocks before typography.
+    /// headings: the same blocks before typography. A heading in a footnote takes its
+    /// slug, so that the next ones keep theirs, but no bookmark and no TOC entry: a Word
+    /// TOC cannot reach the footnotes part.
     fn collect_headings(&mut self, blocks: &[Block], source: &[Block]) {
         let mut slugger = Slugger::default();
         let mut taken = HashSet::new();
-        for (block, source) in headings(blocks).into_iter().zip(headings(source)) {
+        for ((block, in_note), (source, _)) in headings(blocks).into_iter().zip(headings(source)) {
             let (
                 Block::Heading { level, content },
                 Block::Heading {
@@ -566,7 +651,11 @@ impl<'a> Writer<'a> {
                 continue;
             };
             let slug = slugger.slug(&plain_text(source));
+            if in_note {
+                continue;
+            }
             let name = bookmark_name(&slug, &mut taken);
+            self.bookmark_names.insert(slug.clone(), name.clone());
             self.heading_index
                 .insert(std::ptr::from_ref(block), self.headings.len());
             self.headings.push(TocEntry {
@@ -628,8 +717,13 @@ impl<'a> Writer<'a> {
 
     /// Writes a paragraph, starting with the pending runs if any.
     fn paragraph(&mut self, out: &mut String, props: &ParaProps, runs: &str) {
+        self.paragraph_xml(out, &props.xml(), runs);
+    }
+
+    /// Like [`Self::paragraph`], with its `w:pPr` element written out.
+    fn paragraph_xml(&mut self, out: &mut String, ppr: &str, runs: &str) {
         let pending = self.pending_runs.take().unwrap_or_default();
-        *out += &format!("<w:p>{}{pending}{runs}</w:p>", props.xml());
+        *out += &format!("<w:p>{ppr}{pending}{runs}</w:p>");
     }
 
     /// A paragraph in the style of `role`, indented for the context.
@@ -670,7 +764,7 @@ impl<'a> Writer<'a> {
         for block in blocks {
             if starts_with_table(block) && ends_with_table(out) {
                 self.paragraph(out, &ParaProps::default(), "");
-            } else if starts_with_code(block) && self.ends_with_code(out)? {
+            } else if self.ends_with_code(out)? && starts_with_code(block) {
                 let separator = ParaProps {
                     collapsed: true,
                     ..ParaProps::default()
@@ -684,7 +778,7 @@ impl<'a> Writer<'a> {
 
     fn block(&mut self, out: &mut String, block: &Block, ctx: Ctx) -> Result<(), Error> {
         match block {
-            Block::Heading { content, .. } => self.heading(out, block, content, ctx),
+            Block::Heading { level, content } => self.heading(out, block, *level, content, ctx),
             Block::Paragraph(content) => {
                 let runs = self.inlines(content, &RunProps::default(), ctx)?;
                 self.styled_paragraph(out, ctx.role, ctx, &runs)
@@ -767,15 +861,21 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// A heading in its level's style, wrapped in its bookmark (HDG-01, LNK-01).
+    /// A heading in its level's style, wrapped in its bookmark (HDG-01, LNK-01). A
+    /// heading in a footnote has no bookmark: nothing in the body can reach it.
     fn heading(
         &mut self,
         out: &mut String,
         block: &Block,
+        level: u8,
         content: &[Inline],
         ctx: Ctx,
     ) -> Result<(), Error> {
-        let index = self.heading_index[&std::ptr::from_ref(block)];
+        let Some(&index) = self.heading_index.get(&std::ptr::from_ref(block)) else {
+            let role = HEADINGS[usize::from(level.clamp(1, 6) - 1)];
+            let runs = self.inlines(content, &RunProps::default(), ctx)?;
+            return self.styled_paragraph(out, role, ctx, &runs);
+        };
         let entry = &self.headings[index];
         let role = HEADINGS[usize::from(entry.level - 1)];
         let bookmark = esc(&entry.bookmark);
@@ -805,12 +905,11 @@ impl<'a> Writer<'a> {
         self.code_languages.push(language.map(str::to_owned));
         let start = out.len();
         let style = self.role(StyleRole::CodeBlock)?;
-        let language = language.filter(|_| highlight);
-        let theme = match language {
-            Some(_) => self.theme(),
-            None => code::theme(code::DEFAULT_THEME).expect("bundled theme"),
+        let lines = match language.filter(|_| highlight) {
+            Some(language) => code::highlight(code, Some(language), self.theme()),
+            // Plain code needs no theme: the bundled ones stay unloaded.
+            None => code::highlight(code, None, &Theme::default()),
         };
-        let lines = code::highlight(code, language, theme);
         let keep_together = lines.len() <= KEEP_TOGETHER_LINES;
         for (i, tokens) in lines.iter().enumerate() {
             let props = ParaProps {
@@ -839,6 +938,10 @@ impl<'a> Writer<'a> {
     /// Whether the last visible paragraph in `out` is a code block line, bookmark tags
     /// apart (COD-12). Hidden paragraphs, such as HTML comments, take no room in Word.
     fn ends_with_code(&mut self, out: &str) -> Result<bool, Error> {
+        if self.code_languages.is_empty() {
+            // No code block written yet.
+            return Ok(false);
+        }
         let style = self.role(StyleRole::CodeBlock)?;
         let code_line = format!(r#"<w:p><w:pPr><w:pStyle w:val="{}"/>"#, esc(&style));
         let hidden = format!("{HIDDEN_MARK}</w:pPr>");
@@ -935,10 +1038,16 @@ impl<'a> Writer<'a> {
         let list_style = self.role(role)?;
         // Inside a quote the paragraphs look like the quote; the list style only
         // supplies the numbering (QUO-02).
-        let style = if ctx.quote > 0 {
+        let style = if ctx.quote > 0 && !is_callout(ctx.role) {
             self.role(StyleRole::Quote)?
         } else {
             list_style.clone()
+        };
+        // Inside an alert the items keep the list style, which reads back as a list, and
+        // take the callout's frame, so that they stay inside it (QUO-03).
+        let callout = match is_callout(ctx.role) {
+            true => Some(self.callout(ctx.role)?),
+            false => None,
         };
         let num_id = self.numbering.instance(
             self.package,
@@ -969,13 +1078,33 @@ impl<'a> Writer<'a> {
             let props = ParaProps {
                 num: Some((level, num_id)),
                 // Inside a quote, the quote indent adds to the list indent (QUO-02).
-                indent: (ctx.quote > 0).then_some(Indent {
+                indent: (ctx.quote > 0 && callout.is_none()).then_some(Indent {
                     left: item_ctx.indent(),
                     hanging: HANGING,
                 }),
                 ..ParaProps::styled(&style)
             };
-            self.paragraph(out, &props, &runs);
+            let mut ppr = props.xml();
+            if let Some(callout) = &callout {
+                // The number starts where the callout text does, one step in per level.
+                let outer = Ctx { list: None, ..ctx };
+                let left = outer.callout_left() + xml::INDENT_STEP * u32::from(level) + HANGING;
+                let right = callout
+                    .right
+                    .map(|right| format!(r#" w:right="{right}""#))
+                    .unwrap_or_default();
+                let end = ppr.len() - "</w:pPr>".len();
+                ppr.insert_str(
+                    end,
+                    &format!(
+                        r#"{}<w:ind w:left="{left}"{right} w:hanging="{HANGING}"/>"#,
+                        callout.spacing
+                    ),
+                );
+                let at = ppr.find("</w:numPr>").expect("numbered") + "</w:numPr>".len();
+                ppr.insert_str(at, &callout.frame);
+            }
+            self.paragraph_xml(out, &ppr, &runs);
             // Continuation blocks: indented under the item, without a number (LST-04).
             self.blocks(out, rest, item_ctx)?;
         }
@@ -1002,9 +1131,19 @@ impl<'a> Writer<'a> {
             bold: true,
             ..RunProps::default()
         };
+        let alert_left = match ctx.alert {
+            0 => self.callout(role)?.left,
+            _ => ctx.alert_left,
+        };
+        let inner = Ctx {
+            role,
+            alert: ctx.alert.saturating_add(1),
+            alert_left,
+            ..ctx
+        };
         let start = out.len();
-        self.styled_paragraph(out, role, ctx, &text_run(&bold, label))?;
-        self.blocks(out, content, Ctx { role, ..ctx })?;
+        self.styled_paragraph(out, role, inner, &text_run(&bold, label))?;
+        self.blocks(out, content, inner)?;
         // In a list item, the alert is marked as a quote there: not restored, reported.
         let prefix = match ctx.list {
             Some(_) => LIST_QUOTE_BOOKMARK,
@@ -1014,6 +1153,35 @@ impl<'a> Writer<'a> {
         let name = format!("{prefix}{}", self.quote_marks);
         self.wrap_in_bookmark(out, start, &name);
         Ok(())
+    }
+
+    /// The look of the callout style of `role`, from the styles part (QUO-03).
+    fn callout(&mut self, role: StyleRole) -> Result<Callout, Error> {
+        let id = self.role(role)?;
+        if let Some(callout) = self.callouts.get(&id) {
+            return Ok(callout.clone());
+        }
+        let styles = match self.package.main_related(REL_STYLES)? {
+            Some(part) => self.package.part_str(&part).unwrap_or_default(),
+            None => "",
+        };
+        let ppr = element(styles, "style", "styleId", &id).and_then(|s| first_element(s, "pPr"));
+        let callout = ppr.map_or_else(Callout::default, |ppr| {
+            let twips = |attr| first_attr(ppr, "ind", attr).and_then(|v| v.parse().ok());
+            let part = |name| first_element(ppr, name).unwrap_or_default();
+            Callout {
+                frame: format!("{}{}", part("pBdr"), part("shd")),
+                // Not the character spacing of the paragraph mark (`w:val`).
+                spacing: Some(part("spacing"))
+                    .filter(|spacing| !spacing.contains("w:val"))
+                    .unwrap_or_default()
+                    .to_owned(),
+                left: twips("left").unwrap_or(0),
+                right: twips("right"),
+            }
+        });
+        self.callouts.insert(id, callout.clone());
+        Ok(callout)
     }
 
     /// A table in the profile table style, with repeating header rows, aligned cells and
@@ -1034,12 +1202,7 @@ impl<'a> Writer<'a> {
         } else {
             None
         };
-        let cell_ctx = Ctx {
-            role: StyleRole::TableText,
-            quote: 0,
-            list: None,
-            ..ctx
-        };
+        let cell_ctx = Ctx::fresh(ctx.part, StyleRole::TableText);
         let cant_split = match self.layout.split_rows {
             Toggle::Template => "",
             Toggle::On => r#"<w:cantSplit w:val="0"/>"#,
@@ -1217,6 +1380,7 @@ impl<'a> Writer<'a> {
             Inline::Comment(text) => *out += &comment_run(props, text),
             Inline::Math(latex) => match math::to_omml(latex, Display::Inline) {
                 Ok(omml) => {
+                    let omml = with_run_props(&omml, props);
                     self.record_equation(latex, &omml, ctx.part);
                     *out += &omml;
                 }
@@ -1254,17 +1418,41 @@ impl<'a> Writer<'a> {
         });
     }
 
-    /// Inline code in the `Code Char` style (INL-07, INL-08).
+    /// Inline code in the `Code Char` style (INL-07, INL-08). In a link it keeps the
+    /// link's color and underline as direct formatting, since a run has one character
+    /// style (INL-10).
     fn code_run(&mut self, props: &RunProps, code: &str) -> Result<String, Error> {
-        let props = RunProps {
+        let mut props = RunProps {
             style: Some(self.role(StyleRole::CodeChar)?),
             ..props.clone()
         };
+        if self.link_open.is_some() {
+            props.underline = true;
+            props.color = self.hyperlink_color()?;
+        }
         Ok(text_run(&props, code))
     }
 
+    /// The text color the `Hyperlink` style sets, if any.
+    fn hyperlink_color(&mut self) -> Result<Option<String>, Error> {
+        if let Some(color) = &self.hyperlink_color {
+            return Ok(color.clone());
+        }
+        let id = self.role(StyleRole::Hyperlink)?;
+        let styles = match self.package.main_related(REL_STYLES)? {
+            Some(part) => self.package.part_str(&part).unwrap_or_default(),
+            None => "",
+        };
+        let color = element(styles, "style", "styleId", &id)
+            .and_then(|style| first_attr(style, "color", "val"))
+            .filter(|color| color.len() == 6 && color.chars().all(|c| c.is_ascii_hexdigit()));
+        self.hyperlink_color = Some(color.clone());
+        Ok(color)
+    }
+
     /// A hyperlink: `#slug` to a heading bookmark, anything else through an
-    /// external relationship (LNK-01, LNK-08).
+    /// external relationship (LNK-01, LNK-08). A link inside another one, which Word
+    /// cannot nest, closes the outer hyperlink and opens it again after itself (INL-10).
     fn link(
         &mut self,
         out: &mut String,
@@ -1278,7 +1466,6 @@ impl<'a> Writer<'a> {
             style: Some(self.role(StyleRole::Hyperlink)?),
             ..props.clone()
         };
-        let runs = self.inlines(content, &link_props, ctx)?;
         let target = if let Some(slug) = url.strip_prefix('#') {
             let anchor = match self.bookmark_for(slug) {
                 Some(bookmark) => bookmark,
@@ -1298,17 +1485,27 @@ impl<'a> Writer<'a> {
         let tooltip = title
             .map(|t| format!(r#" w:tooltip="{}""#, esc(t)))
             .unwrap_or_default();
-        *out += &format!(r#"<w:hyperlink {target}{tooltip} w:history="1">{runs}</w:hyperlink>"#);
+        let open = format!(r#"<w:hyperlink {target}{tooltip} w:history="1">"#);
+        let outer = self.link_open.replace(open.clone());
+        let runs = self.inlines(content, &link_props, ctx);
+        self.link_open.clone_from(&outer);
+        // Closing and opening it again around inner links can leave it empty there.
+        let link =
+            format!("{open}{}</w:hyperlink>", runs?).replace(&format!("{open}</w:hyperlink>"), "");
+        match outer {
+            Some(outer) => *out += &format!("</w:hyperlink>{link}{outer}"),
+            None => *out += &link,
+        }
         Ok(())
     }
 
     /// Bookmark of the heading with this slug, as written or percent-encoded.
     fn bookmark_for(&self, slug: &str) -> Option<String> {
         let decoded = percent_decode_str(slug).decode_utf8_lossy();
-        self.bookmarks
-            .iter()
-            .find(|b| b.slug == slug || b.slug == decoded)
-            .map(|b| b.name.clone())
+        self.bookmark_names
+            .get(slug)
+            .or_else(|| self.bookmark_names.get(decoded.as_ref()))
+            .cloned()
     }
 
     fn hyperlink_relationship(&mut self, part: Part, url: &str) -> Result<String, Error> {
@@ -1331,8 +1528,8 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// An inline picture, embedded once per part (IMG-07). An image that cannot
-    /// be embedded leaves its alt text.
+    /// An inline picture, read once and embedded once per part (IMG-07). An image that
+    /// cannot be embedded leaves its alt text.
     fn image(
         &mut self,
         src: &str,
@@ -1341,11 +1538,17 @@ impl<'a> Writer<'a> {
         props: &RunProps,
         ctx: Ctx,
     ) -> Result<String, Error> {
-        let Some(picture) = image::load(src, self.base_dir, &mut self.warnings) else {
+        let loaded = match self.pictures.remove(src) {
+            Some(media) => Some(media),
+            None => image::load(src, self.base_dir, &mut self.warnings).map(Media::new),
+        };
+        let Some(mut media) = loaded else {
             return Ok(text_run(props, alt));
         };
-        let placed = self.picture(&picture, alt, title, u64::MAX, ctx)?;
-        if !self.image_entries.iter().any(|e| e.hash == placed.hash) {
+        let placed = self.picture(&mut media, alt, title, u64::MAX, ctx);
+        self.pictures.insert(src.to_owned(), media);
+        let placed = placed?;
+        if self.image_hashes.insert(placed.hash.clone()) {
             self.image_entries.push(ImageEntry {
                 hash: placed.hash,
                 path: src.to_owned(),
@@ -1360,20 +1563,33 @@ impl<'a> Writer<'a> {
     fn diagram(&mut self, out: &mut String, source: &str, ctx: Ctx) -> Result<(), Error> {
         self.diagrams_seen += 1;
         let number = self.diagrams_seen;
-        let drawn = match self.diagrams.get(source).cloned() {
+        let (notes, drawn) = match self.diagrams.get_mut(source) {
             Some(DiagramResult::Svg { svg, notes }) => {
-                for text in notes {
-                    self.warn(diagram::note(number, source, &text));
-                }
-                let label = format!("Mermaid diagram {number}");
-                image::render_svg(&label, svg)
-                    .map_err(|text| diagram::refusal(number, source, &text.render(Language::En)))
+                let media = match self.diagram_media.remove(source) {
+                    Some(media) => Ok(media),
+                    // Rasterized once: the cache keeps the picture from now on.
+                    None => {
+                        image::render_svg(&format!("Mermaid diagram {number}"), std::mem::take(svg))
+                            .map(Media::new)
+                            .map_err(|text| text.render(Language::En))
+                    }
+                };
+                (notes.clone(), media)
             }
-            Some(DiagramResult::Refused(reason)) => Err(diagram::refusal(number, source, &reason)),
-            None => Err(diagram::refusal(number, source, "not drawn")),
+            Some(DiagramResult::Refused(reason)) => (Vec::new(), Err(reason.clone())),
+            None => (Vec::new(), Err("not drawn".to_owned())),
         };
-        let picture = match drawn {
-            Ok(picture) => picture,
+        for text in notes {
+            self.warn(diagram::note(number, source, &text));
+        }
+        let drawn = drawn.map_err(|reason| {
+            // Its next fences give the same reason.
+            self.diagrams
+                .insert(source.to_owned(), DiagramResult::Refused(reason.clone()));
+            diagram::refusal(number, source, &reason)
+        });
+        let mut media = match drawn {
+            Ok(media) => media,
             Err(text) => {
                 self.warn(text);
                 return self.code_block(out, Some(diagram::LANGUAGE), true, source, ctx);
@@ -1381,7 +1597,9 @@ impl<'a> Writer<'a> {
         };
         let (alt, title) = diagram::alt_and_title(source, self.lang);
         let max_height = u64::from(self.text_height.saturating_sub(DIAGRAM_SPACING)) * EMU_PER_TWIP;
-        let placed = self.picture(&picture, &alt, title.as_deref(), max_height, ctx)?;
+        let placed = self.picture(&mut media, &alt, title.as_deref(), max_height, ctx);
+        self.diagram_media.insert(source.to_owned(), media);
+        let placed = placed?;
         if let Some(text) = diagram::small_text(number, source, placed.scale) {
             self.warn(text);
         }
@@ -1393,26 +1611,28 @@ impl<'a> Writer<'a> {
         self.styled_paragraph(out, ctx.role, ctx, &runs)
     }
 
-    /// Embeds `picture` once per part (IMG-07) and gives its drawing, at its native size
-    /// capped to the text width left in `ctx` and to `max_height` EMUs (IMG-02).
+    /// Embeds the picture of `media` once per part (IMG-07) and gives its drawing, at its
+    /// native size capped to the text width left in `ctx` and to `max_height` EMUs (IMG-02).
+    /// Its bytes move into the package on its first embedding.
     fn picture(
         &mut self,
-        picture: &Picture,
+        media: &mut Media,
         alt: &str,
         title: Option<&str>,
         max_height: u64,
         ctx: Ctx,
     ) -> Result<Placed, Error> {
-        let embedded = picture.svg.as_deref().unwrap_or(&picture.raster);
-        let hash = sha256_hex(embedded);
+        let hash = media.hash.clone();
+        let picture = &mut media.picture;
         let key = (ctx.part, hash.clone());
         let (raster_rid, svg_rid) = match self.images.get(&key) {
             Some(rids) => rids.clone(),
             None => {
                 let stem = format!("word/media/formwork-{}", &hash[..16]);
                 let raster_name = format!("{stem}.{}", picture.ext);
-                let raster_rid = self.embed(ctx.part, &raster_name, &picture.raster)?;
-                let svg_rid = match &picture.svg {
+                let raster = std::mem::take(&mut picture.raster);
+                let raster_rid = self.embed(ctx.part, &raster_name, raster)?;
+                let svg_rid = match picture.svg.as_mut().map(std::mem::take) {
                     Some(svg) => Some(self.embed(ctx.part, &format!("{stem}.svg"), svg)?),
                     None => None,
                 };
@@ -1424,7 +1644,7 @@ impl<'a> Writer<'a> {
         let max_width = u64::from(self.text_width.saturating_sub(ctx.indent())) * EMU_PER_TWIP;
         let id = self.next_drawing_id;
         self.next_drawing_id += 1;
-        let (extent, scale) = image::extent(picture, max_width, max_height);
+        let (extent, scale) = image::extent(&media.picture, max_width, max_height);
         if let Some(widest) = &mut self.cell_picture {
             let width = u32::try_from(extent.0 / EMU_PER_TWIP).unwrap_or(u32::MAX);
             *widest = (*widest).max(width);
@@ -1444,25 +1664,22 @@ impl<'a> Writer<'a> {
         })
     }
 
-    /// Adds the media part `name`, or links to it when another part already
+    /// Adds the media part `name` with `data`, or links to it when another part already
     /// embedded it. Returns the relationship id.
-    fn embed(&mut self, part: Part, name: &str, data: &[u8]) -> Result<String, Error> {
+    fn embed(&mut self, part: Part, name: &str, data: Vec<u8>) -> Result<String, Error> {
         let source = self.part_name(part);
         if self.package.part(name).is_some() {
             return self.package.link_part(&source, REL_IMAGE, name);
         }
         let ext = name.rsplit('.').next().unwrap_or_default();
-        self.package.add_part(
-            name,
-            image::content_type(ext),
-            &source,
-            REL_IMAGE,
-            data.to_vec(),
-        )
+        self.package
+            .add_part(name, image::content_type(ext), &source, REL_IMAGE, data)
     }
 
     /// A Word footnote. A footnote inside a footnote cannot exist in Word: its
-    /// text is written in parentheses instead (FTN-01).
+    /// text is written in parentheses instead (FTN-01). The footnote number goes in the
+    /// first paragraph when the note starts with text; else in a paragraph of its own,
+    /// never in a table cell, a hidden comment or a code line.
     fn footnote(
         &mut self,
         out: &mut String,
@@ -1480,14 +1697,16 @@ impl<'a> Writer<'a> {
         self.pending_runs = Some(format!(
             r#"<w:r><w:rPr><w:rStyle w:val="{reference_style}"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>"#
         ));
-        let footnote_ctx = Ctx {
-            part: Part::Footnotes,
-            role: StyleRole::FootnoteText,
-            quote: 0,
-            list: None,
-        };
+        let footnote_ctx = Ctx::fresh(Part::Footnotes, StyleRole::FootnoteText);
         let mut xml = String::new();
-        self.blocks(&mut xml, content, footnote_ctx)?;
+        if !content.first().is_some_and(starts_with_text) {
+            self.styled_paragraph(&mut xml, StyleRole::FootnoteText, footnote_ctx, "")?;
+        }
+        // The note is no part of a link the reference sits in.
+        let link = self.link_open.take();
+        let written = self.blocks(&mut xml, content, footnote_ctx);
+        self.link_open = link;
+        written?;
         if self.pending_runs.is_some() {
             // No paragraph took the footnote number: give it one.
             self.styled_paragraph(&mut xml, StyleRole::FootnoteText, footnote_ctx, "")?;
@@ -1530,9 +1749,60 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// Whether `role` is the style of an alert's paragraphs (QUO-03).
+fn is_callout(role: StyleRole) -> bool {
+    matches!(
+        role,
+        StyleRole::CalloutNote
+            | StyleRole::CalloutTip
+            | StyleRole::CalloutImportant
+            | StyleRole::CalloutWarning
+            | StyleRole::CalloutCaution
+    )
+}
+
 /// The table `html` holds when it holds nothing else.
 pub(crate) fn html_only_table(html: &str) -> Option<html_table::Parsed<'_>> {
     html_table::parse(html).filter(|table| table.stray.is_empty() && table.rest.trim().is_empty())
+}
+
+/// Whether the first paragraph `block` writes shows text that can follow the number of
+/// its footnote: a paragraph, a heading, a list item, an alert's label, also inside quotes.
+fn starts_with_text(block: &Block) -> bool {
+    match block {
+        Block::Paragraph(_) | Block::Heading { .. } | Block::List(_) | Block::Alert { .. } => true,
+        Block::Quote(content) => content.first().is_some_and(starts_with_text),
+        _ => false,
+    }
+}
+
+/// The equation `omml` with the direct formatting of `props` on each of its runs, as
+/// Word formats an equation in bold or struck text (INL-01). A character style, such as
+/// a link's, stays on the text: equations keep their own font.
+fn with_run_props(omml: &str, props: &RunProps) -> String {
+    let direct = RunProps {
+        style: None,
+        ..props.clone()
+    };
+    let rpr = direct.xml();
+    if rpr.is_empty() {
+        return omml.to_owned();
+    }
+    let mut out = String::with_capacity(omml.len());
+    let mut rest = omml;
+    while let Some(at) = rest.find("<m:r>") {
+        let mut end = at + "<m:r>".len();
+        // The math properties of the run come before the run properties.
+        if rest[end..].starts_with("<m:rPr>")
+            && let Some(close) = rest[end..].find("</m:rPr>")
+        {
+            end += close + "</m:rPr>".len();
+        }
+        out += &rest[..end];
+        out += &rpr;
+        rest = &rest[end..];
+    }
+    out + rest
 }
 
 /// Whether the first thing `block` writes is a table, also inside quotes (TBL-10).
@@ -1601,12 +1871,13 @@ fn header_cell_bottom(
     }
 }
 
-/// The heading blocks, nested ones included, in document order.
-fn headings(blocks: &[Block]) -> Vec<&Block> {
+/// The heading blocks, nested ones included, in document order, each with whether it
+/// sits in a footnote.
+fn headings(blocks: &[Block]) -> Vec<(&Block, bool)> {
     let mut found = Vec::new();
-    visit_blocks(blocks, &mut |block| {
+    visit_placed(blocks, false, &mut |block, in_note| {
         if matches!(block, Block::Heading { .. }) {
-            found.push(block);
+            found.push((block, in_note));
         }
     });
     found
@@ -1614,16 +1885,26 @@ fn headings(blocks: &[Block]) -> Vec<&Block> {
 
 /// Calls `f` on every block, nested ones and footnote content included, in document order.
 pub(crate) fn visit_blocks<'b>(blocks: &'b [Block], f: &mut impl FnMut(&'b Block)) {
+    visit_placed(blocks, false, &mut |block, _| f(block));
+}
+
+/// Like [`visit_blocks`], also telling `f` whether the block sits in a footnote;
+/// `in_note` says it for `blocks`.
+fn visit_placed<'b>(blocks: &'b [Block], in_note: bool, f: &mut impl FnMut(&'b Block, bool)) {
     for block in blocks {
-        f(block);
+        f(block, in_note);
         match block {
-            Block::Heading { content, .. } | Block::Paragraph(content) => visit_inlines(content, f),
+            Block::Heading { content, .. } | Block::Paragraph(content) => {
+                visit_inlines(content, f);
+            }
             Block::List(list) => {
                 for item in &list.items {
-                    visit_blocks(&item.content, f);
+                    visit_placed(&item.content, in_note, f);
                 }
             }
-            Block::Quote(content) | Block::Alert { content, .. } => visit_blocks(content, f),
+            Block::Quote(content) | Block::Alert { content, .. } => {
+                visit_placed(content, in_note, f);
+            }
             Block::Table(table) => {
                 for cell in table.header.iter().chain(table.rows.iter().flatten()) {
                     visit_inlines(cell, f);
@@ -1634,10 +1915,11 @@ pub(crate) fn visit_blocks<'b>(blocks: &'b [Block], f: &mut impl FnMut(&'b Block
     }
 }
 
-fn visit_inlines<'b>(inlines: &'b [Inline], f: &mut impl FnMut(&'b Block)) {
+/// The blocks of the footnotes in `inlines`, nested ones included.
+fn visit_inlines<'b>(inlines: &'b [Inline], f: &mut impl FnMut(&'b Block, bool)) {
     for inline in inlines {
         match inline {
-            Inline::Footnote(content) => visit_blocks(content, f),
+            Inline::Footnote(content) => visit_placed(content, true, f),
             Inline::Emphasis(content)
             | Inline::Strong(content)
             | Inline::Strikethrough(content)

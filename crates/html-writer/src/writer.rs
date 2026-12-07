@@ -16,7 +16,7 @@ use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
 use formwork_docx::theme::look::{self, Front, Look, Role, ThemeTexts, Word};
 use formwork_docx::theme::words::Words;
 use formwork_docx::theme::{
-    Diagram, TableGrid, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture,
+    Diagram, TableGrid, ThemeInput, draw_diagrams, has_toc, html_lines, is_remote, load_picture,
     mathml_formula, table_grid,
 };
 use regex::Regex;
@@ -136,6 +136,13 @@ pub(crate) struct Writer<'a> {
     /// Whether the text being written shows in capitals, as the notice does: the
     /// capitals of its characters are recorded too.
     capitals: bool,
+    /// The opening tag of the link being written: an `<a>` holds no other link (HTML5),
+    /// so a link inside it closes it and opens it again after itself.
+    link_open: Option<String>,
+    /// The inline elements opened since that link, closed and opened again with it.
+    link_tags: Vec<&'static str>,
+    /// The footnote references met in the link being written, placed after it.
+    after_link: String,
 }
 
 /// What a page shows around the document: its theme's look, the title block and history
@@ -188,6 +195,9 @@ impl<'a> Writer<'a> {
             beside: BTreeSet::new(),
             in_table: false,
             capitals: false,
+            link_open: None,
+            link_tags: Vec::new(),
+            after_link: String::new(),
             headings,
             headings_seen: 0,
             toc: Vec::new(),
@@ -224,7 +234,7 @@ impl<'a> Writer<'a> {
         }
         out.push_str(">\n");
         let toc_shown = look.toc_show == TocShow::Always
-            || look.toc_show == TocShow::Auto && input.blocks.contains(&Block::Toc);
+            || look.toc_show == TocShow::Auto && has_toc(&input.blocks);
         if manifest.sidebar {
             self.top_bar(&mut out, front, page.logo.as_deref());
         }
@@ -246,10 +256,7 @@ impl<'a> Writer<'a> {
             self.title_block(&mut out, front, &page.texts, page.logo.as_deref());
         }
         self.history(&mut out, front);
-        if !manifest.sidebar
-            && look.toc_show == TocShow::Always
-            && !input.blocks.contains(&Block::Toc)
-        {
+        if !manifest.sidebar && look.toc_show == TocShow::Always && !has_toc(&input.blocks) {
             out.push_str(TOC_MARK);
         }
         let numbered = if look.numbering { " fw-numbered" } else { "" };
@@ -601,8 +608,10 @@ impl<'a> Writer<'a> {
         ));
     }
 
+    /// A list. Only a list of tasks alone loses its bullets: in a mixed list, the plain
+    /// items keep theirs and each task shows its box in their place (LST-06).
     fn list(&mut self, out: &mut String, list: &List) {
-        let tasks = list.items.iter().any(|item| item.task.is_some());
+        let tasks = list.items.iter().all(|item| item.task.is_some());
         let class = if tasks { " class=\"task-list\"" } else { "" };
         let (open, close) = match list.kind {
             ListKind::Bullet => (format!("<ul{class}>"), "</ul>"),
@@ -622,6 +631,14 @@ impl<'a> Writer<'a> {
             };
             out.push_str(&format!("<li{class}>"));
             match item.content.as_slice() {
+                // A picture alone in the first paragraph is a figure, as in any other.
+                [Block::Paragraph(first), ..]
+                    if item.task.is_none()
+                        && matches!(first.as_slice(), [Inline::Image { .. }]) =>
+                {
+                    out.push('\n');
+                    self.blocks(out, &item.content);
+                }
                 // An item of one paragraph is written without it, as a tight list.
                 [Block::Paragraph(content)] => {
                     out.push_str(checkbox);
@@ -728,8 +745,8 @@ impl<'a> Writer<'a> {
     }
 
     fn inline(&mut self, out: &mut String, inline: &Inline) {
-        let mut wrap = |writer: &mut Self, tag: &str, content: &[Inline]| {
-            let content = writer.inlines(content);
+        let mut wrap = |writer: &mut Self, tag: &'static str, content: &[Inline]| {
+            let content = writer.in_tag(tag, |w| w.inlines(content));
             out.push_str(&format!("<{tag}>{content}</{tag}>"));
         };
         let face = self.face;
@@ -739,11 +756,15 @@ impl<'a> Writer<'a> {
                 out.push_str(&text);
             }
             Inline::Emphasis(content) => {
-                let html = self.in_face(face.role, face.weight, true, |w| w.inlines(content));
+                let html = self.in_tag("em", |w| {
+                    w.in_face(face.role, face.weight, true, |w| w.inlines(content))
+                });
                 out.push_str(&format!("<em>{html}</em>"));
             }
             Inline::Strong(content) => {
-                let html = self.in_face(face.role, BOLD, face.italic, |w| w.inlines(content));
+                let html = self.in_tag("strong", |w| {
+                    w.in_face(face.role, BOLD, face.italic, |w| w.inlines(content))
+                });
                 out.push_str(&format!("<strong>{html}</strong>"));
             }
             Inline::Strikethrough(content) => wrap(self, "del", content),
@@ -758,37 +779,15 @@ impl<'a> Writer<'a> {
                 url,
                 title,
                 content,
-            } => {
-                let content = self.inlines(content);
-                match self.href(url) {
-                    Some(href) => {
-                        let title = title
-                            .as_ref()
-                            .map(|title| format!(" title=\"{}\"", escape(title)))
-                            .unwrap_or_default();
-                        out.push_str(&format!("<a href=\"{href}\"{title}>{content}</a>"));
-                    }
-                    None => out.push_str(&content),
-                }
-            }
+            } => self.link(out, url, title.as_deref(), content),
             Inline::Image { src, alt, title } => self.image(out, src, alt, title.as_deref()),
-            Inline::Footnote(content)
-                if self.sidenotes && !self.in_table && sidenote_fits(content) =>
-            {
-                let n = self.footnote(content);
-                let html = std::mem::take(&mut self.footnotes[n - 1]);
-                self.beside.insert(n);
-                let html = html.trim().replace("</p>\n<p>", "<br>").replace('\n', " ");
-                let html = html.trim_start_matches("<p>").trim_end_matches("</p>");
-                out.push_str(&format!(
-                    "<sup class=\"sidenote-ref\" id=\"fnref:{n}\">{n}</sup><span class=\"sidenote\" role=\"note\"><sup>{n}</sup> {html}</span>"
-                ));
-            }
             Inline::Footnote(content) => {
-                let n = self.footnote(content);
-                out.push_str(&format!(
-                    "<sup class=\"fn-ref\"><a href=\"#fn:{n}\" id=\"fnref:{n}\" role=\"doc-noteref\">{n}</a></sup>"
-                ));
+                let reference = self.footnote_reference(content);
+                // In a link, the reference and its own link come right after it.
+                match self.link_open {
+                    Some(_) => self.after_link.push_str(&reference),
+                    None => out.push_str(&reference),
+                }
             }
             Inline::LineBreak => out.push_str("<br>"),
             Inline::Comment(text) => {
@@ -808,32 +807,123 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Writes a footnote's content at its reference, in the body text's face, and gives
-    /// its number. A footnote inside it gets the next number.
+    /// Runs `write` inside the inline element `tag`, which a link inside it closes and
+    /// opens again around itself.
+    fn in_tag(&mut self, tag: &'static str, write: impl FnOnce(&mut Self) -> String) -> String {
+        self.link_tags.push(tag);
+        let html = write(self);
+        self.link_tags.pop();
+        html
+    }
+
+    /// A link. One inside another closes the outer link, and the inline elements open
+    /// in it, and opens them again after itself: an `<a>` holds no other link (HTML5),
+    /// and both keep their address. The footnote references in a link follow it.
+    fn link(&mut self, out: &mut String, url: &str, title: Option<&str>, content: &[Inline]) {
+        let Some(href) = self.href(url) else {
+            let content = self.inlines(content);
+            out.push_str(&content);
+            return;
+        };
+        let title = title
+            .map(|title| format!(" title=\"{}\"", escape(title)))
+            .unwrap_or_default();
+        let open = format!("<a href=\"{href}\"{title}>");
+        let outer = (
+            self.link_open.replace(open.clone()),
+            std::mem::take(&mut self.link_tags),
+        );
+        let content = self.inlines(content);
+        (self.link_open, self.link_tags) = outer;
+        let mut link = format!("{open}{content}</a>");
+        if content.contains("</a>") {
+            // Closing and opening it again around inner links can leave empty pieces.
+            let empty = format!(
+                "{}(?:<(?:em|strong|del|u|sub|sup)>)*(?:</(?:em|strong|del|u|sub|sup)>)*</a>",
+                regex::escape(&open)
+            );
+            let empty = Regex::new(&empty).expect("valid regex");
+            link = empty.replace_all(&link, "").into_owned();
+        }
+        match &self.link_open {
+            Some(outer) => {
+                let close: String = self
+                    .link_tags
+                    .iter()
+                    .rev()
+                    .map(|t| format!("</{t}>"))
+                    .collect();
+                let reopen: String = self.link_tags.iter().map(|t| format!("<{t}>")).collect();
+                out.push_str(&format!("{close}</a>{reopen}{link}{close}{outer}{reopen}"));
+            }
+            None => {
+                out.push_str(&link);
+                out.push_str(&std::mem::take(&mut self.after_link));
+            }
+        }
+    }
+
+    /// The reference of a footnote: a sidenote beside it when the theme has them and the
+    /// note fits, else a link to the endnote.
+    fn footnote_reference(&mut self, content: &[Block]) -> String {
+        let n = self.footnote(content);
+        if !(self.sidenotes && !self.in_table && sidenote_fits(content)) {
+            return format!(
+                "<sup class=\"fn-ref\"><a href=\"#fn:{n}\" id=\"fnref:{n}\" role=\"doc-noteref\">{n}</a></sup>"
+            );
+        }
+        let html = std::mem::take(&mut self.footnotes[n - 1]);
+        self.beside.insert(n);
+        let html = html.trim().replace("</p>\n<p>", "<br>").replace('\n', " ");
+        let html = html.trim_start_matches("<p>").trim_end_matches("</p>");
+        format!(
+            "<sup class=\"sidenote-ref\" id=\"fnref:{n}\">{n}</sup><span class=\"sidenote\" role=\"note\"><sup>{n}</sup> {html}</span>"
+        )
+    }
+
+    /// Writes a footnote's content at its reference, in the body text's face, out of the
+    /// table, capitals and link around the reference, and gives its number. A footnote
+    /// inside it gets the next number.
     fn footnote(&mut self, content: &[Block]) -> usize {
         self.footnotes.push(String::new());
         let n = self.footnotes.len();
-        let outer = (self.note, self.face);
-        self.note = n;
-        self.face = Face {
+        let face = Face {
             role: Role::Text,
             weight: REGULAR,
             italic: false,
         };
+        let outer = (
+            std::mem::replace(&mut self.note, n),
+            std::mem::replace(&mut self.face, face),
+            std::mem::take(&mut self.in_table),
+            std::mem::take(&mut self.capitals),
+            std::mem::take(&mut self.link_open),
+            std::mem::take(&mut self.link_tags),
+            std::mem::take(&mut self.after_link),
+        );
         let mut note = String::new();
         self.blocks(&mut note, content);
-        (self.note, self.face) = outer;
+        (
+            self.note,
+            self.face,
+            self.in_table,
+            self.capitals,
+            self.link_open,
+            self.link_tags,
+            self.after_link,
+        ) = outer;
         self.footnotes[n - 1] = note;
         n
     }
 
-    /// A picture as a `data:` URI. A remote one is not fetched: its alt text links to it
-    /// (SMP-02). One that cannot be loaded leaves its alt text, with the loader's warning.
+    /// A picture as a `data:` URI. A remote one is not fetched: its alt text links to it,
+    /// or shows in the link it sits in (SMP-02). One that cannot be loaded leaves its alt
+    /// text, with the loader's warning.
     fn image(&mut self, out: &mut String, src: &str, alt: &str, title: Option<&str>) {
         if is_remote(src) {
             self.warn(message::smp_02_remote_image(src));
             let text = self.text(if alt.is_empty() { src } else { alt });
-            match self.href(src) {
+            match self.href(src).filter(|_| self.link_open.is_none()) {
                 Some(href) => out.push_str(&format!(
                     "<a class=\"remote-image\" href=\"{href}\">{text}</a>"
                 )),
@@ -1010,11 +1100,30 @@ impl<'a> Writer<'a> {
 }
 
 /// Whether a footnote can sit beside its reference: it holds paragraphs only, which a
-/// sidenote shows as lines. Any other note stays at the end.
+/// sidenote shows as lines, none of them a picture alone (a figure) and no footnote in
+/// them. Any other note stays at the end.
 fn sidenote_fits(content: &[Block]) -> bool {
-    content
-        .iter()
-        .all(|block| matches!(block, Block::Paragraph(_)))
+    content.iter().all(|block| match block {
+        Block::Paragraph(inlines) => {
+            !matches!(inlines.as_slice(), [Inline::Image { .. }]) && !has_footnote(inlines)
+        }
+        _ => false,
+    })
+}
+
+/// Whether `inlines` hold a footnote, also inside their formatting and links.
+fn has_footnote(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|inline| match inline {
+        Inline::Footnote(_) => true,
+        Inline::Emphasis(content)
+        | Inline::Strong(content)
+        | Inline::Strikethrough(content)
+        | Inline::Underline(content)
+        | Inline::Subscript(content)
+        | Inline::Superscript(content)
+        | Inline::Link { content, .. } => has_footnote(content),
+        _ => false,
+    })
 }
 
 /// Text or an attribute value with `&`, `<`, `>`, `"` and `'` as references.
@@ -1227,5 +1336,60 @@ mod tests {
         );
         let boxed = "<svg viewBox=\"0 0 1 1\" width=\"5\" height=\"5\"/>";
         assert_eq!(with_view_box(boxed), boxed);
+    }
+
+    /// INL-10: a link inside a link, also under formatting, closes the outer link and
+    /// the elements open in it, and opens them again after itself.
+    #[test]
+    fn inl_10_a_link_in_a_link_closes_and_reopens_the_outer_one() {
+        let package =
+            formwork_core::family::FamilyPackage::of_built_in_theme("paper".parse().unwrap(), "en")
+                .resolve(None)
+                .unwrap()
+                .value;
+        let input = formwork_docx::theme::theme_input("# X\n", &package, &[], true)
+            .unwrap()
+            .value;
+        let theme = package.theme.clone().unwrap_or_default();
+        let words = Words::of(&theme, &package, "en");
+        let mut writer = Writer::new(
+            &input,
+            &package,
+            Path::new("."),
+            &words,
+            &formwork_core::diagram::NoRenderer,
+        )
+        .unwrap();
+        let text = |text: &str| Inline::Text(text.into());
+        let link = |url: &str, content| Inline::Link {
+            url: url.into(),
+            title: None,
+            content,
+        };
+        let nested = link(
+            "https://a.example",
+            vec![Inline::Strong(vec![
+                text("a "),
+                link("https://b.example", vec![text("b")]),
+                text(" c"),
+            ])],
+        );
+        assert_eq!(
+            writer.inlines(&[nested]),
+            concat!(
+                "<a href=\"https://a.example\"><strong>a </strong></a>",
+                "<strong><a href=\"https://b.example\">b</a></strong>",
+                "<a href=\"https://a.example\"><strong> c</strong></a>"
+            )
+        );
+        // An inner link at either end leaves no empty piece of the outer one.
+        let ends = link(
+            "https://a.example",
+            vec![link("https://b.example", vec![text("b")]), text(" c")],
+        );
+        assert_eq!(
+            writer.inlines(&[ends]),
+            "<a href=\"https://b.example\">b</a><a href=\"https://a.example\"> c</a>"
+        );
     }
 }

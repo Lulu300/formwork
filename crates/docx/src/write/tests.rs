@@ -635,6 +635,8 @@ fn lst_06_parts_with_check_boxes_declare_w14() {
     assert_eq!(other.matches("xmlns:mc=").count(), 1);
 }
 
+/// The template's list numbering is reused; the levels it leaves out are added from the
+/// defaults, so a nested item names a level that exists (LST-03).
 #[test]
 fn template_list_numbering_is_reused() {
     let style = r#"<w:style w:type="paragraph" w:styleId="Puce"><w:name w:val="List Bullet"/><w:pPr><w:numPr><w:numId w:val="7"/></w:numPr></w:pPr></w:style>"#;
@@ -654,7 +656,10 @@ fn template_list_numbering_is_reused() {
     let out = write_into(
         &[list(
             ListKind::Bullet,
-            vec![item(vec![para(vec![text("a")])])],
+            vec![item(vec![
+                para(vec![text("a")]),
+                list(ListKind::Bullet, vec![item(vec![para(vec![text("b")])])]),
+            ])],
         )],
         &mut package,
         &profile(),
@@ -665,8 +670,21 @@ fn template_list_numbering_is_reused() {
             r#"<w:pStyle w:val="Puce"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="8"/>"#
         )
     );
+    assert!(out.value.xml.contains(r#"<w:ilvl w:val="1"/>"#));
     let numbering = part(&package, "word/numbering.xml");
     assert_eq!(count(&numbering, "<w:abstractNum "), 1);
+    // The template's level stays first, as it was; the others follow in order.
+    let levels: String = (0..=MAX_LEVEL)
+        .map(|ilvl| format!(r#"<w:lvl w:ilvl="{ilvl}">"#))
+        .collect::<Vec<_>>()
+        .join(".*");
+    assert!(
+        regex::Regex::new(&levels).unwrap().is_match(&numbering),
+        "{numbering}"
+    );
+    assert!(numbering.contains(
+        r#"<w:abstractNum w:abstractNumId="4"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl><w:lvl w:ilvl="1">"#
+    ));
     assert!(numbering.contains(r#"<w:num w:numId="8"><w:abstractNumId w:val="4"/>"#));
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
 }
@@ -1706,4 +1724,184 @@ fn every_ftr_fixture_writes_a_valid_package() {
             dir.display()
         );
     }
+}
+
+// ---- Nesting (WP-94b) ----
+
+/// Writes the blocks `markdown` reads as into a fresh synthetic package.
+fn write_markdown(markdown: &str) -> (Output<WrittenBody>, Package) {
+    write(&crate::parse_markdown(markdown).value)
+}
+
+/// The deepest nesting of `<w:hyperlink>` elements in `xml`.
+fn hyperlink_depth(xml: &str) -> usize {
+    let (mut depth, mut deepest) = (0usize, 0);
+    for (at, _) in xml.match_indices("w:hyperlink") {
+        if xml[..at].ends_with("</") {
+            depth -= 1;
+        } else if xml[..at].ends_with('<') {
+            depth += 1;
+            deepest = deepest.max(depth);
+        }
+    }
+    deepest
+}
+
+#[test]
+fn inl_10_code_in_a_link_keeps_the_link_look() {
+    let (out, _) = write_markdown("[`code`](https://example.com)\n");
+    let xml = &out.value.xml;
+    assert!(
+        xml.contains(
+            r#"<w:r><w:rPr><w:rStyle w:val="CodeChar"/><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">code</w:t></w:r></w:hyperlink>"#
+        ),
+        "{xml}"
+    );
+}
+
+#[test]
+fn inl_10_a_link_in_a_link_closes_the_outer_hyperlink() {
+    let html = r#"<table><tr><td><a href="https://a.example">a <a href="https://b.example">b</a> c</a></td></tr></table>"#;
+    let (out, package) = write(&[Block::Html(html.into())]);
+    let xml = &out.value.xml;
+    assert_eq!(hyperlink_depth(xml), 1, "{xml}");
+    assert_eq!(count(xml, "<w:hyperlink "), count(xml, "</w:hyperlink>"));
+    for text in [">a </w:t>", ">b</w:t>", "> c</w:t>"] {
+        assert!(xml.contains(text), "{text} in {xml}");
+    }
+    let rels = part(&package, "word/_rels/document.xml.rels");
+    assert!(rels.contains("https://b.example"));
+    // In Markdown too: the inner link's text keeps its own target.
+    let link = |url: &str, content| Inline::Link {
+        url: url.into(),
+        title: None,
+        content,
+    };
+    let nested = link("#x", vec![link("https://c.example", vec![text("c")])]);
+    let xml = xml_of(&[para(vec![nested])]);
+    assert_eq!(hyperlink_depth(&xml), 1, "{xml}");
+    assert!(
+        !xml.contains(r#"w:anchor="x" w:history="1"></w:hyperlink>"#),
+        "{xml}"
+    );
+}
+
+#[test]
+fn inl_01_a_formula_takes_the_direct_formatting_around_it() {
+    let (out, _) = write_markdown("**$x$** and [$y$](https://example.com)\n");
+    let xml = &out.value.xml;
+    assert!(
+        xml.contains(r#"<m:r><w:rPr><w:b/></w:rPr><m:t>x</m:t></m:r>"#),
+        "{xml}"
+    );
+    // A link's character style stays on the text.
+    assert!(xml.contains(r#"<m:oMath><m:r><m:t>y</m:t></m:r></m:oMath></w:hyperlink>"#));
+}
+
+#[test]
+fn quo_03_a_list_in_an_alert_stays_in_its_frame() {
+    let (out, _) = write_markdown("> [!NOTE]\n> a\n>\n> - b\n>   - c\n");
+    let xml = &out.value.xml;
+    let frame = r#"<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="#;
+    for (level, left) in [(0, 600), (1, 1320)] {
+        let item = format!(r#"<w:pStyle w:val="ListBullet"/><w:numPr><w:ilvl w:val="{level}"/>"#);
+        let at = xml.find(&item).unwrap_or_else(|| panic!("{item} in {xml}"));
+        let ppr = &xml[at..at + xml[at..].find("</w:pPr>").unwrap()];
+        assert!(ppr.contains(frame), "{ppr}");
+        assert!(ppr.contains("<w:shd "), "{ppr}");
+        assert!(
+            ppr.contains(&format!(
+                r#"<w:ind w:left="{left}" w:right="240" w:hanging="360"/>"#
+            )),
+            "{ppr}"
+        );
+    }
+}
+
+#[test]
+fn quo_03_a_nested_alert_is_one_step_deeper() {
+    let (out, _) = write_markdown("> [!NOTE]\n> a\n>\n> > [!TIP]\n> > b\n");
+    let xml = &out.value.xml;
+    assert!(
+        xml.contains(r#"<w:pStyle w:val="CalloutTip"/><w:ind w:left="960"/>"#),
+        "{xml}"
+    );
+    assert!(
+        !xml.contains(r#"<w:pStyle w:val="CalloutNote"/><w:ind "#),
+        "{xml}"
+    );
+}
+
+#[test]
+fn ftn_03_the_number_never_lands_in_a_table_a_comment_or_code() {
+    for markdown in [
+        "Text[^1]\n\n[^1]: | A |\n    | --- |\n    | 1 |\n",
+        "Text[^1]\n\n[^1]: <!-- c -->\n\n    Note.\n",
+        "Text[^1]\n\n[^1]: ```\n    code\n    ```\n",
+    ] {
+        let (_, package) = write_markdown(markdown);
+        let footnotes = part(&package, "word/footnotes.xml");
+        let note = &footnotes[footnotes.find(r#"<w:footnote w:id="1">"#).unwrap()..];
+        // The number has a visible paragraph of its own, first in the note.
+        assert!(
+            note.starts_with(concat!(
+                r#"<w:footnote w:id="1"><w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr>"#,
+                r#"<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r>"#,
+                r#"<w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>"#
+            )),
+            "{markdown}: {note}"
+        );
+        assert_eq!(count(note, "<w:footnoteRef/>"), 1);
+    }
+}
+
+#[test]
+fn fld_01_a_heading_in_a_footnote_is_no_toc_entry() {
+    let (out, package) =
+        write_markdown("<!-- toc -->\n\n# One[^1]\n\n# Two\n\n[^1]: Note.\n\n    # Inner\n");
+    let entries: Vec<&str> = out
+        .value
+        .headings
+        .iter()
+        .map(|h| h.bookmark.as_str())
+        .collect();
+    assert_eq!(entries, ["one", "two"]);
+    assert_eq!(count(&out.value.xml, "PAGEREF"), 2);
+    let slugs: Vec<&str> = out
+        .value
+        .bookmarks
+        .iter()
+        .map(|b| b.slug.as_str())
+        .collect();
+    assert_eq!(slugs, ["one", "two"]);
+    let footnotes = part(&package, "word/footnotes.xml");
+    assert!(
+        footnotes.contains(r#"<w:pStyle w:val="Titre1"/>"#),
+        "{footnotes}"
+    );
+    assert!(!footnotes.contains("<w:bookmarkStart"), "{footnotes}");
+    assert!(!out.value.xml.contains("Inner"));
+}
+
+#[test]
+fn img_07_a_repeated_picture_is_read_and_embedded_once() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.png"), png(4, 2)).unwrap();
+    let blocks = [
+        image("a.png"),
+        image("a.png"),
+        image("missing.png"),
+        image("missing.png"),
+    ];
+    let mut package = package();
+    let out = write_into(&blocks, &mut package, &profile(), dir.path());
+    assert_eq!(count(&out.value.xml, "<w:drawing>"), 2);
+    assert_eq!(out.value.images.len(), 1);
+    // A picture that cannot be read warns at each use, as `check` reports each.
+    assert_eq!(ids(&out), ["IMG-01", "IMG-01"]);
+    let media = package
+        .part_names()
+        .filter(|n| n.starts_with("word/media/"))
+        .count();
+    assert_eq!(media, 1);
 }
