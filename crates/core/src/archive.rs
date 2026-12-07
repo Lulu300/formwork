@@ -3,6 +3,8 @@
 
 use std::io::{self, Read};
 
+use crate::Error;
+
 const MEGABYTE: u64 = 1024 * 1024;
 
 /// Most bytes of one part of a `.docx` file, unpacked. Word opens no file past 512 MB,
@@ -25,6 +27,14 @@ pub fn read_limited(entry: impl Read, size: u64, limit: u64) -> io::Result<Optio
     let mut data = Vec::new();
     entry.take(limit + 1).read_to_end(&mut data)?;
     Ok((data.len() as u64 <= limit).then_some(data))
+}
+
+/// The error of a `.docx` part `name` past `limit` bytes unpacked.
+pub fn docx_part_too_large(name: &str, limit: u64) -> Error {
+    Error::Docx(format!(
+        "{name} is larger than {} MB unpacked",
+        limit / MEGABYTE
+    ))
 }
 
 #[cfg(test)]

@@ -2,9 +2,10 @@
 //! `.formwork-profile` packages. Wherever a bundle is read, a single package works too.
 
 use std::collections::BTreeMap;
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Write};
 use std::path::Path;
 
+use formwork_core::archive::read_limited;
 use formwork_core::family::{MAX_ENTRY_BYTES, PROFILE_YAML, needs_later_formwork};
 use formwork_core::profile::{ProfileStore, package_file, package_id};
 use formwork_core::theme::Parts;
@@ -341,27 +342,21 @@ fn packages(file: &Path) -> Result<Output<Vec<FamilyPackage>>, Error> {
     let mut packages: Vec<FamilyPackage> = Vec::new();
     let mut warnings = Vec::new();
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(not_profiles)?;
+        let entry = archive.by_index(index).map_err(not_profiles)?;
         let name = entry.name().map_err(not_profiles)?.into_owned();
         let file_name = name.rsplit('/').next().unwrap_or_default();
         if package_id(file_name).is_none() {
             continue;
         }
-        // The size is checked before reading and while reading, as for the entries of a
-        // single package.
-        let limit = MAX_ENTRY_BYTES;
-        let mut data = Vec::new();
-        if entry.size() <= limit {
-            (&mut entry).take(limit + 1).read_to_end(&mut data)?;
-        }
-        if entry.size() > limit || data.len() as u64 > limit {
+        let size = entry.size();
+        let Some(data) = read_limited(entry, size, MAX_ENTRY_BYTES)? else {
             let path = format!("{}: {name}", file.display());
             warnings.push(Warning::new(message::prf_07_package_too_large(
                 path,
-                limit / (1024 * 1024),
+                MAX_ENTRY_BYTES / (1024 * 1024),
             )));
             continue;
-        }
+        };
         let package = match FamilyPackage::from_bytes(&data) {
             Ok(package) => package,
             Err(e) if needs_later_formwork(&e) => {

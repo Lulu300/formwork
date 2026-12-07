@@ -9,7 +9,9 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Read, Write};
 use std::sync::OnceLock;
 
-use formwork_core::archive::{MAX_DOCX_BYTES, MAX_DOCX_PART_BYTES, read_limited};
+use formwork_core::archive::{
+    MAX_DOCX_BYTES, MAX_DOCX_PART_BYTES, docx_part_too_large, read_limited,
+};
 use formwork_core::metadata::NAMESPACE;
 use formwork_core::{EmbeddedMetadata, Error, message};
 use quick_xml::Reader;
@@ -818,17 +820,13 @@ fn read_part(
 ) -> Result<Vec<u8>, Error> {
     let left = budget.total - budget.used;
     let Some(mut data) = read_limited(file, size, budget.part.min(left))? else {
-        let megabytes = |bytes: u64| bytes / (1024 * 1024);
-        return Err(Error::Docx(match left < budget.part {
-            true => format!(
-                "{name} takes the parts of the file past {} MB unpacked",
-                megabytes(budget.total)
-            ),
-            false => format!(
-                "{name} is larger than {} MB unpacked",
-                megabytes(budget.part)
-            ),
-        }));
+        if left >= budget.part {
+            return Err(docx_part_too_large(name, budget.part));
+        }
+        return Err(Error::Docx(format!(
+            "{name} takes the parts of the file past {} MB unpacked",
+            budget.total / (1024 * 1024)
+        )));
     };
     budget.used += data.len() as u64;
     if is_xml(name) && data.starts_with(UTF8_BOM) {
