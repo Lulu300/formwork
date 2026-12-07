@@ -18,9 +18,9 @@ Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, ap
 | WP-94b | done | `wp/94b-writers-nesting` | Wave 3 (Opus). Verifier PASS. Nested links split and reopened in DOCX, HTML and Typst (no URL lost); new FTN-03; TOC inside a container no longer breaks the report/spec theme PDF. Backlog: `find_style_id` hoist in `toc_entries_xml` (WP-95 style map now available) |
 | WP-95 | done | `wp/95-docx-package-pipeline` | Wave 3 (Opus). Verifier PASS. perf 100 p MD→DOCX 0.147–0.152 s (-30 %); prepared API (`PreparedMarkdown`, `OpenedDocx`); HDG-04 strips numbers in quotes, alerts, lists, footnotes. Backlog: typography still runs twice (`write.rs`), `read_back.rs` parses once per field, `inspect::scan` reopens the package, `read_range` parses the whole document |
 | WP-96b | done | `wp/96b-preview-cache` | Wave 3 (Opus). Verifier PASS after one FIX (SPEC, tests). Theme preview cache hit 23 → 13 ms; flaky `theme_texts…` CLI test fixed (clock). `summary.rs` single open moved to WP-96a |
-| WP-96a | in progress | `wp/96a-shared-pipeline` | Wave 4 (Opus, needs 95) |
+| WP-96a | done | `wp/96a-shared-pipeline` | Wave 4 (Opus). Verifier PASS. `--to docx,pdf,html` 565 → 481 ms, `check` 80 → 43 ms and 71 → 37 MB; render-page protocol 2 (faces only); theme PDF compiles in parallel, cancelled when another output fails. Backlog: `check` 2 parses (lint tree not shared), front matter YAML parsed twice |
 | WP-97b | done | `wp/97b-app-backend-previews` | Wave 4 (Sonnet). Verifier PASS after one FIX (supersede bug, explicit cancel). `formwork_ops::Cancel` in `helper.rs`; `ConvertRequest` gained a `#[serde(skip)] cancel` field (wire unchanged, approved by the coordinator) |
-| WP-98 | ready | `wp/98-efficiency-gate` | Wave 5 (Sonnet, needs all) |
+| WP-98 | in progress | `wp/98-efficiency-gate` | Wave 5 (Sonnet, needs all) |
 
 
 ## Found during the WP-76 Word check (2026-12-04)
