@@ -6,6 +6,12 @@
 //! direction takes longer than the limit. Run it in release mode:
 //! `cargo run --release -p formwork-ops --example perf [-- <folder>]`. With a folder,
 //! the generated files are kept there, e.g. to count the pages of `perf.docx`.
+//!
+//! With `--full`, three more scenarios run after the default check and are only timed:
+//! a rich document converted to DOCX, Theme PDF and web page in one run (diagrams need
+//! the release `formwork` CLI beside this example), the listing of 20 profile packages
+//! with previews, and nesting stress cases (deep `<u>`, a footnote DAG, 500 amounts).
+//! They fail only on a panic or an error, never on a time.
 
 use std::env;
 use std::fmt::Write as _;
@@ -14,7 +20,10 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use std::{fs, iter};
 
-use formwork_ops::{ConvertRequest, ProfileStore, convert};
+use formwork_core::family::built_in_default;
+use formwork_core::profile::PdfEngine;
+use formwork_core::theme::Theme;
+use formwork_ops::{ConvertRequest, Format, ProfileStore, convert};
 
 /// SPEC §15: the longest a 100-page conversion may take, in each direction.
 const LIMIT: Duration = Duration::from_secs(2);
@@ -26,8 +35,10 @@ const SECTIONS: usize = 53;
 
 fn main() -> ExitCode {
     let temp = tempfile::tempdir().expect("temp dir");
+    let full = env::args_os().any(|arg| arg == "--full");
     let dir = env::args_os()
-        .nth(1)
+        .skip(1)
+        .find(|arg| arg != "--full")
         .map_or_else(|| temp.path().into(), PathBuf::from);
     fs::create_dir_all(&dir).expect("create the output folder");
     // An empty store: conversions use the built-in default profile.
@@ -51,6 +62,9 @@ fn main() -> ExitCode {
         Some(mib) => println!("Peak memory: {mib:.1} MiB"),
         None => println!("Peak memory: not measured on this OS"),
     }
+    if full {
+        full_scenarios(&store, temp.path(), &dir);
+    }
     if to_docx > LIMIT || to_markdown > LIMIT {
         eprintln!("FAIL: a conversion took longer than {} s", LIMIT.as_secs());
         return ExitCode::FAILURE;
@@ -70,6 +84,183 @@ fn timed(store: &ProfileStore, input: &Path, output: &Path) -> Duration {
     let start = Instant::now();
     convert(store, &request).expect("conversion");
     start.elapsed()
+}
+
+/// Runs the `--full` scenarios and prints one timing line each. `work` holds the profile
+/// folders, `dir` the generated documents.
+fn full_scenarios(store: &ProfileStore, work: &Path, dir: &Path) {
+    println!("\nFull scenarios:");
+    rich_document(work, dir);
+    profile_listing(work);
+    nesting_stress(store, dir);
+}
+
+/// Converts the rich document to DOCX, Theme PDF and web page in one run.
+fn rich_document(work: &Path, dir: &Path) {
+    // The built-in profile with a theme part, so that one run makes all three outputs.
+    let store = ProfileStore::new(work.join("rich-profiles"));
+    let mut package = built_in_default().expect("built-in profile");
+    package.family.id = "rich".into();
+    package.family.theme = Some(Theme::default());
+    store.install(&package).expect("install the profile");
+    let input = dir.join("rich.md");
+    fs::write(&input, rich_markdown()).expect("write the rich Markdown");
+    fs::copy(fixture_image(), dir.join("pixel.png")).expect("copy the image");
+    fs::write(dir.join("shapes.svg"), SVG).expect("write the SVG");
+    let request = ConvertRequest {
+        input,
+        output: Some(dir.join("rich.docx")),
+        to: vec![Format::Docx, Format::Pdf, Format::Html],
+        profile: Some("rich".into()),
+        pdf_engine: Some(PdfEngine::Theme),
+        force: true,
+        diagram_cli: diagram_cli(),
+        ..ConvertRequest::default()
+    };
+    let start = Instant::now();
+    let converted = convert(&store, &request).expect("rich conversion");
+    println!(
+        "  rich document, DOCX + Theme PDF + HTML: {:.3} s ({} warnings{})",
+        start.elapsed().as_secs_f64(),
+        converted.warnings.len(),
+        if request.diagram_cli.is_some() {
+            ""
+        } else {
+            ", no CLI: diagrams stay code"
+        }
+    );
+}
+
+/// The release CLI beside this example (`target/release/formwork`), which draws diagrams.
+fn diagram_cli() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let cli = exe.parent()?.parent()?.join("formwork");
+    cli.is_file().then_some(cli)
+}
+
+/// A 20-page Markdown document: images, diagrams, code, formulas, nested lists, alerts and
+/// footnotes.
+fn rich_markdown() -> String {
+    let mut markdown = String::from(
+        "---\ntitle: Rich document\nauthor: Formwork\nversion: 1.00\n---\n\n\
+         ![A pixel](pixel.png)\n\n![Shapes](shapes.svg)\n\n",
+    );
+    for n in 1..=20 {
+        let _ = write!(markdown, "# Part {n}\n\n");
+        for _ in 0..4 {
+            let _ = writeln!(
+                markdown,
+                "The **system** reads the *input*, checks each `field`[^{n}] and writes a \
+                 [linked](https://example.com) report. Energy is $E = mc^2 + \\frac{{a}}{{b}}$ \
+                 and the sum is $\\sum_{{i=1}}^{{{n}}} x_i$.\n"
+            );
+        }
+        let _ = write!(
+            markdown,
+            "$$\\int_0^{{{n}}} x^2 \\, dx = \\frac{{{n}^3}}{{3}}$$\n\n\
+             - Level one\n  - Level two\n    - Level three with `code`\n\n\
+             > [!NOTE]\n> A note in part {n}.\n\n\
+             [^{n}]: Footnote of part {n}.\n\n"
+        );
+        if n <= 15 {
+            let _ = write!(
+                markdown,
+                "```rust\nfn part_{n}() -> u32 {{\n    let value = {n} * 2;\n    value + 1\n}}\n```\n\n"
+            );
+        }
+        if n <= 5 {
+            let _ = write!(
+                markdown,
+                "```mermaid\nflowchart LR\n  A{n}[Start] --> B[Step] --> C[End]\n```\n\n"
+            );
+        }
+    }
+    markdown
+}
+
+/// A small SVG drawing for the rich document.
+const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"60\">\
+    <rect width=\"120\" height=\"60\" fill=\"#5E3A8C\"/><circle cx=\"60\" cy=\"30\" r=\"20\" \
+    fill=\"#fff\"/></svg>";
+
+/// Lists a store of 20 profile packages, each with a template and 3 preview images.
+fn profile_listing(work: &Path) {
+    let store = ProfileStore::new(work.join("listing"));
+    let base = built_in_default().expect("built-in profile");
+    let (lang, previews) = base.previews.iter().next().expect("built-in previews");
+    let mut previews = previews.clone();
+    previews.images.resize(3, previews.images[0].clone());
+    previews.record.pages = 3;
+    for n in 1..=20 {
+        let mut package = base.clone();
+        package.family.id = format!("synthetic-{n}");
+        package.family.name = format!("Synthetic profile {n}");
+        package.previews = [(lang.clone(), previews.clone())].into();
+        store.install(&package).expect("install a profile");
+    }
+    let mut times: Vec<Duration> = (0..5)
+        .map(|_| {
+            let start = Instant::now();
+            let listed = store.list().expect("list");
+            // The 20 packages and the built-in `default`.
+            assert_eq!(listed.value.len(), 21);
+            start.elapsed()
+        })
+        .collect();
+    times.sort();
+    println!(
+        "  profile listing, 20 packages: median {:.1} ms, fastest {:.1} ms",
+        times[2].as_secs_f64() * 1000.0,
+        times[0].as_secs_f64() * 1000.0
+    );
+}
+
+/// Converts documents built to stress nesting; each must end in bounded time, with
+/// warnings rather than a panic.
+fn nesting_stress(store: &ProfileStore, dir: &Path) {
+    let deep_underline = format!("{}text{}", "<u>".repeat(500), "</u>".repeat(500));
+    let mut dag = String::new();
+    for n in 1..=25 {
+        let _ = writeln!(dag, "Reference[^{n}].\n");
+    }
+    for n in 1..=25 {
+        let _ = writeln!(
+            dag,
+            "[^{n}]: Note {n} cites [^{}] and [^{}].\n",
+            n % 25 + 1,
+            (n + 1) % 25 + 1
+        );
+    }
+    let amounts = (1..=500)
+        .map(|n| format!("Budget : {n} M$"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let cases = [
+        ("500 nested <u>", deep_underline),
+        ("25-step footnote DAG", dag),
+        ("500 amounts", amounts),
+    ];
+    for (name, body) in cases {
+        let input = dir.join("stress.md");
+        fs::write(
+            &input,
+            format!("---\ntitle: Stress\nlang: fr\n---\n\n{body}\n"),
+        )
+        .expect("write the stress document");
+        let request = ConvertRequest {
+            input,
+            output: Some(dir.join("stress.docx")),
+            force: true,
+            ..ConvertRequest::default()
+        };
+        let start = Instant::now();
+        let converted = convert(store, &request).expect("stress conversion");
+        println!(
+            "  {name}: {:.1} ms ({} warnings)",
+            start.elapsed().as_secs_f64() * 1000.0,
+            converted.warnings.len()
+        );
+    }
 }
 
 /// The synthetic Markdown document: front matter, then [`SECTIONS`] sections.

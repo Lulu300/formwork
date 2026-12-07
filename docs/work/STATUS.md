@@ -20,7 +20,7 @@ Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, ap
 | WP-96b | done | `wp/96b-preview-cache` | Wave 3 (Opus). Verifier PASS after one FIX (SPEC, tests). Theme preview cache hit 23 → 13 ms; flaky `theme_texts…` CLI test fixed (clock). `summary.rs` single open moved to WP-96a |
 | WP-96a | done | `wp/96a-shared-pipeline` | Wave 4 (Opus). Verifier PASS. `--to docx,pdf,html` 565 → 481 ms, `check` 80 → 43 ms and 71 → 37 MB; render-page protocol 2 (faces only); theme PDF compiles in parallel, cancelled when another output fails. Backlog: `check` 2 parses (lint tree not shared), front matter YAML parsed twice |
 | WP-97b | done | `wp/97b-app-backend-previews` | Wave 4 (Sonnet). Verifier PASS after one FIX (supersede bug, explicit cancel). `formwork_ops::Cancel` in `helper.rs`; `ConvertRequest` gained a `#[serde(skip)] cancel` field (wire unchanged, approved by the coordinator) |
-| WP-98 | in progress | `wp/98-efficiency-gate` | Wave 5 (Sonnet, needs all) |
+| WP-98 | done | `wp/98-efficiency-gate` | Wave 5 (Sonnet). perf 100 p (main, Apple M5 Pro): MD→DOCX 0.149–0.154 s (baseline 0.256–0.264), DOCX→MD 0.119–0.128 s (0.141–0.154), peak 116 MiB (117.7); `--full`: rich document DOCX + Theme PDF + HTML 0.134 s warm (1.09 s cold), 20-profile listing 1.8 ms, nesting stress 2.5 / 16 / 2 ms with no panic. App idle footprint 99.4 / 97.7 / 95.0 MB (RSS 221–224). fmt, clippy, cargo test (1688 + 97 app), `npm run check`, vitest 351, LibreOffice 288/288, schema 0/1348 parts, samples 0 failed commands: all pass. Not done: screenshots (WP-97a visual check) and `--browse`: the Mac screen was locked. Word was started once by a `profile preview` with the auto engine in the setup, stopped at once: previews for the check must use `--pdf-engine libreoffice` |
 
 
 ## Found during the WP-76 Word check (2026-12-04)
@@ -38,7 +38,7 @@ Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, ap
 ## 4.1 gate notes (2026-12-05)
 
 - Word LTSC 2024 on the VM (session 0, no PDF): 17 synthetic outputs (marks, page numbers, bake, layout, formulas, diagrams, French typography, `.dotx`, no-styles) open with and without repair; marks, equations (OMath), diagram pictures, TOC and footers as expected; Word-saved copies read back identically, except LAY-04: tables inside a quote come out of the quote after a Word save, with no warning. Pre-existing (4.0.2 gives the same); later pass.
-- App idle memory 113.5 MB footprint (4.0: 99–105 MB; target 100 MB): backlog.
+- App idle memory 113.5 MB footprint (4.0: 99–105 MB; target 100 MB): backlog. WP-98 (2026-12-07, release bundle, 6 profiles with previews, 30 history entries, 2 pinned folders): 99.4 / 97.7 / 95.0 MB, under target but with little margin; the app process is 32–38 MB and WebContent 38 MB. Post-browse retention (`--browse`) not measured: needs a person at the keyboard.
 - Gate review notes for later: `Package::open` reads zip entries with no cap (since 1.0); public API changes since v4.0.4 listed in the review (`Option` templates, `PdfEngine::Theme`, `read_bundle`, `replace_template` returning `Replaced`).
 
 ## Left by 4.2 (2026-12-06)
