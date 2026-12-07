@@ -78,6 +78,11 @@ pub struct ConvertRequest {
     /// that a front end cannot name a program to run. Markdown input only.
     #[serde(skip)]
     pub diagram_cli: Option<PathBuf>,
+    /// Gives up the helper runs of the theme PDF and the web page when cancelled, e.g. a
+    /// preview that a newer edit supersedes: the conversion then ends with the failure
+    /// [`Cancel::caused`](crate::Cancel::caused) tells apart. Never read from JSON.
+    #[serde(skip)]
+    pub cancel: crate::Cancel,
 }
 
 /// What a conversion does when an output file already exists (D17).
@@ -963,8 +968,11 @@ fn from_markdown(
                 request.allow_missing,
                 &renderer,
             )?;
-            let mut finished =
-                crate::web_page::render_page(request.diagram_cli.as_deref(), &page.value);
+            let mut finished = crate::web_page::render_page(
+                request.diagram_cli.as_deref(),
+                &page.value,
+                &request.cancel,
+            );
             finished.warnings.splice(0..0, page.warnings);
             Some(finished)
         }
@@ -1019,15 +1027,18 @@ fn from_markdown(
             .warnings
             .into_iter()
             .for_each(|warning| add_once(&mut warnings, warning));
-        let rendered =
-            crate::theme_pdf::render_pdf(request.diagram_cli.as_deref(), &theme_job.value)
-                .and_then(|rendered| {
-                    write(pdf, &rendered.value)?;
-                    Ok(Output {
-                        value: THEME_ENGINE,
-                        warnings: rendered.warnings,
-                    })
-                });
+        let rendered = crate::theme_pdf::render_pdf(
+            request.diagram_cli.as_deref(),
+            &theme_job.value,
+            &request.cancel,
+        )
+        .and_then(|rendered| {
+            write(pdf, &rendered.value)?;
+            Ok(Output {
+                value: THEME_ENGINE,
+                warnings: rendered.warnings,
+            })
+        });
         record_pdf(
             rendered,
             PdfEngine::Theme,

@@ -1242,6 +1242,7 @@ impl ConvertArgs {
             skip_typography: self.typography == Switch::Off,
             skip_layout: self.layout == Switch::Off,
             diagram_cli: diagrams::helper(),
+            cancel: Default::default(),
         }
     }
 }

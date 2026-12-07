@@ -3,14 +3,17 @@
 //! the `formwork` CLI installed with the app, so the app links neither Typst nor the
 //! shipped fonts.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
 
 use formwork_core::family::FamilyPackage;
 use formwork_core::theme::TocShow;
 use formwork_ops::{
-    BUILT_IN_THEMES, Error, FamilyInfo, Mapping, Output, Preview, ProfileFamily, ProfileStore,
-    ThemeId, ThemeLook, ThemeSlot, WordRow, theme_words,
+    BUILT_IN_THEMES, Cancel, Error, FamilyInfo, Mapping, Output, PREVIEW_PAGES, Preview,
+    ProfileFamily, ProfileStore, ThemeId, ThemeLook, ThemeSlot, WordRow, theme_words,
 };
 use serde::Serialize;
 use tauri::State;
@@ -244,16 +247,19 @@ pub fn add_theme_variant(
 
 /// Renders the theme pages of the variant `lang` of `family`, the profile as edited, or
 /// finds them in the cache: PNG images in the Formwork folder. A family not saved yet is
-/// rendered from a copy, so the preview follows each edit before Save.
+/// rendered from a copy, so the preview follows each edit before Save. A newer request for
+/// the same profile and language, with another edit, stops this one.
 #[tauri::command(async)]
 pub fn theme_preview(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
     cli: State<'_, DiagramCli>,
+    requests: State<'_, ThemeRequests>,
     family: serde_json::Value,
     lang: String,
 ) -> Result<Output<Preview>, CommandError> {
+    let cancel = requests.start("preview", &family, &lang);
     let family = ui.value(crate::profiles::parsed_family(family))?;
     ui.output(render_draft(
         Some(&store),
@@ -261,11 +267,13 @@ pub fn theme_preview(
         cli.0.as_deref(),
         family,
         &lang,
+        PREVIEW_PAGES,
+        &cancel,
     ))
 }
 
-/// [`theme_preview`]: `family` installed in a store of its own, with the files of the
-/// installed profile of its id, then rendered.
+/// [`theme_preview`]: `family` installed in a theme-only store of its own, with the theme
+/// files of the installed profile of its id, then rendered on its first `max_pages` pages.
 ///
 /// The pages of an installed profile go to its cache folder; those of a profile not
 /// installed (a new one, the gallery's) go under [`theme_files`], which stands for the
@@ -277,12 +285,29 @@ fn render_draft(
     cli: Option<&Path>,
     family: ProfileFamily,
     lang: &str,
+    max_pages: usize,
+    cancel: &Cancel,
 ) -> Result<Output<Preview>, Error> {
     // A draft has no id until a name is typed: it is never installed.
     let installed = match store {
         Some(store) if !is_draft(&family) => store.is_installed(&family.id)?,
         _ => false,
     };
+    // An installed profile as it is renders from the store itself, in the cache the CLI and
+    // the MCP server share.
+    if let Some(store) = store.filter(|_| installed)
+        && store.load_family(&family.id)? == family
+    {
+        return formwork_ops::render_theme_pages(
+            store,
+            home,
+            &family.id,
+            Some(lang),
+            cli,
+            max_pages,
+            cancel,
+        );
+    }
     let renders = if installed {
         home.to_path_buf()
     } else {
@@ -290,12 +315,14 @@ fn render_draft(
     };
     let work = scratch()?;
     let id = draft_store(store, family, work.path())?;
-    formwork_ops::render_theme_preview(
+    formwork_ops::render_theme_pages(
         &ProfileStore::new(work.path()),
         &renders,
         &id,
         Some(lang),
         cli,
+        max_pages,
+        cancel,
     )
 }
 
@@ -308,24 +335,108 @@ pub fn theme_files(home: &Path) -> PathBuf {
 
 /// The first theme page of each built-in theme in the language `lang`, by theme id, for
 /// the gallery: rendered once, then found in the cache. A theme that cannot be rendered
-/// is left out.
+/// is left out. The themes not yet in the cache render a few at a time, and a newer
+/// gallery request stops the older one from starting more.
 #[tauri::command(async)]
 pub fn theme_gallery(
     home: State<'_, FormworkHome>,
     cli: State<'_, DiagramCli>,
+    requests: State<'_, ThemeRequests>,
     lang: String,
 ) -> Vec<(String, PathBuf)> {
+    let cancel = requests.start("gallery", &serde_json::Value::Null, &lang);
+    let next = AtomicUsize::new(0);
+    let pages: Mutex<Vec<Option<PathBuf>>> = Mutex::new(vec![None; BUILT_IN_THEMES.len()]);
+    thread::scope(|scope| {
+        for _ in 0..GALLERY_RENDERS {
+            scope.spawn(|| {
+                loop {
+                    let n = next.fetch_add(1, Ordering::SeqCst);
+                    if n >= BUILT_IN_THEMES.len() || cancel.is_cancelled() {
+                        return;
+                    }
+                    let theme = BUILT_IN_THEMES[n].id;
+                    let page = gallery_page(&home.0, cli.0.as_deref(), theme, &lang, &cancel);
+                    pages.lock().unwrap_or_else(PoisonError::into_inner)[n] = page;
+                }
+            });
+        }
+    });
+    let pages = pages.into_inner().unwrap_or_else(PoisonError::into_inner);
     BUILT_IN_THEMES
         .iter()
-        .filter_map(|theme| {
-            let base: ThemeId = theme.id.parse().ok()?;
-            let mut family = draft_family(base, std::slice::from_ref(&lang)).ok()?;
-            family.id = format!("{GALLERY_PREFIX}{}", theme.id);
-            let preview = render_draft(None, &home.0, cli.0.as_deref(), family, &lang).ok()?;
-            Some((theme.id.to_owned(), preview.value.files.into_iter().next()?))
-        })
+        .zip(pages)
+        .filter_map(|(theme, page)| Some((theme.id.to_owned(), page?)))
         .collect()
 }
+
+/// How many gallery themes render at the same time.
+const GALLERY_RENDERS: usize = 3;
+
+/// The latest request of each kind of theme render, so that a newer one stops the older.
+#[derive(Debug, Default)]
+pub struct ThemeRequests(Mutex<BTreeMap<RequestKey, (String, Cancel)>>);
+
+/// The kind of render, the profile id and the language of a request.
+type RequestKey = (&'static str, String, String);
+
+impl ThemeRequests {
+    /// Starts a request of `kind` for the profile named by `edit["id"]` in `lang`, and
+    /// stops the previous one of that profile and language if it came with another `edit`:
+    /// the older render has been superseded, and its helper is killed. The same edit twice
+    /// shares one [`Cancel`], e.g. a cover and the editor asking for one profile as saved.
+    fn start(&self, kind: &'static str, edit: &serde_json::Value, lang: &str) -> Cancel {
+        let id = edit["id"].as_str().unwrap_or_default().to_owned();
+        let edit = edit.to_string();
+        let mut latest = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (earlier, cancel) = latest
+            .entry((kind, id, lang.to_owned()))
+            .or_insert_with(|| (edit.clone(), Cancel::default()));
+        if *earlier != edit || cancel.is_cancelled() {
+            // Every request of the older edit shares the one cancel.
+            cancel.cancel();
+            *earlier = edit;
+            *cancel = Cancel::default();
+        }
+        cancel.clone()
+    }
+}
+
+/// The page 1 image of the built-in theme `id` in `lang`; `None` when it cannot be rendered.
+/// A page seen before in this run is returned without building a draft package.
+fn gallery_page(
+    home: &Path,
+    cli: Option<&Path>,
+    id: &str,
+    lang: &str,
+    cancel: &Cancel,
+) -> Option<PathBuf> {
+    let key = (home.to_path_buf(), id.to_owned(), lang.to_owned());
+    let seen = GALLERY_PAGES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .filter(|page| page.is_file())
+        .cloned();
+    if seen.is_some() {
+        return seen;
+    }
+    let base: ThemeId = id.parse().ok()?;
+    let mut family = draft_family(base, std::slice::from_ref(&lang.to_owned())).ok()?;
+    family.id = format!("{GALLERY_PREFIX}{id}");
+    let preview = render_draft(None, home, cli, family, lang, 1, cancel).ok()?;
+    let page = preview.value.files.into_iter().next()?;
+    GALLERY_PAGES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key, page.clone());
+    Some(page)
+}
+
+/// The gallery pages rendered or found in the cache in this run, by Formwork folder, theme
+/// id and language.
+static GALLERY_PAGES: Mutex<BTreeMap<(PathBuf, String, String), PathBuf>> =
+    Mutex::new(BTreeMap::new());
 
 /// The web page of the sample document of the variant `lang` of `family`, the profile as
 /// edited, written under `cache/theme-files/<id>/page/` in the Formwork folder for the window's
@@ -337,11 +448,20 @@ pub fn theme_page(
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
     cli: State<'_, DiagramCli>,
+    requests: State<'_, ThemeRequests>,
     family: serde_json::Value,
     lang: String,
 ) -> Result<Output<PathBuf>, CommandError> {
+    let cancel = requests.start("page", &family, &lang);
     let family = ui.value(crate::profiles::parsed_family(family))?;
-    ui.output(web_page(&store, &home.0, cli.0.as_deref(), family, &lang))
+    ui.output(web_page(
+        &store,
+        &home.0,
+        cli.0.as_deref(),
+        family,
+        &lang,
+        &cancel,
+    ))
 }
 
 /// [`theme_page`]: the page of `family` installed in a store of its own, written with a
@@ -352,11 +472,12 @@ fn web_page(
     cli: Option<&Path>,
     family: ProfileFamily,
     lang: &str,
+    cancel: &Cancel,
 ) -> Result<Output<PathBuf>, Error> {
     let work = scratch()?;
     let id = draft_store(Some(store), family, work.path())?;
     let drafts = ProfileStore::new(work.path());
-    let page = formwork_ops::render_theme_page(&drafts, &id, Some(lang), cli)?;
+    let page = formwork_ops::render_theme_page(&drafts, &id, Some(lang), cli, cancel)?;
     // Named after the language the page was made in, never the text the window sent.
     let family = drafts.load(&id)?.family;
     let key = family
@@ -425,9 +546,10 @@ fn scratch() -> Result<tempfile::TempDir, Error> {
     Ok(tempfile::Builder::new().prefix("formwork-").tempdir()?)
 }
 
-/// Installs `family` into the store in `folder`, with the Word templates and theme files of
-/// the profile of its id installed in `store`, if any, and returns the id it has there: its
-/// own, or [`DRAFT_ID`] for a profile that has none yet.
+/// Installs `family` into the store in `folder` as a theme-only package, with the theme
+/// files of the profile of its id installed in `store`, if any, and returns the id it has
+/// there: its own, or [`DRAFT_ID`] for a profile that has none yet. The Word templates stay
+/// behind: a theme render never reads them, and copying them would cost each preview.
 fn draft_store(
     store: Option<&ProfileStore>,
     mut family: ProfileFamily,
@@ -436,22 +558,25 @@ fn draft_store(
     if is_draft(&family) {
         family.id = DRAFT_ID.to_owned();
     }
-    let mut package = match store.map(|store| store.load(&family.id)) {
-        Some(Ok(installed)) => installed,
-        _ => FamilyPackage {
-            family: family.clone(),
-            templates: Default::default(),
-            previews: Default::default(),
-            theme_files: Default::default(),
-            unknown_files: Default::default(),
-            warnings: Vec::new(),
-        },
+    let theme_files = match store.map(|store| store.load(&family.id)) {
+        Some(Ok(installed)) => installed.theme_files,
+        _ => Default::default(),
     };
-    // The previews are not read, and the Word templates of the variants count in the hash.
-    package.previews.clear();
-    package.family = family;
+    for variant in family.variants.values_mut() {
+        variant.template = None;
+        variant.original = None;
+    }
+    let id = family.id.clone();
+    let package = FamilyPackage {
+        family,
+        templates: Default::default(),
+        previews: Default::default(),
+        theme_files,
+        unknown_files: Default::default(),
+        warnings: Vec::new(),
+    };
     ProfileStore::new(folder).install(&package)?;
-    Ok(package.family.id)
+    Ok(id)
 }
 
 /// Whether `family` is a new profile with no id yet, before a name is typed: it is made
@@ -482,6 +607,25 @@ mod tests {
         let page = closed_page("<!doctype html><html><head><title>x</title></head></html>");
         assert!(page.contains("<head><meta http-equiv=\"Content-Security-Policy\""));
         assert!(page.contains("default-src 'none'"));
+    }
+
+    #[test]
+    fn a_newer_edit_of_the_same_profile_and_language_cancels_the_older_request() {
+        let requests = ThemeRequests::default();
+        let edit = |accent: &str| serde_json::json!({ "id": "acme", "accent": accent });
+        let first = requests.start("preview", &edit("#111111"), "fr");
+        let other_language = requests.start("preview", &edit("#111111"), "en");
+        let other_kind = requests.start("page", &edit("#111111"), "fr");
+        let same_edit = requests.start("preview", &edit("#111111"), "fr");
+        assert!(!first.is_cancelled(), "the same edit is left to run");
+        let newer = requests.start("preview", &edit("#222222"), "fr");
+        assert!(
+            first.is_cancelled() && same_edit.is_cancelled(),
+            "all of the older edit"
+        );
+        assert!(
+            !newer.is_cancelled() && !other_language.is_cancelled() && !other_kind.is_cancelled()
+        );
     }
 
     #[test]

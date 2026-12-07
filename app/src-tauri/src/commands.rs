@@ -15,6 +15,7 @@ use formwork_ops::{
 use serde::Serialize;
 use tauri::State;
 
+use crate::FormworkHome;
 use crate::history;
 use crate::settings::{LoadedSettings, Settings, SettingsFile};
 
@@ -44,6 +45,8 @@ pub enum ErrorKind {
     OutputExists,
     /// The profile is installed: the window asks before importing again with `force`.
     ProfileExists,
+    /// A newer request superseded this one: the window ignores it.
+    Cancelled,
     /// Any other failure: the window shows its message.
     Other,
 }
@@ -56,6 +59,7 @@ impl CommandError {
                 (ErrorKind::OutputExists, Some(path.display().to_string()))
             }
             Error::ProfileExists(id) => (ErrorKind::ProfileExists, Some(id.clone())),
+            _ if formwork_ops::Cancel::caused(error) => (ErrorKind::Cancelled, None),
             _ => (ErrorKind::Other, None),
         };
         Self::with_text(&error.text(), language, kind, subject)
@@ -146,6 +150,9 @@ pub struct DiagramCli(pub Option<PathBuf>);
 #[derive(Debug, Default)]
 pub struct OpenablePaths(Mutex<Openable>);
 
+/// How many listed files [`OpenablePaths`] keeps before it drops the older ones.
+const MAX_LISTED: usize = 10_000;
+
 /// What [`OpenablePaths`] holds.
 #[derive(Debug, Default)]
 struct Openable {
@@ -205,11 +212,12 @@ impl OpenablePaths {
     /// Adds files listed in a pinned folder, or a Markdown starter the window wrote, to the
     /// openable ones.
     pub(crate) fn allow_listed(&self, paths: impl IntoIterator<Item = PathBuf>) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .listed
-            .extend(paths);
+        let mut openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        // Past the cap the older listings go; the window lists the folder it shows again.
+        if openable.listed.len() > MAX_LISTED {
+            openable.listed.clear();
+        }
+        openable.listed.extend(paths);
     }
 
     /// Accepts the DOCX of the last conversion, the one its PDF comes from: another file
@@ -490,7 +498,7 @@ pub fn installed_profiles(
     dir: Option<PathBuf>,
 ) -> Result<Vec<String>, CommandError> {
     let store = dir.map_or_else(|| store.inner().clone(), ProfileStore::new);
-    ui.value(installed_ids(&store))
+    ui.value(store.list_ids())
 }
 
 /// Changes the profile folder to `dir` (`None`: the default one) and copies or moves the
@@ -549,8 +557,12 @@ pub fn export_all_profiles(
 pub fn remove_all_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
+    home: State<'_, FormworkHome>,
 ) -> Result<Vec<String>, CommandError> {
-    ui.value(formwork_ops::remove_all_profiles(&store))
+    let removed = ui.value(formwork_ops::remove_all_profiles(&store))?;
+    // The previews of a profile are a convenience: they never fail the removal.
+    let _ = formwork_ops::prune_stale_previews(&store, &home.0);
+    Ok(removed)
 }
 
 /// Converts a file and writes the result, then adds the conversion to the history. A PDF
@@ -689,7 +701,7 @@ fn finish_pdf_export(
 }
 
 /// Opens a file of a conversion or of a pinned folder with its default app.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_path(
     ui: State<'_, UiLanguage>,
     openable: State<'_, OpenablePaths>,
@@ -728,7 +740,7 @@ fn write_starter(
 }
 
 /// Shows a file of a conversion or of a pinned folder in the OS file manager.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reveal_path(
     ui: State<'_, UiLanguage>,
     openable: State<'_, OpenablePaths>,
@@ -746,17 +758,6 @@ fn is_docx(path: &Path) -> bool {
         .is_some_and(|extension| {
             extension.eq_ignore_ascii_case("docx") || extension.eq_ignore_ascii_case("docm")
         })
-}
-
-/// The ids of the profiles installed in `store`, without the built-in `default`.
-fn installed_ids(store: &ProfileStore) -> Result<Vec<String>, Error> {
-    let mut ids = Vec::new();
-    for family in store.list()?.value {
-        if store.is_installed(&family.id)? {
-            ids.push(family.id);
-        }
-    }
-    Ok(ids)
 }
 
 /// [`change_profiles_dir`] for the Formwork folder `home`. `set_profiles_dir` takes one
@@ -831,6 +832,16 @@ fn replace_profiles(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listed_files_past_the_cap_drop_the_older_listings() {
+        let openable = OpenablePaths::default();
+        openable.allow_listed((0..=MAX_LISTED).map(|n| PathBuf::from(format!("/work/{n}.md"))));
+        assert!(openable.check(Path::new("/work/0.md")).is_ok());
+        openable.allow_listed([PathBuf::from("/work/new.md")]);
+        assert!(openable.check(Path::new("/work/0.md")).is_err());
+        assert!(openable.check(Path::new("/work/new.md")).is_ok());
+    }
 
     #[test]
     fn only_the_files_of_the_last_conversion_are_openable() {

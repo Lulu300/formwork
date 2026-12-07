@@ -25,6 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::convert::local_time;
 use crate::document::today;
 use crate::files::{ensure_absent, read, write};
+use crate::helper::Cancel;
 use crate::profiles::variant_key;
 use crate::theme_pdf::CliCompiler;
 
@@ -190,7 +191,50 @@ pub fn preview_files(
     id: &str,
     lang: Option<&str>,
 ) -> Result<Output<Option<Preview>>, Error> {
-    let mut package = store.load(id)?;
+    let package = store.load(id)?;
+    shown_files(store, home, package, lang)
+}
+
+/// A variant's previews with whether they are stale.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CurrentPreview {
+    /// The images and their record.
+    #[serde(flatten)]
+    pub preview: Preview,
+    /// The images were rendered before a change counted in the hash of what the Word pages
+    /// draw (template, styles, typography, layout; not the theme), or their record names no
+    /// hash: they should be rendered again.
+    pub stale: bool,
+}
+
+/// [`preview_files`] with whether the previews are stale, from one load of the profile.
+pub fn current_previews(
+    store: &ProfileStore,
+    home: &Path,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<Output<Option<CurrentPreview>>, Error> {
+    let package = store.load(id)?;
+    let word_hash = package.word_hash()?;
+    let shown = shown_files(store, home, package, lang)?;
+    Ok(Output {
+        value: shown.value.map(|preview| CurrentPreview {
+            stale: preview.record.hash.as_deref() != Some(word_hash.as_str()),
+            preview,
+        }),
+        warnings: shown.warnings,
+    })
+}
+
+/// [`preview_files`] of the loaded `package`.
+fn shown_files(
+    store: &ProfileStore,
+    home: &Path,
+    mut package: FamilyPackage,
+    lang: Option<&str>,
+) -> Result<Output<Option<Preview>>, Error> {
+    let id = package.family.id.clone();
+    let id = id.as_str();
     let lang = variant_key(&package.family, lang)?;
     let profile_dir = cache_root(home).join(id);
     let variants = &package.family.variants;
@@ -283,7 +327,15 @@ pub fn render_theme_preview(
     lang: Option<&str>,
     cli: Option<&Path>,
 ) -> Result<Output<Preview>, Error> {
-    render_theme_pages(store, home, id, lang, cli, PREVIEW_PAGES)
+    render_theme_pages(
+        store,
+        home,
+        id,
+        lang,
+        cli,
+        PREVIEW_PAGES,
+        &Cancel::default(),
+    )
 }
 
 /// [`render_theme_preview`] of the first `max_pages` pages only (1 to [`PREVIEW_PAGES`]),
@@ -298,7 +350,8 @@ pub fn render_theme_preview(
 /// cache is read first: images of as many pages there come back with no render, with the
 /// warnings of their render. Nothing goes into the package. A profile without a theme
 /// fails with [`Error::Usage`]; without a CLI, or when the helper fails, with
-/// [`Error::Pdf`].
+/// [`Error::Pdf`]. Once `cancel` is cancelled, a render under way kills its helper and
+/// fails with the error [`Cancel::caused`] recognises; nothing is cached then.
 pub fn render_theme_pages(
     store: &ProfileStore,
     home: &Path,
@@ -306,6 +359,7 @@ pub fn render_theme_pages(
     lang: Option<&str>,
     cli: Option<&Path>,
     max_pages: usize,
+    cancel: &Cancel,
 ) -> Result<Output<Preview>, Error> {
     let package = store.load(id)?;
     let sample = ThemeSample::of(&package, lang)?;
@@ -343,8 +397,15 @@ pub fn render_theme_pages(
         pages: wanted,
     };
     let rendered = CliCompiler::new(cli)
+        .with_cancel(cancel.clone())
         .compile(&job.value, render)
-        .map_err(|reason| Error::Pdf(message::pdf_failed("Typst", reason)))?;
+        .map_err(|reason| {
+            if cancel.is_cancelled() {
+                Cancel::error()
+            } else {
+                Error::Pdf(message::pdf_failed("Typst", reason))
+            }
+        })?;
     let writer_warned = !job.warnings.is_empty();
     warnings.extend(job.warnings);
     warnings.extend(compile_warnings(&job.value, &rendered));
@@ -386,15 +447,17 @@ pub fn render_theme_pages(
 /// ([`crate::web_page`]). Returns the page's HTML; nothing is written in the Formwork
 /// folder ([`render_theme_page_cached`] keeps it there). A profile without a theme fails
 /// with [`Error::Usage`]; without a CLI, or when the helper fails, with the error of the
-/// conversion.
+/// conversion. Once `cancel` is cancelled, it fails with the error [`Cancel::caused`]
+/// recognises.
 pub fn render_theme_page(
     store: &ProfileStore,
     id: &str,
     lang: Option<&str>,
     cli: Option<&Path>,
+    cancel: &Cancel,
 ) -> Result<Output<String>, Error> {
     let package = store.load(id)?;
-    theme_page(store, &ThemeSample::of(&package, lang)?, cli)
+    theme_page(store, &ThemeSample::of(&package, lang)?, cli, cancel)
 }
 
 /// [`render_theme_page`], kept in the cache of the Formwork folder `home` beside the
@@ -408,6 +471,7 @@ pub fn render_theme_page_cached(
     id: &str,
     lang: Option<&str>,
     cli: Option<&Path>,
+    cancel: &Cancel,
 ) -> Result<Output<String>, Error> {
     let package = store.load(id)?;
     let sample = ThemeSample::of(&package, lang)?;
@@ -419,7 +483,7 @@ pub fn render_theme_page_cached(
             warnings: package.warnings,
         });
     }
-    let made = theme_page(store, &sample, cli)?;
+    let made = theme_page(store, &sample, cli, cancel)?;
     if made.warnings.iter().all(|w| package.warnings.contains(w)) {
         clear_other_keys(&folder)?;
         write(&page, made.value.as_bytes())?;
@@ -432,6 +496,7 @@ fn theme_page(
     store: &ProfileStore,
     sample: &ThemeSample,
     cli: Option<&Path>,
+    cancel: &Cancel,
 ) -> Result<Output<String>, Error> {
     let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
     let input = work.path().join("sample.md");
@@ -445,9 +510,14 @@ fn theme_page(
             lang: Some(sample.key.clone()),
             on_existing: crate::OnExisting::Replace,
             diagram_cli: cli.map(Path::to_path_buf),
+            cancel: cancel.clone(),
             ..crate::ConvertRequest::default()
         },
     )?;
+    // A cancelled helper leaves a page without its fonts: it is never shown nor cached.
+    if cancel.is_cancelled() {
+        return Err(Cancel::error());
+    }
     Ok(Output {
         value: crate::files::read_text(&converted.value.output)?,
         warnings: converted.warnings,
@@ -1139,7 +1209,17 @@ mod tests {
         package.family.theme.as_mut().unwrap().custom = serde_json::from_value(custom).unwrap();
         (package.theme_files).insert("theme/custom.typ".into(), b"\xff".to_vec());
         store.install(&package).unwrap();
-        let render = |pages| render_theme_pages(&store, home.path(), "acme", None, None, pages);
+        let render = |pages| {
+            render_theme_pages(
+                &store,
+                home.path(),
+                "acme",
+                None,
+                None,
+                pages,
+                &Cancel::default(),
+            )
+        };
         assert!(matches!(render(1), Err(Error::Usage(_))));
 
         // The cache as a render of the first page of three leaves it.

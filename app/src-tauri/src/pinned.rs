@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use formwork_ops::{DocumentSummary, Error, message};
 use serde::{Deserialize, Serialize};
@@ -173,18 +173,25 @@ fn read_entries(dir: &Path, timeout: Duration) -> Reading {
 /// Reads `dir` with `read` on another thread, or joins the reading of `dir` still running,
 /// and waits for it at most `timeout`.
 fn probe(dir: &Path, timeout: Duration, read: fn(&Path) -> io::Result<Vec<Entry>>) -> Reading {
-    let probe = {
-        let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
-        match running.get(dir) {
-            Some(probe) => Arc::clone(probe),
-            None => {
-                let probe = Arc::new(Probe::default());
-                running.insert(dir.to_path_buf(), Arc::clone(&probe));
-                start(dir.to_path_buf(), Arc::clone(&probe), read);
-                probe
-            }
+    wait(&begin(dir, read), timeout)
+}
+
+/// The reading of `dir`: the one still running, else a new one on its own thread.
+fn begin(dir: &Path, read: fn(&Path) -> io::Result<Vec<Entry>>) -> Arc<Probe> {
+    let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    match running.get(dir) {
+        Some(probe) => Arc::clone(probe),
+        None => {
+            let probe = Arc::new(Probe::default());
+            running.insert(dir.to_path_buf(), Arc::clone(&probe));
+            start(dir.to_path_buf(), Arc::clone(&probe), read);
+            probe
         }
-    };
+    }
+}
+
+/// What `probe` read, waiting at most `timeout` for it.
+fn wait(probe: &Probe, timeout: Duration) -> Reading {
     let reading = probe.reading.lock().unwrap_or_else(PoisonError::into_inner);
     let (reading, _) = probe
         .done
@@ -284,10 +291,11 @@ pub fn list(dir: &Path, entries: &[history::Entry], timeout: Duration) -> Listin
     }
 }
 
-/// The state of a pinned folder: whether it can be read, its files at the top level, and
-/// the files under it that the history says changed since their conversion.
-pub fn state(folder: &Path, entries: &[history::Entry], timeout: Duration) -> FolderState {
-    let (access, files) = match read_entries(folder, timeout) {
+/// The state of a pinned folder whose reading is `reading`: whether it can be read, its
+/// files at the top level, and the files under it that the history says changed since
+/// their conversion.
+fn state(folder: &Path, reading: Reading, entries: &[history::Entry]) -> FolderState {
+    let (access, files) = match reading {
         Ok(found) => (
             Access::Available,
             found.iter().filter(|entry| !entry.folder).count(),
@@ -338,22 +346,57 @@ pub fn pinned_states(file: State<'_, SettingsFile>) -> Vec<FolderState> {
     )
 }
 
-/// The state of each of `folders`, read at the same time.
+/// The state of each of `folders`: one reading thread per folder, all started before the
+/// first wait, which share the one `timeout`.
 fn states(
     folders: &[PinnedFolder],
     entries: &[history::Entry],
     timeout: Duration,
 ) -> Vec<FolderState> {
-    thread::scope(|scope| {
-        let readers: Vec<_> = folders
-            .iter()
-            .map(|folder| scope.spawn(|| state(&folder.path, entries, timeout)))
-            .collect();
-        readers
-            .into_iter()
-            .map(|reader| reader.join().expect("a folder state does not panic"))
-            .collect()
-    })
+    let readings: Vec<_> = folders
+        .iter()
+        .map(|folder| begin(&folder.path, read_now))
+        .collect();
+    let deadline = Instant::now() + timeout;
+    folders
+        .iter()
+        .zip(readings)
+        .map(|(folder, reading)| {
+            let left = deadline.saturating_duration_since(Instant::now());
+            state(&folder.path, wait(&reading, left), entries)
+        })
+        .collect()
+}
+
+/// What the home page shows, read at once when the window gets the focus.
+#[derive(Debug, Serialize)]
+pub struct HomeSnapshot {
+    /// [`history::recent_files`].
+    recents: Vec<Recent>,
+    /// [`history::most_used_profiles`].
+    uses: Vec<history::ProfileUse>,
+    /// [`pinned_folders`].
+    folders: Vec<PinnedFolder>,
+    /// [`pinned_states`].
+    states: Vec<FolderState>,
+}
+
+/// The recent files, the most used profiles, the pinned folders and their states, from one
+/// read of `history.json` and `pinned.json`: the same data as the four commands apart.
+#[tauri::command(async)]
+pub fn home_snapshot(
+    file: State<'_, SettingsFile>,
+    openable: State<'_, OpenablePaths>,
+    limit: usize,
+) -> HomeSnapshot {
+    let entries = history::read(file.home());
+    let folders = read(file.home());
+    HomeSnapshot {
+        recents: history::shown_recents(&openable, &entries, limit),
+        uses: history::profile_uses(&entries),
+        states: states(&folders, &entries, READ_TIMEOUT),
+        folders,
+    }
 }
 
 /// One level of a pinned folder or of a folder inside one. Its files can then be opened.
@@ -526,7 +569,7 @@ mod tests {
         assert!(listing.items[1].conversion.is_none(), "never converted");
 
         fs::write(&file, "x, edited").expect("edit");
-        let state = state(root.path(), &entries, READ_TIMEOUT);
+        let state = states(&[pinned(root.path())], &entries, READ_TIMEOUT).remove(0);
         assert_eq!(
             (state.access, state.files, state.modified),
             (Access::Available, 2, 1)
@@ -539,7 +582,7 @@ mod tests {
         let gone = root.path().join("unplugged");
         let listing = list(&gone, &[], READ_TIMEOUT);
         assert_eq!(listing.access, Access::Unreachable);
-        let state = state(&gone, &[], READ_TIMEOUT);
+        let state = states(&[pinned(&gone)], &[], READ_TIMEOUT).remove(0);
         assert_eq!((state.access, state.files), (Access::Unreachable, 0));
     }
 

@@ -10,10 +10,10 @@ use std::path::Path;
 use common::{CORP, Home, libreoffice_available, template};
 use formwork_ops::{
     DEFAULT_PROFILE_ID, Error, ImportChoice, Mapping, PdfEngine, PreviewRecord, Previews,
-    ProfileStore, Warning, add_variant, check_preview_outputs, export_previews, export_profile,
-    export_profiles, import_profiles, list_profiles, preview_files, prune_stale_previews,
-    remove_profile, remove_variant, render_preview, replace_template, save_mapping,
-    set_default_lang,
+    ProfileStore, Warning, add_variant, check_preview_outputs, current_previews, export_previews,
+    export_profile, export_profiles, import_profiles, list_profiles, preview_files,
+    prune_stale_previews, remove_profile, remove_variant, render_preview, replace_template,
+    save_mapping, set_default_lang,
 };
 
 /// The first bytes of every PNG file.
@@ -94,6 +94,35 @@ fn render_and_check(engine: PdfEngine, engine_id: &str) {
         .unwrap()
         .value;
     assert_eq!(shown, Some(preview));
+}
+
+#[test]
+fn current_previews_tell_whether_the_word_pages_still_show_the_profile() {
+    let home = Home::new();
+    let store = home.store();
+    let hash = store.load(CORP).unwrap().word_hash().unwrap();
+    let mut shown = previews(1, "a");
+    shown.record.hash = Some(hash);
+    store_previews(&store, CORP, shown);
+    let current = |lang| {
+        current_previews(&store, home.root(), CORP, lang)
+            .unwrap()
+            .value
+            .unwrap()
+    };
+    let fresh = current(None);
+    assert!(!fresh.stale);
+    assert_eq!(
+        Some(fresh.preview),
+        preview_files(&store, home.root(), CORP, None)
+            .unwrap()
+            .value
+    );
+    // A change to what the pages draw: the record no longer matches.
+    let mut package = store.load(CORP).unwrap();
+    package.family.variants["en"].layout.widow_control = Some(true);
+    store.save(&package).unwrap();
+    assert!(current(Some("en")).stale);
 }
 
 #[test]
