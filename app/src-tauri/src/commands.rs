@@ -259,6 +259,15 @@ pub fn locale() -> String {
     sys_locale::get_locale().unwrap_or_default()
 }
 
+/// The screens a measuring tour visits (`FORMWORK_TOUR`, `scripts/app-memory.sh --tour`);
+/// `None` in a normal run.
+#[tauri::command]
+pub fn tour() -> Option<String> {
+    std::env::var("FORMWORK_TOUR")
+        .ok()
+        .filter(|steps| !steps.is_empty())
+}
+
 /// Sets the language of the messages the commands return.
 #[tauri::command]
 pub fn set_language(ui: State<'_, UiLanguage>, language: Language) {

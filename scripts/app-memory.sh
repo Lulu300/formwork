@@ -15,11 +15,14 @@
 # `FORMWORK_HOME`, when set, is passed to the app. Quits the app at the end. The result is
 # a report: the script fails only when it cannot measure.
 #
-# Usage: scripts/app-memory.sh [--browse] [Formwork.app]
+# Usage: scripts/app-memory.sh [--browse | --tour STEPS] [Formwork.app]
 #   --browse  after the idle measure, waits for Return while you visit every screen once
 #             (Convert: home, a pinned folder, a file's work screen and its profile picker;
 #             Profiles: the list, a preview window, the editor; Settings: each section),
 #             then measures again.
+#   --tour    the same with no one at the keyboard: the app walks its own navigation
+#             through STEPS (`convert`, `profiles`, `settings`, comma-separated; `app/src/lib/tour.ts`),
+#             in the background, then shows the home page; measures again after it.
 # Default bundle: the release bundle, else the debug bundle, built with `npm run tauri build`.
 set -euo pipefail
 
@@ -33,9 +36,13 @@ if [[ $(uname) != Darwin ]]; then
 fi
 
 browse=false
+tour=
 if [[ ${1:-} == --browse ]]; then
     browse=true
     shift
+elif [[ ${1:-} == --tour ]]; then
+    tour=${2:?--tour needs its steps, e.g. convert,profiles,settings}
+    shift 2
 fi
 
 app=${1:-}
@@ -81,6 +88,7 @@ fi
 
 launch=(open -g -n "$app")
 [[ -n ${FORMWORK_HOME:-} ]] && launch+=(--env "FORMWORK_HOME=$FORMWORK_HOME")
+[[ -n $tour ]] && launch+=(--env "FORMWORK_TOUR=$tour")
 "${launch[@]}"
 app_pid=
 for _ in $(seq 100); do
@@ -140,4 +148,9 @@ if $browse; then
     read -r -p "Visit every screen once, then press Return to measure again. "
     sleep "$idle_seconds"
     report "after browsing, then $idle_seconds s idle"
+elif [[ -n $tour ]]; then
+    # The tour starts 15 s after the launch and takes under 50 s.
+    sleep $((65 + idle_seconds))
+    echo
+    report "after the tour $tour, then $idle_seconds s idle"
 fi
