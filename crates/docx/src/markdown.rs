@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
+use comrak::arena_tree::NodeEdge;
 use comrak::nodes::{AstNode, LineColumn, NodeValue, Sourcepos, TableAlignment};
 use comrak::{Arena, Options, parse_document};
 use formwork_core::diagram::DiagramRenderer;
@@ -69,20 +70,19 @@ fn convert<'a>(
     body: &'a str,
     math: bool,
 ) -> Output<Vec<SourceNode>> {
+    let (footnotes, warnings) = footnote_definitions(root);
     let mut converter = Converter {
         arena,
         math,
         lines: body.lines().collect(),
-        warnings: Vec::new(),
-        footnotes: root
-            .descendants()
-            .filter_map(|node| match &node.data.borrow().value {
-                NodeValue::FootnoteDefinition(def) => Some((def.name.clone(), node)),
-                _ => None,
-            })
-            .collect(),
+        warnings,
+        footnotes,
         open_footnotes: Vec::new(),
         referenced_footnotes: HashSet::new(),
+        footnote_budget: root.descendants().count() + FOOTNOTE_SLACK,
+        footnotes_cut: false,
+        quote_depth: 0,
+        quotes_flattened: false,
     };
     let line_starts: Vec<usize> = std::iter::once(0)
         .chain(body.match_indices('\n').map(|(at, _)| at + 1))
@@ -108,6 +108,31 @@ fn convert<'a>(
         value,
         warnings: converter.warnings,
     }
+}
+
+/// The deepest nesting of footnotes inside footnotes: deeper references are cut (FTN-01).
+const MAX_FOOTNOTE_DEPTH: usize = 16;
+
+/// The footnote nodes a document may expand beyond its own node count, for the footnotes
+/// it references more than once: further references are cut (FTN-01).
+const FOOTNOTE_SLACK: usize = 10_000;
+
+/// The footnote definitions of `root` by label. A label defined again replaces its
+/// earlier definition, which is dropped with a warning (FTN-02).
+fn footnote_definitions<'a>(
+    root: &'a AstNode<'a>,
+) -> (HashMap<String, &'a AstNode<'a>>, Vec<Warning>) {
+    let mut definitions = HashMap::new();
+    let mut warnings = Vec::new();
+    for node in root.descendants() {
+        if let NodeValue::FootnoteDefinition(def) = &node.data.borrow().value
+            && let Some(earlier) = definitions.insert(def.name.clone(), node)
+        {
+            let text = message::ftn_02_duplicate(&def.name);
+            warnings.push(Warning::new(text).at(line_of(earlier)));
+        }
+    }
+    (definitions, warnings)
 }
 
 /// The byte range of the whole lines a node spans, without trailing white space.
@@ -308,7 +333,7 @@ fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<(usize, Option<Ra
 
 /// Whether the inline formula from the `$` at `open` to the one at `close` of `text` is
 /// text, by the rules of [`parse_tree`] (MTH-01).
-fn reads_as_text(text: &str, open: usize, close: usize) -> bool {
+pub(crate) fn reads_as_text(text: &str, open: usize, close: usize) -> bool {
     let before = text[..open].chars().next_back();
     let after = text[close + 1..].chars().next();
     let first = text[open + 1..].chars().next();
@@ -462,12 +487,16 @@ fn line_of(node: &AstNode) -> Location {
     Location::Line(node.data.borrow().sourcepos.start.line)
 }
 
-/// Text content of a node, formatting and markup left out.
+/// Text content of a node, formatting and markup left out; a formula keeps its `$…$`.
 fn plain_text<'a>(node: &'a AstNode<'a>) -> String {
     node.descendants()
         .filter_map(|n| match &n.data.borrow().value {
             NodeValue::Text(text) => Some(text.to_string()),
             NodeValue::Code(code) => Some(code.literal.clone()),
+            NodeValue::Math(math) => {
+                let dollars = if math.display_math { "$$" } else { "$" };
+                Some(format!("{dollars}{}{dollars}", math_literal(&math.literal)))
+            }
             NodeValue::SoftBreak | NodeValue::LineBreak => Some(" ".to_string()),
             _ => None,
         })
@@ -575,15 +604,28 @@ fn is_link_list<'a>(node: &'a AstNode<'a>) -> bool {
 /// emitter's fallback when delimiters would not parse (INL-04).
 const PAIRED_TAGS: [&str; 7] = ["strong", "em", "del", "u", "sub", "sup", "kbd"];
 
+/// The deepest nesting of formatting, links and paired tags one inline container keeps,
+/// as for formulas in `crates/math`, and of quotes. Deeper ones are flattened, their text
+/// kept (HTM-01, QUO-01), so that no recursive walk of the model, nor its drop, overflows
+/// the stack.
+const MAX_DEPTH: usize = 64;
+
 /// Inline HTML tags paired into formatting, code or links: the open tags of one inline
 /// container, shared by Markdown paragraphs and HTML table cells (HTM-01, INL-09). `L` is
 /// where a tag was found, given back with the warnings about it.
+///
+/// In a Markdown paragraph, Markdown formatting and links open here too, so that a tag
+/// may cross them: `*a <u>b* c</u>` underlines `b` and `c`.
 pub(crate) struct TagStack<L> {
     /// The tags this container pairs; the caller handles the others.
     paired: &'static [&'static str],
+    /// The open tags, outermost first. Those past `MAX_DEPTH` hold no content: theirs
+    /// goes to the deepest one that does.
     open: Vec<OpenTag<L>>,
     root: Vec<Inline>,
     warnings: Vec<(Text, L)>,
+    /// Whether a tag past `MAX_DEPTH` was flattened, which warns once.
+    flattened: bool,
 }
 
 /// An inline container being filled between a start tag and its end tag.
@@ -592,9 +634,13 @@ struct OpenTag<L> {
     attributes: Vec<(String, String)>,
     at: L,
     content: Vec<Inline>,
+    /// Markdown formatting or a link, named after its HTML tag: no end tag closes it.
+    markdown: bool,
+    /// Started again after a crossing end: it gives nothing if it ends empty.
+    resumed: bool,
 }
 
-impl<L> TagStack<L> {
+impl<L: Clone> TagStack<L> {
     /// An empty container that pairs the tags in `paired`.
     pub(crate) fn new(paired: &'static [&'static str]) -> Self {
         Self {
@@ -602,6 +648,7 @@ impl<L> TagStack<L> {
             open: Vec::new(),
             root: Vec::new(),
             warnings: Vec::new(),
+            flattened: false,
         }
     }
 
@@ -610,10 +657,12 @@ impl<L> TagStack<L> {
         self.paired.contains(&name)
     }
 
-    /// The inline list being filled: the innermost open tag, else the root.
+    /// The inline list being filled: the innermost open tag within `MAX_DEPTH`, else
+    /// the root.
     pub(crate) fn sink(&mut self) -> &mut Vec<Inline> {
-        match self.open.last_mut() {
-            Some(tag) => &mut tag.content,
+        let depth = self.open.len().min(MAX_DEPTH);
+        match depth.checked_sub(1) {
+            Some(innermost) => &mut self.open[innermost].content,
             None => &mut self.root,
         }
     }
@@ -625,30 +674,79 @@ impl<L> TagStack<L> {
 
     /// Opens the paired tag `name`, found at `at`.
     pub(crate) fn open(&mut self, name: &str, attributes: Vec<(String, String)>, at: L) {
+        self.start(name, attributes, at, false);
+    }
+
+    /// Opens Markdown formatting or a link as the tag `name` with `attributes` (`em`,
+    /// `strong`, `del`, `a`): [`Self::close_markdown`] closes it.
+    pub(crate) fn open_markdown(&mut self, name: &str, attributes: Vec<(String, String)>, at: L) {
+        self.start(name, attributes, at, true);
+    }
+
+    fn start(&mut self, name: &str, attributes: Vec<(String, String)>, at: L, markdown: bool) {
+        if self.open.len() >= MAX_DEPTH && !self.flattened {
+            self.flattened = true;
+            self.warnings
+                .push((message::htm_01_too_deep(MAX_DEPTH), at.clone()));
+        }
         self.open.push(OpenTag {
             name: name.to_owned(),
             attributes,
             at,
             content: Vec::new(),
+            markdown,
+            resumed: false,
         });
     }
 
     /// Closes the innermost open tag `name`. False when none is open.
     pub(crate) fn close(&mut self, name: &str) -> bool {
-        if !self.open.iter().any(|tag| tag.name == name) {
-            return false;
-        }
-        // Tags opened inside the one being closed have no end tag: keep their content.
-        while let Some(tag) = self.open.pop() {
-            if tag.name == name {
-                for inline in self.wrap(tag) {
-                    self.push(inline);
-                }
-                break;
+        match self
+            .open
+            .iter()
+            .rposition(|tag| !tag.markdown && tag.name == name)
+        {
+            Some(index) => {
+                self.end(index);
+                true
             }
-            self.unpaired(tag);
+            None => false,
         }
-        true
+    }
+
+    /// Closes the innermost Markdown formatting or link.
+    pub(crate) fn close_markdown(&mut self) {
+        if let Some(index) = self.open.iter().rposition(|tag| tag.markdown) {
+            self.end(index);
+        }
+    }
+
+    /// Ends the open tag at `index`. A tag of the other kind, Markdown or HTML, opened
+    /// inside it crosses its end: it ends there too, and starts again after it. An HTML
+    /// tag opened inside an HTML tag has no end tag: its content is kept.
+    fn end(&mut self, index: usize) {
+        let markdown = self.open[index].markdown;
+        let mut crossing = Vec::new();
+        while self.open.len() > index + 1 {
+            let Some(tag) = self.open.pop() else { break };
+            if tag.markdown == markdown {
+                self.unpaired(tag);
+                continue;
+            }
+            crossing.push(OpenTag {
+                name: tag.name.clone(),
+                attributes: tag.attributes.clone(),
+                at: tag.at.clone(),
+                content: Vec::new(),
+                markdown: tag.markdown,
+                resumed: true,
+            });
+            self.wrap_into_sink(tag);
+        }
+        if let Some(tag) = self.open.pop() {
+            self.wrap_into_sink(tag);
+        }
+        self.open.extend(crossing.into_iter().rev());
     }
 
     /// The warnings raised since the last call, each with where its tag was found.
@@ -660,13 +758,21 @@ impl<L> TagStack<L> {
     /// content, with a warning each.
     pub(crate) fn finish(mut self) -> (Vec<Inline>, Vec<(Text, L)>) {
         while let Some(tag) = self.open.pop() {
-            self.unpaired(tag);
+            if tag.markdown {
+                self.wrap_into_sink(tag);
+            } else {
+                self.unpaired(tag);
+            }
         }
         (self.root, self.warnings)
     }
 
-    /// Keeps the content of a tag that has no end tag, with a warning.
+    /// Keeps the content of a tag that has no end tag, with a warning. A flattened tag
+    /// holds nothing and was warned about already.
     fn unpaired(&mut self, tag: OpenTag<L>) {
+        if self.open.len() >= MAX_DEPTH {
+            return;
+        }
         self.warnings
             .push((message::htm_01_unclosed(&tag.name), tag.at));
         for inline in tag.content {
@@ -674,9 +780,21 @@ impl<L> TagStack<L> {
         }
     }
 
+    /// Adds what a closed tag gives where content goes now. A flattened tag, or one
+    /// started again that stayed empty, gives nothing.
+    fn wrap_into_sink(&mut self, tag: OpenTag<L>) {
+        if self.open.len() >= MAX_DEPTH || (tag.resumed && tag.content.is_empty()) {
+            return;
+        }
+        for inline in self.wrap(tag) {
+            self.push(inline);
+        }
+    }
+
     /// The inlines a closed tag gives. `kbd` and `code` become code, keeping their text
-    /// only, with a warning when that drops formatting (INL-09). An `a` without `href`
-    /// gives its content, and so does one whose `href` runs code, with a warning (LNK-10).
+    /// only, with a warning when that drops formatting or content (INL-09). An `a` without
+    /// `href` gives its content, and so does one whose `href` runs code, with a warning
+    /// (LNK-10).
     fn wrap(&mut self, tag: OpenTag<L>) -> Vec<Inline> {
         let content = tag.content;
         let inline = match tag.name.as_str() {
@@ -687,15 +805,17 @@ impl<L> TagStack<L> {
             "sub" => Inline::Subscript(content),
             "sup" => Inline::Superscript(content),
             "kbd" | "code" => {
-                if content
-                    .iter()
-                    .any(|i| !matches!(i, Inline::Text(_) | Inline::Code(_)))
-                {
+                let (formatting, dropped) = code_losses(&content);
+                if formatting {
                     let text = if tag.name == "kbd" {
                         message::inl_09_kbd()
                     } else {
                         message::inl_09_code()
                     };
+                    self.warnings.push((text, tag.at.clone()));
+                }
+                if dropped {
+                    let text = message::inl_09_dropped(&tag.name);
                     self.warnings.push((text, tag.at));
                 }
                 Inline::Code(inlines_text(&content))
@@ -718,6 +838,34 @@ impl<L> TagStack<L> {
         };
         vec![inline]
     }
+}
+
+/// What code drops of inlines that become its text (INL-09): whether they hold
+/// formatting, a link or a formula, and whether they hold a line break, an image, a
+/// footnote or a comment, which code cannot hold.
+fn code_losses(inlines: &[Inline]) -> (bool, bool) {
+    let (mut formatting, mut dropped) = (false, false);
+    for inline in inlines {
+        match inline {
+            Inline::Text(_) | Inline::Code(_) => {}
+            Inline::Math(_) => formatting = true,
+            Inline::LineBreak | Inline::Image { .. } | Inline::Footnote(_) | Inline::Comment(_) => {
+                dropped = true
+            }
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => {
+                let (_, inner) = code_losses(content);
+                formatting = true;
+                dropped |= inner;
+            }
+        }
+    }
+    (formatting, dropped)
 }
 
 /// The value of an HTML attribute.
@@ -743,6 +891,15 @@ struct Converter<'a> {
     open_footnotes: Vec<String>,
     /// Labels of the footnotes referenced so far.
     referenced_footnotes: HashSet<String>,
+    /// The footnote nodes the document may still expand, so that footnotes referenced
+    /// over and over inside footnotes cannot exhaust memory (FTN-01).
+    footnote_budget: usize,
+    /// Whether a reference was cut for the depth or the budget, which warns once.
+    footnotes_cut: bool,
+    /// The quotes and alerts being converted around the current block.
+    quote_depth: usize,
+    /// Whether quotes past `MAX_DEPTH` were flattened, which warns once (QUO-01).
+    quotes_flattened: bool,
 }
 
 impl<'a> Converter<'a> {
@@ -807,12 +964,12 @@ impl<'a> Converter<'a> {
                     })
                     .collect(),
             })),
-            NodeValue::BlockQuote => out.push(Block::Quote(self.blocks(node))),
+            NodeValue::BlockQuote => out.push(Block::Quote(self.quoted(node))),
             NodeValue::Callout(callout) => {
                 let kind = self.alert_kind(&callout.callout_type, line_of(node));
                 out.push(Block::Alert {
                     kind,
-                    content: self.blocks(node),
+                    content: self.quoted(node),
                 });
             }
             // A custom title becomes a bold first paragraph.
@@ -831,6 +988,34 @@ impl<'a> Converter<'a> {
             // Definitions are inlined at their references.
             _ => {}
         }
+    }
+
+    /// Converts the children of a quote or an alert. Past `MAX_DEPTH` nested quotes, the
+    /// quotes and alerts inside are flattened into it without recursion, with a warning
+    /// (QUO-01): comrak nests quotes without limit.
+    fn quoted(&mut self, node: &'a AstNode<'a>) -> Vec<Block> {
+        if self.quote_depth < MAX_DEPTH {
+            self.quote_depth += 1;
+            let blocks = self.blocks(node);
+            self.quote_depth -= 1;
+            return blocks;
+        }
+        if !self.quotes_flattened {
+            self.quotes_flattened = true;
+            self.warnings
+                .push(Warning::new(message::quo_01_nested()).at(line_of(node)));
+        }
+        let mut out = Vec::new();
+        let mut pending: Vec<_> = node.reverse_children().collect();
+        while let Some(child) = pending.pop() {
+            match child.data.borrow().value {
+                NodeValue::BlockQuote | NodeValue::Callout(_) => {
+                    pending.extend(child.reverse_children());
+                }
+                _ => self.block(child, &mut out),
+            }
+        }
+        out
     }
 
     /// Converts a table. A row longer than the header keeps its extra cells, and every
@@ -961,86 +1146,115 @@ impl<'a> Converter<'a> {
     /// Converts the children of an inline container, pairing the start and end tags
     /// of `PAIRED_TAGS`.
     fn inlines(&mut self, parent: &'a AstNode<'a>) -> Vec<Inline> {
-        let mut tags = TagStack::new(&PAIRED_TAGS);
-        for node in parent.children() {
-            let value = node.data.borrow().value.clone();
-            let inline = match value {
-                NodeValue::HtmlInline(html) => {
-                    self.html_inline(&html, line_of(node), &mut tags);
-                    continue;
-                }
-                NodeValue::Text(text) => Inline::Text(text.to_string()),
-                NodeValue::SoftBreak => Inline::Text(" ".to_string()),
-                NodeValue::LineBreak => Inline::LineBreak,
-                NodeValue::Code(code) => Inline::Code(code.literal),
-                NodeValue::Emph => Inline::Emphasis(self.inlines(node)),
-                NodeValue::Strong => Inline::Strong(self.inlines(node)),
-                NodeValue::Strikethrough => Inline::Strikethrough(self.inlines(node)),
-                NodeValue::Link(link) => match script_scheme(&link.url) {
-                    Some(scheme) => {
-                        let text = message::lnk_10_script_link(&scheme);
-                        self.warnings.push(Warning::new(text).at(line_of(node)));
-                        for inline in self.inlines(node) {
-                            tags.push(inline);
-                        }
-                        continue;
-                    }
-                    None => Inline::Link {
-                        url: link.url,
-                        title: Some(link.title).filter(|title| !title.is_empty()),
-                        content: self.inlines(node),
-                    },
-                },
-                NodeValue::Image(image) => Inline::Image {
-                    src: image.url,
-                    alt: plain_text(node),
-                    title: Some(image.title).filter(|title| !title.is_empty()),
-                },
-                NodeValue::FootnoteReference(reference) => {
-                    match self.footnote(&reference.name, line_of(node)) {
-                        Some(footnote) => footnote,
-                        None => continue,
-                    }
-                }
-                NodeValue::Math(math) => {
-                    let latex = math_literal(&math.literal);
-                    self.check_formula(&latex, Display::Inline, line_of(node));
-                    Inline::Math(latex)
-                }
-                _ => continue,
-            };
-            tags.push(inline);
-        }
-        let (root, warnings) = tags.finish();
+        let mut scope = InlineScope {
+            tags: TagStack::new(&PAIRED_TAGS),
+            paired: paired_tags(parent).into_iter(),
+        };
+        self.walk(parent, &mut scope);
+        let (root, warnings) = scope.tags.finish();
         self.tag_warnings(warnings);
         root
     }
 
+    /// Converts the children of `parent` into `scope`, without recursion: comrak nests
+    /// emphasis without limit. Formatting and links open in the tags of `scope`, so that
+    /// inline HTML may cross them.
+    fn walk(&mut self, parent: &'a AstNode<'a>, scope: &mut InlineScope) {
+        for edge in inline_edges(parent) {
+            match edge {
+                NodeEdge::Start(node) => self.inline(node, scope),
+                NodeEdge::End(node) => {
+                    if markdown_tag(&node.data.borrow().value).is_some() {
+                        scope.tags.close_markdown();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Converts the start of an inline node into `scope`.
+    fn inline(&mut self, node: &'a AstNode<'a>, scope: &mut InlineScope) {
+        let value = node.data.borrow().value.clone();
+        if let Some((name, attributes)) = markdown_tag(&value) {
+            scope.tags.open_markdown(name, attributes, line_of(node));
+            return;
+        }
+        let inline = match value {
+            NodeValue::HtmlInline(html) => {
+                self.html_inline(&html, line_of(node), scope);
+                return;
+            }
+            NodeValue::Text(text) => Inline::Text(text.to_string()),
+            NodeValue::SoftBreak => Inline::Text(" ".to_string()),
+            NodeValue::LineBreak => Inline::LineBreak,
+            NodeValue::Code(code) => Inline::Code(code.literal),
+            // A link that runs code keeps its text only, which the walk reads next.
+            NodeValue::Link(link) => {
+                if let Some(scheme) = script_scheme(&link.url) {
+                    let text = message::lnk_10_script_link(&scheme);
+                    self.warnings.push(Warning::new(text).at(line_of(node)));
+                }
+                return;
+            }
+            NodeValue::Image(image) => Inline::Image {
+                src: image.url,
+                alt: plain_text(node),
+                title: Some(image.title).filter(|title| !title.is_empty()),
+            },
+            NodeValue::FootnoteReference(reference) => {
+                match self.footnote(&reference.name, line_of(node)) {
+                    Some(footnote) => footnote,
+                    None => return,
+                }
+            }
+            NodeValue::Math(math) => {
+                let latex = math_literal(&math.literal);
+                self.check_formula(&latex, Display::Inline, line_of(node));
+                Inline::Math(latex)
+            }
+            _ => return,
+        };
+        scope.tags.push(inline);
+    }
+
     /// Handles one inline HTML tag or comment.
-    fn html_inline(&mut self, html: &str, line: Location, tags: &mut TagStack<Location>) {
+    fn html_inline(&mut self, html: &str, line: Location, scope: &mut InlineScope) {
         let html = html.trim();
         if let Some(comment) = single_comment(html) {
             if comment.eq_ignore_ascii_case("pagebreak") {
                 self.warnings
                     .push(Warning::new(message::brk_02_inline_marker()).at(line));
             }
-            tags.push(Inline::Comment(comment.to_string()));
+            scope.tags.push(Inline::Comment(comment.to_string()));
             return;
         }
-        let (closing, name) = tag_name(html);
-        let handled = match (closing, name.as_str()) {
+        let tag = tag_name(html);
+        let tags = &mut scope.tags;
+        let handled = match (tag.closing, tag.name.as_str()) {
             (false, "br") => {
                 tags.push(Inline::LineBreak);
                 true
             }
-            (false, name) if tags.pairs(name) => {
-                tags.open(name, Vec::new(), line.clone());
-                true
+            // An empty element such as `<u/>` holds nothing.
+            (false, name) if tags.pairs(name) && tag.empty => true,
+            (closing, name) if tags.pairs(name) => {
+                let paired = scope.paired.next().unwrap_or(false);
+                match (closing, paired) {
+                    (false, true) => {
+                        tags.open(name, Vec::new(), line.clone());
+                        true
+                    }
+                    (false, false) => {
+                        let text = message::htm_01_unclosed(name);
+                        self.warnings.push(Warning::new(text).at(line.clone()));
+                        true
+                    }
+                    (true, paired) => paired && tags.close(name),
+                }
             }
-            (true, name) => tags.pairs(name) && tags.close(name),
             _ => false,
         };
-        let warnings = tags.take_warnings();
+        let warnings = scope.tags.take_warnings();
         self.tag_warnings(warnings);
         if !handled {
             self.warnings
@@ -1095,7 +1309,9 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Converts a footnote reference to a footnote holding its definition.
+    /// Converts a footnote reference to a footnote holding its definition. A reference
+    /// that closes a cycle is cut, and so is one past the depth or the budget of the
+    /// footnotes inside footnotes (FTN-01).
     fn footnote(&mut self, name: &str, line: Location) -> Option<Inline> {
         let definition = *self.footnotes.get(name)?;
         self.referenced_footnotes.insert(name.to_string());
@@ -1104,6 +1320,16 @@ impl<'a> Converter<'a> {
                 .push(Warning::new(message::ftn_01_self_reference(name)).at(line));
             return None;
         }
+        let size = definition.descendants().count();
+        if self.open_footnotes.len() >= MAX_FOOTNOTE_DEPTH || size > self.footnote_budget {
+            if !self.footnotes_cut {
+                self.footnotes_cut = true;
+                self.warnings
+                    .push(Warning::new(message::ftn_01_cut(name)).at(line));
+            }
+            return None;
+        }
+        self.footnote_budget -= size;
         self.open_footnotes.push(name.to_string());
         let content = self.blocks(definition);
         self.open_footnotes.pop();
@@ -1111,12 +1337,118 @@ impl<'a> Converter<'a> {
     }
 }
 
-/// Text content of inlines, formatting dropped.
+/// The open tags of an inline container, and whether each of its paired HTML tags, in
+/// source order, has a partner.
+struct InlineScope {
+    tags: TagStack<Location>,
+    paired: std::vec::IntoIter<bool>,
+}
+
+/// The HTML tag that Markdown formatting or a link reads as, with its attributes. `None`
+/// for other nodes, and for a link that runs code (LNK-10).
+fn markdown_tag(value: &NodeValue) -> Option<(&'static str, Vec<(String, String)>)> {
+    match value {
+        NodeValue::Emph => Some(("em", Vec::new())),
+        NodeValue::Strong => Some(("strong", Vec::new())),
+        NodeValue::Strikethrough => Some(("del", Vec::new())),
+        NodeValue::Link(link) if script_scheme(&link.url).is_none() => {
+            let mut attributes = vec![("href".to_owned(), link.url.clone())];
+            if !link.title.is_empty() {
+                attributes.push(("title".to_owned(), link.title.clone()));
+            }
+            Some(("a", attributes))
+        }
+        _ => None,
+    }
+}
+
+/// The start and end edges of the inline nodes inside `parent`, in source order, without
+/// recursion. An image gives its start only: its alt text is read whole.
+fn inline_edges<'a>(parent: &'a AstNode<'a>) -> impl Iterator<Item = NodeEdge<&'a AstNode<'a>>> {
+    let mut image: Option<&'a AstNode<'a>> = None;
+    parent.traverse().filter(move |edge| {
+        let (NodeEdge::Start(node) | NodeEdge::End(node)) = *edge;
+        if std::ptr::eq(node, parent) {
+            return false;
+        }
+        if let Some(open) = image {
+            if std::ptr::eq(open, node) {
+                image = None;
+            }
+            return false;
+        }
+        if matches!(edge, NodeEdge::Start(_))
+            && matches!(node.data.borrow().value, NodeValue::Image(_))
+        {
+            image = Some(node);
+        }
+        true
+    })
+}
+
+/// For each paired HTML tag of an inline container, in source order, whether it has a
+/// partner: a start tag that its end tag closes, as [`TagStack`] pairs HTML tags, across
+/// Markdown formatting and links. A start tag without one keeps its text, as an end tag
+/// without one does (HTM-01).
+fn paired_tags<'a>(parent: &'a AstNode<'a>) -> Vec<bool> {
+    let tags: Vec<Tag> = inline_edges(parent)
+        .filter_map(|edge| match edge {
+            NodeEdge::Start(node) => match &node.data.borrow().value {
+                NodeValue::HtmlInline(html) => paired_tag(html),
+                _ => None,
+            },
+            NodeEdge::End(_) => None,
+        })
+        .collect();
+    let mut paired = vec![false; tags.len()];
+    // The open start tags, by index, and how many of each name are open.
+    let mut open: Vec<usize> = Vec::new();
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for (index, tag) in tags.iter().enumerate() {
+        if !tag.closing {
+            open.push(index);
+            *counts.entry(&tag.name).or_default() += 1;
+            continue;
+        }
+        if counts
+            .get(tag.name.as_str())
+            .is_none_or(|&count| count == 0)
+        {
+            continue;
+        }
+        // Start tags opened after the partner have no end tag.
+        while let Some(start) = open.pop() {
+            let start_tag = &tags[start];
+            if let Some(count) = counts.get_mut(start_tag.name.as_str()) {
+                *count -= 1;
+            }
+            if start_tag.name == tag.name {
+                paired[start] = true;
+                paired[index] = true;
+                break;
+            }
+        }
+    }
+    paired
+}
+
+/// The tag `html` holds when it is one of `PAIRED_TAGS`, not empty as `<u/>`.
+fn paired_tag(html: &str) -> Option<Tag> {
+    let html = html.trim();
+    let tag = tag_name(html);
+    (single_comment(html).is_none() && !tag.empty && PAIRED_TAGS.contains(&tag.name.as_str()))
+        .then_some(tag)
+}
+
+/// Text content of inlines, formatting dropped: a formula keeps its `$…$` and a line
+/// break is a space.
 pub(crate) fn inlines_text(inlines: &[Inline]) -> String {
     inlines
         .iter()
         .map(|inline| match inline {
             Inline::Text(text) | Inline::Code(text) => text.clone(),
+            Inline::Math(latex) => format!("${latex}$"),
+            Inline::LineBreak => " ".to_owned(),
             Inline::Emphasis(content)
             | Inline::Strong(content)
             | Inline::Strikethrough(content)
@@ -1185,16 +1517,33 @@ fn single_comment(html: &str) -> Option<&str> {
     (!inner.contains("-->")).then(|| inner.trim())
 }
 
-/// Whether an HTML tag is an end tag, and its lowercase name.
-fn tag_name(tag: &str) -> (bool, String) {
-    let tag = tag.trim_start_matches('<');
-    let (closing, tag) = tag.strip_prefix('/').map_or((false, tag), |t| (true, t));
-    let name = tag
+/// An inline HTML tag.
+struct Tag {
+    /// An end tag, `</u>`.
+    closing: bool,
+    /// The lowercase name.
+    name: String,
+    /// A start tag closed in itself, `<u/>`: it holds nothing.
+    empty: bool,
+}
+
+/// The kind and name of an inline HTML tag.
+fn tag_name(tag: &str) -> Tag {
+    let inner = tag.trim_start_matches('<');
+    let (closing, inner) = inner
+        .strip_prefix('/')
+        .map_or((false, inner), |t| (true, t));
+    let name = inner
         .chars()
         .take_while(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_lowercase())
         .collect();
-    (closing, name)
+    let empty = !closing && tag.trim_end_matches('>').trim_end().ends_with('/');
+    Tag {
+        closing,
+        name,
+        empty,
+    }
 }
 
 /// The text of an HTML fragment, tags and comments removed.

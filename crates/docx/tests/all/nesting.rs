@@ -1,0 +1,223 @@
+//! Nested and hostile Markdown: no stack overflow, no memory blow-up, and no text lost
+//! without a warning (HTM-01, FTN-01, FTN-02, INL-09, QUO-01, QUO-03, MTH-01).
+
+use std::time::{Duration, Instant};
+
+use formwork_core::Warning;
+use formwork_core::warning::Location;
+use formwork_docx::model::{Block, Inline};
+use formwork_docx::{emit_markdown, parse_markdown};
+
+/// The keys of `warnings`, in order.
+fn keys(warnings: &[Warning]) -> Vec<&str> {
+    warnings.iter().map(|w| w.text.key()).collect()
+}
+
+fn text(text: &str) -> Inline {
+    Inline::Text(text.to_owned())
+}
+
+/// The deepest nesting of formatting in `inlines`.
+fn depth(inlines: &[Inline]) -> usize {
+    inlines
+        .iter()
+        .map(|inline| match inline {
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => 1 + depth(content),
+            _ => 0,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// The inlines of a body that is one paragraph.
+fn paragraph(blocks: &[Block]) -> &[Inline] {
+    match blocks {
+        [Block::Paragraph(content)] => content,
+        other => panic!("not one paragraph: {other:?}"),
+    }
+}
+
+/// HTM-01, QUO-01: formatting, tags and quotes nested past 64 levels are flattened with
+/// one warning, their text kept, and the model is shallow enough to write back.
+#[test]
+fn htm_01_deep_nesting_is_flattened_with_one_warning() {
+    let tags = format!("{}x{}", "<u>".repeat(500), "</u>".repeat(500));
+    let emphasis = format!("{}x{}", "_".repeat(5000), "_".repeat(5000));
+    let crossed = format!("{}x{}", "<u>*".repeat(100), "*</u>".repeat(100));
+    for markdown in [tags, emphasis, crossed] {
+        let parsed = parse_markdown(&markdown);
+        assert_eq!(keys(&parsed.warnings), ["HTM-01.too-deep"]);
+        let content = paragraph(&parsed.value);
+        assert!(depth(content) <= 64, "{markdown:.20}: too deep");
+        let back = emit_markdown(&parsed.value).value;
+        assert!(back.contains('x'), "{markdown:.20}: text lost");
+    }
+    let cell = format!(
+        "<table><tr><td>{}x{}</td></tr></table>",
+        "<u>".repeat(500),
+        "</u>".repeat(500)
+    );
+    let parsed = parse_markdown(&cell);
+    assert_eq!(keys(&parsed.warnings), ["HTM-01.too-deep"]);
+    assert!(matches!(&parsed.value[..], [Block::Html(html)] if html.contains('x')));
+
+    let quotes = parse_markdown(&format!("{}x", "> ".repeat(5000)));
+    assert_eq!(keys(&quotes.warnings), ["QUO-01.nested"]);
+    assert!(emit_markdown(&quotes.value).value.contains('x'));
+}
+
+/// FTN-01: footnotes that reference the next one twice, 25 times over, would expand to
+/// 2²⁵ notes; the expansion stops with one warning.
+#[test]
+fn ftn_01_a_footnote_dag_is_cut_in_milliseconds() {
+    let mut markdown = String::from("Text[^1]\n\n");
+    for label in 1..=25 {
+        let next = label + 1;
+        markdown.push_str(&format!("[^{label}]: a[^{next}][^{next}]\n\n"));
+    }
+    let start = Instant::now();
+    let parsed = parse_markdown(&markdown);
+    assert!(
+        start.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        start.elapsed()
+    );
+    let cut = keys(&parsed.warnings)
+        .iter()
+        .filter(|key| **key == "FTN-01.cut")
+        .count();
+    assert_eq!(cut, 1, "{:?}", keys(&parsed.warnings));
+}
+
+/// FTN-02: a label defined twice keeps its last definition and warns at the first.
+#[test]
+fn ftn_02_a_repeated_definition_warns() {
+    let parsed = parse_markdown("Text[^1]\n\n[^1]: one\n\n[^1]: two\n");
+    assert_eq!(keys(&parsed.warnings), ["FTN-02.duplicate"]);
+    assert_eq!(parsed.warnings[0].location, Some(Location::Line(3)));
+    assert_eq!(
+        paragraph(&parsed.value)[1],
+        Inline::Footnote(vec![Block::Paragraph(vec![text("two")])])
+    );
+}
+
+/// HTM-01: an empty element such as `<table/>`, `<td/>` or `<u/>` opens nothing.
+#[test]
+fn htm_01_empty_elements_hold_nothing() {
+    let parsed = parse_markdown(
+        "<table><tr><td>a<table/><u/>b<td/></tr><tr><td>c</td></tr></table>\n\na <u/>b",
+    );
+    assert_eq!(keys(&parsed.warnings), ["HTM-01.tag"]);
+    match &parsed.value[..] {
+        [Block::Html(html), Block::Paragraph(content)] => {
+            assert_eq!(
+                html,
+                "<table>\n<tr><td>ab</td><td></td></tr>\n<tr><td>c</td><td></td></tr>\n</table>"
+            );
+            assert_eq!(content, &[text("a b")]);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// HTM-01: a tag that crosses Markdown formatting or a link keeps all its text and its
+/// formatting, without a warning.
+#[test]
+fn htm_01_tags_may_cross_markdown_formatting() {
+    let underline = |content| Inline::Underline(content);
+    let emphasis = |content| Inline::Emphasis(content);
+    for (markdown, expected) in [
+        (
+            "*a <u>b* c</u>",
+            vec![
+                emphasis(vec![text("a "), underline(vec![text("b")])]),
+                underline(vec![text(" c")]),
+            ],
+        ),
+        (
+            "<u>a *b</u> c*",
+            vec![
+                underline(vec![text("a "), emphasis(vec![text("b")])]),
+                emphasis(vec![text(" c")]),
+            ],
+        ),
+        (
+            "[a <u>b](u) c</u>",
+            vec![
+                Inline::Link {
+                    url: "u".to_owned(),
+                    title: None,
+                    content: vec![text("a "), underline(vec![text("b")])],
+                },
+                underline(vec![text(" c")]),
+            ],
+        ),
+    ] {
+        let parsed = parse_markdown(markdown);
+        assert_eq!(keys(&parsed.warnings), Vec::<&str>::new(), "{markdown}");
+        assert_eq!(paragraph(&parsed.value), expected, "{markdown}");
+    }
+    // Without its end tag, a start tag keeps its text with one warning.
+    let parsed = parse_markdown("*a <u>b* c");
+    assert_eq!(keys(&parsed.warnings), ["HTM-01.unclosed"]);
+}
+
+/// INL-09, MTH-01: a formula in `<kbd>` or in alt text keeps its text; what code cannot
+/// hold warns.
+#[test]
+fn inl_09_formulas_keep_their_text_in_code_and_alt_text() {
+    let parsed = parse_markdown(r"<kbd>$x$</kbd> ![area $A = \pi r^2$](fig.png)");
+    assert_eq!(keys(&parsed.warnings), ["INL-09.kbd"]);
+    match paragraph(&parsed.value) {
+        [Inline::Code(code), _, Inline::Image { alt, .. }] => {
+            assert_eq!(code, "$x$");
+            assert_eq!(alt, r"area $A = \pi r^2$");
+        }
+        other => panic!("{other:?}"),
+    }
+    let parsed = parse_markdown("<kbd>a<br>b</kbd>");
+    assert_eq!(keys(&parsed.warnings), ["INL-09.dropped"]);
+    assert_eq!(paragraph(&parsed.value), [Inline::Code("a b".to_owned())]);
+}
+
+/// QUO-03, LST-06, MTH-01, MTH-02: blocks the emitter writes read back as the same model:
+/// a quote starting with `[!NOTE]`, a task item or a footnote starting with a block,
+/// formulas that `$…$` or `$$` cannot hold.
+#[test]
+fn emitted_nesting_reads_back_as_written() {
+    for (markdown, emitted) in [
+        (r"> \[!NOTE] x", "> \\[!NOTE] x\n"),
+        ("- [ ]\n  ```\n  c\n  ```", "- [ ]\n\n  ```\n  c\n  ```\n"),
+        (
+            "- [x]\n  | A |\n  | - |\n  | 1 |",
+            "- [x]\n\n  | A |\n  | --- |\n  | 1 |\n",
+        ),
+        ("- [ ]\n  # Title", "- [ ]\n\n  # Title\n"),
+        (
+            "Text[^1]\n\n[^1]: ```\n    c\n    ```",
+            "Text[^1]\n\n[^1]: ```\n    c\n    ```\n",
+        ),
+        (
+            "Text[^1]\n\n[^1]: | A |\n    | - |\n    | 1 |",
+            "Text[^1]\n\n[^1]: | A |\n    | --- |\n    | 1 |\n",
+        ),
+        ("a $` .5`$ b", "a $` .5`$ b\n"),
+        ("a $`.5`$ b", "a $`.5`$ b\n"),
+        ("```math\n\\text{$$}\n```", "```math\n\\text{$$}\n```\n"),
+        (
+            "> [!NOTE]\n> a\n>\n> > [!NOTE]\n> > b",
+            "> [!NOTE]\n> a\n>\n> > [!NOTE]\n> > b\n",
+        ),
+    ] {
+        let model = parse_markdown(markdown).value;
+        let back = emit_markdown(&model).value;
+        assert_eq!(back, emitted, "{markdown}");
+        assert_eq!(parse_markdown(&back).value, model, "{markdown}");
+    }
+}

@@ -339,7 +339,7 @@ pub(crate) struct Parsed<'h> {
 }
 
 /// Parses the HTML table `html` starts with. `None` when `html` does not start with
-/// `<table>`, or when the table has no cell.
+/// `<table>`, or when the table has no cell, as `<table/>`.
 ///
 /// Header rows are the leading rows in `<thead>` or made of `<th>` cells. A nested table
 /// keeps its text in its cell; other tags and attributes a Word table cannot hold are
@@ -347,7 +347,10 @@ pub(crate) struct Parsed<'h> {
 pub(crate) fn parse(html: &str) -> Option<Parsed<'_>> {
     let (
         Token::Start {
-            name, attributes, ..
+            name,
+            attributes,
+            empty: false,
+            ..
         },
         mut at,
     ) = token(html)
@@ -377,11 +380,13 @@ pub(crate) fn parse(html: &str) -> Option<Parsed<'_>> {
 
 /// A piece of HTML.
 enum Token<'h> {
-    /// A start tag, with its lowercase name, its attributes and its source text.
+    /// A start tag, with its lowercase name, its attributes and its source text. An
+    /// `empty` one ends in `/>`, as `<td/>`: it holds nothing.
     Start {
         name: String,
         attributes: Vec<(String, String)>,
         source: &'h str,
+        empty: bool,
     },
     /// An end tag, with its lowercase name and its source text.
     End { name: String, source: &'h str },
@@ -424,15 +429,18 @@ fn tag(html: &str) -> Option<(Token<'_>, usize)> {
     let name = html[start..name_end].to_ascii_lowercase();
     let mut at = name_end;
     let mut attributes = Vec::new();
+    // The last thing before `>` is a `/`.
+    let mut empty = false;
     loop {
         at += until(at, &|b| !b.is_ascii_whitespace());
         match bytes.get(at)? {
             b'>' => break,
-            b'/' | b'=' => {
+            slash_or_equals @ (b'/' | b'=') => {
+                empty = *slash_or_equals == b'/';
                 at += 1;
                 continue;
             }
-            _ => {}
+            _ => empty = false,
         }
         let attribute_end = at
             + until(at, &|b| {
@@ -472,6 +480,7 @@ fn tag(html: &str) -> Option<(Token<'_>, usize)> {
             name,
             attributes,
             source,
+            empty,
         }
     };
     Some((token, at + 1))
@@ -551,24 +560,31 @@ impl Parser {
             return false;
         }
         match token {
+            // An empty element ends where it starts: `<table/>` nests no table.
             Token::Start {
                 name,
                 attributes,
                 source,
+                empty,
             } => match name.as_str() {
                 "table" => {
                     self.warnings.push(message::htm_01_tag(source));
-                    self.nested = 1;
+                    if !empty {
+                        self.nested = 1;
+                    }
                 }
                 "thead" | "tbody" | "tfoot" => {
                     self.close_row();
-                    self.in_head = name == "thead";
+                    self.in_head = name == "thead" && !empty;
                     self.unsupported(&name, &attributes);
                 }
                 "tr" => {
                     self.close_row();
                     self.open_row();
                     self.unsupported(&name, &attributes);
+                    if empty {
+                        self.close_row();
+                    }
                 }
                 "td" | "th" => {
                     self.close_cell();
@@ -576,9 +592,14 @@ impl Parser {
                         self.open_row();
                     }
                     self.cell = Some(CellParser::new(&name, &attributes, &mut self.warnings));
+                    if empty {
+                        self.close_cell();
+                    }
                 }
                 _ => match &mut self.cell {
-                    Some(cell) => cell.start(&name, &attributes, source, &mut self.warnings),
+                    Some(cell) => {
+                        cell.start(&name, &attributes, source, empty, &mut self.warnings);
+                    }
                     None => self.warnings.push(message::htm_01_tag(source)),
                 },
             },
@@ -609,7 +630,9 @@ impl Parser {
     /// A token inside a nested table: its text goes into the cell (HTM-01).
     fn nested_token(&mut self, token: Token) {
         match token {
-            Token::Start { name, .. } if name == "table" => self.nested += 1,
+            Token::Start {
+                name, empty: false, ..
+            } if name == "table" => self.nested += 1,
             Token::End { name, .. } if name == "table" => self.nested -= 1,
             // Cells and rows keep their texts apart.
             Token::Start { name, .. }
@@ -751,14 +774,19 @@ impl CellParser {
         }
     }
 
-    /// Handles a start tag inside the cell.
+    /// Handles a start tag inside the cell. An `empty` paired tag, as `<u/>`, holds
+    /// nothing.
     fn start(
         &mut self,
         name: &str,
         attributes: &[(String, String)],
         source: &str,
+        empty: bool,
         warnings: &mut Vec<Text>,
     ) {
+        if empty && self.tags.pairs(name) {
+            return;
+        }
         let allowed: &[&str] = match name {
             "a" => &["href", "title"],
             "img" => &["src", "alt", "title"],

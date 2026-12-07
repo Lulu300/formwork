@@ -104,8 +104,9 @@ static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>").expect("va
 pub(crate) struct Typographer {
     rules: TypographyRules,
     lang: String,
-    /// The texts of the code-like HTML elements of the Markdown, left as written.
-    verbatim: Option<Regex>,
+    /// The texts of the code-like HTML elements of the Markdown, left as written, the
+    /// longest first.
+    verbatim: Vec<Vec<char>>,
 }
 
 impl Typographer {
@@ -123,7 +124,7 @@ impl Typographer {
             value: Self {
                 rules,
                 lang: lang.to_owned(),
-                verbatim: None,
+                verbatim: Vec::new(),
             },
             warnings,
         }
@@ -133,13 +134,13 @@ impl Typographer {
     /// `markdown`, wherever the body shows it: Formwork writes the text of HTML as text, and
     /// the model no longer knows which tag held it (TYP-01).
     pub fn keep_code_tags(mut self, markdown: &str) -> Self {
-        let mut texts: Vec<String> = CODE_TAG
+        let mut texts: Vec<Vec<char>> = CODE_TAG
             .captures_iter(markdown)
             .filter(|tags| tags[1].eq_ignore_ascii_case(&tags[3]))
             .flat_map(|tags| {
                 TAG.replace_all(&tags[2], "")
                     .lines()
-                    .map(|line| regex::escape(line.trim()))
+                    .map(|line| line.trim().chars().collect::<Vec<_>>())
                     .filter(|line| !line.is_empty())
                     .collect::<Vec<_>>()
             })
@@ -147,8 +148,7 @@ impl Typographer {
         // The longest text first, so a text that holds a shorter one wins.
         texts.sort_by_key(|text| Reverse(text.len()));
         texts.dedup();
-        self.verbatim = (!texts.is_empty())
-            .then(|| Regex::new(&texts.join("|")).expect("escaped texts form a valid regex"));
+        self.verbatim = texts;
         self
     }
 
@@ -213,7 +213,7 @@ impl Typographer {
         let mut slots = Vec::new();
         let mut notes = Vec::new();
         collect(inlines, &mut slots, &mut notes);
-        let mut line = Line::new(&slots, self.verbatim.as_ref());
+        let mut line = Line::new(&slots, &self.verbatim);
         let rules = &self.rules;
         if rules.em_dash != EmDash::Keep {
             line.em_dash(rules.em_dash);
@@ -362,7 +362,8 @@ struct Line {
 type Edit = (Range<usize>, String);
 
 impl Line {
-    fn new(slots: &[Slot], verbatim: Option<&Regex>) -> Self {
+    /// The characters of `slots`, those of `PROTECTED` and of the `verbatim` texts kept.
+    fn new(slots: &[Slot], verbatim: &[Vec<char>]) -> Self {
         let mut chars = Vec::new();
         for (index, slot) in slots.iter().enumerate() {
             match slot {
@@ -379,11 +380,8 @@ impl Line {
             }
         }
         let mut line = Self { chars };
-        let kept = [Some(&*PROTECTED), verbatim]
-            .into_iter()
-            .flatten()
-            .flat_map(|re| line.matches(re))
-            .collect::<Vec<_>>();
+        let mut kept = line.matches(&PROTECTED);
+        kept.extend(line.literal_matches(verbatim));
         for range in kept {
             for ch in &mut line.chars[range] {
                 ch.free = false;
@@ -452,6 +450,27 @@ impl Line {
         re.find_iter(&text)
             .map(|m| index(m.start())..index(m.end()))
             .collect()
+    }
+
+    /// The character ranges where `texts` occur, from left to right without overlap: at
+    /// each place the first text of `texts` that starts there.
+    fn literal_matches(&self, texts: &[Vec<char>]) -> Vec<Range<usize>> {
+        if texts.is_empty() {
+            return Vec::new();
+        }
+        let chars: Vec<char> = self.chars.iter().map(|ch| ch.c).collect();
+        let mut ranges = Vec::new();
+        let mut at = 0;
+        while at < chars.len() {
+            match texts.iter().find(|text| chars[at..].starts_with(text)) {
+                Some(text) => {
+                    ranges.push(at..at + text.len());
+                    at += text.len();
+                }
+                None => at += 1,
+            }
+        }
+        ranges
     }
 
     /// Applies non-overlapping edits. New characters join the slot of the characters they

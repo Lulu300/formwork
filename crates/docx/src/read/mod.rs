@@ -595,15 +595,39 @@ impl<'a> Reader<'a> {
 
     /// An alert rebuilt from the items between its bookmarks: the blocks that are not
     /// in the callout style, such as code and lists, go back into it (QUO-05). When the
-    /// label paragraph lost its style in Word, the blocks stay as they read.
+    /// label paragraph lost its style in Word, the blocks stay as they read. An alert
+    /// nested in it, with a range of its own, stays an alert of its own.
     fn marked_alert(&mut self, items: Vec<Item>) -> Vec<Block> {
-        let mut blocks = self.group(items, Scope::Alert);
+        // The blocks of the nested ranges, which come through grouping in order.
+        let mut nested = Vec::new();
+        let mut flat = Vec::new();
+        for item in nest_quotes(items) {
+            match item {
+                Item::Quote {
+                    content,
+                    alert: true,
+                } => {
+                    for block in self.marked_alert(content) {
+                        nested.push(block.clone());
+                        flat.push(Item::Block(block));
+                    }
+                }
+                item => flat.push(item),
+            }
+        }
+        let mut blocks = self.group(flat, Scope::Alert);
         let rest: Vec<Block> = blocks.drain(1.min(blocks.len())..).collect();
+        let mut next_nested = 0;
         let Some(Block::Alert { kind, content }) = blocks.first_mut() else {
             blocks.extend(rest);
             return blocks;
         };
         for block in rest {
+            if nested.get(next_nested) == Some(&block) {
+                next_nested += 1;
+                content.push(block);
+                continue;
+            }
             match block {
                 // Callout paragraphs after a code block or a list read as an alert of their own.
                 Block::Alert {

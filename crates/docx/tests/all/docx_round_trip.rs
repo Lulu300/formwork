@@ -228,6 +228,41 @@ fn quo_05_alerts_keep_their_blocks_round_after_round() {
     }
 }
 
+/// QUO-03, LST-06, MTH-01: a quote starting with `[!NOTE]`, a task starting with code,
+/// a formula starting with a space, nested alerts of one kind and a footnote starting with
+/// a table come back through Word, with and without the stored source. Word drops the
+/// space of the formula.
+#[test]
+fn nested_blocks_and_edge_formulas_come_back_through_word() {
+    let package = profile_package();
+    for (markdown, plain_back) in [
+        ("> \\[!NOTE] x\n", "> \\[!NOTE] x\n"),
+        (
+            "- [ ]\n\n  ```\n  c\n  ```\n",
+            "- [ ]\n\n  ```\n  c\n  ```\n",
+        ),
+        ("a $` .5`$ b\n", "a $`.5`$ b\n"),
+        (
+            "> [!NOTE]\n> a\n>\n> > [!NOTE]\n> > b\n",
+            "> [!NOTE]\n> a\n>\n> > [!NOTE]\n> > b\n",
+        ),
+        (
+            "Text[^1]\n\n[^1]: | A |\n    | --- |\n    | 1 |\n",
+            "Text[^1]\n\n[^1]: | A |\n    | --- |\n    | 1 |\n",
+        ),
+    ] {
+        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+            .expect("MD → DOCX");
+        let read = |bytes: &[u8]| {
+            docx_to_markdown(bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD")
+        };
+        let plain_read = read(&plain(&docx.value));
+        assert_eq!(plain_read.value.markdown, plain_back);
+        assert!(plain_read.warnings.is_empty(), "{:?}", plain_read.warnings);
+        assert_eq!(read(&docx.value).value.markdown, markdown);
+    }
+}
+
 /// QUO-05: a document written by Formwork 3.0.1 (main 1f7eee9, synthetic content), whose
 /// alerts have no bookmark and whose stored hashes pair each alert with its label and
 /// text only. The blocks that fell out of the alerts come back once, after them, with a

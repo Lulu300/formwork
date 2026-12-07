@@ -3,6 +3,7 @@
 
 use formwork_core::{Output, Warning, message};
 
+use crate::markdown::reads_as_text;
 use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table, push_inline};
 
 /// Emits a canonical Markdown body, without front matter, from the document model.
@@ -120,7 +121,7 @@ impl Emitter {
             Block::Paragraph(content) => self.inlines(content, Context::Paragraph),
             Block::CodeBlock { language, code } => code_block(language.as_deref(), code),
             Block::List(list) => self.list(list),
-            Block::Quote(content) => quote(&self.blocks(content, false)),
+            Block::Quote(content) => quote(&plain_quote_body(content, self.blocks(content, false))),
             Block::Alert { kind, content } => {
                 let marker = format!("[!{}]", alert_name(*kind));
                 let body = self.blocks(content, false);
@@ -139,7 +140,7 @@ impl Emitter {
                 comment(text)
             }
             Block::Html(html) => html.trim_end_matches('\n').to_string(),
-            Block::Math(latex) => format!("$$\n{latex}\n$$"),
+            Block::Math(latex) => display_math(latex),
         };
         (!text.is_empty()).then_some(text)
     }
@@ -160,7 +161,18 @@ impl Emitter {
             };
             let indent = " ".repeat(marker.len() + 1);
             let body = self.blocks(&item.content, tight);
-            items.push(indent_item(&format!("{marker} {task}"), &indent, &body));
+            // A task marker only stays one before paragraph text: other blocks start
+            // after a blank line.
+            let text = if !task.is_empty() && starts_with_block(&item.content) {
+                format!(
+                    "{marker} {}\n\n{}",
+                    task.trim_end(),
+                    indent_item(&indent, &indent, &body)
+                )
+            } else {
+                indent_item(&format!("{marker} {task}"), &indent, &body)
+            };
+            items.push(text);
         }
         items.join(if tight { "\n" } else { "\n\n" })
     }
@@ -299,6 +311,29 @@ pub(crate) fn indent_item(first: &str, rest: &str, text: &str) -> String {
     out
 }
 
+/// Whether the first block written of `content` is another block than a paragraph.
+fn starts_with_block(content: &[Block]) -> bool {
+    let first = content.iter().find(|block| {
+        !matches!(block, Block::Paragraph(inlines) if normalize(inlines, Context::Paragraph).is_empty())
+    });
+    !matches!(first, None | Some(Block::Paragraph(_)))
+}
+
+/// The body of a plain quote holding `content`, with the `[` of a leading `[!TYPE]`
+/// escaped: it would make the quote an alert (QUO-03). A link such as `[!x](url)` stays.
+fn plain_quote_body(content: &[Block], body: String) -> String {
+    let leading_text = match content.first() {
+        Some(Block::Paragraph(inlines)) => inlines.first(),
+        _ => None,
+    };
+    let marker = matches!(leading_text, Some(Inline::Text(text)) if text.starts_with("[!"));
+    if marker && body.starts_with("[!") {
+        format!("\\{body}")
+    } else {
+        body
+    }
+}
+
 /// Prefixes every line with `> `, and empty lines with `>`.
 fn quote(text: &str) -> String {
     if text.is_empty() {
@@ -347,6 +382,34 @@ fn code_block(language: Option<&str>, code: &str) -> String {
         .to_string()
         .repeat((longest_run(code, mark) + 1).max(3));
     format!("{fence}{language}\n{code}\n{fence}")
+}
+
+/// Display math between `$$` lines, or in a `math` fence when a `$$` or a blank line in
+/// the LaTeX would end it early (MTH-02).
+fn display_math(latex: &str) -> String {
+    if latex.contains("$$") || latex.lines().any(|line| line.trim().is_empty()) {
+        code_block(Some("math"), latex)
+    } else {
+        format!("$$\n{latex}\n$$")
+    }
+}
+
+/// Inline math as `$…$`, or as `` $`…`$ `` when `$…$` would not read back as this formula:
+/// LaTeX that starts or ends with a space, starts with closing punctuation, holds a `$` or
+/// ends with a backslash (MTH-01).
+fn inline_math(latex: &str) -> String {
+    let dollars = format!("${latex}$");
+    let reads_as_math = !latex.is_empty()
+        && !latex.contains('$')
+        && !latex.ends_with('\\')
+        && !reads_as_text(&dollars, 0, dollars.len() - 1);
+    if reads_as_math {
+        return dollars;
+    }
+    // The parser strips one space from each side when both sides have one.
+    let pad = latex.starts_with(' ') && latex.ends_with(' ') && !latex.trim().is_empty();
+    let space = if pad { " " } else { "" };
+    format!("$`{space}{latex}{space}`$")
 }
 
 /// A code span whose fence is longer than any backtick run inside (INL-07).
@@ -730,7 +793,7 @@ impl Renderer {
                     Context::Heading | Context::Cell => "<br>",
                 }),
                 Inline::Comment(text) => self.syntax(comment(text)),
-                Inline::Math(latex) => self.syntax(format!("${latex}$")),
+                Inline::Math(latex) => self.syntax(inline_math(latex)),
             }
         }
     }
