@@ -136,6 +136,10 @@ pub(crate) struct Writer<'a> {
     /// Whether the text being written shows in capitals, as the notice does: the
     /// capitals of its characters are recorded too.
     capitals: bool,
+    /// Whether a link is being written: an `<a>` holds no other link (HTML5).
+    in_link: bool,
+    /// The footnote references met in the link being written, placed after it.
+    after_link: String,
 }
 
 /// What a page shows around the document: its theme's look, the title block and history
@@ -188,6 +192,8 @@ impl<'a> Writer<'a> {
             beside: BTreeSet::new(),
             in_table: false,
             capitals: false,
+            in_link: false,
+            after_link: String::new(),
             headings,
             headings_seen: 0,
             toc: Vec::new(),
@@ -224,7 +230,7 @@ impl<'a> Writer<'a> {
         }
         out.push_str(">\n");
         let toc_shown = look.toc_show == TocShow::Always
-            || look.toc_show == TocShow::Auto && input.blocks.contains(&Block::Toc);
+            || look.toc_show == TocShow::Auto && has_toc(&input.blocks);
         if manifest.sidebar {
             self.top_bar(&mut out, front, page.logo.as_deref());
         }
@@ -246,10 +252,7 @@ impl<'a> Writer<'a> {
             self.title_block(&mut out, front, &page.texts, page.logo.as_deref());
         }
         self.history(&mut out, front);
-        if !manifest.sidebar
-            && look.toc_show == TocShow::Always
-            && !input.blocks.contains(&Block::Toc)
-        {
+        if !manifest.sidebar && look.toc_show == TocShow::Always && !has_toc(&input.blocks) {
             out.push_str(TOC_MARK);
         }
         let numbered = if look.numbering { " fw-numbered" } else { "" };
@@ -601,8 +604,10 @@ impl<'a> Writer<'a> {
         ));
     }
 
+    /// A list. Only a list of tasks alone loses its bullets: in a mixed list, the plain
+    /// items keep theirs and each task shows its box in their place (LST-06).
     fn list(&mut self, out: &mut String, list: &List) {
-        let tasks = list.items.iter().any(|item| item.task.is_some());
+        let tasks = list.items.iter().all(|item| item.task.is_some());
         let class = if tasks { " class=\"task-list\"" } else { "" };
         let (open, close) = match list.kind {
             ListKind::Bullet => (format!("<ul{class}>"), "</ul>"),
@@ -622,6 +627,14 @@ impl<'a> Writer<'a> {
             };
             out.push_str(&format!("<li{class}>"));
             match item.content.as_slice() {
+                // A picture alone in the first paragraph is a figure, as in any other.
+                [Block::Paragraph(first), ..]
+                    if item.task.is_none()
+                        && matches!(first.as_slice(), [Inline::Image { .. }]) =>
+                {
+                    out.push('\n');
+                    self.blocks(out, &item.content);
+                }
                 // An item of one paragraph is written without it, as a tight list.
                 [Block::Paragraph(content)] => {
                     out.push_str(checkbox);
@@ -754,12 +767,19 @@ impl<'a> Writer<'a> {
                 self.record(Role::Code, REGULAR, false, code);
                 out.push_str(&format!("<code>{}</code>", escape(code)));
             }
+            // A link inside a link shows its text in the outer one.
+            Inline::Link { content, .. } if self.in_link => {
+                let content = self.inlines(content);
+                out.push_str(&content);
+            }
             Inline::Link {
                 url,
                 title,
                 content,
             } => {
+                self.in_link = true;
                 let content = self.inlines(content);
+                self.in_link = false;
                 match self.href(url) {
                     Some(href) => {
                         let title = title
@@ -770,25 +790,16 @@ impl<'a> Writer<'a> {
                     }
                     None => out.push_str(&content),
                 }
+                out.push_str(&std::mem::take(&mut self.after_link));
             }
             Inline::Image { src, alt, title } => self.image(out, src, alt, title.as_deref()),
-            Inline::Footnote(content)
-                if self.sidenotes && !self.in_table && sidenote_fits(content) =>
-            {
-                let n = self.footnote(content);
-                let html = std::mem::take(&mut self.footnotes[n - 1]);
-                self.beside.insert(n);
-                let html = html.trim().replace("</p>\n<p>", "<br>").replace('\n', " ");
-                let html = html.trim_start_matches("<p>").trim_end_matches("</p>");
-                out.push_str(&format!(
-                    "<sup class=\"sidenote-ref\" id=\"fnref:{n}\">{n}</sup><span class=\"sidenote\" role=\"note\"><sup>{n}</sup> {html}</span>"
-                ));
-            }
             Inline::Footnote(content) => {
-                let n = self.footnote(content);
-                out.push_str(&format!(
-                    "<sup class=\"fn-ref\"><a href=\"#fn:{n}\" id=\"fnref:{n}\" role=\"doc-noteref\">{n}</a></sup>"
-                ));
+                let reference = self.footnote_reference(content);
+                // In a link, the reference and its own link come right after it.
+                match self.in_link {
+                    true => self.after_link.push_str(&reference),
+                    false => out.push_str(&reference),
+                }
             }
             Inline::LineBreak => out.push_str("<br>"),
             Inline::Comment(text) => {
@@ -808,32 +819,65 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Writes a footnote's content at its reference, in the body text's face, and gives
-    /// its number. A footnote inside it gets the next number.
+    /// The reference of a footnote: a sidenote beside it when the theme has them and the
+    /// note fits, else a link to the endnote.
+    fn footnote_reference(&mut self, content: &[Block]) -> String {
+        let n = self.footnote(content);
+        if !(self.sidenotes && !self.in_table && sidenote_fits(content)) {
+            return format!(
+                "<sup class=\"fn-ref\"><a href=\"#fn:{n}\" id=\"fnref:{n}\" role=\"doc-noteref\">{n}</a></sup>"
+            );
+        }
+        let html = std::mem::take(&mut self.footnotes[n - 1]);
+        self.beside.insert(n);
+        let html = html.trim().replace("</p>\n<p>", "<br>").replace('\n', " ");
+        let html = html.trim_start_matches("<p>").trim_end_matches("</p>");
+        format!(
+            "<sup class=\"sidenote-ref\" id=\"fnref:{n}\">{n}</sup><span class=\"sidenote\" role=\"note\"><sup>{n}</sup> {html}</span>"
+        )
+    }
+
+    /// Writes a footnote's content at its reference, in the body text's face, out of the
+    /// table, capitals and link around the reference, and gives its number. A footnote
+    /// inside it gets the next number.
     fn footnote(&mut self, content: &[Block]) -> usize {
         self.footnotes.push(String::new());
         let n = self.footnotes.len();
-        let outer = (self.note, self.face);
-        self.note = n;
-        self.face = Face {
+        let face = Face {
             role: Role::Text,
             weight: REGULAR,
             italic: false,
         };
+        let outer = (
+            std::mem::replace(&mut self.note, n),
+            std::mem::replace(&mut self.face, face),
+            std::mem::take(&mut self.in_table),
+            std::mem::take(&mut self.capitals),
+            std::mem::take(&mut self.in_link),
+            std::mem::take(&mut self.after_link),
+        );
         let mut note = String::new();
         self.blocks(&mut note, content);
-        (self.note, self.face) = outer;
+        (
+            self.note,
+            self.face,
+            self.in_table,
+            self.capitals,
+            self.in_link,
+            self.after_link,
+        ) = outer;
         self.footnotes[n - 1] = note;
         n
     }
 
-    /// A picture as a `data:` URI. A remote one is not fetched: its alt text links to it
-    /// (SMP-02). One that cannot be loaded leaves its alt text, with the loader's warning.
+    /// A picture as a `data:` URI. A remote one is not fetched: its alt text links to it,
+    /// or shows in the link it sits in (SMP-02). One that cannot be loaded leaves its alt
+    /// text, with the loader's warning.
     fn image(&mut self, out: &mut String, src: &str, alt: &str, title: Option<&str>) {
         if is_remote(src) {
             self.warn(message::smp_02_remote_image(src));
             let text = self.text(if alt.is_empty() { src } else { alt });
-            match self.href(src) {
+            match self.href(src).filter(|_| !self.in_link) {
                 Some(href) => out.push_str(&format!(
                     "<a class=\"remote-image\" href=\"{href}\">{text}</a>"
                 )),
@@ -1010,11 +1054,40 @@ impl<'a> Writer<'a> {
 }
 
 /// Whether a footnote can sit beside its reference: it holds paragraphs only, which a
-/// sidenote shows as lines. Any other note stays at the end.
+/// sidenote shows as lines, none of them a picture alone (a figure) and no footnote in
+/// them. Any other note stays at the end.
 fn sidenote_fits(content: &[Block]) -> bool {
-    content
-        .iter()
-        .all(|block| matches!(block, Block::Paragraph(_)))
+    content.iter().all(|block| match block {
+        Block::Paragraph(inlines) => {
+            !matches!(inlines.as_slice(), [Inline::Image { .. }]) && !has_footnote(inlines)
+        }
+        _ => false,
+    })
+}
+
+/// Whether `inlines` hold a footnote, also inside their formatting and links.
+fn has_footnote(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|inline| match inline {
+        Inline::Footnote(_) => true,
+        Inline::Emphasis(content)
+        | Inline::Strong(content)
+        | Inline::Strikethrough(content)
+        | Inline::Underline(content)
+        | Inline::Subscript(content)
+        | Inline::Superscript(content)
+        | Inline::Link { content, .. } => has_footnote(content),
+        _ => false,
+    })
+}
+
+/// Whether `blocks` hold a `<!-- toc -->` marker, also in quotes, alerts and list items.
+fn has_toc(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Toc => true,
+        Block::Quote(content) | Block::Alert { content, .. } => has_toc(content),
+        Block::List(list) => list.items.iter().any(|item| has_toc(&item.content)),
+        _ => false,
+    })
 }
 
 /// Text or an attribute value with `&`, `<`, `>`, `"` and `'` as references.

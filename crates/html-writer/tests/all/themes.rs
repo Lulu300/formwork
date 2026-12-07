@@ -198,6 +198,23 @@ fn a_handout_note_in_a_table_stays_an_endnote() {
     );
 }
 
+/// A handout note holding a figure or a note of its own stays an endnote: a sidenote
+/// sits in a paragraph, which holds no figure.
+#[test]
+fn a_handout_note_that_a_sidenote_cannot_show_stays_an_endnote() {
+    let markdown = "A[^a] B[^b] C[^c]\n\n[^a]: Beside.\n[^b]: See:\n\n    ![Site](site.svg)\n[^c]: Has[^d].\n[^d]: Inner.\n";
+    let (html, _) = page(markdown, &theme("handout", "en"));
+    super::assert_valid_nesting(&html);
+    assert!(html.contains("<span class=\"sidenote\" role=\"note\"><sup>1</sup> Beside.</span>"));
+    for n in 2..=3 {
+        assert!(
+            html.contains(&format!("<li id=\"fn:{n}\" value=\"{n}\">")),
+            "{n}: {html}"
+        );
+    }
+    assert!(html.contains("<figure class=\"picture\">"));
+}
+
 #[test]
 fn smp_14_15_lists_join_and_what_a_theme_cannot_show_warns() {
     let mut package = theme("memo", "en");
