@@ -545,6 +545,9 @@ describe("languages and formats of the home page", () => {
     expect(folderParts({ id: "orbis-notes", lang: null }, notes)).toBe("theme");
     expect(folderParts({ id: "acme-report", lang: "es" }, report)).toBe("theme");
     expect(folderParts({ id: "acme-report", lang: null }, report)).toBe("word+theme");
+    // A pinned language the profile no longer has: its default one's, as the work screen says.
+    expect(folderParts({ id: "acme-report", lang: "de" }, report)).toBe("word+theme");
+    expect(folderParts({ id: "acme-report", lang: "de" }, { ...report, default_lang: "es" })).toBe("theme");
     expect(folderParts(null, undefined)).toBe("word");
     const settings: Format[] = ["docx", "pdf"];
     expect(folderFormats(settings, "theme")).toEqual(["pdf"]);

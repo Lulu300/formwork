@@ -55,7 +55,7 @@
     withPdf,
   } from "$lib/convert";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import { familyParts, hasTheme, hasWord, themeBase, variantParts } from "$lib/parts";
+  import { familyParts, hasTheme, hasWord, languageParts, themeBase } from "$lib/parts";
   import { builtInThemes, findTheme } from "$lib/parts.svelte";
   import { nav } from "$lib/nav.svelte";
   import { closePdfFailure, showPdfFailure, updatePdfFailure } from "$lib/pdf-failure.svelte";
@@ -113,7 +113,7 @@
   /** Changes when the profile variant in use is saved, e.g. in the Profiles tab meanwhile. */
   const stamp = $derived(profileStamp(family, session?.profile.lang ?? ""));
   /** What the variant can produce: a built-in theme makes a PDF and a web page. */
-  const parts = $derived(session?.profile.theme ? "theme" : family ? variantParts(family, session?.profile.lang ?? "") : "word");
+  const parts = $derived(session?.profile.theme ? "theme" : family ? languageParts(family, session?.profile.lang) : "word");
   const allowed = $derived(allowedOutputs(format ?? "md", parts));
   /** The list of Word, PDF and Page web, for a Markdown file and a profile with both parts. */
   const rows = $derived(format === "md" && family !== undefined && familyParts(family) === "word+theme");

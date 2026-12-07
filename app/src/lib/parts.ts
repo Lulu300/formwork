@@ -38,6 +38,17 @@ export function variantParts(family: api.ProfileFamily, lang: string): Parts {
   return partsOf(family.variants[lang]?.template !== undefined, family.theme !== undefined);
 }
 
+/**
+ * What a conversion with the language `lang` of a profile can produce, the one rule of the
+ * work screen and the pinned folders: that language's parts; for a language the profile
+ * lacks, those of its default language, which the conversion takes instead (PRF-03);
+ * with no language (a pinned folder that takes the document's), what any language makes.
+ */
+export function languageParts(family: api.ProfileFamily, lang: string | null | undefined): Parts {
+  if (!lang) return familyParts(family);
+  return variantParts(family, lang in family.variants ? lang : family.default_lang);
+}
+
 /** A language card of the editor's Général: the parts its WORD and THÈME lines show. */
 export interface LanguageCard {
   lang: string;
