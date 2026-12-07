@@ -19,7 +19,7 @@ use crate::html_table::{HtmlTable, Parsed};
 use crate::math::Display;
 use crate::model::{Alignment, Block, Inline};
 use crate::package::Package;
-use crate::template::convert::{Document, read_document};
+use crate::template::convert::{Document, PreparedMarkdown, read_document, read_prepared};
 pub use crate::write::code::syntect_sets;
 use crate::write::slug::Slugger;
 use crate::write::{ensure_styles_part, html_only_table, image, plain_text, visit_blocks};
@@ -142,12 +142,36 @@ pub fn theme_input(
     values: &[(String, String)],
     allow_missing: bool,
 ) -> Result<Output<ThemeInput>, Error> {
+    let read = read_document(markdown, package, values, allow_missing, |fm| {
+        theme_profile(package, fm)
+    })?;
+    theme_document(read, package)
+}
+
+/// [`theme_input`] on a document [`prepare_markdown`](crate::prepare_markdown) parsed,
+/// with the same variant `package`: the result is the same, without parsing the Markdown
+/// again.
+pub fn theme_input_prepared(
+    prepared: &PreparedMarkdown,
+    package: &ProfilePackage,
+    values: &[(String, String)],
+    allow_missing: bool,
+) -> Result<Output<ThemeInput>, Error> {
+    let read = read_prepared(prepared, package, values, allow_missing, |fm| {
+        theme_profile(package, fm)
+    })?;
+    theme_document(read, package)
+}
+
+/// The theme input of a document read for the variant `package` ([`theme_input`]).
+fn theme_document(
+    read: Output<Document>,
+    package: &ProfilePackage,
+) -> Result<Output<ThemeInput>, Error> {
     let Output {
         value: document,
         mut warnings,
-    } = read_document(markdown, package, values, allow_missing, |fm| {
-        theme_profile(package, fm)
-    })?;
+    } = read;
     for warning in &mut warnings {
         theme_wording(warning);
     }

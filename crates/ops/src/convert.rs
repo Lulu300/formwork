@@ -10,6 +10,7 @@ use formwork_core::profile::{PdfEngine, ProfileStore};
 use formwork_core::theme::{Part, ThemeId};
 use formwork_core::typography::Typography;
 use formwork_core::{EmbeddedMetadata, Error, FamilyPackage, Output, ProfilePackage, Warning};
+use formwork_docx::PreparedMarkdown;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -263,7 +264,8 @@ pub fn export_pdf(
 pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Vec<PathBuf>, Error> {
     let paths = match format_of(&request.input)? {
         Format::Md => {
-            let job = markdown_job(store, request, &read_text(&request.input)?)?;
+            let markdown = read_text(&request.input)?;
+            let job = markdown_job(store, request, &markdown)?;
             job.plan.paths(request, &job.output)?
         }
         _ => docx_plan(request)?.paths(request, &markdown_output(request))?,
@@ -325,7 +327,7 @@ pub fn document_choice(input: &Path) -> Result<DocumentChoice, Error> {
             })
         }
         _ => Ok(DocumentChoice {
-            profile: embedded_choice(&read(input)?)?.profile,
+            profile: embedded_choice(formwork_docx::read_metadata(&read(input)?)?.as_ref()).profile,
             ..DocumentChoice::default()
         }),
     }
@@ -351,20 +353,21 @@ struct EmbeddedChoice {
     lang: Option<String>,
 }
 
-/// The profile and variant language embedded in a DOCX; none in a plain Word file.
-fn embedded_choice(docx: &[u8]) -> Result<EmbeddedChoice, Error> {
-    let Some(metadata) = formwork_docx::read_metadata(docx)? else {
-        return Ok(EmbeddedChoice::default());
+/// The profile and variant language of the `metadata` embedded in a DOCX; none in a plain
+/// Word file.
+fn embedded_choice(metadata: Option<&EmbeddedMetadata>) -> EmbeddedChoice {
+    let Some(metadata) = metadata else {
+        return EmbeddedChoice::default();
     };
     let reference = metadata.profile.clone();
     let lang = reference
         .as_ref()
         .and_then(|reference| reference.lang.clone())
-        .or_else(|| embedded_front_matter(&metadata).and_then(|fm| fm.lang));
-    Ok(EmbeddedChoice {
+        .or_else(|| embedded_front_matter(metadata).and_then(|fm| fm.lang));
+    EmbeddedChoice {
         profile: reference.map(|reference| reference.id),
         lang,
-    })
+    }
 }
 
 /// The front matter embedded in a DOCX's metadata; `None` when it cannot be read.
@@ -630,12 +633,15 @@ fn pdf_source(
 }
 
 /// Exports `docx` to the PDF `pdf`. The engine writes into a temporary folder, so `pdf` is
-/// only written once the export succeeded. Returns the engine id.
+/// only written once the export succeeded; the file is then moved, or copied when it
+/// cannot be (e.g. from another volume). Returns the engine id.
 fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'static str>, Error> {
     let work = temp_folder()?;
     let exported = work.path().join("export.pdf");
     let engine = formwork_pdf::export(docx, &exported, choice)?;
-    write(pdf, &read(&exported)?)?;
+    if std::fs::rename(&exported, pdf).is_err() {
+        write(pdf, &read(&exported)?)?;
+    }
     Ok(Output {
         value: engine.value.id(),
         warnings: engine.warnings,
@@ -683,7 +689,9 @@ fn temp_folder() -> Result<tempfile::TempDir, Error> {
 }
 
 /// A conversion of Markdown before it runs: what [`output_paths`] and [`convert`] share.
-struct MarkdownJob {
+struct MarkdownJob<'m> {
+    /// The document parsed for `package`, when naming the outputs needed it.
+    prepared: Option<PreparedMarkdown<'m>>,
     /// The variant to convert with, its date defaults settled.
     package: ProfilePackage,
     /// The built-in theme used instead of a profile.
@@ -701,13 +709,23 @@ struct MarkdownJob {
     warnings: Vec<Warning>,
 }
 
+impl<'m> MarkdownJob<'m> {
+    /// The document parsed for the job's variant, parsed once: the outputs share it.
+    fn prepared(&mut self, markdown: &'m str) -> Result<PreparedMarkdown<'m>, Error> {
+        match self.prepared.take() {
+            Some(prepared) => Ok(prepared),
+            None => formwork_docx::prepare_markdown(markdown, &self.package),
+        }
+    }
+}
+
 /// Picks the profile, or the built-in theme, of `markdown` and its variant, settles its
 /// date defaults, applies the explicit values, checks the outputs and names them.
-fn markdown_job(
+fn markdown_job<'m>(
     store: &ProfileStore,
     request: &ConvertRequest,
-    markdown: &str,
-) -> Result<MarkdownJob, Error> {
+    markdown: &'m str,
+) -> Result<MarkdownJob<'m>, Error> {
     // Parse warnings are left out: the conversion parses again and reports them.
     let (mut front_matter, _) = front_matter::parse(markdown)?.value;
     let mut warnings = Vec::new();
@@ -733,11 +751,7 @@ fn markdown_job(
     let mut package = chosen.value;
     warnings.extend(chosen.warnings);
     front_matter::settle_date_defaults(&mut package.profile, &default_dates(&request.input));
-    // A title the leading heading gives (HDG-05).
-    let heading_title = match front_matter.title {
-        Some(_) => None,
-        None => formwork_docx::document_title(markdown, &package.profile.options)?,
-    };
+    let written_title = front_matter.title.is_some();
     let changed = front_matter.apply_values(&package.profile, &explicit_values(request))?;
     let default = match package.template {
         Some(_) => Format::Docx,
@@ -746,9 +760,17 @@ fn markdown_job(
     let plan = Plan::of(request, default)?;
     let engine = engine_choice(request, &front_matter, &package);
     let pdf = pdf_source(&plan, engine, &package, theme.as_ref(), &mut warnings)?;
+    let mut prepared = None;
     let output = match &request.output {
         Some(output) => output.clone(),
         None => {
+            // A title the leading heading gives (HDG-05).
+            let heading_title = match written_title {
+                true => None,
+                false => prepared
+                    .insert(formwork_docx::prepare_markdown(markdown, &package)?)
+                    .title(),
+            };
             // Named with the title and the version the conversion uses (HDG-05, FMT-10).
             let titled = FrontMatter {
                 title: front_matter.title.clone().or(heading_title),
@@ -764,6 +786,7 @@ fn markdown_job(
         }
     };
     Ok(MarkdownJob {
+        prepared,
         package,
         theme,
         front_matter,
@@ -803,26 +826,33 @@ pub(crate) fn check(
         .map(|job| job.package.profile.options.clone())
         .unwrap_or_default();
     let mut warnings = formwork_docx::check(markdown, &options, &renderer)?;
-    let Some(job) = job else {
+    let Some(mut job) = job else {
         return Ok(warnings);
     };
+    let prepared = job.prepared(markdown)?;
     let base_dir = folder_of(&request.input);
-    let converted = match job.package.template {
-        Some(_) => {
-            formwork_docx::markdown_to_docx(
-                markdown,
+    let package = &job.package;
+    // The conversion's output is thrown away: only its warnings are made.
+    let converted = match package.template {
+        Some(_) => formwork_docx::markdown_to_docx_warnings(
+            &prepared,
+            base_dir,
+            package,
+            &[],
+            true,
+            None,
+            &renderer,
+        )?,
+        None => {
+            formwork_typst_writer::write_prepared(
+                &prepared,
                 base_dir,
-                &job.package,
+                package,
                 &[],
                 true,
-                None,
                 &renderer,
             )?
             .warnings
-        }
-        None => {
-            formwork_typst_writer::write(markdown, base_dir, &job.package, &[], true, &renderer)?
-                .warnings
         }
     };
     let linted = warnings.len();
@@ -911,6 +941,8 @@ fn from_markdown(
     let markdown = read_text(&request.input)?;
     let mut job = markdown_job(store, request, &markdown)?;
     skip_rules(request, &mut job.package);
+    // Front matter and body are parsed once for every output.
+    let prepared = job.prepared(&markdown)?;
     let policy = request.on_existing();
     let paths = job.plan.paths(request, &job.output)?.keeping_both(policy);
     paths.check(&request.input, policy)?;
@@ -920,10 +952,10 @@ fn from_markdown(
     // (MER-01).
     let renderer = crate::diagram::Shared::new(helper.as_ref());
     // The theme job is written before anything, so that a document error writes nothing;
-    // it is compiled after the document (D18).
+    // its PDF is written after the document (D18).
     let theme_job = match job.pdf {
-        Some(PdfSource::Theme) => Some(formwork_typst_writer::write(
-            &markdown,
+        Some(PdfSource::Theme) => Some(formwork_typst_writer::write_prepared(
+            &prepared,
             folder_of(&request.input),
             &job.package,
             &explicit_values(request),
@@ -932,142 +964,158 @@ fn from_markdown(
         )?),
         _ => None,
     };
-    let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
-    let docx = if paths.document.is_some() || word_pdf {
-        Some(
-            formwork_docx::markdown_to_docx(
-                &markdown,
-                folder_of(&request.input),
-                &job.package,
-                &explicit_values(request),
-                request.allow_missing,
-                request.lang.as_deref(),
-                &renderer,
-            )
-            .map_err(|error| {
-                let package = &job.package;
-                formwork_docx::with_body_start_lang(
-                    error,
-                    package.profile.body.start,
-                    &package.lang,
+    let (theme_warnings, typst_job) = match theme_job {
+        Some(made) => (made.warnings, Some(made.value)),
+        None => (Vec::new(), None),
+    };
+    // The theme PDF compiles in its helper while the other outputs are made; it is written
+    // after them (D18).
+    std::thread::scope(|scope| {
+        let compiling = typst_job.as_ref().map(|typst_job| {
+            scope.spawn(|| {
+                crate::theme_pdf::render_pdf(
+                    request.diagram_cli.as_deref(),
+                    typst_job,
+                    &request.cancel,
                 )
-            })?,
-        )
-    } else {
-        None
-    };
-    // The web page is made in memory, before anything is written: written here, its fonts
-    // embedded by the CLI's helper.
-    let html = match paths.html {
-        Some(_) => {
-            let page = formwork_html_writer::write(
-                &markdown,
-                folder_of(&request.input),
-                &job.package,
-                &explicit_values(request),
-                request.allow_missing,
-                &renderer,
-            )?;
-            let mut finished = crate::web_page::render_page(
-                request.diagram_cli.as_deref(),
-                &page.value,
-                &request.cancel,
-            );
-            finished.warnings.splice(0..0, page.warnings);
-            Some(finished)
-        }
-        None => None,
-    };
-    let mut warnings = Vec::new();
-    // Without a DOCX, a template that names no body font is the theme's own case: its
-    // diagrams are outlines of the bundled font, as for a language without a template, so
-    // the Word wording of MER-03 has nothing to tell.
-    let theme_only = docx.is_none();
-    let docx = docx.map(|docx| {
-        warnings.extend(docx.warnings);
-        docx.value
-    });
-    warnings.extend(job.warnings);
-    let mut converted = paths.converted(&job.package, job.theme.as_ref(), false);
-    if let (Some(path), Some(docx)) = (&paths.document, &docx) {
-        write(path, docx)?;
-    }
-    if let (Some(path), Some(html)) = (&paths.html, html) {
-        // The document's own warnings were given by the DOCX, if any, once.
-        html.warnings
-            .into_iter()
-            .for_each(|warning| add_once(&mut warnings, warning));
-        write(path, html.value.as_bytes())?;
-        converted.html = Some(path.clone());
-    }
-    // A written document or web page stays when the PDF fails (D18).
-    let document_written = paths.document.is_some() || converted.html.is_some();
-    if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
-        let export = match (&paths.document, &docx) {
-            (Some(document), _) => export_to(document, pdf, choice),
-            (None, docx) => {
-                let work = temp_folder()?;
-                let source = work.path().join("document.docx");
-                write(&source, docx.as_deref().expect("a Word PDF has its DOCX"))?;
-                export_to(&source, pdf, choice)
-            }
-        };
-        record_pdf(
-            export,
-            choice,
-            pdf,
-            document_written,
-            &mut converted,
-            &mut warnings,
-        )?;
-    }
-    if let (Some(pdf), Some(theme_job)) = (&paths.pdf, theme_job) {
-        // The document's own warnings were given by the DOCX, if any, once.
-        theme_job
-            .warnings
-            .into_iter()
-            .for_each(|warning| add_once(&mut warnings, warning));
-        let rendered = crate::theme_pdf::render_pdf(
-            request.diagram_cli.as_deref(),
-            &theme_job.value,
-            &request.cancel,
-        )
-        .and_then(|rendered| {
-            write(pdf, &rendered.value)?;
-            Ok(Output {
-                value: THEME_ENGINE,
-                warnings: rendered.warnings,
             })
         });
-        record_pdf(
-            rendered,
-            PdfEngine::Theme,
-            pdf,
-            document_written,
-            &mut converted,
-            &mut warnings,
-        )?;
-    }
+        let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
+        let docx = if paths.document.is_some() || word_pdf {
+            Some(
+                formwork_docx::markdown_to_docx_prepared(
+                    &prepared,
+                    folder_of(&request.input),
+                    &job.package,
+                    &explicit_values(request),
+                    request.allow_missing,
+                    request.lang.as_deref(),
+                    &renderer,
+                )
+                .map_err(|error| {
+                    let package = &job.package;
+                    formwork_docx::with_body_start_lang(
+                        error,
+                        package.profile.body.start,
+                        &package.lang,
+                    )
+                })?,
+            )
+        } else {
+            None
+        };
+        // The web page is made in memory, before anything is written: written here, its
+        // fonts embedded by the CLI's helper.
+        let html = match paths.html {
+            Some(_) => {
+                let page = formwork_html_writer::write_prepared(
+                    &prepared,
+                    folder_of(&request.input),
+                    &job.package,
+                    &explicit_values(request),
+                    request.allow_missing,
+                    &renderer,
+                )?;
+                let mut finished = crate::web_page::render_page(
+                    request.diagram_cli.as_deref(),
+                    &page.value,
+                    &request.cancel,
+                );
+                finished.warnings.splice(0..0, page.warnings);
+                Some(finished)
+            }
+            None => None,
+        };
+        let mut warnings = Vec::new();
+        // Without a DOCX, a template that names no body font is the theme's own case: its
+        // diagrams are outlines of the bundled font, as for a language without a template,
+        // so the Word wording of MER-03 has nothing to tell.
+        let theme_only = docx.is_none();
+        let docx = docx.map(|docx| {
+            warnings.extend(docx.warnings);
+            docx.value
+        });
+        warnings.extend(job.warnings);
+        let mut converted = paths.converted(&job.package, job.theme.as_ref(), false);
+        if let (Some(path), Some(docx)) = (&paths.document, &docx) {
+            write(path, docx)?;
+        }
+        if let (Some(path), Some(html)) = (&paths.html, html) {
+            // The document's own warnings were given by the DOCX, if any, once.
+            html.warnings
+                .into_iter()
+                .for_each(|warning| add_once(&mut warnings, warning));
+            write(path, html.value.as_bytes())?;
+            converted.html = Some(path.clone());
+        }
+        // A written document or web page stays when the PDF fails (D18).
+        let document_written = paths.document.is_some() || converted.html.is_some();
+        if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
+            let export = match (&paths.document, &docx) {
+                (Some(document), _) => export_to(document, pdf, choice),
+                (None, docx) => {
+                    let work = temp_folder()?;
+                    let source = work.path().join("document.docx");
+                    write(&source, docx.as_deref().expect("a Word PDF has its DOCX"))?;
+                    export_to(&source, pdf, choice)
+                }
+            };
+            record_pdf(
+                export,
+                choice,
+                pdf,
+                document_written,
+                &mut converted,
+                &mut warnings,
+            )?;
+        }
+        if let (Some(pdf), Some(compiling)) = (&paths.pdf, compiling) {
+            // The document's own warnings were given by the DOCX, if any, once.
+            theme_warnings
+                .into_iter()
+                .for_each(|warning| add_once(&mut warnings, warning));
+            let compiled = compiling
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            let rendered = compiled.and_then(|rendered| {
+                write(pdf, &rendered.value)?;
+                Ok(Output {
+                    value: THEME_ENGINE,
+                    warnings: rendered.warnings,
+                })
+            });
+            record_pdf(
+                rendered,
+                PdfEngine::Theme,
+                pdf,
+                document_written,
+                &mut converted,
+                &mut warnings,
+            )?;
+        }
 
-    // Beside a failed PDF, the written page is the conversion's output.
-    if let (None, Some(_), Some(html)) = (&paths.document, &converted.pdf_error, &converted.html) {
-        converted.output = html.clone();
-    }
+        // Beside a failed PDF, the written page is the conversion's output.
+        if let (None, Some(_), Some(html)) =
+            (&paths.document, &converted.pdf_error, &converted.html)
+        {
+            converted.output = html.clone();
+        }
 
-    if theme_only {
-        let no_font = message::mer_03_no_font();
-        warnings.retain(|warning| warning.text.key() != no_font.key());
-    }
+        if theme_only {
+            let no_font = message::mer_03_no_font();
+            warnings.retain(|warning| warning.text.key() != no_font.key());
+        }
 
-    converted.input_updated = request.write_back && job.changed;
-    if converted.input_updated {
-        let rewritten = front_matter::update(&markdown, &job.front_matter)?;
-        warnings.extend(rewritten.warnings);
-        write(&request.input, rewritten.value.as_bytes())?;
-    }
-    Ok(Output {
-        value: converted,
-        warnings,
+        converted.input_updated = request.write_back && job.changed;
+        if converted.input_updated {
+            let rewritten = front_matter::update(&markdown, &job.front_matter)?;
+            warnings.extend(rewritten.warnings);
+            write(&request.input, rewritten.value.as_bytes())?;
+        }
+        Ok(Output {
+            value: converted,
+            warnings,
+        })
     })
 }
 
@@ -1127,10 +1175,21 @@ fn docx_to_markdown(
 ) -> Result<Output<Converted>, Error> {
     let plan = docx_plan(request)?;
     let docx = read(&request.input)?;
+    // A DOCX made into Markdown is unpacked once; for its PDF alone, only its metadata is
+    // read.
+    let (opened, metadata) = match plan.document {
+        true => {
+            let opened = formwork_docx::OpenedDocx::open(&docx)?;
+            let metadata = opened.metadata()?;
+            (Some(opened), metadata)
+        }
+        false => (None, formwork_docx::read_metadata(&docx)?),
+    };
+    drop(docx);
     let Output {
         value: package,
         mut warnings,
-    } = docx_profile(store, request, &docx)?;
+    } = docx_profile(store, request, metadata.as_ref())?;
     let policy = request.on_existing();
     let paths = plan
         .paths(request, &markdown_output(request))?
@@ -1138,14 +1197,14 @@ fn docx_to_markdown(
     paths.check(&request.input, policy)?;
 
     let mut converted = paths.converted(&package, None, false);
-    if let Some(path) = &paths.document {
-        let markdown = markdown_files(request, &docx, &package, path, &paths, &mut warnings)?;
+    if let (Some(path), Some(opened)) = (&paths.document, &opened) {
+        let markdown = markdown_files(request, opened, &package, path, &paths, &mut warnings)?;
         write_markdown(&markdown, path, &mut converted)?;
     }
     if let Some(pdf) = &paths.pdf {
         let choice = request
             .pdf_engine
-            .or(embedded_engine(&docx))
+            .or(embedded_engine(metadata.as_ref()))
             .or(package.profile.options.pdf_engine)
             .unwrap_or(PdfEngine::Auto);
         // A DOCX is never made into a theme PDF, nor silently exported with another engine
@@ -1175,13 +1234,13 @@ fn docx_to_markdown(
 /// Converts the DOCX to Markdown and checks that the review file may be written.
 fn markdown_files(
     request: &ConvertRequest,
-    docx: &[u8],
+    docx: &formwork_docx::OpenedDocx,
     package: &ProfilePackage,
     output: &Path,
     paths: &Paths,
     warnings: &mut Vec<Warning>,
 ) -> Result<MarkdownFiles, Error> {
-    let files = formwork_docx::docx_to_markdown(docx, &package.profile, output)?;
+    let files = formwork_docx::docx_to_markdown_opened(docx, &package.profile, output)?;
     warnings.extend(files.warnings);
     let review = match (&files.value.review, &paths.review) {
         (Some(review), Some(path)) => {
@@ -1221,13 +1280,11 @@ fn write_markdown(
     Ok(())
 }
 
-/// The PDF engine the front matter embedded in a DOCX asks for ([`document_engine`]);
-/// none when it has no readable front matter.
-fn embedded_engine(docx: &[u8]) -> Option<PdfEngine> {
-    formwork_docx::read_metadata(docx)
-        .ok()
-        .flatten()
-        .and_then(|metadata| embedded_front_matter(&metadata))
+/// The PDF engine the front matter in the `metadata` embedded in a DOCX asks for
+/// ([`document_engine`]); none when it has no readable front matter.
+fn embedded_engine(metadata: Option<&EmbeddedMetadata>) -> Option<PdfEngine> {
+    metadata
+        .and_then(embedded_front_matter)
         .and_then(|front_matter| document_engine(&front_matter))
 }
 
@@ -1249,16 +1306,16 @@ fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), 
     ensure_absent(output, policy != OnExisting::Fail)
 }
 
-/// The profile variant to read a DOCX with. The profile is the request's, else the
-/// embedded profile id, else the default; an embedded id that is not installed falls back
-/// to the default (WRD-09), whose variant then ignores the embedded language. The variant
-/// is chosen as [`convert`] says.
+/// The profile variant to read a DOCX with, which embeds `metadata`. The profile is the
+/// request's, else the embedded profile id, else the default; an embedded id that is not
+/// installed falls back to the default (WRD-09), whose variant then ignores the embedded
+/// language. The variant is chosen as [`convert`] says.
 fn docx_profile(
     store: &ProfileStore,
     request: &ConvertRequest,
-    docx: &[u8],
+    metadata: Option<&EmbeddedMetadata>,
 ) -> Result<Output<ProfilePackage>, Error> {
-    let embedded = embedded_choice(docx)?;
+    let embedded = embedded_choice(metadata);
     let mut warnings = Vec::new();
     let (family, document_lang) = match (request.profile.as_deref(), embedded.profile) {
         (Some(id), _) => (store.load(id)?, embedded.lang),

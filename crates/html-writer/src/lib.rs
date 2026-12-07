@@ -17,9 +17,10 @@ use std::path::Path;
 use base64::Engine;
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::{Error, Output, ProfilePackage, Warning, message};
+use formwork_docx::PreparedMarkdown;
 use formwork_docx::theme::look::{self as theme_look, Front, Look, Role};
 use formwork_docx::theme::words::Words;
-use formwork_docx::theme::{Picture, theme_assets, theme_input};
+use formwork_docx::theme::{Picture, ThemeInput, theme_assets, theme_input, theme_input_prepared};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -92,6 +93,30 @@ pub fn write(
     diagrams: &dyn DiagramRenderer,
 ) -> Result<Output<PageJob>, Error> {
     let read = theme_input(markdown, package, values, allow_missing)?;
+    write_input(read, base_dir, package, diagrams)
+}
+
+/// [`write`] on a document [`formwork_docx::prepare_markdown`] parsed, with the same
+/// variant `package`: the job is the same, without parsing the Markdown again.
+pub fn write_prepared(
+    prepared: &PreparedMarkdown,
+    base_dir: &Path,
+    package: &ProfilePackage,
+    values: &[(String, String)],
+    allow_missing: bool,
+    diagrams: &dyn DiagramRenderer,
+) -> Result<Output<PageJob>, Error> {
+    let read = theme_input_prepared(prepared, package, values, allow_missing)?;
+    write_input(read, base_dir, package, diagrams)
+}
+
+/// The page job of a document read for the variant `package` ([`write`]).
+fn write_input(
+    read: Output<ThemeInput>,
+    base_dir: &Path,
+    package: &ProfilePackage,
+    diagrams: &dyn DiagramRenderer,
+) -> Result<Output<PageJob>, Error> {
     let mut warnings = read.warnings;
     let input = read.value;
     let theme = package.theme.clone().unwrap_or_default();

@@ -121,7 +121,33 @@ pub fn markdown_to_docx_prepared(
         lang,
         diagrams,
         std::time::SystemTime::now(),
+        true,
     )
+}
+
+/// The warnings [`markdown_to_docx_prepared`] gives, without making the DOCX file: for a
+/// check, which throws the document away.
+pub fn markdown_to_docx_warnings(
+    prepared: &PreparedMarkdown,
+    base_dir: &Path,
+    profile: &ProfilePackage,
+    values: &[(String, String)],
+    allow_missing: bool,
+    lang: Option<&str>,
+    diagrams: &dyn DiagramRenderer,
+) -> Result<Vec<Warning>, Error> {
+    let converted = template::convert::markdown_to_docx(
+        prepared,
+        base_dir,
+        profile,
+        values,
+        allow_missing,
+        lang,
+        diagrams,
+        std::time::SystemTime::now(),
+        false,
+    )?;
+    Ok(converted.warnings)
 }
 
 /// A DOCX unpacked once, for the steps that each need it, such as reading its metadata to

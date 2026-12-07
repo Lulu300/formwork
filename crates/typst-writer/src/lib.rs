@@ -15,10 +15,11 @@ use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message;
 use formwork_core::theme::{PageSize, TocShow};
 use formwork_core::{Error, Output, ProfilePackage, Warning};
+use formwork_docx::PreparedMarkdown;
 use formwork_docx::model::Block;
 use formwork_docx::theme::look::{self, Front, Look, Role, ThemeTexts, Word};
 use formwork_docx::theme::words::Words;
-use formwork_docx::theme::{ThemeInput, has_toc, theme_assets, theme_input};
+use formwork_docx::theme::{ThemeInput, has_toc, theme_assets, theme_input, theme_input_prepared};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -141,10 +142,35 @@ pub fn write(
     allow_missing: bool,
     diagrams: &dyn DiagramRenderer,
 ) -> Result<Output<TypstJob>, Error> {
+    let input = theme_input(markdown, package, values, allow_missing)?;
+    write_input(input, base_dir, package, diagrams)
+}
+
+/// [`write`] on a document [`formwork_docx::prepare_markdown`] parsed, with the same
+/// variant `package`: the job is the same, without parsing the Markdown again.
+pub fn write_prepared(
+    prepared: &PreparedMarkdown,
+    base_dir: &Path,
+    package: &ProfilePackage,
+    values: &[(String, String)],
+    allow_missing: bool,
+    diagrams: &dyn DiagramRenderer,
+) -> Result<Output<TypstJob>, Error> {
+    let input = theme_input_prepared(prepared, package, values, allow_missing)?;
+    write_input(input, base_dir, package, diagrams)
+}
+
+/// The Typst job of a document read for the variant `package` ([`write`]).
+fn write_input(
+    input: Output<ThemeInput>,
+    base_dir: &Path,
+    package: &ProfilePackage,
+    diagrams: &dyn DiagramRenderer,
+) -> Result<Output<TypstJob>, Error> {
     let Output {
         value: mut input,
         mut warnings,
-    } = theme_input(markdown, package, values, allow_missing)?;
+    } = input;
     let theme = package.theme.clone().unwrap_or_default();
     let look = Look::of(&theme);
     warnings.extend(look.warnings(false));

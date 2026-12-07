@@ -46,7 +46,7 @@ pub(crate) fn stop(child: &mut Child, clean: bool) {
     let exit_by = Instant::now() + if clean { TIME_TO_EXIT } else { Duration::ZERO };
     let running = |child: &mut Child| matches!(child.try_wait(), Ok(None));
     while running(child) && Instant::now() < exit_by {
-        thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(1));
     }
     if running(child) {
         let _ = child.kill();

@@ -991,6 +991,57 @@ fn smp_19_is_one_warning_for_a_pdf_and_a_web_page() {
     );
 }
 
+/// A DOCX, a PDF and a web page parse the document once: each output and each warning is
+/// the one its format alone gives, and the English words of the PDF and the page are one
+/// SMP-19.
+#[test]
+fn a_multi_format_conversion_gives_what_each_format_gives_alone() {
+    let home = Home::new();
+    let store = home.store();
+    set_theme(&store, CORP, Some("report".parse().unwrap()), None).unwrap();
+    add_variant(&store, CORP, "pl", None, None).unwrap();
+    let input = home.write(
+        "pl.md",
+        "---\nprofile: corp\nlang: pl\n---\n# Tytul\n\nTekst $x^2$.\n\n> [!NOTE]\n> Tekst.[^1]\n\n[^1]: Przypis.\n\n<!-- uwaga -->\n",
+    );
+    let into = |folder: &str, to: &[Format], name: &str| ConvertRequest {
+        output: Some(home.work().join(folder).join(name)),
+        pdf_engine: Some(formwork_ops::PdfEngine::Theme),
+        ..request(input.clone(), to)
+    };
+    let three = [Format::Docx, Format::Pdf, Format::Html];
+    let all = convert(&store, &into("all", &three, "pl.docx")).unwrap();
+    let docx = convert(&store, &into("docx", &[Format::Docx], "pl.docx")).unwrap();
+    let html = convert(&store, &into("html", &[Format::Html], "pl.html")).unwrap();
+
+    // Without the CLI the PDF fails beside the written outputs (D18).
+    assert!(all.value.pdf_error.is_some());
+    assert_eq!(
+        common::docx_text(&all.value.output),
+        common::docx_text(&docx.value.output)
+    );
+    let page = |converted: &formwork_ops::Converted| {
+        std::fs::read_to_string(converted.html.as_ref().unwrap()).unwrap()
+    };
+    assert_eq!(page(&all.value), page(&html.value));
+    let warnings = &all.warnings;
+    for alone in docx.warnings.iter().chain(&html.warnings) {
+        assert!(
+            alone.id == "SMP-19" || warnings.contains(alone),
+            "{alone:?} missing from {warnings:?}"
+        );
+    }
+    let smp_19: Vec<_> = warnings.iter().filter(|w| w.id == "SMP-19").collect();
+    assert_eq!(smp_19.len(), 1, "{warnings:?}");
+    let message = &smp_19[0].message;
+    assert!(
+        message.contains("Note") && message.contains("Page"),
+        "{message}"
+    );
+    let unique: std::collections::BTreeSet<_> = warnings.iter().map(|w| &w.message).collect();
+    assert_eq!(unique.len(), warnings.len(), "{warnings:?}");
+}
+
 /// Whether the process `pid` still runs.
 #[cfg(unix)]
 fn running(pid: &str) -> bool {
