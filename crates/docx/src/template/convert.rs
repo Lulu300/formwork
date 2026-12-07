@@ -1,5 +1,6 @@
 //! The MD → DOCX pipeline: front matter, body, template filling and metadata (SPEC §7).
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::path::Path;
 use std::time::SystemTime;
@@ -34,15 +35,92 @@ use toc_break::TocGap;
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
 const SCHEMA_VERSION: u32 = 1;
 
-/// Converts Markdown to a DOCX built on the profile template, at time `now` (TPL-12).
-/// `lang` is the language asked for the conversion (TPL-14). `diagrams` draws the Mermaid
-/// diagrams (MER-01).
+/// A Markdown document parsed once for several outputs (DOCX, theme PDF, web page): its
+/// front matter and its body blocks, before any output applies its fields, `first_h1` and
+/// typography. [`prepare_markdown`] makes it; [`markdown_to_docx_prepared`] and the theme
+/// outputs read it as they would read the Markdown.
+///
+/// [`prepare_markdown`]: crate::prepare_markdown
+/// [`markdown_to_docx_prepared`]: crate::markdown_to_docx_prepared
+#[derive(Debug, Clone)]
+pub struct PreparedMarkdown<'m> {
+    /// The whole document, front matter included.
+    markdown: &'m str,
+    /// The front matter as written, before explicit values.
+    front_matter: FrontMatter,
+    /// The front matter warnings.
+    head_warnings: Vec<Warning>,
+    /// The body, after the front matter.
+    source: &'m str,
+    /// The body blocks.
+    body: ParsedBody,
+}
+
+/// The blocks of a body, read with or without math (MTH-01), and their warnings, which
+/// name their line in the whole document.
+#[derive(Debug, Clone)]
+struct ParsedBody {
+    math: bool,
+    blocks: Vec<Block>,
+    warnings: Vec<Warning>,
+}
+
+impl ParsedBody {
+    fn parse(markdown: &str, source: &str, math: bool) -> Self {
+        let Output {
+            value: blocks,
+            mut warnings,
+        } = parse_with_math(source, math);
+        to_file_lines(&mut warnings, markdown, source);
+        Self {
+            math,
+            blocks,
+            warnings,
+        }
+    }
+}
+
+impl<'m> PreparedMarkdown<'m> {
+    /// Parses `markdown` for the variant `package`: the options of its front matter win
+    /// over the profile's, as every output reads them, to say whether the body has math.
+    pub(crate) fn new(markdown: &'m str, package: &ProfilePackage) -> Result<Self, Error> {
+        let Output {
+            value: (front_matter, source),
+            warnings: head_warnings,
+        } = front_matter::parse(markdown)?;
+        let options = package
+            .profile
+            .options
+            .with_overrides(&front_matter.formwork);
+        Ok(Self {
+            body: ParsedBody::parse(markdown, source, math::enabled(&options)),
+            markdown,
+            front_matter,
+            head_warnings,
+            source,
+        })
+    }
+
+    /// The body as an output with `math` on or off reads it: the parsed one, or a new
+    /// parse when the output's options say otherwise.
+    fn body(&self, math: bool) -> Cow<'_, ParsedBody> {
+        if self.body.math == math {
+            Cow::Borrowed(&self.body)
+        } else {
+            Cow::Owned(ParsedBody::parse(self.markdown, self.source, math))
+        }
+    }
+}
+
+/// Converts the Markdown `prepared` holds to a DOCX built on the profile template, at time
+/// `now` (TPL-12). `lang` is the language asked for the conversion (TPL-14). `diagrams`
+/// draws the Mermaid diagrams (MER-01).
 #[allow(
     clippy::too_many_arguments,
     reason = "the arguments of the public `markdown_to_docx`, and the time"
 )]
 pub(crate) fn markdown_to_docx(
-    markdown: &str,
+    prepared: &PreparedMarkdown,
     base_dir: &Path,
     package: &ProfilePackage,
     values: &[(String, String)],
@@ -56,7 +134,7 @@ pub(crate) fn markdown_to_docx(
     let Output {
         value: document,
         mut warnings,
-    } = read_document(markdown, package, values, allow_missing, |fm| Profile {
+    } = read_prepared(prepared, package, values, allow_missing, |fm| Profile {
         options: package.profile.options.with_overrides(&fm.formwork),
         ..package.profile.clone()
     })?;
@@ -73,6 +151,9 @@ pub(crate) fn markdown_to_docx(
     // Options set in the front matter win over the profile, for every step.
     let profile = &profile;
     let options = &profile.options;
+    let markdown = prepared.markdown;
+    // The body as written, for source reuse: the steps below change the blocks for Word.
+    let parsed = prepared.body(math::enabled(options));
 
     let mut levels = Vec::new();
     visit_blocks(&blocks, &mut |block| {
@@ -129,14 +210,15 @@ pub(crate) fn markdown_to_docx(
     let range = body_range(&document, profile.body.start, &h1)?;
     let id = next_bookmark_id(&docx, &body.xml);
     let end_tag = format!(r#"<w:bookmarkEnd w:id="{id}"/>"#);
-    let marks = format!(r#"<w:bookmarkStart w:id="{id}" w:name="{BODY_BOOKMARK}"/>{end_tag}"#);
+    let start_tag = format!(r#"<w:bookmarkStart w:id="{id}" w:name="{BODY_BOOKMARK}"/>"#);
     docx.set_part(
         &main,
-        xml::splice(&document, vec![(range, marks)]).into_bytes(),
+        xml::splice(&document, vec![(range, format!("{start_tag}{end_tag}"))]).into_bytes(),
     );
 
     let separator = options.author_separator.as_deref().unwrap_or(", ");
     let authors = fm.author.join(separator);
+    let date_lang = front_matter::date_lang(fm.lang.as_deref(), &package.lang);
     let filled = fill::fill(
         &mut docx,
         &Context {
@@ -144,7 +226,7 @@ pub(crate) fn markdown_to_docx(
             front_matter: &fm,
             authors: &authors,
             fields: &resolved,
-            date_lang: front_matter::date_lang(fm.lang.as_deref(), &package.lang),
+            date_lang,
             lang: &package.lang,
             explicit_lang: lang,
             now,
@@ -161,27 +243,56 @@ pub(crate) fn markdown_to_docx(
     let at = document
         .find(&end_tag)
         .ok_or_else(|| Error::Docx("the body bookmark was lost while filling".into()))?;
-    let document = xml::splice(&document, vec![(at..at, body.xml)]);
-    let range = body_range(&document, profile.body.start, &h1)?;
-    // Recorded from the finished document, as DOCX → MD will read it.
-    let date_lang = front_matter::date_lang(fm.lang.as_deref(), &package.lang);
+    // The records are made from the finished document, as DOCX → MD will read it. What
+    // they read lies outside the body, so they read the document without it when the
+    // bookmark gives the body and the body holds nothing they look for.
+    let marks = body_range(&document, profile.body.start, &h1)?;
+    let marked = document[marks.clone()] == format!("{start_tag}{end_tag}")
+        && marks.start + start_tag.len() == at;
+    let finished = xml::splice(&document, vec![(at..at, body.xml.clone())]);
+    let range = if marked {
+        marks.start..marks.end + body.xml.len()
+    } else {
+        body_range(&finished, profile.body.start, &h1)?
+    };
+    let (record_document, record_range) = match marked {
+        true => (&document, &marks),
+        false => (&finished, &range),
+    };
     let history_table = match &profile.version_table {
-        Some(table) => version_table::record(&document, &range, profile, table, &fm, date_lang)?,
+        Some(table) => version_table::record(
+            record_document,
+            record_range,
+            profile,
+            table,
+            &fm,
+            date_lang,
+        )?,
         None => None,
     };
-    docx.set_part(&main, document.into_bytes());
-    let fields = read_back::record(
-        &docx,
-        profile,
-        &fm,
-        &resolved,
-        filled.value,
-        separator,
-        range,
-    )?;
+    let record_fields = |docx: &Package, range: Range<usize>| {
+        read_back::record(
+            docx,
+            profile,
+            &fm,
+            &resolved,
+            filled.value,
+            separator,
+            range,
+        )
+    };
+    let fields = if marked && holds_no_field_place(&body.xml) {
+        docx.set_part(&main, document.into_bytes());
+        let fields = record_fields(&docx, marks)?;
+        docx.set_part(&main, finished.into_bytes());
+        fields
+    } else {
+        docx.set_part(&main, finished.into_bytes());
+        record_fields(&docx, range.clone())?
+    };
     warnings.extend(fields.warnings);
 
-    docx.set_metadata(&EmbeddedMetadata {
+    let mut metadata = EmbeddedMetadata {
         schema_version: SCHEMA_VERSION,
         tool_version: env!("CARGO_PKG_VERSION").into(),
         profile: Some(ProfileRef {
@@ -200,22 +311,26 @@ pub(crate) fn markdown_to_docx(
         title_from,
         history_table,
         ..EmbeddedMetadata::default()
-    })?;
-    if let Some(typographer) = &typographer {
-        set_hyphenation(&mut docx, typographer.hyphenation())?;
-    }
+    };
     // A heading moved to the title reads back at the top of the body (HDG-05).
     let moved_title = fm
         .title
         .as_deref()
         .filter(|_| title_from == Some(TitleFrom::Heading));
-    crate::reuse::add_block_hashes(
-        &mut docx,
+    metadata.block_hashes = crate::reuse::block_hashes(
+        &docx,
+        &metadata,
+        &parsed.blocks,
+        range,
         profile,
         base_dir,
         typographer.as_ref(),
         moved_title,
     )?;
+    docx.set_metadata(&metadata)?;
+    if let Some(typographer) = &typographer {
+        set_hyphenation(&mut docx, typographer.hyphenation())?;
+    }
     // The output is a document, also when the template is a `.dotx` (WRD-10).
     docx.declare_document()?;
     // Every part is written: the body, the fields, the properties and the TOC.
@@ -224,6 +339,14 @@ pub(crate) fn markdown_to_docx(
         value: docx.save()?,
         warnings,
     })
+}
+
+/// Whether a generated body holds nothing the field record reads: no named content
+/// control, no checkbox and no `[ ]` box text a checkbox group could start with.
+fn holds_no_field_place(body: &str) -> bool {
+    !["<w:tag ", "<w:alias ", "w14:checkbox", "["]
+        .iter()
+        .any(|place| body.contains(place))
 }
 
 /// A Markdown document read for an output: what the DOCX and the theme outputs share, so
@@ -261,19 +384,57 @@ pub(crate) fn read_document<'m>(
     allow_missing: bool,
     profile_for: impl FnOnce(&FrontMatter) -> Profile,
 ) -> Result<Output<Document<'m>>, Error> {
-    let Output {
-        value: (mut fm, source),
-        mut warnings,
-    } = front_matter::parse(markdown)?;
-    let profile = profile_for(&fm);
-    fm.apply_values(&profile, values)?;
+    let prepared = PreparedMarkdown::new(markdown, package)?;
+    read(
+        Cow::Owned(prepared),
+        package,
+        values,
+        allow_missing,
+        profile_for,
+    )
+}
+
+/// Reads the document `prepared` holds as [`read_document`] reads its Markdown.
+pub(crate) fn read_prepared<'m>(
+    prepared: &PreparedMarkdown<'m>,
+    package: &ProfilePackage,
+    values: &[(String, String)],
+    allow_missing: bool,
+    profile_for: impl FnOnce(&FrontMatter) -> Profile,
+) -> Result<Output<Document<'m>>, Error> {
+    read(
+        Cow::Borrowed(prepared),
+        package,
+        values,
+        allow_missing,
+        profile_for,
+    )
+}
+
+/// [`read_document`] on a parsed document, taken or copied.
+fn read<'m>(
+    prepared: Cow<'_, PreparedMarkdown<'m>>,
+    package: &ProfilePackage,
+    values: &[(String, String)],
+    allow_missing: bool,
+    profile_for: impl FnOnce(&FrontMatter) -> Profile,
+) -> Result<Output<Document<'m>>, Error> {
+    let profile = profile_for(&prepared.front_matter);
     let math = math::enabled(&profile.options);
-    let Output {
-        value: mut blocks,
-        warnings: mut parse_warnings,
-    } = parse_with_math(source, math);
-    to_file_lines(&mut parse_warnings, markdown, source);
-    warnings.extend(parse_warnings);
+    let source = prepared.source;
+    let (mut fm, mut warnings, body) = match prepared {
+        Cow::Owned(prepared) if prepared.body.math == math => {
+            (prepared.front_matter, prepared.head_warnings, prepared.body)
+        }
+        prepared => (
+            prepared.front_matter.clone(),
+            prepared.head_warnings.clone(),
+            prepared.body(math).into_owned(),
+        ),
+    };
+    fm.apply_values(&profile, values)?;
+    let mut blocks = body.blocks;
+    warnings.extend(body.warnings);
     let (title_from, title_formulas) = first_h1(&mut blocks, &mut fm, profile.options.first_h1);
     // The document shows the higher of `version` and the highest history version (FMT-10).
     let (version, differs) = shown_version(&fm);
@@ -518,24 +679,71 @@ fn formula_fields(
 }
 
 /// Removes manual numbers such as `1.2` from heading starts, since the template numbers
-/// headings itself, with a warning for each (HDG-04).
-fn strip_heading_numbers(blocks: &mut [Block]) -> Vec<Warning> {
+/// headings itself, with a warning for each (HDG-04). Headings in quotes, alerts, list
+/// items and footnotes count too, as the template numbers them all.
+fn strip_heading_numbers(blocks: &mut Vec<Block>) -> Vec<Warning> {
     let mut warnings = Vec::new();
+    each_block_list(blocks, &mut |list| {
+        for block in list {
+            if let Block::Heading { content, .. } = block
+                && let Some(Inline::Text(text)) = content.first_mut()
+                && has_manual_number(text)
+            {
+                let heading = text
+                    .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')
+                    .trim_start()
+                    .to_owned();
+                let number = text[..text.len() - heading.len()].trim_end();
+                warnings.push(Warning::new(message::hdg_04_stripped(number, &heading)));
+                *text = heading;
+            }
+        }
+    });
+    warnings
+}
+
+/// Calls `f` on the top-level blocks, then on each list of blocks nested in them, as
+/// [`visit_blocks`] reaches them: list items, quotes, alerts and footnotes.
+fn each_block_list(blocks: &mut Vec<Block>, f: &mut impl FnMut(&mut Vec<Block>)) {
+    f(blocks);
     for block in blocks {
-        if let Block::Heading { content, .. } = block
-            && let Some(Inline::Text(text)) = content.first_mut()
-            && has_manual_number(text)
-        {
-            let heading = text
-                .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')
-                .trim_start()
-                .to_owned();
-            let number = text[..text.len() - heading.len()].trim_end();
-            warnings.push(Warning::new(message::hdg_04_stripped(number, &heading)));
-            *text = heading;
+        match block {
+            Block::Heading { content, .. } | Block::Paragraph(content) => each_footnote(content, f),
+            Block::List(list) => {
+                for item in &mut list.items {
+                    each_block_list(&mut item.content, f);
+                }
+            }
+            Block::Quote(content) | Block::Alert { content, .. } => each_block_list(content, f),
+            Block::Table(table) => {
+                for cell in table
+                    .header
+                    .iter_mut()
+                    .chain(table.rows.iter_mut().flatten())
+                {
+                    each_footnote(cell, f);
+                }
+            }
+            _ => {}
         }
     }
-    warnings
+}
+
+/// [`each_block_list`] on the footnotes of some inlines.
+fn each_footnote(inlines: &mut [Inline], f: &mut impl FnMut(&mut Vec<Block>)) {
+    for inline in inlines {
+        match inline {
+            Inline::Footnote(content) => each_block_list(content, f),
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => each_footnote(content, f),
+            _ => {}
+        }
+    }
 }
 
 fn has_toc(document: &str) -> Result<bool, Error> {
@@ -543,11 +751,16 @@ fn has_toc(document: &str) -> Result<bool, Error> {
     Ok(toc::find(&root, document).is_some())
 }
 
-/// The template TOC replaces any body TOC; `toc: true` adds one when the template has none.
+/// The template TOC replaces any body TOC, nested ones included; `toc: true` adds one when
+/// neither the template nor the body has one.
 fn place_toc(blocks: &mut Vec<Block>, template_toc: bool, wanted: bool) {
     if template_toc {
-        blocks.retain(|b| *b != Block::Toc);
-    } else if wanted && !blocks.contains(&Block::Toc) {
+        each_block_list(blocks, &mut |list| list.retain(|b| *b != Block::Toc));
+        return;
+    }
+    let mut found = false;
+    visit_blocks(blocks, &mut |block| found |= *block == Block::Toc);
+    if wanted && !found {
         blocks.insert(0, Block::Toc);
     }
 }

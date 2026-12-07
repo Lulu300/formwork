@@ -7,7 +7,6 @@ use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
 use common::Sketch;
-use formwork_core::profile::ProfileStore;
 use formwork_core::{ProfilePackage, Warning};
 use formwork_docx::{docx_to_markdown, markdown_to_docx};
 
@@ -23,16 +22,6 @@ status: Draft
 
 Text.
 "#;
-
-fn default_profile() -> ProfilePackage {
-    let none = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-profiles");
-    ProfileStore::new(none)
-        .load("default")
-        .expect("built-in default")
-        .resolve(None)
-        .expect("default variant")
-        .value
-}
 
 /// `docx` with `old` replaced by `new` once in each listed part, as if typed in Word.
 fn edited(docx: &[u8], edits: &[(&str, &str, &str)]) -> Vec<u8> {
@@ -68,7 +57,7 @@ fn back(docx: &[u8], package: &ProfilePackage) -> (String, Vec<Warning>) {
 
 #[test]
 fn wrd_11_content_controls_edited_in_word_go_to_the_front_matter() {
-    let package = default_profile();
+    let package = common::default_package();
     let docx = markdown_to_docx(
         MARKDOWN,
         Path::new("."),
@@ -129,7 +118,7 @@ fn wrd_11_content_controls_edited_in_word_go_to_the_front_matter() {
 
 #[test]
 fn wrd_11_a_deleted_control_is_not_read_back() {
-    let package = default_profile();
+    let package = common::default_package();
     let docx = markdown_to_docx(
         MARKDOWN,
         Path::new("."),
@@ -159,7 +148,7 @@ fn wrd_11_a_deleted_control_is_not_read_back() {
 
 #[test]
 fn fmt_06_wrd_11_authors_split_with_a_word_separator() {
-    let package = default_profile();
+    let package = common::default_package();
     let markdown = MARKDOWN
         .replace("Jean Dupont", "Alexandre Martin")
         .replace("Marie Martin", "Paul Durand")
@@ -197,7 +186,7 @@ fn fmt_06_wrd_11_authors_split_with_a_word_separator() {
 /// unedited one leaves the front matter date as written.
 #[test]
 fn wrd_11_a_date_without_a_day_reads_back() {
-    let mut package = default_profile();
+    let mut package = common::default_package();
     let date = package.profile.fields.get_mut("date").expect("date field");
     date.format = Some("MM/yy".into());
     let docx = markdown_to_docx(

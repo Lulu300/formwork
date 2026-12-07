@@ -179,6 +179,8 @@ pub(crate) fn match_targets(
             _ => None,
         })
         .collect();
+    // Opened for the first property target only: the scans read the parts they need.
+    let mut new_package = None;
     let mut found = Vec::new();
     for target in targets {
         let exists = places.iter().any(|place| place.is_target_of(target));
@@ -192,7 +194,11 @@ pub(crate) fn match_targets(
                 any.then(|| target.clone())
             }
             Target::Property(name) => {
-                let defined = props::property(&new_scan.package, name)?.is_some();
+                let package = match &new_package {
+                    Some(package) => package,
+                    None => new_package.insert(Package::open(new)?),
+                };
+                let defined = props::property(package, name)?.is_some();
                 (exists || defined).then(|| target.clone())
             }
             _ => exists.then(|| target.clone()),
@@ -407,7 +413,6 @@ impl Located {
 
 /// A template read as `inspect` reads it.
 struct Scan {
-    package: Package,
     parts: Vec<ScannedPart>,
     /// What `inspect` proposes, body start included.
     proposal: Profile,
@@ -430,7 +435,6 @@ impl Scan {
     fn new(template: &[u8]) -> Result<Self, Error> {
         let (inspected, parts) = scan(template)?;
         Ok(Self {
-            package: Package::open(template)?,
             parts,
             proposal: inspected.value,
         })

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use common::Sketch;
 use common::check_fixtures;
-use formwork_core::profile::{BodyStart, FirstH1, ProfileStore};
+use formwork_core::profile::{BodyStart, FirstH1};
 use formwork_core::theme::Theme;
 use formwork_core::typography::{Quotes, Typography};
 use formwork_core::{FamilyPackage, ProfilePackage, Warning};
@@ -46,13 +46,7 @@ Il pleut — encore — ce matin. Voir [le début](#bonjour-) et `l'"code"`.
 
 /// The built-in default profile as a variant in `lang`, with `typography`.
 fn package(lang: &str, typography: Typography) -> ProfilePackage {
-    let none = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-profiles");
-    let built_in = ProfileStore::new(none)
-        .load("default")
-        .expect("built-in default")
-        .resolve(None)
-        .expect("default variant")
-        .value;
+    let built_in = common::default_package();
     let mut profile = built_in.profile;
     profile.typography = typography;
     FamilyPackage::single(profile, lang.into(), built_in.template.unwrap())

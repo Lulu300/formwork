@@ -28,7 +28,9 @@
 
 Styles missing from the template are added from Formwork defaults. Callout styles are paragraph styles, so a template can restyle them like any other.
 
-**Headings and numbering.** When the template numbers `Heading 1`…`k` from one list (the numbered heading chain; V2 also follows the heading styles a profile maps), deeper headings take the look of `Heading k`, the next levels of its list and an extrapolated indent (HDG-08), and manual numbers are stripped unless `strip_heading_numbers` is `false` (HDG-04).
+**Headings and numbering.** When the template numbers `Heading 1`…`k` from one list (the numbered heading chain; V2 also follows the heading styles a profile maps), deeper headings take the look of `Heading k`, the next levels of its list and an extrapolated indent (HDG-08), and manual numbers are stripped unless `strip_heading_numbers` is `false` (HDG-04), from headings in quotes, alerts, list items and footnotes too.
+
+**Body TOC.** A `<!-- toc -->` marker anywhere in the body, nested in a quote, an alert or a list included, is the body's TOC: `toc: true` adds no other one. When the template has a TOC, every marker is dropped and the template TOC is used.
 
 **Page break after the TOC.** Unless `page_break_after_toc` is `false`, the body starts on a new page after the template TOC or a body TOC, without doubling a break already there; a continuous section break is no break (TPL-18).
 

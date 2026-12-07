@@ -10,7 +10,7 @@ use std::path::Path;
 
 use common::Sketch;
 use common::{Fixture, check_fixtures, edit_parts, plain};
-use formwork_core::profile::{BodyStart, FirstH1, ProfileStore};
+use formwork_core::profile::{BodyStart, FirstH1};
 use formwork_core::warning::Location;
 use formwork_core::{Output, ProfilePackage};
 use formwork_docx::{MarkdownFiles, check, docx_to_markdown, markdown_to_docx, parse_markdown};
@@ -299,12 +299,7 @@ fn quo_05_a_3_0_1_document_gives_the_blocks_of_its_alerts_once() {
 /// bold is the heading's, not the formula's.
 #[test]
 fn mth_02_word_equations_of_a_3x_file_come_back_as_latex() {
-    let package = ProfileStore::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("no-profiles"))
-        .load("default")
-        .expect("built-in default")
-        .resolve(None)
-        .expect("default variant")
-        .value;
+    let package = common::default_package();
     let docx = fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mth-03-word-equations.docx"),
     )
@@ -1254,4 +1249,21 @@ fn paragraph(xml: &str, text: &str) -> Range<usize> {
     let start = xml[..at].rfind("<w:p>").expect("paragraph start");
     let end = at + xml[at..].find("</w:p>").expect("paragraph end") + "</w:p>".len();
     start..end
+}
+
+/// HTM-01: a tag that crosses Markdown formatting comes back as written: matching the
+/// blocks Word gives back counts their text, not the names of their tags.
+#[test]
+fn htm_01_a_tag_across_formatting_comes_back_as_written() {
+    let package = profile_package();
+    for markdown in [
+        "<u>a *b</u> c*\n",
+        "Before\n\n- <u>a *b</u> c*\n- d\n\nAfter\n",
+    ] {
+        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+            .expect("MD → DOCX");
+        let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
+            .expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+    }
 }

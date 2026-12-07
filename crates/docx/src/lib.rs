@@ -19,6 +19,7 @@ pub use crate::read::Review;
 pub use crate::template::bake::{
     BakeChange, BakeReport, Baked, KeptReason, KeptRule, LayoutKey, StyleLanguage, StyleProperty,
 };
+pub use crate::template::convert::PreparedMarkdown;
 pub use crate::template::mark::{Marked, mark, remark, unmark};
 pub use crate::template::places::{MatchedTarget, Place, PlaceKind, PlacePart};
 // Public for the default profile generator test, which compares the generated styles.
@@ -78,8 +79,41 @@ pub fn markdown_to_docx(
     lang: Option<&str>,
     diagrams: &dyn DiagramRenderer,
 ) -> Result<Output<Vec<u8>>, Error> {
+    let prepared = prepare_markdown(markdown, profile)?;
+    markdown_to_docx_prepared(
+        &prepared,
+        base_dir,
+        profile,
+        values,
+        allow_missing,
+        lang,
+        diagrams,
+    )
+}
+
+/// Parses `markdown` once for the outputs of the variant `profile` (DOCX, theme PDF, web
+/// page): its front matter and its body. Each output then reads it as it would read the
+/// Markdown, e.g. [`markdown_to_docx_prepared`].
+pub fn prepare_markdown<'m>(
+    markdown: &'m str,
+    profile: &ProfilePackage,
+) -> Result<PreparedMarkdown<'m>, Error> {
+    PreparedMarkdown::new(markdown, profile)
+}
+
+/// [`markdown_to_docx`] on a document [`prepare_markdown`] parsed, with the same variant
+/// `profile`: the result is the same, without parsing the Markdown again.
+pub fn markdown_to_docx_prepared(
+    prepared: &PreparedMarkdown,
+    base_dir: &Path,
+    profile: &ProfilePackage,
+    values: &[(String, String)],
+    allow_missing: bool,
+    lang: Option<&str>,
+    diagrams: &dyn DiagramRenderer,
+) -> Result<Output<Vec<u8>>, Error> {
     template::convert::markdown_to_docx(
-        markdown,
+        prepared,
         base_dir,
         profile,
         values,
@@ -88,6 +122,29 @@ pub fn markdown_to_docx(
         diagrams,
         std::time::SystemTime::now(),
     )
+}
+
+/// A DOCX unpacked once, for the steps that each need it, such as reading its metadata to
+/// pick the profile, then converting it ([`docx_to_markdown_opened`]).
+#[derive(Debug, Clone)]
+pub struct OpenedDocx(package::Package);
+
+impl OpenedDocx {
+    /// Unpacks a `.docx` or `.docm` file. A legacy `.doc` file fails with
+    /// [`Error::Unsupported`] (WRD-10).
+    pub fn open(docx: &[u8]) -> Result<Self, Error> {
+        package::Package::open(docx).map(Self)
+    }
+
+    /// The embedded metadata, as [`read_metadata`] reads it.
+    pub fn metadata(&self) -> Result<Option<EmbeddedMetadata>, Error> {
+        self.0.metadata()
+    }
+
+    /// The bytes of a part, e.g. `docProps/core.xml`; `None` when it does not exist.
+    pub fn part(&self, name: &str) -> Option<&[u8]> {
+        self.0.part(name)
+    }
 }
 
 /// Converts a DOCX to Markdown and images (SPEC §8, `formwork convert`).
@@ -102,7 +159,16 @@ pub fn docx_to_markdown(
     profile: &Profile,
     markdown_path: &Path,
 ) -> Result<Output<MarkdownFiles>, Error> {
-    let package = package::Package::open(docx)?;
+    docx_to_markdown_opened(&OpenedDocx::open(docx)?, profile, markdown_path)
+}
+
+/// [`docx_to_markdown`] on a DOCX [`OpenedDocx::open`] unpacked.
+pub fn docx_to_markdown_opened(
+    docx: &OpenedDocx,
+    profile: &Profile,
+    markdown_path: &Path,
+) -> Result<Output<MarkdownFiles>, Error> {
+    let package = &docx.0;
     let metadata = package.metadata()?;
     // Options in the embedded front matter win over the profile, as when writing.
     let head = metadata
@@ -124,7 +190,7 @@ pub fn docx_to_markdown(
         .as_ref()
         .map_or_else(Vec::new, |m| m.images.clone());
     let mut placer = read::ImagePlacer::new(markdown_path, manifest);
-    let (mut body, range) = read_body(&package, profile, metadata.as_ref(), &mut placer)?;
+    let (mut body, range) = read_body(package, profile, metadata.as_ref(), &mut placer)?;
 
     let mut warnings = Vec::new();
     let mut markdown = String::new();
@@ -134,7 +200,7 @@ pub fn docx_to_markdown(
         let embedded_title = front_matter.title.clone();
         // Field values and version table rows edited in Word win (WRD-11).
         warnings.extend(template::read_back::read_back(
-            &package,
+            package,
             metadata,
             range.clone(),
             &mut front_matter,
@@ -163,7 +229,7 @@ pub fn docx_to_markdown(
             markdown = updated.value;
         }
     } else if metadata.is_none()
-        && let Some(title) = template::read_back::plain_title(&package, profile, range)?
+        && let Some(title) = template::read_back::plain_title(package, profile, range)?
     {
         // Plain mode: the title goes to the top of the body, unless a heading there
         // already shows it (WRD-09, HDG-05).
@@ -198,7 +264,7 @@ pub fn docx_to_markdown(
         value: MarkdownFiles {
             markdown,
             images: placer.into_files(),
-            review: read::read_review(&package)?,
+            review: read::read_review(package)?,
         },
         warnings,
     })
@@ -282,9 +348,10 @@ pub fn with_body_start_lang(error: Error, start: BodyStart, lang: &str) -> Error
 
 /// Reads the embedded metadata part, e.g. to pick the profile by id (SPEC §6.3).
 ///
-/// Returns `None` for a DOCX without the part (plain mode, WRD-09).
+/// Returns `None` for a DOCX without the part (plain mode, WRD-09). Only the parts that
+/// lead to the metadata are unpacked, never the pictures or the body.
 pub fn read_metadata(docx: &[u8]) -> Result<Option<EmbeddedMetadata>, Error> {
-    package::Package::open(docx)?.metadata()
+    package::read_metadata(docx)
 }
 
 /// Detects the fields, version table and body start of a template (SPEC §10, `formwork inspect`).

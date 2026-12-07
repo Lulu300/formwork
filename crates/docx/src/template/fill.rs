@@ -1,6 +1,7 @@
 //! Fills a template from resolved fields and the front matter: placeholders, content
 //! controls, properties, choices, version table and language (SPEC §6.1, §10, TPL-01…TPL-14).
 
+use std::ops::Range;
 use std::time::SystemTime;
 
 use formwork_core::front_matter::{ResolvedField, field_date_format, read_date, word_to_ldml};
@@ -99,16 +100,31 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
         .map(|(f, _)| *f)
         .collect();
     let clears = |f: &ResolvedField| !kept(f) && matches!(f.target, Target::ContentControl(_));
+    // The other fields edit the parts together (TPL-17 rows included), each part read and
+    // written once.
+    let mut batch: Option<Batch> = None;
+    // Loaded at the first control, written back before a property changes the core
+    // properties they hold, and at the end.
+    let mut stores: Option<Stores> = None;
+    let mut placeholder_style: Option<Option<String>> = None;
     for field in others
         .into_iter()
         .filter(|f| !f.text.is_empty() || clears(f))
     {
+        let batch = match &mut batch {
+            Some(batch) => batch,
+            None => batch.insert(Batch::load(package, &parts)?),
+        };
         let found = match &field.target {
             // Filled above.
             Target::Text { .. } => continue,
             Target::ContentControl(name) => {
-                let style = package.find_style_id("Placeholder Text")?;
-                let mut stores = Stores::load(package)?;
+                let style = match &placeholder_style {
+                    Some(style) => style.clone(),
+                    None => placeholder_style
+                        .insert(package.find_style_id("Placeholder Text")?)
+                        .clone(),
+                };
                 let date_format = cx.profile.fields.get(&field.key).and_then(|config| {
                     let source = config.source_or(&field.key);
                     field_date_format(cx.profile, cx.front_matter, config, source)
@@ -121,25 +137,39 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     date_lang: cx.date_lang,
                     lang: cx.lang,
                 };
+                let filled = batch
+                    .add(|root, xml| Ok(fill_control(root, xml, &control, style.as_deref())))?;
+                let stores = match &mut stores {
+                    Some(stores) => stores,
+                    None => stores.insert(Stores::load(package)?),
+                };
                 let mut held = false;
-                let found = each_part(package, &parts, |_, xml| {
-                    fill_control(
-                        xml,
-                        &control,
-                        style.as_deref(),
-                        &mut stores,
-                        &mut warnings,
-                        &mut held,
-                    )
-                })?;
-                stores.save(package);
-                found || held
+                for added in &filled {
+                    held |= added.value.held;
+                    for effect in &added.value.effects {
+                        match effect {
+                            Effect::Warn(warning) => warn_once(&mut warnings, warning.clone()),
+                            Effect::Bind { node, span } => {
+                                let written = node.as_ref().is_some_and(|(store, xpath)| {
+                                    stores.set(store, xpath, &field.text)
+                                });
+                                if !written {
+                                    warnings
+                                        .push(Warning::new(message::tpl_19_binding_dropped(name)));
+                                    batch.push(added.part, (span.clone(), String::new()));
+                                }
+                            }
+                        }
+                    }
+                }
+                filled.iter().any(|added| added.edited) || held
             }
             Target::Property(name) => {
+                if let Some(stores) = stores.take() {
+                    stores.save(package);
+                }
                 props::set_property(package, name, &field.text)?;
-                each_part(package, &parts, |_, xml| {
-                    props::refresh_fields(xml, name, &field.text)
-                })?;
+                batch.add(|_, xml| Ok((props::refresh_fields(xml, name, &field.text)?, ())))?;
                 true
             }
             Target::Choice(label) => {
@@ -150,23 +180,28 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     .map_or(&[][..], |f| f.options.as_slice());
                 // A label of another language names the option at its position (TPL-22).
                 let value = cx.profile.option_for(&field.key, &field.text);
-                let mut unknown = false;
                 let group = (field.key.as_str(), label.as_str());
-                let found = each_part(package, &parts, |_, xml| {
-                    fill_choice(xml, group, value, options, &mut unknown)
-                })?;
+                let filled =
+                    batch.add(|root, xml| Ok(fill_choice(root, xml, group, value, options)))?;
+                let unknown = filled.iter().any(|added| added.value);
                 if unknown {
                     warnings.push(Warning::new(message::tpl_06_not_an_option(
                         format!("{:?}", field.text),
                         &field.target,
                     )));
                 }
-                found || unknown
+                filled.iter().any(|added| added.edited) || unknown
             }
         };
         if !found && !field.text.is_empty() {
             missing.push(field);
         }
+    }
+    if let Some(batch) = batch {
+        batch.save(package);
+    }
+    if let Some(stores) = stores {
+        stores.save(package);
     }
     for field in missing {
         warnings.push(Warning::new(not_found(field)));
@@ -229,7 +264,7 @@ fn each_part(
         let mut edits = edit(part, &xml)?;
         if !edits.is_empty() {
             found = true;
-            edits.extend(loosened_rows(&xml, &edits)?);
+            edits.extend(loosened_rows(&parse(&xml)?, &xml, &edits));
             package.set_part(part, splice(&xml, edits).into_bytes());
         }
     }
@@ -237,17 +272,155 @@ fn each_part(
 }
 
 /// Edits that turn the `exact` height of each table row holding one of `edits` into
-/// `atLeast`, so a longer value stays readable (TPL-17).
-fn loosened_rows(xml: &str, edits: &[Edit]) -> Result<Vec<Edit>, Error> {
-    let root = parse(xml)?;
+/// `atLeast`, so a longer value stays readable (TPL-17). `root` is the tree of `xml`.
+fn loosened_rows(root: &Element, xml: &str, edits: &[Edit]) -> Vec<Edit> {
     let inside = |at: usize| edits.iter().any(|(range, _)| range.contains(&at));
-    Ok(root
-        .descendants()
+    root.descendants()
         .into_iter()
         .filter(|row| row.name == "w:tr" && edits.iter().any(|(r, _)| row.span.contains(&r.start)))
         .filter_map(|row| loosen_row_height(row, xml))
         .filter(|(range, _)| !inside(range.start))
-        .collect())
+        .collect()
+}
+
+/// The text parts as fields fill them one after the other, each part read and parsed once
+/// and written once with the edits of every field. The edits a field finds are kept with
+/// those of the fields before when they touch other paragraphs and table rows: a field
+/// sees only its own paragraphs or rows, so it finds the same edits in the part as it
+/// would after the others. When they touch the same ones, the edits so far are made first
+/// and the field looks again.
+struct Batch {
+    parts: Vec<BatchPart>,
+}
+
+/// One text part of a [`Batch`].
+struct BatchPart {
+    name: String,
+    xml: String,
+    root: Element,
+    /// The edits not made yet, each with the paragraph or table row it touches.
+    edits: Vec<(Edit, Range<usize>)>,
+    /// Whether `xml` was edited already.
+    changed: bool,
+}
+
+/// What a field found in one part of a [`Batch`].
+struct Added<T> {
+    /// Index of the part.
+    part: usize,
+    /// Whether the field had edits there.
+    edited: bool,
+    /// What else the field found there.
+    value: T,
+}
+
+impl Batch {
+    /// Reads and parses the text parts `names` of `package`.
+    fn load(package: &Package, names: &[String]) -> Result<Self, Error> {
+        let mut parts = Vec::new();
+        for name in names {
+            let xml = props::text_part(package, name)?;
+            parts.push(BatchPart {
+                name: name.clone(),
+                root: parse(&xml)?,
+                xml,
+                edits: Vec::new(),
+                changed: false,
+            });
+        }
+        Ok(Self { parts })
+    }
+
+    /// Adds the edits `find` gives for one field in each part, given the tree and text of
+    /// the part, with what else it found there.
+    fn add<T>(
+        &mut self,
+        mut find: impl FnMut(&Element, &str) -> Result<(Vec<Edit>, T), Error>,
+    ) -> Result<Vec<Added<T>>, Error> {
+        let mut added = Vec::new();
+        for (index, part) in self.parts.iter_mut().enumerate() {
+            let (mut edits, mut value) = find(&part.root, &part.xml)?;
+            let zones: Vec<Range<usize>> = edits.iter().map(|(r, _)| part.zone(r)).collect();
+            let touched = zones
+                .iter()
+                .any(|zone| part.edits.iter().any(|(_, kept)| overlap(zone, kept)));
+            if touched {
+                part.apply();
+                part.root = parse(&part.xml)?;
+                (edits, value) = find(&part.root, &part.xml)?;
+            }
+            added.push(Added {
+                part: index,
+                edited: !edits.is_empty(),
+                value,
+            });
+            for edit in edits {
+                part.keep(edit);
+            }
+        }
+        Ok(added)
+    }
+
+    /// Adds one more edit to part `index`, next to edits of the same field.
+    fn push(&mut self, index: usize, edit: Edit) {
+        self.parts[index].keep(edit);
+    }
+
+    /// Writes the edited parts into `package`.
+    fn save(self, package: &mut Package) {
+        for mut part in self.parts {
+            part.apply();
+            if part.changed {
+                package.set_part(&part.name, part.xml.into_bytes());
+            }
+        }
+    }
+}
+
+impl BatchPart {
+    /// Keeps `edit` for later, with the paragraph or table row it touches.
+    fn keep(&mut self, edit: Edit) {
+        let zone = self.zone(&edit.0);
+        self.edits.push((edit, zone));
+    }
+
+    /// The bytes an edit of `range` touches: the table row or paragraph it starts in, and
+    /// itself.
+    fn zone(&self, range: &Range<usize>) -> Range<usize> {
+        let around = self
+            .root
+            .enclosing("w:tr", range.start)
+            .or_else(|| self.root.enclosing("w:p", range.start));
+        match around {
+            Some(element) => element.span.start.min(range.start)..element.span.end.max(range.end),
+            None => range.clone(),
+        }
+    }
+
+    /// Makes the edits kept so far, loosening the table rows they touch (TPL-17). The
+    /// tree is that of the text before.
+    fn apply(&mut self) {
+        if self.edits.is_empty() {
+            return;
+        }
+        let mut edits: Vec<Edit> = std::mem::take(&mut self.edits)
+            .into_iter()
+            .map(|(edit, _)| edit)
+            .collect();
+        edits.extend(loosened_rows(&self.root, &self.xml, &edits));
+        self.xml = splice(&self.xml, edits);
+        self.changed = true;
+    }
+}
+
+/// Whether two byte ranges share a byte, or an empty one sits inside or at the edge of
+/// the other.
+fn overlap(a: &Range<usize>, b: &Range<usize>) -> bool {
+    if a.is_empty() || b.is_empty() {
+        a.start <= b.end && b.start <= a.end
+    } else {
+        a.start < b.end && b.start < a.end
+    }
 }
 
 /// Replaces the placeholders of `text:` fields across runs in body, headers and footers
@@ -375,26 +548,49 @@ pub(super) fn warn_once(warnings: &mut Vec<Warning>, warning: Warning) {
     }
 }
 
-/// Edits that set the text of every content control tagged or titled `control.name`.
-/// The placeholder look is dropped, so Word shows the value. A data binding stays, and
-/// the value goes into its node of `stores` too (TPL-19); a binding that cannot be
-/// written would show the old value again in Word, so it is dropped with a warning.
-/// A date control gets the date as `w:fullDate`, as Word sets it when a date is picked;
-/// it is removed when the value reads as no date. A value outside a drop-down list is
-/// written with a warning (TPL-25), and a date control set to another language than the
-/// variant's warns (TPL-26). A control that holds other controls or checkboxes, or a
-/// repeating section, is left as it is with a warning (TPL-24), and sets `held`.
+/// What filling a content control does besides its edits, made in order once its edits
+/// are kept.
+enum Effect {
+    /// A warning, given once.
+    Warn(Warning),
+    /// The value goes into the node the data binding at `span` points to: the store and
+    /// path it names, if it names both (TPL-19). A binding that cannot be written would
+    /// show the old value again in Word, so it is dropped with a warning.
+    Bind {
+        node: Option<(String, String)>,
+        span: Range<usize>,
+    },
+}
+
+/// What [`fill_control`] found in a part besides its edits.
+struct Filled {
+    /// What filling does besides the edits, in order.
+    effects: Vec<Effect>,
+    /// Whether a control was left as it is because it holds no text (TPL-24).
+    held: bool,
+}
+
+/// Edits that set the text of every content control tagged or titled `control.name` in
+/// `xml`, whose tree is `root`. The placeholder look is dropped, so Word shows the value.
+/// A data binding stays, and the value goes into its node too (TPL-19). A date control
+/// gets the date as `w:fullDate`, as Word sets it when a date is picked; it is removed
+/// when the value reads as no date. A value outside a drop-down list is written with a
+/// warning (TPL-25), and a date control set to another language than the variant's warns
+/// (TPL-26). A control that holds other controls or checkboxes, or a repeating section, is
+/// left as it is with a warning (TPL-24), and sets `held`.
 fn fill_control(
+    root: &Element,
     xml: &str,
     control: &ControlValue,
     placeholder_style: Option<&str>,
-    stores: &mut Stores,
-    warnings: &mut Vec<Warning>,
-    held: &mut bool,
-) -> Result<Vec<Edit>, Error> {
+) -> (Vec<Edit>, Filled) {
     let (name, value) = (control.name, control.value);
-    let root = parse(xml)?;
     let mut edits: Vec<Edit> = Vec::new();
+    let mut filled = Filled {
+        effects: Vec::new(),
+        held: false,
+    };
+    let warn = |filled: &mut Filled, text| filled.effects.push(Effect::Warn(Warning::new(text)));
     for sdt in root.descendants() {
         let inside_edited = edits.iter().any(|(r, _)| r.contains(&sdt.span.start));
         if sdt.name != "w:sdt"
@@ -408,20 +604,17 @@ fn fill_control(
             continue;
         };
         if holds_no_text(sdt, xml) {
-            *held = true;
-            warn_once(
-                warnings,
-                Warning::new(message::tpl_24_not_filled(control.key)),
-            );
+            filled.held = true;
+            warn(&mut filled, message::tpl_24_not_filled(control.key));
             continue;
         }
         match ControlKind::of(sdt, xml) {
             ControlKind::Date { format, lid } => {
                 let control_format = format.map(|format| {
                     let ldml = word_to_ldml(&format);
-                    for warning in ldml.warnings {
-                        warn_once(warnings, warning);
-                    }
+                    filled
+                        .effects
+                        .extend(ldml.warnings.into_iter().map(Effect::Warn));
                     ldml.value
                 });
                 let iso = [control.date_format, control_format.as_deref()]
@@ -436,15 +629,17 @@ fn fill_control(
                 if let Some(lid) = lid.filter(|lid| {
                     !matches!(control.lang, "" | "und") && primary(lid) != primary(control.lang)
                 }) {
-                    let warning = message::tpl_26_date_language(control.key, lid, control.lang);
-                    warn_once(warnings, Warning::new(warning));
+                    let text = message::tpl_26_date_language(control.key, lid, control.lang);
+                    warn(&mut filled, text);
                 }
             }
             ControlKind::DropDown(items)
                 if !value.is_empty() && !items.iter().any(|item| same_text(item, value)) =>
             {
-                let warning = message::tpl_25_not_in_list(format!("{value:?}"), control.key);
-                warn_once(warnings, Warning::new(warning));
+                warn(
+                    &mut filled,
+                    message::tpl_25_not_in_list(format!("{value:?}"), control.key),
+                );
             }
             _ => {}
         }
@@ -456,24 +651,20 @@ fn fill_control(
             None => new,
         };
         if let Some(binding) = pr.child("w:dataBinding") {
-            let written = match (
-                binding.attr(xml, "w:storeItemID"),
-                binding.attr(xml, "w:xpath"),
-            ) {
-                (Some(store), Some(xpath)) => stores.set(&store, &xpath, value),
-                _ => false,
-            };
-            if !written {
-                warnings.push(Warning::new(message::tpl_19_binding_dropped(name)));
-                edits.push((binding.span.clone(), String::new()));
-            }
+            let node = binding
+                .attr(xml, "w:storeItemID")
+                .zip(binding.attr(xml, "w:xpath"));
+            filled.effects.push(Effect::Bind {
+                node,
+                span: binding.span.clone(),
+            });
         }
         if let Some(e) = pr.child("w:showingPlcHdr") {
             edits.push((e.span.clone(), String::new()));
         }
         edits.push((content.inner.clone(), new));
     }
-    Ok(edits)
+    (edits, filled)
 }
 
 /// New content of a content control holding `value`, at its level: block, cell or inline.
@@ -491,20 +682,20 @@ fn control_content(content: &Element, xml: &str, value: &str) -> String {
     run_with_text(rpr, value)
 }
 
-/// Edits that check the option matching `value` of the groups of a `choice:` field, by
-/// its key and label (`group`, [`checkbox::find`]): TPL-06, TPL-27. The template option
-/// text matches first, then the position of `value` in `options`. Sets `unknown` when a
-/// group exists but no option matches.
+/// Edits that check the option matching `value` of the groups of a `choice:` field in
+/// `xml`, whose tree is `root`, by its key and label (`group`, [`checkbox::find`]): TPL-06,
+/// TPL-27. The template option text matches first, then the position of `value` in
+/// `options`. Also gives whether a group exists but no option matches.
 fn fill_choice(
+    root: &Element,
     xml: &str,
     (key, label): (&str, &str),
     value: &str,
     options: &[String],
-    unknown: &mut bool,
-) -> Result<Vec<Edit>, Error> {
-    let root = parse(xml)?;
-    let paragraphs = paragraphs(&root, xml);
+) -> (Vec<Edit>, bool) {
+    let paragraphs = paragraphs(root, xml);
     let mut edits = Vec::new();
+    let mut unknown = false;
     for group in checkbox::find(checkbox::groups(&paragraphs, xml), key, label) {
         let chosen = group
             .options
@@ -514,8 +705,8 @@ fn fill_choice(
             .filter(|&i| i < group.options.len());
         match chosen {
             Some(chosen) => edits.extend(checkbox::check(&group, chosen, &paragraphs, xml)),
-            None => *unknown = true,
+            None => unknown = true,
         }
     }
-    Ok(edits)
+    (edits, unknown)
 }
