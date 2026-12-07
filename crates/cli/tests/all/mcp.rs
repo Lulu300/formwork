@@ -233,12 +233,14 @@ async fn converts_markdown_then_docx() {
     assert!(output.is_file());
 
     let back = home.work().join("back.md");
+    // The engine has no effect without a PDF (PDF-10).
     let md = ok(
         &client,
         "convert_docx",
-        json!({ "path": path(&output), "output": path(&back) }),
+        json!({ "path": path(&output), "output": path(&back), "pdf_engine": "word" }),
     )
     .await;
+    assert_eq!(md["warnings"][0]["id"], "PDF-10");
     assert_eq!(md["output"], path(&back));
     assert_eq!(md["images"], json!([]));
     assert_eq!(md["review"], Value::Null);

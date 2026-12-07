@@ -741,6 +741,114 @@ fn lst_04_a_table_or_heading_in_a_list_item_is_restored_or_warned() {
     assert_eq!(ids, ["LST-04"]);
 }
 
+/// LST-04: an item that starts with a heading or a table is an empty numbered paragraph in
+/// Word, read as that item. Unchanged, the list comes back as written; edited, the heading
+/// or table comes back after the item, the later items as another list, with a warning.
+/// An item that starts with code or a sublist keeps it, also edited.
+#[test]
+fn lst_04_an_item_that_starts_with_another_block_comes_back_as_that_item() {
+    let package = profile_package();
+    let code = "- ```\n  code\n  ```\n- second\n";
+    let sublist = "- - nested\n  - more\n- second\n";
+    let cases = [
+        (
+            "- ## Heading item\n\n  Text.\n\n- second\n".to_owned(),
+            "-\n\n## Heading item\n\nText.\n\n- second, edited\n".to_owned(),
+            vec!["LST-04"],
+        ),
+        (
+            "1. | k |\n   |---|\n   | v |\n2. second\n".to_owned(),
+            "1.\n\n| k |\n| --- |\n| v |\n\n1. second, edited\n".to_owned(),
+            vec!["LST-04"],
+        ),
+        (
+            code.to_owned(),
+            code.replace("second", "second, edited"),
+            vec![],
+        ),
+        (
+            sublist.to_owned(),
+            sublist.replace("second", "second, edited"),
+            vec![],
+        ),
+    ];
+    for (markdown, expected, warned) in cases {
+        let docx = markdown_to_docx(
+            &markdown,
+            Path::new("."),
+            &package,
+            &[],
+            true,
+            None,
+            &Sketch,
+        )
+        .expect("MD → DOCX");
+        let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
+            .expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        let edited = edited(&markdown, |xml| xml.replace(">second<", ">second, edited<"));
+        assert_eq!(edited.value.markdown, expected);
+        let ids: Vec<_> = edited.warnings.iter().map(|w| w.id).collect();
+        assert_eq!(ids, warned, "{markdown}");
+    }
+}
+
+/// LST-04, TXT-11: an empty numbered paragraph left in Word, at the end of a list or in
+/// place of an emptied item, is spacing: only one followed by a block inside its item
+/// starts that item.
+#[test]
+fn lst_04_an_empty_numbered_paragraph_left_in_word_is_dropped() {
+    let markdown = "- a\n- b\n- c\n\nAfter.\n";
+    let edited = edited(markdown, |mut xml| {
+        let last = paragraph(&xml, ">c<");
+        let empty = regex::Regex::new(r"(?s)<w:r>.*?</w:r>").expect("regex");
+        let trailing = empty.replace_all(&xml[last.clone()], "").into_owned();
+        xml.insert_str(last.end, &trailing);
+        let mut xml = xml.replace(">a<", ">a2<");
+        let middle = paragraph(&xml, ">b<");
+        let emptied = empty.replace_all(&xml[middle.clone()], "").into_owned();
+        xml.replace_range(middle, &emptied);
+        xml
+    });
+    assert_eq!(edited.value.markdown, "- a2\n- c\n\nAfter.\n");
+    assert!(edited.warnings.is_empty(), "{:?}", edited.warnings);
+}
+
+/// QUO-02: Word moves the start bookmark of a quote that starts with a table into the
+/// table's first cell. The quote still holds the table, with or without the metadata,
+/// and once edited.
+#[test]
+fn quo_02_a_quote_that_starts_with_a_table_keeps_it_after_a_word_save() {
+    let package = profile_package();
+    let markdown = "Before.\n\n> | k | l |\n> | --- | --- |\n> | v | w |\n>\n> After the table.\n\nBetween.\n\n> | x |\n> | --- |\n> | y |\n\nOutside.\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
+    let start = regex::Regex::new(
+        r#"(?s)(<w:bookmarkStart w:id="\d+" w:name="_FormworkQuote\d+"/>)(<w:tbl>.*?<w:p>(?:<w:pPr>.*?</w:pPr>)?)"#,
+    )
+    .expect("regex");
+    let saved = edit_parts(&docx.value, |name, xml| match name {
+        "word/document.xml" => start.replace_all(&xml, "$2$1").into_owned(),
+        _ => xml,
+    });
+    assert_ne!(saved, docx.value, "no quote bookmark before a table");
+    for bytes in [saved.clone(), plain(&saved)] {
+        let back =
+            docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    }
+    let edited = edit_parts(&saved, |name, xml| match name {
+        "word/document.xml" => xml.replace(">w<", ">z<"),
+        _ => xml,
+    });
+    let back =
+        docx_to_markdown(&edited, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(back.value.markdown, markdown.replace("| w |", "| z |"));
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+}
+
 /// QUO-05: an alert inside a quote keeps its code block, with and without the metadata.
 #[test]
 fn quo_05_an_alert_in_a_quote_keeps_its_blocks() {

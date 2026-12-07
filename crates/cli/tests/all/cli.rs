@@ -309,6 +309,27 @@ fn convert_arguments_are_checked() {
     );
 }
 
+/// PDF-10: a PDF engine given for a conversion that makes no PDF has no effect, and says so.
+#[test]
+fn pdf_10_an_engine_without_a_pdf_is_warned() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    let ids = |args: &[&str]| -> Vec<String> {
+        let run = formwork(&home, args);
+        assert_ne!(run.code, 1, "{}", run.stderr);
+        run.json()["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let docx = ["convert", "spec.md", "--to", "docx", "--json", "--force"];
+    assert!(!ids(&docx).contains(&"PDF-10".to_owned()));
+    let engine = [&docx[..], &["--pdf-engine", "theme"]].concat();
+    assert!(ids(&engine).contains(&"PDF-10".to_owned()));
+}
+
 #[test]
 fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_document() {
     let home = Home::new();

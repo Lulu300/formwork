@@ -796,6 +796,10 @@ catalog! {
         en: "Mermaid diagram {number} (`{diagram}`) is not drawn as asked: {detail}",
         fr: "Le diagramme Mermaid {number} (`{diagram}`) n’est pas dessiné comme demandé : {detail}",
     }
+    pdf_10_engine_unused(engine) "PDF-10.engine-unused" {
+        en: "the PDF engine {engine} has no effect: this conversion makes no PDF",
+        fr: "Le moteur PDF {engine} n’a aucun effet : cette conversion ne fait pas de PDF",
+    }
     prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
         en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",
         fr: "Fichier de profil {path} ignoré : son identifiant est {id}, le fichier doit donc s’appeler {file}",

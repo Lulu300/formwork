@@ -34,7 +34,7 @@ pub use bundles::{
 };
 pub use convert::{
     ConvertRequest, Converted, DocumentChoice, OnExisting, PdfError, convert, document_choice,
-    document_profile, export_pdf, output_paths,
+    document_profile, export_pdf, output_paths, warn_unused_pdf_engine,
 };
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
 pub use files::format_of;

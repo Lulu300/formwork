@@ -1284,8 +1284,9 @@ fn convert(format: Format, request: ConvertRequest) -> Result<CallToolResult, St
         cancel: Default::default(),
         ..request
     };
-    let Output { value, warnings } =
-        formwork_ops::convert(&profile_store(), &request).map_err(message)?;
+    let mut converted = formwork_ops::convert(&profile_store(), &request).map_err(message)?;
+    formwork_ops::warn_unused_pdf_engine(&request, &mut converted);
+    let Output { value, warnings } = converted;
     let mut value = serde_json::to_value(value).expect("results serialize to JSON");
     if let Value::Object(fields) = &mut value {
         fields.remove("input_updated");
