@@ -80,7 +80,8 @@ fn is_xml(name: &str) -> bool {
 pub struct Package {
     /// Parts in archive order: name and uncompressed bytes.
     parts: Vec<(String, Vec<u8>)>,
-    /// Position of each part in `parts`; the first one wins when an archive repeats a name.
+    /// Position of each part in `parts`. Names are unique: when an archive repeats one, the
+    /// zip reader keeps a single entry, with the data of the last.
     index: HashMap<String, usize>,
     /// What is read from the parts again and again, kept until they change.
     cache: Cache,
@@ -1066,6 +1067,25 @@ mod tests {
             w.write_all(data.as_bytes()).unwrap();
         }
         w.finish().unwrap().into_inner()
+    }
+
+    /// An archive that repeats a part name opens with one part of that name: the zip
+    /// reader keeps the data of the last entry.
+    #[test]
+    fn a_repeated_part_name_gives_one_part() {
+        let mut bytes = zip_of(&[
+            (CONTENT_TYPES, "<Types/>"),
+            ("word/a.xml", "first"),
+            ("word/b.xml", "second"),
+        ]);
+        // Rename `word/b.xml` to `word/a.xml` in its local and central headers.
+        let from = b"word/b.xml";
+        while let Some(at) = bytes.windows(from.len()).position(|w| w == from) {
+            bytes[at + 5] = b'a';
+        }
+        let package = Package::open(&bytes).unwrap();
+        assert_eq!(package.part("word/a.xml"), Some(&b"second"[..]));
+        assert_eq!(package.parts.len(), 2);
     }
 
     fn rel(id: &str, ty: &str, target: &str) -> String {
