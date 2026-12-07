@@ -7,7 +7,7 @@ Needs: WP-91, WP-96b and WP-97a merged to `main`.
 Read:
 - AGENTS.md;
 - SPEC §14 (`docs/spec/app.md`), §15 (`docs/spec/README.md`);
-- the WP-96b preview helpers (page limit, `render_theme_page` cache, `prune_stale_previews`) and WP-91's `ProfileStore::list_ids()`;
+- the WP-96b preview helpers in `formwork_ops`: `render_theme_pages(store, home, id, lang, cli, max_pages)`, `render_theme_page_cached(store, home, id, lang, cli)`, `prune_stale_previews(store, home)` (SPEC §6.1 Previews), and WP-91's `ProfileStore::list_ids()`;
 - `app/src-tauri/src/{commands.rs, profiles.rs, themes.rs, history.rs, pinned.rs}`;
 - `app/src/lib/api.ts`, `app/src/lib/screens/home/Home.svelte` (focus refresh).
 

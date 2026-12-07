@@ -12,7 +12,7 @@ Read:
 - `crates/ops/src/{convert.rs, web_page.rs, theme_pdf.rs}`, `crates/cli/src/web_page.rs`.
 
 Owns:
-- `crates/ops/src/{convert.rs, web_page.rs, theme_pdf.rs, helper.rs}`, and `diagram.rs` only to call the shared `stop`;
+- `crates/ops/src/{convert.rs, web_page.rs, theme_pdf.rs, helper.rs, summary.rs}`, and `diagram.rs` only to call the shared `stop`;
 - `crates/cli/src/web_page.rs`;
 - tests in `crates/ops` and `crates/cli`.
 
@@ -26,7 +26,7 @@ Owns:
    - `check` (`781-834`): no repeated parses, and no `add_block_hashes` or Deflate `docx.save()` for output that is thrown away.
 3. **Fewer copies and opens.**
    - `export_to` (`629-638`): rename the PDF from the temp folder to the destination; copy only on a cross-device error.
-   - `docx_to_markdown` (`1113-1162`): open the DOCX ZIP once.
+   - `docx_to_markdown` (`1113-1162`) and `Document::read` (`summary.rs`, left by WP-96b): open the DOCX ZIP once, using WP-95's API.
    - Helper clients (`web_page.rs:173`, `theme_pdf.rs:249`): WP-92a added `stop` in `diagram.rs` (wait up to a short grace after a clean exchange, then kill; kill at once on timeout or error). Move it to `helper.rs` and use it in all three clients.
 
 ## Tests

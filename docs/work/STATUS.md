@@ -17,9 +17,9 @@ Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, ap
 | WP-97a | done | `wp/97a-app-front-memory` | Wave 2 (Sonnet). Verifier PASS after one FIX (theme preview stuck busy). No visual check yet: WP-98 |
 | WP-94b | ready | `wp/94b-writers-nesting` | Wave 3 (Opus, needs 93b, 94a) |
 | WP-95 | ready | `wp/95-docx-package-pipeline` | Wave 3 (Opus, needs 93b) |
-| WP-96b | in progress | `wp/96b-preview-cache` | Wave 3 (Opus, needs 91, 92b) |
+| WP-96b | done | `wp/96b-preview-cache` | Wave 3 (Opus). Verifier PASS after one FIX (SPEC, tests). Theme preview cache hit 23 → 13 ms; flaky `theme_texts…` CLI test fixed (clock). `summary.rs` single open moved to WP-96a |
 | WP-96a | ready | `wp/96a-shared-pipeline` | Wave 4 (Opus, needs 95) |
-| WP-97b | ready | `wp/97b-app-backend-previews` | Wave 4 (Sonnet, needs 91, 96b, 97a) |
+| WP-97b | in progress | `wp/97b-app-backend-previews` | Wave 4 (Sonnet, needs 91, 96b, 97a) |
 | WP-98 | ready | `wp/98-efficiency-gate` | Wave 5 (Sonnet, needs all) |
 
 
