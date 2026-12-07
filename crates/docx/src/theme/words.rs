@@ -17,36 +17,34 @@ use super::look::Word;
 pub const LANGUAGES: [&str; 7] = ["en", "fr", "de", "es", "it", "nl", "pt"];
 
 /// The built-in words: one row per word key, one column per language of [`LANGUAGES`].
-/// The translations other than English and French are synthetic and wait for a native
-/// speaker's review.
 #[rustfmt::skip]
 pub const TABLE: [(&str, [&str; 7]); 26] = [
-    ("note", ["Note", "Remarque", "Hinweis", "Nota", "Nota", "Opmerking", "Nota"]), // review: de es it nl pt
-    ("tip", ["Tip", "Astuce", "Tipp", "Consejo", "Suggerimento", "Tip", "Dica"]), // review: de es it nl pt
-    ("important", ["Important", "Important", "Wichtig", "Importante", "Importante", "Belangrijk", "Importante"]), // review: de es it nl pt
-    ("warning", ["Warning", "Avertissement", "Warnung", "Advertencia", "Avvertenza", "Waarschuwing", "Aviso"]), // review: de es it nl pt
-    ("caution", ["Caution", "Attention", "Vorsicht", "Precaución", "Attenzione", "Let op", "Atenção"]), // review: de es it nl pt
-    ("contents", ["Contents", "Table des matières", "Inhaltsverzeichnis", "Índice", "Indice", "Inhoudsopgave", "Índice"]), // review: de es it nl pt
-    ("on-this-page", ["On this page", "Sur cette page", "Auf dieser Seite", "En esta página", "In questa pagina", "Op deze pagina", "Nesta página"]), // review: de es it nl pt
-    ("footnotes", ["Footnotes", "Notes", "Fußnoten", "Notas", "Note", "Voetnoten", "Notas"]), // review: de es it nl pt
-    ("back-to-text", ["Back to the text", "Retour au texte", "Zurück zum Text", "Volver al texto", "Torna al testo", "Terug naar de tekst", "Voltar ao texto"]), // review: de es it nl pt
-    ("abstract", ["Abstract", "Résumé", "Zusammenfassung", "Resumen", "Riassunto", "Samenvatting", "Resumo"]), // review: de es it nl pt
-    ("history", ["Revision history", "Historique des versions", "Versionsverlauf", "Historial de versiones", "Cronologia delle versioni", "Versiegeschiedenis", "Histórico de versões"]), // review: de es it nl pt
-    ("version", ["Version", "Version", "Version", "Versión", "Versione", "Versie", "Versão"]), // review: de es it nl pt
-    ("date", ["Date", "Date", "Datum", "Fecha", "Data", "Datum", "Data"]), // review: de es it nl pt
-    ("author", ["Author", "Auteur", "Autor", "Autor", "Autore", "Auteur", "Autor"]), // review: de es it nl pt
-    ("authors", ["Authors", "Auteurs", "Autoren", "Autores", "Autori", "Auteurs", "Autores"]), // review: de es it nl pt
-    ("status", ["Status", "Statut", "Status", "Estado", "Stato", "Status", "Estado"]), // review: de es it nl pt
-    ("changes", ["Changes", "Modifications", "Änderungen", "Cambios", "Modifiche", "Wijzigingen", "Alterações"]), // review: de es it nl pt
-    ("memo", ["Memo", "Note", "Mitteilung", "Memorando", "Promemoria", "Memo", "Memorando"]), // review: de es it nl pt
-    ("to", ["To", "À", "An", "Para", "A", "Aan", "Para"]), // review: de es it nl pt
-    ("from", ["From", "De", "Von", "De", "Da", "Van", "De"]), // review: de es it nl pt
-    ("subject", ["Subject", "Objet", "Betreff", "Asunto", "Oggetto", "Onderwerp", "Assunto"]), // review: de es it nl pt
-    ("specification", ["Specification", "Spécification", "Spezifikation", "Especificación", "Specifica", "Specificatie", "Especificação"]), // review: de es it nl pt
-    ("draft", ["Draft", "Brouillon", "Entwurf", "Borrador", "Bozza", "Concept", "Rascunho"]), // review: de es it nl pt
-    ("figure", ["Figure", "Figure", "Abbildung", "Figura", "Figura", "Figuur", "Figura"]), // review: de es it nl pt
-    ("page", ["Page", "Page", "Seite", "Página", "Pagina", "Pagina", "Página"]), // review: de es it nl pt
-    ("of", ["of", "sur", "von", "de", "di", "van", "de"]), // review: de es it nl pt
+    ("note", ["Note", "Remarque", "Hinweis", "Nota", "Nota", "Opmerking", "Nota"]),
+    ("tip", ["Tip", "Astuce", "Tipp", "Consejo", "Suggerimento", "Tip", "Dica"]),
+    ("important", ["Important", "Important", "Wichtig", "Importante", "Importante", "Belangrijk", "Importante"]),
+    ("warning", ["Warning", "Avertissement", "Warnung", "Advertencia", "Avvertenza", "Waarschuwing", "Aviso"]),
+    ("caution", ["Caution", "Attention", "Vorsicht", "Precaución", "Attenzione", "Let op", "Atenção"]),
+    ("contents", ["Contents", "Table des matières", "Inhaltsverzeichnis", "Índice", "Indice", "Inhoudsopgave", "Índice"]),
+    ("on-this-page", ["On this page", "Sur cette page", "Auf dieser Seite", "En esta página", "In questa pagina", "Op deze pagina", "Nesta página"]),
+    ("footnotes", ["Footnotes", "Notes", "Fußnoten", "Notas", "Note", "Voetnoten", "Notas"]),
+    ("back-to-text", ["Back to the text", "Retour au texte", "Zurück zum Text", "Volver al texto", "Torna al testo", "Terug naar de tekst", "Voltar ao texto"]),
+    ("abstract", ["Abstract", "Résumé", "Zusammenfassung", "Resumen", "Riassunto", "Samenvatting", "Resumo"]),
+    ("history", ["Revision history", "Historique des versions", "Versionsverlauf", "Historial de versiones", "Cronologia delle versioni", "Versiegeschiedenis", "Histórico de versões"]),
+    ("version", ["Version", "Version", "Version", "Versión", "Versione", "Versie", "Versão"]),
+    ("date", ["Date", "Date", "Datum", "Fecha", "Data", "Datum", "Data"]),
+    ("author", ["Author", "Auteur", "Autor", "Autor", "Autore", "Auteur", "Autor"]),
+    ("authors", ["Authors", "Auteurs", "Autoren", "Autores", "Autori", "Auteurs", "Autores"]),
+    ("status", ["Status", "Statut", "Status", "Estado", "Stato", "Status", "Estado"]),
+    ("changes", ["Changes", "Modifications", "Änderungen", "Cambios", "Modifiche", "Wijzigingen", "Alterações"]),
+    ("memo", ["Memo", "Note", "Mitteilung", "Memorando", "Promemoria", "Memo", "Memorando"]),
+    ("to", ["To", "À", "An", "Para", "A", "Aan", "Para"]),
+    ("from", ["From", "De", "Von", "De", "Da", "Van", "De"]),
+    ("subject", ["Subject", "Objet", "Betreff", "Asunto", "Oggetto", "Onderwerp", "Assunto"]),
+    ("specification", ["Specification", "Spécification", "Spezifikation", "Especificación", "Specifica", "Specificatie", "Especificação"]),
+    ("draft", ["Draft", "Brouillon", "Entwurf", "Borrador", "Bozza", "Concept", "Rascunho"]),
+    ("figure", ["Figure", "Figure", "Abbildung", "Figura", "Figura", "Figuur", "Figura"]),
+    ("page", ["Page", "Page", "Seite", "Página", "Pagina", "Pagina", "Página"]),
+    ("of", ["of", "sur", "von", "de", "di", "van", "de"]),
 ];
 
 /// Where a word comes from.
