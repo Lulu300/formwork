@@ -1,12 +1,12 @@
 <!-- Settings › Advanced › PDF engine: Automatic, Word or LibreOffice, each with the state
      found on this computer and its version. The engines are looked up when the section is
-     first shown in the session and again on "Redetect", which shows the time of the last look-up. With no
+     first shown and again on "Redetect", which shows the time of the last look-up. With no
      engine found, it shows the engines' install help (`pdf.no-engine`); a failed look-up
      says so, without guessing. -->
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import type * as api from "$lib/api";
+  import * as api from "$lib/api";
   import { ENGINE_NAMES } from "$lib/convert";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -15,7 +15,6 @@
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Card from "$lib/ui/Card.svelte";
-  import { detectEngines, detectEnginesOnce, lookups } from "./lookups.svelte";
   import RadioRow from "./RadioRow.svelte";
   import { drawn, save } from "./save.svelte";
 
@@ -31,9 +30,10 @@
     { id: "libreoffice", hint: "settings.engineLibreOfficeHint" },
   ];
 
-  const detected = $derived(lookups.engines);
+  /** The engines found; `null` while looking, `"failed"` when the look-up failed. */
+  let detected = $state<api.PdfEngines | "failed" | null>(null);
   const found = $derived(detected === null || detected === "failed" ? null : detected.found);
-  const checkedAt = $derived(lookups.enginesAt);
+  let checkedAt = $state<Date | null>(null);
 
   const settings = $derived(appSettings.settings);
   const time = $derived(
@@ -44,8 +44,14 @@
   );
 
   $effect(() => {
-    if (active) untrack(detectEnginesOnce);
+    if (active && !checkedAt) untrack(detect);
   });
+
+  async function detect() {
+    detected = null;
+    detected = await api.detectPdfEngines().catch(() => "failed" as const);
+    checkedAt = new Date();
+  }
 
   function engineState(engine: api.PdfEngine): string {
     if (detected === "failed") return t("settings.engineUnknown");
@@ -59,7 +65,7 @@
 <Card title={t("settings.engineHeading")} note={t("settings.engineNote")}>
   {#snippet actions()}
     {#if time}<span class="checked">{t("settings.engineChecked", { time })}</span>{/if}
-    <Button size="small" disabled={detected === null} onclick={detectEngines}>
+    <Button size="small" disabled={detected === null} onclick={detect}>
       <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
         <path d="M11 6.5A4.5 4.5 0 1 1 9.7 3.3M11 1.8v2.6H8.4" />
       </svg>

@@ -1,8 +1,7 @@
-// What the theme views read from the engine: the built-in themes and the shipped fonts
-// (once per UI language), the first page of each built-in theme for the gallery, the
-// built-in theme words of each language and the covers of the profiles without a Word
-// template, kept for the session; and the fonts of this computer, kept while a view shows
-// them. Theme pages come from the `formwork` CLI, which caches them in the Formwork
+// What the theme views read from the engine and keep for the session: the built-in themes
+// and the shipped fonts (once per UI language), the first page of each built-in theme for
+// the gallery, the built-in theme words of each language, the fonts of this computer, and the covers of the profiles without a Word
+// template. Theme pages come from the `formwork` CLI, which caches them in the Formwork
 // folder, so a page asked for again comes back at once.
 
 import { SvelteMap } from "svelte/reactivity";
@@ -19,7 +18,7 @@ export const themes = $state<{
   galleryLanguage: Language | null;
   /** The first page of each built-in theme, by id, in `galleryLanguage`. */
   thumbs: Record<string, string>;
-  /** The font families of this computer; `null` while no view uses them. */
+  /** The font families of this computer; `null` until read. */
   system: string[] | null;
 }>({ catalog: null, language: null, galleryLanguage: null, thumbs: {}, system: null });
 
@@ -44,23 +43,14 @@ export function loadGallery(language: Language): void {
     .catch(() => {});
 }
 
-/**
- * Reads the font families of this computer for a view that shows them, unless read
- * already, and returns what the view calls when it goes: the list is dropped then, and
- * read again when a view comes back.
- */
-export function useSystemFonts(): () => void {
-  if (themes.system === null) {
-    themes.system = [];
-    api
-      .systemFonts()
-      // A list that arrives after the view went stays dropped.
-      .then((families) => themes.system !== null && (themes.system = families))
-      .catch(() => {});
-  }
-  return () => {
-    themes.system = null;
-  };
+/** Reads the font families of this computer once per session. */
+export function loadSystemFonts(): void {
+  if (themes.system !== null) return;
+  themes.system = [];
+  api
+    .systemFonts()
+    .then((families) => (themes.system = families))
+    .catch(() => {});
 }
 
 /** The built-in theme words of each language read so far; `undefined` until read. Reactive. */

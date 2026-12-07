@@ -10,7 +10,6 @@
      Save. -->
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
-  import { untrack } from "svelte";
 
   import * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
@@ -45,7 +44,7 @@
     THEME_TEXTS,
     themeFileName,
   } from "./theme";
-  import { themes, useSystemFonts } from "./theme-catalog.svelte";
+  import { loadSystemFonts, themes } from "./theme-catalog.svelte";
   import ThemeGallery from "./ThemeGallery.svelte";
   import VariantSwitch from "./VariantSwitch.svelte";
 
@@ -98,7 +97,7 @@
     };
   });
 
-  $effect(() => untrack(useSystemFonts));
+  $effect(() => loadSystemFonts());
 
   $effect(() =>
     takeDrops((paths) => {

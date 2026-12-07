@@ -1,21 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "$lib/api";
-import {
-  MAX_COVERS,
-  clearCovers,
-  loadGallery,
-  loadThemeCover,
-  themeCover,
-  themes,
-  useSystemFonts,
-} from "./theme-catalog.svelte";
+import { MAX_COVERS, clearCovers, loadGallery, loadThemeCover, themeCover, themes } from "./theme-catalog.svelte";
 
 vi.mock("$lib/api", async (original) => ({
   ...(await original<typeof import("$lib/api")>()),
   themePreview: vi.fn(),
   themeGallery: vi.fn(),
-  systemFonts: vi.fn(),
 }));
 
 /** A profile family named `id`; Acme is made up. */
@@ -62,28 +53,5 @@ describe("the gallery", () => {
     loadGallery("fr");
     loadGallery("fr");
     expect(api.themeGallery).toHaveBeenCalledOnce();
-  });
-});
-
-describe("the fonts of this computer", () => {
-  it("are dropped when the view that shows them goes, and read again when one comes back", async () => {
-    vi.mocked(api.systemFonts).mockResolvedValue(["Acme Sans"]);
-    const release = useSystemFonts();
-    await vi.waitFor(() => expect(themes.system).toEqual(["Acme Sans"]));
-    release();
-    expect(themes.system).toBeNull();
-    const again = useSystemFonts();
-    await vi.waitFor(() => expect(themes.system).toEqual(["Acme Sans"]));
-    expect(api.systemFonts).toHaveBeenCalledTimes(2);
-    again();
-  });
-
-  it("stay dropped when the list arrives after the view went", async () => {
-    let answer: (families: string[]) => void = () => {};
-    vi.mocked(api.systemFonts).mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    useSystemFonts()();
-    answer(["Acme Sans"]);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(themes.system).toBeNull();
   });
 });
