@@ -562,3 +562,39 @@ fn tpl_27_header_and_footer_controls_keep_their_parts() {
     let keys: Vec<&str> = profile.fields.keys().map(String::as_str).collect();
     assert_eq!(keys, ["doc-ref", "classification"]);
 }
+
+/// Controls that share a paragraph or a table row are filled in one pass over the part:
+/// each keeps its own value, and the document reads back as written.
+#[test]
+fn tpl_24_controls_sharing_a_paragraph_or_a_row_each_get_their_value() {
+    let text = |tag: &str, shown: &str| sdt_run(Some(tag), Some(tag), "<w:text/>", shown);
+    let cell = |content: &str| format!("<w:tc>{}</w:tc>", p(content));
+    let row = format!(
+        r#"<w:tbl><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#,
+        cell(&text("left", "Left")),
+        cell(&text("right", "Right"))
+    );
+    let body = [
+        p(&format!(
+            "{}{}{}",
+            text("first", "First"),
+            r(" and "),
+            text("second", "Second")
+        )),
+        row,
+        BODY_MARKER.to_owned(),
+    ]
+    .concat();
+    let template = docx(&body, &p(&r("Header")), &p(&r("Footer")));
+    let profile = inspect(&template).unwrap().value;
+    let markdown = "---\nfirst: One\nsecond: Two\nleft: Three\nright: Four\n---\n\nText.\n";
+    let (output, warnings) = convert(profile.clone(), template, markdown);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let document = part(&output, "word/document.xml");
+    for shown in [">One<", ">Two<", ">Three<", ">Four<"] {
+        assert!(document.contains(shown), "{shown} not in the output");
+    }
+    let (back, warnings) = back(&output, &profile);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(back, markdown);
+}

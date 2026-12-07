@@ -5,7 +5,7 @@ use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
 use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult};
-use formwork_core::profile::{Body, BodyStart, Profile};
+use formwork_core::profile::{Body, BodyStart, Profile, ProfileStore};
 use formwork_core::{ProfilePackage, Warning};
 use formwork_docx::{docx_to_markdown, emit_markdown, markdown_to_docx, parse_markdown};
 
@@ -106,6 +106,18 @@ pub fn profile(id: &str, name: &str, start: BodyStart) -> Profile {
         page_numbers: Default::default(),
         option_aliases: Default::default(),
     }
+}
+
+/// The built-in default profile: its template numbers headings and has a TOC.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn default_package() -> ProfilePackage {
+    let none = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-profiles");
+    ProfileStore::new(none)
+        .load("default")
+        .expect("built-in default")
+        .resolve(None)
+        .expect("default variant")
+        .value
 }
 
 /// The smallest DOCX Word opens, with `body_xml` (WordprocessingML paragraphs) as its

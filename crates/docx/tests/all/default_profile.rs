@@ -661,12 +661,7 @@ fn the_shipped_previews_match_the_built_in_profile() {
 
 #[test]
 fn inspect_proposes_the_committed_mapping() {
-    let committed = ProfileStore::new(profile_dir().join("none"))
-        .load("default")
-        .expect("built-in default")
-        .resolve(None)
-        .expect("default variant")
-        .value;
+    let committed = common::default_package();
     let proposed = inspect(committed.word_template().unwrap()).expect("inspect");
     assert!(proposed.warnings.is_empty(), "{:?}", proposed.warnings);
     let proposed = proposed.value;
@@ -791,12 +786,7 @@ fn the_template_is_a_valid_package() {
 /// adding a style or numbering (TPL-15), and keeps the model in a round trip.
 #[test]
 fn fixtures_convert_with_the_default_profile() {
-    let mut package = ProfileStore::new(profile_dir().join("none"))
-        .load("default")
-        .expect("built-in default")
-        .resolve(None)
-        .expect("default variant")
-        .value;
+    let mut package = common::default_package();
     // A leading `# Title` would move to the front matter title (HDG-05): keep bodies whole.
     package.profile.options.first_h1 = Some(FirstH1::Keep);
     check_fixtures(|fixture| {
@@ -834,12 +824,7 @@ fn fixtures_convert_with_the_default_profile() {
 /// the first row bold, shaded and ruled, and the table turns that row on.
 #[test]
 fn a_table_header_row_stands_apart() {
-    let package = ProfileStore::new(profile_dir().join("none"))
-        .load("default")
-        .expect("built-in default")
-        .resolve(None)
-        .expect("default variant")
-        .value;
+    let package = common::default_package();
     let markdown = "| Name | Value |\n|---|---|\n| a | 1 |\n";
     let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
         .expect("MD to DOCX");
@@ -873,12 +858,7 @@ fn a_table_header_row_stands_apart() {
 /// The template has a style for every TOC level, so a deeper TOC gives no TPL-15.
 #[test]
 fn a_toc_of_every_level_needs_no_style_from_formwork() {
-    let mut package = ProfileStore::new(profile_dir().join("none"))
-        .load("default")
-        .expect("built-in default")
-        .resolve(None)
-        .expect("default variant")
-        .value;
+    let mut package = common::default_package();
     package.profile.layout.toc_levels = Some(TocLevels::try_from(MAX_TOC_LEVELS).unwrap());
     let markdown: String = (1..=6)
         .map(|level| format!("{} Level {level}\n\nText.\n\n", "#".repeat(level)))
@@ -900,12 +880,7 @@ fn a_toc_of_every_level_needs_no_style_from_formwork() {
 /// A conversion fills the cover, the header title and the table of contents.
 #[test]
 fn a_conversion_fills_the_template() {
-    let package = ProfileStore::new(profile_dir().join("none"))
-        .load("default")
-        .expect("built-in default")
-        .resolve(None)
-        .expect("default variant")
-        .value;
+    let package = common::default_package();
     let values: Vec<(String, String)> = [("title", "My Title"), ("author", "Jane Doe")]
         .map(|(key, value)| (key.to_owned(), value.to_owned()))
         .into();
@@ -951,12 +926,7 @@ fn a_conversion_fills_the_template() {
 /// multi-byte character.
 #[test]
 fn enc_01_a_template_with_byte_order_marks_converts_as_one_without() {
-    let package = ProfileStore::new(profile_dir().join("none"))
-        .load("default")
-        .expect("built-in default")
-        .resolve(None)
-        .expect("default variant")
-        .value;
+    let package = common::default_package();
     let template = package.word_template().expect("Word template");
     let with_bom = common::edit_parts(template, |name, xml| {
         if name.ends_with(".xml") || name.ends_with(".rels") {
@@ -999,4 +969,26 @@ fn enc_01_a_template_with_byte_order_marks_converts_as_one_without() {
         text
     };
     assert_eq!(document(convert(with_bom)), document(convert(plain)));
+}
+
+/// HDG-04: manual numbers are stripped from headings inside quotes and alerts too, since
+/// the template numbers those headings as well.
+#[test]
+fn hdg_04_numbers_of_headings_in_quotes_and_alerts_are_stripped() {
+    let markdown = "> ## 1.2 Quoted heading\n\n> [!NOTE]\n> ## 3. Alert heading\n>\n> Text.\n";
+    let docx = markdown_to_docx(
+        markdown,
+        Path::new("."),
+        &common::default_package(),
+        &[],
+        true,
+        None,
+        &Sketch,
+    )
+    .expect("MD to DOCX");
+    let stripped = docx.warnings.iter().filter(|w| w.id == "HDG-04").count();
+    assert_eq!(stripped, 2, "{:?}", docx.warnings);
+    let document = common::part(&docx.value, "word/document.xml");
+    assert!(document.contains("Quoted heading") && !document.contains("1.2 Quoted"));
+    assert!(document.contains("Alert heading") && !document.contains("3. Alert"));
 }

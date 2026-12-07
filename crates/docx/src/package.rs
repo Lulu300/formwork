@@ -4,7 +4,10 @@
 //! unchanged, so foreign parts such as SharePoint custom XML survive (TPL-13).
 //! Phase 2 edits XML as strings or events; there is no object model here.
 
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::io::{Cursor, Read, Write};
+use std::sync::OnceLock;
 
 use formwork_core::metadata::NAMESPACE;
 use formwork_core::{EmbeddedMetadata, Error, message};
@@ -44,6 +47,10 @@ pub const REL_NUMBERING: &str =
 pub const REL_OFFICE_DOCUMENT: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
 
+/// Media formats that are compressed already: saving stores them as they are instead of
+/// deflating them again.
+const COMPRESSED_MEDIA: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+
 /// One relationship of a part, with its target resolved to a package part name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Relationship {
@@ -69,10 +76,56 @@ fn is_xml(name: &str) -> bool {
 ///
 /// Part names have no leading slash, e.g. `word/document.xml`. Two packages are equal when
 /// they hold the same parts with the same bytes, in the same order.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Package {
     /// Parts in archive order: name and uncompressed bytes.
     parts: Vec<(String, Vec<u8>)>,
+    /// Position of each part in `parts`; the first one wins when an archive repeats a name.
+    index: HashMap<String, usize>,
+    /// What is read from the parts again and again, kept until they change.
+    cache: Cache,
+}
+
+impl PartialEq for Package {
+    fn eq(&self, other: &Self) -> bool {
+        self.parts == other.parts
+    }
+}
+
+/// What a [`Package`] reads from its parts at every link, list, footnote or style lookup,
+/// kept until a part it comes from changes, so that writing a body stays linear in its
+/// size instead of reading and rewriting whole parts each time.
+#[derive(Debug, Clone, Default)]
+struct Cache {
+    /// Name of the main document part.
+    main: OnceLock<String>,
+    /// Relationships of the main document part, in order.
+    main_rels: OnceLock<Vec<Relationship>>,
+    /// The styles part and what it says of style names.
+    styles: OnceLock<(String, StyleIds)>,
+    /// Next free `rIdN` number of each `.rels` part that relationships were added to.
+    next_rel: HashMap<String, u32>,
+    /// The numbering part, as numbering instances are added to it.
+    numbering: Option<Numbering>,
+}
+
+/// The style ids of a styles part by lower-case built-in name, the first style with a name
+/// winning, as far as the part reads: `error` is what stopped the reading, if anything did.
+#[derive(Debug, Clone, Default)]
+struct StyleIds {
+    ids: HashMap<String, String>,
+    error: Option<String>,
+}
+
+/// What adding a numbering instance needs of the numbering part.
+#[derive(Debug, Clone)]
+struct Numbering {
+    /// Name of the numbering part.
+    part: String,
+    /// The next free `w:numId`.
+    next_num: u32,
+    /// The `w:abstractNumId` values the part has.
+    abstracts: HashSet<String>,
 }
 
 impl Package {
@@ -82,40 +135,42 @@ impl Package {
     /// A legacy `.doc` file fails with [`Error::Unsupported`] (WRD-10); anything
     /// else that is not an Office package fails with [`Error::Docx`].
     pub fn open(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.starts_with(&OLE_MAGIC) {
-            return Err(Error::Unsupported(message::unsupported_legacy()));
-        }
-        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(zip_err)?;
-        let mut parts = Vec::with_capacity(zip.len());
+        let mut zip = archive(bytes)?;
+        let mut package = Self {
+            parts: Vec::with_capacity(zip.len()),
+            index: HashMap::with_capacity(zip.len()),
+            cache: Cache::default(),
+        };
         for i in 0..zip.len() {
-            let mut file = zip.by_index(i).map_err(zip_err)?;
+            let file = zip.by_index(i).map_err(zip_err)?;
             if file.is_dir() {
                 continue;
             }
-            let mut data = Vec::new();
-            file.read_to_end(&mut data)?;
             let name = file.name().map_err(zip_err)?.into_owned();
-            // A byte order mark is optional in XML, and the XML reader's positions do not
-            // count it, so every edit would land three bytes early (ENC-01).
-            if is_xml(&name) && data.starts_with(UTF8_BOM) {
-                data.drain(..UTF8_BOM.len());
-            }
-            parts.push((name, data));
+            let size = file.size();
+            let data = read_part(file, size, &name, bytes.len())?;
+            package.put(&name, data);
         }
-        let package = Self { parts };
         if package.part(CONTENT_TYPES).is_none() {
-            return Err(Error::Docx(format!("missing {CONTENT_TYPES}")));
+            return Err(missing_content_types());
         }
         Ok(package)
     }
 
     /// Serializes the package. Untouched parts keep their exact bytes, apart from a byte
-    /// order mark dropped when opened.
+    /// order mark dropped when opened. Pictures in a compressed format are stored as they
+    /// are; every other part is deflated.
     pub fn save(&self) -> Result<Vec<u8>, Error> {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
+        let options = zip::write::SimpleFileOptions::default();
+        let deflated = options.compression_method(zip::CompressionMethod::Deflated);
+        let stored = options.compression_method(zip::CompressionMethod::Stored);
         for (name, data) in &self.parts {
+            let options = if is_compressed_media(name) {
+                stored
+            } else {
+                deflated
+            };
             writer.start_file(name.as_str(), options).map_err(zip_err)?;
             writer.write_all(data)?;
         }
@@ -124,10 +179,7 @@ impl Package {
 
     /// Returns the bytes of a part, or `None` when it does not exist.
     pub fn part(&self, name: &str) -> Option<&[u8]> {
-        self.parts
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, d)| d.as_slice())
+        self.index.get(name).map(|&i| self.parts[i].1.as_slice())
     }
 
     /// Returns a part as UTF-8 text, or `None` when it is missing or not UTF-8.
@@ -144,9 +196,42 @@ impl Package {
     ///
     /// This does not touch relationships or content types; use [`Package::add_part`] for that.
     pub fn set_part(&mut self, name: &str, data: Vec<u8>) {
-        match self.parts.iter_mut().find(|(n, _)| n == name) {
-            Some(part) => part.1 = data,
-            None => self.parts.push((name.to_owned(), data)),
+        self.forget(name);
+        self.put(name, data);
+    }
+
+    /// Stores a part without touching the cache.
+    fn put(&mut self, name: &str, data: Vec<u8>) {
+        match self.index.get(name) {
+            Some(&i) => self.parts[i].1 = data,
+            None => {
+                self.index.insert(name.to_owned(), self.parts.len());
+                self.parts.push((name.to_owned(), data));
+            }
+        }
+    }
+
+    /// Drops what the cache read from part `name`, which is about to change.
+    fn forget(&mut self, name: &str) {
+        if name.ends_with(".rels") {
+            self.cache = Cache::default();
+            return;
+        }
+        if self
+            .cache
+            .styles
+            .get()
+            .is_some_and(|(part, _)| part == name)
+        {
+            self.cache.styles.take();
+        }
+        if self
+            .cache
+            .numbering
+            .as_ref()
+            .is_some_and(|n| n.part == name)
+        {
+            self.cache.numbering = None;
         }
     }
 
@@ -168,7 +253,7 @@ impl Package {
             esc(name),
             esc(content_type)
         );
-        self.edit_text_part(CONTENT_TYPES, |xml| insert_before_root_end(xml, &entry))?;
+        self.insert_at_root_end(CONTENT_TYPES, &entry)?;
         self.add_relationship(source, rel_type, &relative_target(source, name))
     }
 
@@ -196,30 +281,17 @@ impl Package {
     /// Lists the relationships of `source` (a part name, or `""` for the package).
     /// A part without a `.rels` part has none.
     pub fn relationships(&self, source: &str) -> Result<Vec<Relationship>, Error> {
-        let Some(xml) = self.part_str(&rels_name(source)) else {
-            return Ok(Vec::new());
-        };
-        let mut reader = Reader::from_str(xml);
-        let mut rels = Vec::new();
-        loop {
-            match reader.read_event().map_err(xml_err)? {
-                Event::Empty(e) | Event::Start(e) if e.local_name().as_ref() == "Relationship" => {
-                    let external = attr_value(&e, "TargetMode")?.as_deref() == Some("External");
-                    let raw = attr_value(&e, "Target")?.unwrap_or_default();
-                    rels.push(Relationship {
-                        id: attr_value(&e, "Id")?.unwrap_or_default(),
-                        rel_type: attr_value(&e, "Type")?.unwrap_or_default(),
-                        target: if external {
-                            raw
-                        } else {
-                            resolve_target(source, &raw)
-                        },
-                        external,
-                    });
-                }
-                Event::Eof => return Ok(rels),
-                _ => {}
-            }
+        if self.is_main(source) {
+            return Ok(self.main_rels()?.to_vec());
+        }
+        self.read_relationships(source)
+    }
+
+    /// The relationships of `source`, read from its `.rels` part.
+    fn read_relationships(&self, source: &str) -> Result<Vec<Relationship>, Error> {
+        match self.part_str(&rels_name(source)) {
+            Some(xml) => parse_relationships(source, xml),
+            None => Ok(Vec::new()),
         }
     }
 
@@ -236,11 +308,30 @@ impl Package {
 
     /// Part name of the main document, usually `word/document.xml`.
     pub fn main_document(&self) -> Result<String, Error> {
-        self.relationships_of_type("", REL_OFFICE_DOCUMENT)?
-            .into_iter()
-            .next()
-            .map(|r| r.target)
-            .ok_or_else(|| Error::Docx("no main document relationship".into()))
+        self.main_name().map(str::to_owned)
+    }
+
+    /// [`Package::main_document`], read once.
+    fn main_name(&self) -> Result<&str, Error> {
+        if let Some(main) = self.cache.main.get() {
+            return Ok(main);
+        }
+        let main = main_target(&self.read_relationships("")?)?;
+        Ok(self.cache.main.get_or_init(|| main))
+    }
+
+    /// Whether `source` is the main document, as far as it is known already.
+    fn is_main(&self, source: &str) -> bool {
+        self.cache.main.get().is_some_and(|main| main == source)
+    }
+
+    /// The relationships of the main document, read once.
+    fn main_rels(&self) -> Result<&[Relationship], Error> {
+        if let Some(rels) = self.cache.main_rels.get() {
+            return Ok(rels);
+        }
+        let rels = self.read_relationships(self.main_name()?)?;
+        Ok(self.cache.main_rels.get_or_init(|| rels))
     }
 
     /// Declares the main part a document when it is declared a template, as in a `.dotx`,
@@ -275,12 +366,11 @@ impl Package {
 
     /// Target of the first relationship of the main document with this type.
     pub fn main_related(&self, rel_type: &str) -> Result<Option<String>, Error> {
-        let main = self.main_document()?;
         Ok(self
-            .relationships_of_type(&main, rel_type)?
-            .into_iter()
-            .next()
-            .map(|r| r.target))
+            .main_rels()?
+            .iter()
+            .find(|r| r.rel_type == rel_type)
+            .map(|r| r.target.clone()))
     }
 
     /// Appends a relationship to `source`'s `.rels` part, creating the part if needed.
@@ -290,39 +380,95 @@ impl Package {
         rel_type: &str,
         target: &str,
     ) -> Result<String, Error> {
-        self.insert_relationship(source, rel_type, target, "")
+        self.insert_relationship(source, rel_type, target, false)
     }
 
-    /// Appends a relationship whose `Target` is followed by `extra` attributes.
+    /// Appends a relationship, to a part of the package or, when `external`, to a URL.
     fn insert_relationship(
         &mut self,
         source: &str,
         rel_type: &str,
         target: &str,
-        extra: &str,
+        external: bool,
     ) -> Result<String, Error> {
-        let next = self
-            .relationships(source)?
-            .iter()
-            .filter_map(|r| r.id.strip_prefix("rId")?.parse::<u32>().ok())
-            .max()
-            .unwrap_or(0)
-            + 1;
+        let name = rels_name(source);
+        let next = match self.cache.next_rel.get(&name) {
+            Some(&next) => next,
+            None => {
+                let highest = |rels: &[Relationship]| {
+                    rels.iter()
+                        .filter_map(|r| r.id.strip_prefix("rId")?.parse::<u32>().ok())
+                        .max()
+                        .unwrap_or(0)
+                };
+                let highest = if self.is_main(source) {
+                    highest(self.main_rels()?)
+                } else {
+                    highest(&self.read_relationships(source)?)
+                };
+                highest + 1
+            }
+        };
         let id = format!("rId{next}");
+        let mode = if external {
+            r#" TargetMode="External""#
+        } else {
+            ""
+        };
         let entry = format!(
-            r#"<Relationship Id="{id}" Type="{}" Target="{}"{extra}/>"#,
+            r#"<Relationship Id="{id}" Type="{}" Target="{}"{mode}/>"#,
             esc(rel_type),
             esc(target)
         );
-        let name = rels_name(source);
-        let xml = match self.part_str(&name) {
-            Some(xml) => insert_before_root_end(xml, &entry)?,
-            None => format!(
+        if self.part(&name).is_some() {
+            self.insert_at_root_end(&name, &entry)?;
+        } else {
+            let xml = format!(
                 r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{entry}</Relationships>"#
-            ),
-        };
-        self.set_part(&name, xml.into_bytes());
+            );
+            self.put(&name, xml.into_bytes());
+        }
+        self.cache.next_rel.insert(name, next + 1);
+        if self.is_main(source) {
+            if let Some(rels) = self.cache.main_rels.get_mut() {
+                rels.push(Relationship {
+                    id: id.clone(),
+                    rel_type: rel_type.to_owned(),
+                    target: if external {
+                        target.to_owned()
+                    } else {
+                        resolve_target(source, target)
+                    },
+                    external,
+                });
+            }
+            // The main document may have just got its styles or numbering part.
+            if rel_type == REL_STYLES {
+                self.cache.styles.take();
+            }
+            if rel_type == REL_NUMBERING {
+                self.cache.numbering = None;
+            }
+        }
         Ok(id)
+    }
+
+    /// Inserts `snippet` as the last child of the root element of part `name`. Only the
+    /// root's end tag moves, so the cost is that of the snippet, not of the part.
+    fn insert_at_root_end(&mut self, name: &str, snippet: &str) -> Result<(), Error> {
+        let missing = || Error::Docx(format!("{name} is missing"));
+        let &i = self.index.get(name).ok_or_else(missing)?;
+        let data = &mut self.parts[i].1;
+        match rfind(data, b"</") {
+            Some(at) => {
+                data.splice(at..at, snippet.bytes());
+            }
+            None => {
+                let xml = std::str::from_utf8(data).map_err(|_| missing())?;
+                *data = insert_before_root_end(xml, snippet)?.into_bytes();
+            }
+        }
+        Ok(())
     }
 
     // ---- Embedded metadata (SPEC §6.3) ----
@@ -335,22 +481,7 @@ impl Package {
         let xml = self
             .part_str(&name)
             .ok_or_else(|| Error::Docx(format!("{name} is not UTF-8")))?;
-        let mut reader = Reader::from_str(xml);
-        let mut json = String::new();
-        loop {
-            match reader.read_event().map_err(xml_err)? {
-                Event::Text(t) => json.push_str(&t),
-                Event::GeneralRef(r) => {
-                    let entity = format!("&{};", &*r);
-                    json.push_str(&unescape(&entity).map_err(xml_err)?);
-                }
-                Event::Eof => break,
-                _ => {}
-            }
-        }
-        serde_json::from_str(&json)
-            .map(Some)
-            .map_err(|e| Error::Docx(format!("bad Formwork metadata: {e}")))
+        decode_metadata(xml).map(Some)
     }
 
     /// Writes the Formwork metadata part, replacing an existing one.
@@ -359,22 +490,7 @@ impl Package {
     /// linked from the main document and added next to any foreign custom XML parts (TPL-13).
     pub fn set_metadata(&mut self, metadata: &EmbeddedMetadata) -> Result<(), Error> {
         let json = serde_json::to_string(metadata).map_err(|e| Error::Docx(e.to_string()))?;
-        // JSON escapes what XML cannot hold (U+FFFE, U+FFFF; JSON escapes the controls
-        // itself), so the source keeps it for source reuse instead of a U+FFFD (TXT-12).
-        let json: String = json
-            .chars()
-            .map(|c| {
-                if is_xml_char(c) {
-                    c.to_string()
-                } else {
-                    format!("\\u{:04X}", u32::from(c))
-                }
-            })
-            .collect();
-        let xml = format!(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><formwork xmlns="{NAMESPACE}">{}</formwork>"#,
-            esc(&json)
-        );
+        let xml = metadata_xml(&json);
         if let Some(name) = self.metadata_part()? {
             self.set_part(&name, xml.into_bytes());
             return Ok(());
@@ -406,13 +522,12 @@ impl Package {
 
     /// Finds the custom XML part whose root element is in the Formwork namespace.
     fn metadata_part(&self) -> Result<Option<String>, Error> {
-        let marker = format!(r#"xmlns="{NAMESPACE}""#);
-        let main = self.main_document()?;
         Ok(self
-            .relationships_of_type(&main, REL_CUSTOM_XML)?
-            .into_iter()
-            .map(|r| r.target)
-            .find(|t| self.part_str(t).is_some_and(|x| x.contains(&marker))))
+            .main_rels()?
+            .iter()
+            .filter(|r| r.rel_type == REL_CUSTOM_XML)
+            .find(|r| self.part_str(&r.target).is_some_and(is_metadata_xml))
+            .map(|r| r.target.clone()))
     }
 
     // ---- Styles (HDG-02) ----
@@ -423,28 +538,25 @@ impl Package {
         let Some(part) = self.main_related(REL_STYLES)? else {
             return Ok(None);
         };
+        let key = name.to_ascii_lowercase();
+        let found = |styles: &StyleIds| match (styles.ids.get(&key), &styles.error) {
+            (Some(id), _) => Ok(Some(id.clone())),
+            (None, Some(error)) => Err(Error::Docx(error.clone())),
+            (None, None) => Ok(None),
+        };
+        if let Some((cached, styles)) = self.cache.styles.get()
+            && *cached == part
+        {
+            return found(styles);
+        }
         let xml = self
             .part_str(&part)
             .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
-        let mut reader = Reader::from_str(xml);
-        let mut current: Option<String> = None;
-        loop {
-            match reader.read_event().map_err(xml_err)? {
-                Event::Start(e) if e.local_name().as_ref() == "style" => {
-                    current = attr_value(&e, "styleId")?;
-                }
-                Event::Empty(e) | Event::Start(e) if e.local_name().as_ref() == "name" => {
-                    let found =
-                        attr_value(&e, "val")?.is_some_and(|v| v.eq_ignore_ascii_case(name));
-                    if found && current.is_some() {
-                        return Ok(current);
-                    }
-                }
-                Event::End(e) if e.local_name().as_ref() == "style" => current = None,
-                Event::Eof => return Ok(None),
-                _ => {}
-            }
-        }
+        let styles = style_ids(xml);
+        let result = found(&styles);
+        // Kept unless the cache holds another styles part, which cannot happen.
+        let _ = self.cache.styles.set((part, styles));
+        result
     }
 
     /// Adds a style given as a complete `<w:style>...</w:style>` snippet.
@@ -453,7 +565,22 @@ impl Package {
         let part = self
             .main_related(REL_STYLES)?
             .ok_or_else(|| Error::Docx("package has no styles part".into()))?;
-        self.edit_text_part(&part, |xml| insert_before_root_end(xml, style_xml))
+        self.insert_at_root_end(&part, style_xml)?;
+        // The new style comes last: the names it adds go to the cache, after the others.
+        let added = style_ids(style_xml);
+        match self.cache.styles.get_mut() {
+            Some((cached, styles)) if *cached == part && added.error.is_none() => {
+                if styles.error.is_none() {
+                    for (name, id) in added.ids {
+                        styles.ids.entry(name).or_insert(id);
+                    }
+                }
+            }
+            _ => {
+                self.cache.styles.take();
+            }
+        }
+        Ok(())
     }
 
     // ---- Numbering (LST-01) ----
@@ -471,29 +598,59 @@ impl Package {
         let part = self
             .main_related(REL_NUMBERING)?
             .ok_or_else(|| Error::Docx("package has no numbering part".into()))?;
-        let xml = self
-            .part_str(&part)
-            .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
-        if !xml.contains(&format!(r#"w:abstractNumId="{abstract_id}""#)) {
-            return Err(Error::Docx(format!(
-                "abstract numbering {abstract_id} not found"
-            )));
+        let numbering = match self.cache.numbering.take() {
+            Some(numbering) if numbering.part == part => numbering,
+            _ => {
+                let xml = self
+                    .part_str(&part)
+                    .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
+                Numbering {
+                    next_num: max_attr_value(xml, r#"w:numId=""#) + 1,
+                    abstracts: attr_values(xml, r#"w:abstractNumId=""#)
+                        .map(str::to_owned)
+                        .collect(),
+                    part,
+                }
+            }
+        };
+        if !numbering.abstracts.contains(&abstract_id.to_string()) {
+            let error = format!("abstract numbering {abstract_id} not found");
+            self.cache.numbering = Some(numbering);
+            return Err(Error::Docx(error));
         }
-        let id = max_attr_value(xml, r#"w:numId=""#) + 1;
+        let id = numbering.next_num;
         let num = format!(
             r#"<w:num w:numId="{id}"><w:abstractNumId w:val="{abstract_id}"/><w:lvlOverride w:ilvl="{ilvl}"><w:startOverride w:val="{start}"/></w:lvlOverride></w:num>"#
         );
-        // Schema order: abstractNum*, num*, numIdMacAtCleanup.
-        self.edit_text_part(&part, |xml| {
-            let xml = &expand_empty_root(xml);
-            let after = |tag: &str| xml.rfind(tag).map(|i| i + tag.len());
-            let at = match after("</w:num>").or_else(|| after("</w:abstractNum>")) {
-                Some(at) => at,
-                None => root_end(xml)?,
-            };
-            Ok(format!("{}{num}{}", &xml[..at], &xml[at..]))
-        })?;
+        self.insert_numbering_instance(&numbering.part, &num)?;
+        self.cache.numbering = Some(Numbering {
+            next_num: id + 1,
+            ..numbering
+        });
         Ok(id)
+    }
+
+    /// Inserts `num` after the last numbering instance of part `name`, else after its
+    /// last abstract numbering, else at the end. Schema order: abstractNum*, num*,
+    /// numIdMacAtCleanup.
+    fn insert_numbering_instance(&mut self, name: &str, num: &str) -> Result<(), Error> {
+        let missing = || Error::Docx(format!("{name} is missing"));
+        let &i = self.index.get(name).ok_or_else(missing)?;
+        let data = &mut self.parts[i].1;
+        let after = |tag: &[u8]| rfind(data, tag).map(|at| at + tag.len());
+        let at = after(b"</w:num>")
+            .or_else(|| after(b"</w:abstractNum>"))
+            .or_else(|| rfind(data, b"</"));
+        match at {
+            Some(at) => {
+                data.splice(at..at, num.bytes());
+            }
+            None => {
+                let xml = std::str::from_utf8(data).map_err(|_| missing())?;
+                *data = insert_before_root_end(xml, num)?.into_bytes();
+            }
+        }
+        Ok(())
     }
 
     fn edit_text_part(
@@ -519,7 +676,7 @@ impl Package {
         rel_type: &str,
         url: &str,
     ) -> Result<String, Error> {
-        self.insert_relationship(source, rel_type, url, r#" TargetMode="External""#)
+        self.insert_relationship(source, rel_type, url, true)
     }
 
     /// Links `source` to the existing part `name`, e.g. an image already embedded
@@ -531,7 +688,8 @@ impl Package {
     /// Appends `snippet` as the last child of the root element of part `name`,
     /// e.g. a footnote or a font entry.
     pub fn append_to_part(&mut self, name: &str, snippet: &str) -> Result<(), Error> {
-        self.edit_text_part(name, |xml| insert_before_root_end(xml, snippet))
+        self.forget(name);
+        self.insert_at_root_end(name, snippet)
     }
 
     /// Adds an abstract numbering whose children (`w:multiLevelType`, `w:lvl`...)
@@ -564,6 +722,220 @@ impl Package {
     }
 }
 
+/// Reads the Formwork metadata of a `.docx` or `.docm` file as [`Package::metadata`] does,
+/// without unpacking the whole package: only the relationships and the custom XML parts
+/// the main document links to are read, never its pictures or its body.
+pub(crate) fn read_metadata(bytes: &[u8]) -> Result<Option<EmbeddedMetadata>, Error> {
+    let mut zip = archive(bytes)?;
+    if zip.index_for_name(CONTENT_TYPES).is_none() {
+        return Err(missing_content_types());
+    }
+    let mut text = |name: &str| -> Result<Option<String>, Error> {
+        let Some(i) = zip.index_for_name(name) else {
+            return Ok(None);
+        };
+        let file = zip.by_index(i).map_err(zip_err)?;
+        if file.is_dir() {
+            return Ok(None);
+        }
+        let size = file.size();
+        Ok(String::from_utf8(read_part(file, size, name, bytes.len())?).ok())
+    };
+    let rels = |source: &str, xml: Option<String>| match xml {
+        Some(xml) => parse_relationships(source, &xml),
+        None => Ok(Vec::new()),
+    };
+    let main = main_target(&rels("", text(ROOT_RELS)?)?)?;
+    for rel in rels(&main, text(&rels_name(&main))?)? {
+        if rel.rel_type != REL_CUSTOM_XML {
+            continue;
+        }
+        if let Some(xml) = text(&rel.target)?.filter(|xml| is_metadata_xml(xml)) {
+            return decode_metadata(&xml).map(Some);
+        }
+    }
+    Ok(None)
+}
+
+/// The zip archive of a `.docx` or `.docm` file; a legacy `.doc` file fails with
+/// [`Error::Unsupported`] (WRD-10).
+fn archive(bytes: &[u8]) -> Result<zip::ZipArchive<Cursor<&[u8]>>, Error> {
+    if bytes.starts_with(&OLE_MAGIC) {
+        return Err(Error::Unsupported(message::unsupported_legacy()));
+    }
+    zip::ZipArchive::new(Cursor::new(bytes)).map_err(zip_err)
+}
+
+fn missing_content_types() -> Error {
+    Error::Docx(format!("missing {CONTENT_TYPES}"))
+}
+
+/// The bytes of the part `name`, read from its zip entry `file` of declared `size` in an
+/// archive of `archive_len` bytes. The buffer is reserved ahead, never beyond the size of
+/// the archive, which a hostile size cannot make larger. A UTF-8 byte order mark at the
+/// start of an XML part is dropped: it is optional in XML, and the XML reader's positions do
+/// not count it, so every edit would land three bytes early (ENC-01).
+fn read_part(
+    mut file: impl Read,
+    size: u64,
+    name: &str,
+    archive_len: usize,
+) -> Result<Vec<u8>, Error> {
+    let capacity = usize::try_from(size).unwrap_or(usize::MAX).min(archive_len);
+    let mut data = Vec::with_capacity(capacity);
+    file.read_to_end(&mut data)?;
+    if is_xml(name) && data.starts_with(UTF8_BOM) {
+        data.drain(..UTF8_BOM.len());
+    }
+    Ok(data)
+}
+
+/// Whether a part is a picture in a compressed format, which deflating cannot shrink.
+fn is_compressed_media(name: &str) -> bool {
+    name.starts_with("word/media/")
+        && name.rsplit_once('.').is_some_and(|(_, ext)| {
+            COMPRESSED_MEDIA
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
+}
+
+/// The relationships of a `.rels` part `xml`, with their targets resolved against the
+/// folder of `source`.
+fn parse_relationships(source: &str, xml: &str) -> Result<Vec<Relationship>, Error> {
+    let mut reader = Reader::from_str(xml);
+    let mut rels = Vec::new();
+    loop {
+        match reader.read_event().map_err(xml_err)? {
+            Event::Empty(e) | Event::Start(e) if e.local_name().as_ref() == "Relationship" => {
+                let external = attr_value(&e, "TargetMode")?.as_deref() == Some("External");
+                let raw = attr_value(&e, "Target")?.unwrap_or_default();
+                rels.push(Relationship {
+                    id: attr_value(&e, "Id")?.unwrap_or_default(),
+                    rel_type: attr_value(&e, "Type")?.unwrap_or_default(),
+                    target: if external {
+                        raw
+                    } else {
+                        resolve_target(source, &raw)
+                    },
+                    external,
+                });
+            }
+            Event::Eof => return Ok(rels),
+            _ => {}
+        }
+    }
+}
+
+/// The main document part among the package relationships `rels`.
+fn main_target(rels: &[Relationship]) -> Result<String, Error> {
+    rels.iter()
+        .find(|r| r.rel_type == REL_OFFICE_DOCUMENT)
+        .map(|r| r.target.clone())
+        .ok_or_else(|| Error::Docx("no main document relationship".into()))
+}
+
+/// Whether a custom XML part is the Formwork metadata part: its root element is in the
+/// Formwork namespace.
+fn is_metadata_xml(xml: &str) -> bool {
+    xml.contains(&format!(r#"xmlns="{NAMESPACE}""#))
+}
+
+/// The metadata the Formwork metadata part `xml` holds as JSON text.
+fn decode_metadata(xml: &str) -> Result<EmbeddedMetadata, Error> {
+    let mut reader = Reader::from_str(xml);
+    let mut json = String::with_capacity(xml.len());
+    loop {
+        match reader.read_event().map_err(xml_err)? {
+            Event::Text(t) => json.push_str(&t),
+            Event::GeneralRef(r) => {
+                let entity = format!("&{};", &*r);
+                json.push_str(&unescape(&entity).map_err(xml_err)?);
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    serde_json::from_str(&json).map_err(|e| Error::Docx(format!("bad Formwork metadata: {e}")))
+}
+
+/// The Formwork metadata part holding the metadata as `json`, written in one pass. The
+/// characters XML cannot hold (U+FFFE, U+FFFF; JSON escapes the controls itself) are
+/// escaped the JSON way, so the source keeps them for source reuse instead of a U+FFFD
+/// (TXT-12); then the text is escaped for XML.
+fn metadata_xml(json: &str) -> String {
+    let head = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><formwork xmlns="{NAMESPACE}">"#
+    );
+    let tail = "</formwork>";
+    // Quotes are most of what grows: `"` becomes `&quot;`.
+    let mut xml = String::with_capacity(head.len() + json.len() * 5 / 4 + tail.len());
+    xml.push_str(&head);
+    let mut plain = 0;
+    for (at, c) in json.char_indices() {
+        let escaped = match c {
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '&' => "&amp;",
+            '\'' => "&apos;",
+            '"' => "&quot;",
+            c if is_xml_char(c) => continue,
+            _ => "",
+        };
+        xml.push_str(&json[plain..at]);
+        plain = at + c.len_utf8();
+        if escaped.is_empty() {
+            let _ = write!(xml, "\\u{:04X}", u32::from(c));
+        } else {
+            xml.push_str(escaped);
+        }
+    }
+    xml.push_str(&json[plain..]);
+    xml.push_str(tail);
+    xml
+}
+
+/// What a styles part, or a snippet of styles, says of style names: each lower-case
+/// built-in name (`w:name`) with the id of the first style that has it (HDG-02).
+fn style_ids(xml: &str) -> StyleIds {
+    let mut styles = StyleIds::default();
+    let mut reader = Reader::from_str(xml);
+    let mut current: Option<String> = None;
+    let mut read = || -> Result<(), Error> {
+        loop {
+            match reader.read_event().map_err(xml_err)? {
+                Event::Start(e) if e.local_name().as_ref() == "style" => {
+                    current = attr_value(&e, "styleId")?;
+                }
+                Event::Empty(e) | Event::Start(e) if e.local_name().as_ref() == "name" => {
+                    let name = attr_value(&e, "val")?;
+                    if let (Some(id), Some(name)) = (&current, name) {
+                        styles
+                            .ids
+                            .entry(name.to_ascii_lowercase())
+                            .or_insert_with(|| id.clone());
+                    }
+                }
+                Event::End(e) if e.local_name().as_ref() == "style" => current = None,
+                Event::Eof => return Ok(()),
+                _ => {}
+            }
+        }
+    };
+    if let Err(error) = read() {
+        styles.error = Some(match error {
+            Error::Docx(text) => text,
+            other => other.to_string(),
+        });
+    }
+    styles
+}
+
+/// The position of the last `needle` in `haystack`.
+fn rfind(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).rposition(|w| w == needle)
+}
+
 /// Lowercase hex SHA-256 of `bytes`, the hash form of the embedded metadata.
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -571,13 +943,18 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 
 /// Largest integer that follows `prefix` (e.g. `w:numId="`) in `xml`, or 0.
 pub(crate) fn max_attr_value(xml: &str, prefix: &str) -> u32 {
-    xml.match_indices(prefix)
-        .filter_map(|(i, _)| {
-            let rest = &xml[i + prefix.len()..];
-            rest[..rest.find('"')?].parse().ok()
-        })
+    attr_values(xml, prefix)
+        .filter_map(|value| value.parse().ok())
         .max()
         .unwrap_or(0)
+}
+
+/// Each text that follows `prefix` (e.g. `w:numId="`) in `xml`, up to the closing quote.
+fn attr_values<'a>(xml: &'a str, prefix: &'a str) -> impl Iterator<Item = &'a str> {
+    xml.match_indices(prefix).filter_map(move |(i, _)| {
+        let rest = &xml[i + prefix.len()..];
+        Some(&rest[..rest.find('"')?])
+    })
 }
 
 fn zip_err(e: zip::result::ZipError) -> Error {

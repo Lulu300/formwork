@@ -11,7 +11,7 @@ use std::path::Path;
 
 use common::{Sketch, edit_parts, minimal_docx, plain};
 use formwork_core::profile::{
-    BodyStart, Field, FirstH1, HistoryColumn, HistoryOrder, ProfileStore, Target, VersionTable,
+    BodyStart, Field, FirstH1, HistoryColumn, HistoryOrder, Target, VersionTable,
 };
 use formwork_core::{ProfilePackage, Warning};
 use formwork_docx::{document_title, docx_to_markdown, markdown_to_docx, read_metadata};
@@ -31,16 +31,6 @@ fn fixture(name: &str) -> String {
         .join(name)
         .join("input.md");
     fs::read_to_string(path).expect("fixture")
-}
-
-fn default_profile() -> ProfilePackage {
-    let none = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-profiles");
-    ProfileStore::new(none)
-        .load("default")
-        .expect("built-in default")
-        .resolve(None)
-        .expect("default variant")
-        .value
 }
 
 /// A synthetic Acme template: a title control, a version control, a version table whose
@@ -162,7 +152,7 @@ fn row_of(xml: &str, text: &str) -> Range<usize> {
 
 #[test]
 fn hdg_05_both_title_forms_round_trip_byte_for_byte() {
-    let mut packages = vec![default_profile()];
+    let mut packages = vec![common::default_package()];
     packages.extend(acme_variants());
     for package in &packages {
         for name in TITLE_FIXTURES {
@@ -180,7 +170,7 @@ fn hdg_05_both_title_forms_round_trip_byte_for_byte() {
 
 #[test]
 fn hdg_05_the_metadata_records_where_the_title_came_from() {
-    let package = default_profile();
+    let package = common::default_package();
     let from = |name: &str| {
         let docx = to_docx(&fixture(name), &package);
         let metadata = read_metadata(&docx).unwrap().unwrap();
@@ -202,7 +192,7 @@ fn hdg_05_the_metadata_records_where_the_title_came_from() {
 
 #[test]
 fn hdg_05_heading_mode_keeps_the_heading_and_adds_no_title() {
-    let mut package = default_profile();
+    let mut package = common::default_package();
     package.profile.options.first_h1 = Some(FirstH1::Heading);
     let source = fixture("fmt/FMT-09-title-from-heading");
     let docx = to_docx(&source, &package);
@@ -222,7 +212,7 @@ fn hdg_05_heading_mode_keeps_the_heading_and_adds_no_title() {
 
 #[test]
 fn hdg_05_wrd_11_a_title_changed_on_the_cover_goes_back_to_its_place() {
-    let package = default_profile();
+    let package = common::default_package();
     // From the heading: back to the heading, no `title:` key.
     let source = fixture("fmt/FMT-09-title-from-heading");
     let docx = edited(&to_docx(&source, &package), |xml| {
@@ -250,7 +240,7 @@ fn hdg_05_wrd_11_a_title_changed_on_the_cover_goes_back_to_its_place() {
 #[test]
 fn wrd_09_hdg_05_plain_mode_gives_the_title_as_a_heading() {
     for package in [
-        default_profile(),
+        common::default_package(),
         acme(HistoryOrder::OldestFirst, true, "dd/MM/yyyy"),
     ] {
         let source = "# Mon rapport\n\nCorps du rapport.\n";
@@ -271,7 +261,7 @@ fn wrd_09_hdg_05_plain_mode_gives_the_title_as_a_heading() {
 
 #[test]
 fn hdg_05_document_title_is_the_title_a_conversion_uses() {
-    let options = default_profile().profile.options;
+    let options = common::default_package().profile.options;
     let title = |markdown: &str| document_title(markdown, &options).unwrap();
     assert_eq!(
         title("# Mon *rapport*\n\nText.\n").as_deref(),

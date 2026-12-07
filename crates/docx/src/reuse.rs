@@ -8,6 +8,7 @@
 //! Equality is on the model, so a change of Markdown style alone is never an edit.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::fmt::{self, Write as _};
 use std::hash::Hash;
 use std::mem::discriminant;
 use std::ops::Range;
@@ -23,7 +24,7 @@ use crate::emit::emit;
 use crate::html_table::HtmlTable;
 use crate::markdown::{SourceNode, parse_sourced, parse_with_math};
 use crate::model::{Block, Inline};
-use crate::package::{Package, sha256_hex};
+use crate::package::Package;
 use crate::read::ImagePlacer;
 use crate::typography::Typographer;
 use crate::write::{html_text, visit_blocks};
@@ -32,33 +33,46 @@ use crate::write::{html_text, visit_blocks};
 /// and the header row a table without one gets (TBL-04).
 const RESTORED: [&str; 3] = ["QUO-01", "QUO-02", "TBL-04"];
 
-/// Fills `block_hashes` in the metadata of a generated DOCX. The body is read back
-/// as DOCX → MD reads it, with images found in `base_dir`, and with the heading of
-/// `moved_title`, a title the leading heading gave, on top. Source blocks are paired
-/// with the blocks read back after the `typography` the body was written with, so a
-/// block that differs from its source only by typography still pairs (TYP-04).
-pub(crate) fn add_block_hashes(
-    docx: &mut Package,
+/// The `block_hashes` of the metadata of a generated DOCX: for each block of `source`, the
+/// body as written, the hash of what it reads back as. The body, at `range` of the main
+/// document, is read as DOCX → MD reads it with `metadata`, with images found in
+/// `base_dir`, and with the heading of `moved_title`, a title the leading heading gave, on
+/// top. Source blocks are paired with the blocks read back after the `typography` the body
+/// was written with, so a block that differs from its source only by typography still
+/// pairs (TYP-04).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "what the conversion knows of the body it wrote"
+)]
+pub(crate) fn block_hashes(
+    docx: &Package,
+    metadata: &EmbeddedMetadata,
+    source: &[Block],
+    range: Range<usize>,
     profile: &Profile,
     base_dir: &Path,
     typography: Option<&Typographer>,
     moved_title: Option<&str>,
-) -> Result<(), Error> {
-    let Some(mut metadata) = docx.metadata()? else {
-        return Ok(());
-    };
+) -> Result<Vec<String>, Error> {
+    let main = docx.main_document()?;
+    let document = docx
+        .part_str(&main)
+        .ok_or_else(|| Error::Docx(format!("{main} is missing")))?;
     let mut placer = ImagePlacer::new(&base_dir.join("source.md"), metadata.images.clone());
-    let mut read = crate::read_body(docx, profile, Some(&metadata), &mut placer)?
-        .0
-        .value;
+    let mut read =
+        crate::read::read_body(docx, &document[range], profile, Some(metadata), &mut placer)?.value;
     read.splice(0..0, moved_title.map(title_heading));
-    let mut source =
-        parse_with_math(&metadata.source, crate::math::enabled(&profile.options)).value;
-    if let Some(typographer) = typography {
-        typographer.apply(&mut source);
-    }
-    metadata.block_hashes = read_back_hashes(&source, &read);
-    docx.set_metadata(&metadata)
+    let typeset;
+    let source = match typography {
+        Some(typographer) => {
+            let mut blocks = source.to_vec();
+            typographer.apply(&mut blocks);
+            typeset = blocks;
+            &typeset
+        }
+        None => source,
+    };
+    Ok(read_back_hashes(source, &read))
 }
 
 /// The heading a title taken from the leading `# Heading` gives back at the top of the
@@ -169,12 +183,26 @@ fn canonical(blocks: &[Block], mut warnings: Vec<Warning>) -> Output<String> {
     }
 }
 
-/// The hash of each block's model.
+/// The hash of each block's model: of its debug form, written straight into the hasher.
 fn hashes(blocks: &[Block]) -> Vec<String> {
     blocks
         .iter()
-        .map(|block| sha256_hex(format!("{block:?}").as_bytes()))
+        .map(|block| {
+            let mut hasher = Hasher(Sha256::new());
+            write!(hasher, "{block:?}").expect("hashing cannot fail");
+            format!("{:x}", hasher.0.finalize())
+        })
         .collect()
+}
+
+/// A SHA-256 hasher that text can be written to.
+struct Hasher(Sha256);
+
+impl fmt::Write for Hasher {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.0.update(text.as_bytes());
+        Ok(())
+    }
 }
 
 /// For each source block, the hash of the block it reads back as, or an empty string
@@ -372,11 +400,15 @@ fn same_kind(a: &Block, b: &Block) -> bool {
     discriminant(a) == discriminant(b) || (table(a) && table(b))
 }
 
-/// The letters and digits of a block's canonical Markdown: its text, markup left out. A
-/// table counts the text of its HTML, so that both forms of one table compare (TBL-09). A
-/// list counts its items' blocks, not their numbers: the parts of a numbered list that
-/// Word splits read back numbered from 1 (LST-04).
+/// The letters and digits of a block's canonical Markdown: its text, markup and the
+/// names of its formatting tags left out, since Word may split formatting into more tags
+/// than the source has (HTM-01). A table counts the text of its HTML, so that
+/// both forms of one table compare (TBL-09). A list counts its items' blocks, not their
+/// numbers: the parts of a numbered list that Word splits read back numbered from 1
+/// (LST-04).
 fn letters(block: &Block) -> String {
+    static TAG: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"</?[A-Za-z][A-Za-z0-9]*>").expect("valid regex"));
     let text = match block {
         Block::List(list) => {
             return list
@@ -388,7 +420,9 @@ fn letters(block: &Block) -> String {
         }
         Block::Html(html) => html_text(html),
         Block::Table(table) => html_text(&HtmlTable::from(table).into_html()),
-        _ => emit(std::slice::from_ref(block)).value,
+        _ => TAG
+            .replace_all(&emit(std::slice::from_ref(block)).value, "")
+            .into_owned(),
     };
     text.chars().filter(|c| c.is_alphanumeric()).collect()
 }

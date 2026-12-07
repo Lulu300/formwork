@@ -7,6 +7,7 @@ use formwork_core::Error;
 use quick_xml::Reader;
 use quick_xml::escape::unescape;
 use quick_xml::events::Event;
+use quick_xml::events::attributes::Attributes;
 
 use crate::write::xml::esc;
 
@@ -134,14 +135,19 @@ impl Element {
 
     /// Unescaped value of the attribute with this qualified name, e.g. `w:val`.
     pub fn attr(&self, xml: &str, key: &str) -> Option<String> {
-        let mut reader = Reader::from_str(&xml[self.span.start..self.inner.start]);
-        let (Ok(Event::Start(e)) | Ok(Event::Empty(e))) = reader.read_event() else {
-            return None;
-        };
-        e.attributes()
+        self.attributes(xml)
             .flatten()
             .find(|a| a.key.as_ref() == key)
             .and_then(|a| unescape(&a.value).ok().map(|v| v.into_owned()))
+    }
+
+    /// The attributes of the start tag, read where they are.
+    fn attributes<'x>(&self, xml: &'x str) -> Attributes<'x> {
+        let tag = &xml[self.span.start..self.inner.start];
+        let tag = tag.strip_prefix('<').unwrap_or(tag);
+        let tag = tag.strip_suffix('>').unwrap_or(tag);
+        let tag = tag.strip_suffix('/').unwrap_or(tag);
+        Attributes::new(tag, self.name.len())
     }
 
     /// `w:val` of the child with this name, e.g. the tag of `w:sdtPr`.
@@ -568,12 +574,12 @@ pub(crate) fn set_attr(
         return None;
     }
     let tag = &xml[element.span.start..element.inner.start];
-    let mut reader = Reader::from_str(tag);
-    let (Ok(Event::Start(e)) | Ok(Event::Empty(e))) = reader.read_event() else {
-        return None;
-    };
     let mut out = format!("<{}", element.name);
-    for attr in e.attributes().flatten().filter(|a| a.key.as_ref() != key) {
+    for attr in element
+        .attributes(xml)
+        .flatten()
+        .filter(|a| a.key.as_ref() != key)
+    {
         out.push_str(&format!(r#" {}="{}""#, attr.key.as_ref(), attr.value));
     }
     if let Some(value) = value {
