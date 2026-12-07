@@ -96,9 +96,14 @@ fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Creates `dir`, readable by its owner only on Unix, where the temp folder may be shared.
 fn create_private_dir(dir: &Path) -> io::Result<()> {
-    let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let builder = {
+        let mut builder = fs::DirBuilder::new();
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+    };
+    #[cfg(not(unix))]
+    let builder = fs::DirBuilder::new();
     builder.create(dir)
 }
 
