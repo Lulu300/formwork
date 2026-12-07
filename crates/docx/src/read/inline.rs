@@ -1,6 +1,8 @@
 //! Paragraphs and runs → inlines: formatting, fields, links, images, notes, equations
 //! (INL, TXT, LNK, IMG, WRD, MTH).
 
+use std::ops::Range;
+
 use formwork_core::Warning;
 use formwork_core::message;
 use formwork_core::warning::Location;
@@ -1329,57 +1331,117 @@ fn flatten(inlines: &[Inline], fmt: u8, out: &mut Vec<Atom>) {
 /// Rebuilds nesting from flat formatted atoms: the longest span of one format
 /// becomes the outer element, then the rest is nested inside and around it (INL-01).
 fn nest(mut atoms: Vec<Atom>) -> Vec<Inline> {
-    let mut best: Option<(usize, usize, usize)> = None;
-    for (index, (bit, _)) in FORMATS.iter().enumerate() {
-        if let Some((start, len)) = longest_span(&atoms, *bit)
-            && best.is_none_or(|(_, best_len, _)| len > best_len)
-        {
-            best = Some((start, len, index));
-        }
-    }
-    let Some((start, len, index)) = best else {
-        let mut out = Vec::new();
-        for atom in atoms {
-            push_leaf(&mut out, atom.leaf);
-        }
-        return out;
-    };
-    let (bit, make) = FORMATS[index];
-    let after = atoms.split_off(start + len);
-    let mut span = atoms.split_off(start);
-    for atom in &mut span {
-        atom.fmt &= !bit;
-    }
-    let mut out = nest(atoms);
-    for inline in wrap(make, nest(span)).into_iter().chain(nest(after)) {
-        push_inline(&mut out, inline);
-    }
+    let runs = FormatRuns::new(&atoms);
+    let mut out = Vec::new();
+    let all = 0..atoms.len();
+    runs.nest(&mut atoms, all, 0, &mut out);
     out
 }
 
-/// The first longest run of consecutive atoms that have the format.
-fn longest_span(atoms: &[Atom], bit: u8) -> Option<(usize, usize)> {
-    let mut best: Option<(usize, usize)> = None;
-    let mut start = None;
-    for (index, atom) in atoms.iter().enumerate().chain([(
-        atoms.len(),
-        &Atom {
-            fmt: 0,
-            leaf: Leaf::PageBreak,
-        },
-    )]) {
-        match (atom.fmt & bit != 0, start) {
-            (true, None) => start = Some(index),
-            (false, Some(from)) => {
-                if best.is_none_or(|(_, len)| index - from > len) {
-                    best = Some((from, index - from));
+/// The runs of consecutive atoms that have each format, indexed so that the first longest
+/// run within any range is found without scanning the range.
+struct FormatRuns {
+    /// For each of `FORMATS`: the runs, in order, and the sparse table of their lengths.
+    formats: Vec<(Vec<Range<usize>>, Vec<Vec<usize>>)>,
+}
+
+impl FormatRuns {
+    fn new(atoms: &[Atom]) -> Self {
+        let formats = FORMATS
+            .iter()
+            .map(|(bit, _)| {
+                let mut runs: Vec<Range<usize>> = Vec::new();
+                for (index, atom) in atoms.iter().enumerate() {
+                    if atom.fmt & bit == 0 {
+                        continue;
+                    }
+                    match runs.last_mut() {
+                        Some(run) if run.end == index => run.end += 1,
+                        _ => runs.push(index..index + 1),
+                    }
                 }
-                start = None;
+                // Level `k` holds, for each run, the first longest of the `2^k` from it.
+                let mut levels = vec![(0..runs.len()).collect::<Vec<_>>()];
+                while let Some(last) = levels.last()
+                    && 2 << (levels.len() - 1) <= runs.len()
+                {
+                    let half = 1 << (levels.len() - 1);
+                    let level = (0..=runs.len() - 2 * half)
+                        .map(|i| longer(&runs, last[i], last[i + half]))
+                        .collect();
+                    levels.push(level);
+                }
+                (runs, levels)
+            })
+            .collect();
+        Self { formats }
+    }
+
+    /// The first longest run of the format `FORMATS[format]` within `range`.
+    fn first_longest(&self, format: usize, range: &Range<usize>) -> Option<Range<usize>> {
+        let (runs, levels) = &self.formats[format];
+        let first = runs.partition_point(|run| run.end <= range.start);
+        let end = runs.partition_point(|run| run.start < range.end);
+        if first >= end {
+            return None;
+        }
+        let clip = |run: &Range<usize>| run.start.max(range.start)..run.end.min(range.end);
+        let mut best = clip(&runs[first]);
+        // The runs between the first and the last lie wholly in `range`.
+        if first + 1 < end - 1 {
+            let (from, to) = (first + 1, end - 1);
+            let level = (to - from).ilog2() as usize;
+            let middle = longer(runs, levels[level][from], levels[level][to - (1 << level)]);
+            if runs[middle].len() > best.len() {
+                best = runs[middle].clone();
             }
-            _ => {}
+        }
+        if end - 1 > first && clip(&runs[end - 1]).len() > best.len() {
+            best = clip(&runs[end - 1]);
+        }
+        Some(best)
+    }
+
+    /// Pushes the inlines of `atoms[range]` to `out`, the formats of `done` taken out by
+    /// the spans around it. The range after each outer span is read in the same loop.
+    fn nest(&self, atoms: &mut [Atom], mut range: Range<usize>, done: u8, out: &mut Vec<Inline>) {
+        while !range.is_empty() {
+            let mut best: Option<(Range<usize>, usize)> = None;
+            for (index, (bit, _)) in FORMATS.iter().enumerate() {
+                if done & bit != 0 {
+                    continue;
+                }
+                if let Some(span) = self.first_longest(index, &range)
+                    && best.as_ref().is_none_or(|(best, _)| span.len() > best.len())
+                {
+                    best = Some((span, index));
+                }
+            }
+            let Some((span, index)) = best else {
+                let mut leaves = Vec::new();
+                for atom in &mut atoms[range] {
+                    push_leaf(&mut leaves, std::mem::replace(&mut atom.leaf, Leaf::PageBreak));
+                }
+                for inline in leaves {
+                    push_inline(out, inline);
+                }
+                return;
+            };
+            let (bit, make) = FORMATS[index];
+            self.nest(atoms, range.start..span.start, done, out);
+            let mut inner = Vec::new();
+            self.nest(atoms, span.clone(), done | bit, &mut inner);
+            for inline in wrap(make, inner) {
+                push_inline(out, inline);
+            }
+            range.start = span.end;
         }
     }
-    best
+}
+
+/// Of the runs at `a` and `b`, `a` first, the longer one; `a` when they are as long.
+fn longer(runs: &[Range<usize>], a: usize, b: usize) -> usize {
+    if runs[b].len() > runs[a].len() { b } else { a }
 }
 
 fn push_leaf(out: &mut Vec<Inline>, leaf: Leaf) {
@@ -1467,4 +1529,117 @@ fn is_separator(ppr: Option<&Node>) -> bool {
             && s.attr("w:before") == Some("0")
             && s.attr("w:after") == Some("0")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`nest`] as it was: the atoms split around each outer span and nested again.
+    fn nest_by_splits(mut atoms: Vec<Atom>) -> Vec<Inline> {
+        let mut best: Option<(usize, usize, usize)> = None;
+        for (index, (bit, _)) in FORMATS.iter().enumerate() {
+            if let Some((start, len)) = longest_span(&atoms, *bit)
+                && best.is_none_or(|(_, best_len, _)| len > best_len)
+            {
+                best = Some((start, len, index));
+            }
+        }
+        let Some((start, len, index)) = best else {
+            let mut out = Vec::new();
+            for atom in atoms {
+                push_leaf(&mut out, atom.leaf);
+            }
+            return out;
+        };
+        let (bit, make) = FORMATS[index];
+        let after = atoms.split_off(start + len);
+        let mut span = atoms.split_off(start);
+        for atom in &mut span {
+            atom.fmt &= !bit;
+        }
+        let mut out = nest_by_splits(atoms);
+        for inline in wrap(make, nest_by_splits(span))
+            .into_iter()
+            .chain(nest_by_splits(after))
+        {
+            push_inline(&mut out, inline);
+        }
+        out
+    }
+
+    /// The first longest run of consecutive atoms that have the format.
+    fn longest_span(atoms: &[Atom], bit: u8) -> Option<(usize, usize)> {
+        let mut best: Option<(usize, usize)> = None;
+        let mut start = None;
+        for (index, atom) in atoms.iter().enumerate().chain([(
+            atoms.len(),
+            &Atom {
+                fmt: 0,
+                leaf: Leaf::PageBreak,
+            },
+        )]) {
+            match (atom.fmt & bit != 0, start) {
+                (true, None) => start = Some(index),
+                (false, Some(from)) => {
+                    if best.is_none_or(|(_, len)| index - from > len) {
+                        best = Some((from, index - from));
+                    }
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn inl_01_nesting_from_indexed_runs_is_nesting_by_splits() {
+        let mut seed: u64 = 5;
+        let mut next = |below: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % below
+        };
+        for _ in 0..3000 {
+            let atoms: Vec<Atom> = (0..next(14))
+                .map(|_| {
+                    let leaf = match next(6) {
+                        0 => Leaf::Code("c".into()),
+                        1 => Leaf::Inline(Inline::Math("m".into())),
+                        2 => Leaf::Text(" ".into()),
+                        3 => Leaf::Inline(Inline::LineBreak),
+                        _ => Leaf::Text(["a", "b ", " c"][next(3)].into()),
+                    };
+                    // Mostly two formats, so that runs meet and cross.
+                    let fmt = match next(4) {
+                        0 => next(64) as u8,
+                        _ => [0, ITALIC, BOLD, ITALIC | BOLD][next(4)],
+                    };
+                    Atom { fmt, leaf }
+                })
+                .collect();
+            assert_eq!(nest(atoms.clone()), nest_by_splits(atoms));
+        }
+    }
+
+    #[test]
+    fn inl_01_many_formatted_runs_nest_in_linear_time() {
+        let time = |count: usize| {
+            let atoms: Vec<Atom> = (0..count)
+                .map(|i| Atom {
+                    fmt: [BOLD, 0, ITALIC, 0, BOLD | ITALIC, 0][i % 6],
+                    leaf: Leaf::Text(format!("w{i} ")),
+                })
+                .collect();
+            let start = std::time::Instant::now();
+            nest(atoms);
+            start.elapsed().as_secs_f64()
+        };
+        time(1000);
+        let (small, large) = (time(20_000), time(40_000));
+        // Quadratic work would take 4 times as long; leave room for a busy machine.
+        assert!(large < small * 3.0 + 0.05, "{small} s, then {large} s");
+    }
 }

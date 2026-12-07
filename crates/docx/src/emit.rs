@@ -1,6 +1,8 @@
 //! Document model → canonical Markdown (SPEC §8), with minimal escaping and a
 //! re-parse check of every emitted inline sequence (INL-04).
 
+use std::ops::Range;
+
 use formwork_core::{Output, Warning, message};
 
 use crate::markdown::reads_as_text;
@@ -530,6 +532,32 @@ fn format_of(inline: &Inline) -> Option<(Format, &[Inline])> {
     }
 }
 
+/// The format and children of a formatting container, or the inline itself.
+fn into_format(inline: Inline) -> Result<(Format, Vec<Inline>), Inline> {
+    match inline {
+        Inline::Emphasis(c) => Ok((Format::Emphasis, c)),
+        Inline::Strong(c) => Ok((Format::Strong, c)),
+        Inline::Strikethrough(c) => Ok((Format::Strikethrough, c)),
+        Inline::Underline(c) => Ok((Format::Underline, c)),
+        Inline::Subscript(c) => Ok((Format::Subscript, c)),
+        Inline::Superscript(c) => Ok((Format::Superscript, c)),
+        other => Err(other),
+    }
+}
+
+/// The children of a formatting container, to change.
+fn children_mut(inline: &mut Inline) -> Option<&mut Vec<Inline>> {
+    match inline {
+        Inline::Emphasis(c)
+        | Inline::Strong(c)
+        | Inline::Strikethrough(c)
+        | Inline::Underline(c)
+        | Inline::Subscript(c)
+        | Inline::Superscript(c) => Some(c),
+        _ => None,
+    }
+}
+
 /// Builds a formatting container.
 fn build(format: Format, children: Vec<Inline>) -> Inline {
     match format {
@@ -650,21 +678,20 @@ fn split_edge_spaces(kids: &mut Vec<Inline>) -> (String, String) {
 }
 
 /// Pushes an inline, merging it into an identical formatting container before it (INL-06).
+/// The containers of `out` are merged already: the children of `inline` join the last one.
 fn merge_inline(out: &mut Vec<Inline>, inline: Inline) {
-    if let Some((format, children)) = format_of(&inline)
-        && let Some((previous, previous_children)) = out.last().and_then(format_of)
-        && previous == format
-    {
-        let mut merged = Vec::new();
-        for child in previous_children.iter().chain(children) {
-            merge_inline(&mut merged, child.clone());
+    let previous = out.last().and_then(format_of).map(|(format, _)| format);
+    match into_format(inline) {
+        Ok((format, children)) if previous == Some(format) => {
+            if let Some(merged) = out.last_mut().and_then(children_mut) {
+                for child in children {
+                    merge_inline(merged, child);
+                }
+            }
         }
-        if let Some(last) = out.last_mut() {
-            *last = build(format, merged);
-        }
-        return;
+        Ok((format, children)) => out.push(build(format, children)),
+        Err(inline) => push_inline(out, inline),
     }
-    push_inline(out, inline);
 }
 
 /// Removes the spaces and tabs the parser strips at line edges, and the line
@@ -865,7 +892,7 @@ fn escape(pieces: &[Piece], context: Context, tier: Tier) -> String {
     {
         marked[index] = true;
     }
-    let backticks = chars.iter().filter(|x| x.c == '`').count();
+    let syntax = Syntax::of(&chars);
     let mut out = String::new();
     for (index, x) in chars.iter().enumerate() {
         if tier != Tier::Minimal && x.text && touches_formula(&chars, index) {
@@ -875,7 +902,7 @@ fn escape(pieces: &[Piece], context: Context, tier: Tier) -> String {
         let escape = x.text
             && (marked[index]
                 || (tier == Tier::Escaped && x.c.is_ascii_punctuation())
-                || needs_escape(&chars, index, backticks, tier));
+                || needs_escape(&chars, index, &syntax, tier));
         // Inside a table, `|` splits cells even in code spans and URLs (TBL-03).
         if escape || (context == Context::Cell && x.c == '|') {
             out.push('\\');
@@ -885,22 +912,52 @@ fn escape(pieces: &[Piece], context: Context, tier: Tier) -> String {
     out
 }
 
+/// What the characters of a line say about the syntax around each one, found in one pass.
+struct Syntax {
+    backticks: usize,
+    /// The last `]` that a `(`, a `[` or a `:` follows: a `[` before it may open a link,
+    /// a reference or a definition.
+    last_link_end: Option<usize>,
+    /// For each `*`, `_` or `~`, whether its run can open or close emphasis.
+    active_delimiters: Vec<bool>,
+}
+
+impl Syntax {
+    fn of(chars: &[Char]) -> Self {
+        let at = |i: usize| chars.get(i).map(|x| x.c);
+        let last_link_end = (0..chars.len())
+            .rev()
+            .find(|&i| chars[i].c == ']' && matches!(at(i + 1), Some('(' | '[' | ':')));
+        let mut active_delimiters = vec![false; chars.len()];
+        let mut start = 0;
+        while start < chars.len() {
+            let c = chars[start].c;
+            let end = start + chars[start..].iter().take_while(|x| x.c == c).count();
+            if matches!(c, '*' | '_' | '~') {
+                active_delimiters[start..end].fill(delimiter_run_is_active(chars, start..end));
+            }
+            start = end;
+        }
+        Self {
+            backticks: chars.iter().filter(|x| x.c == '`').count(),
+            last_link_end,
+            active_delimiters,
+        }
+    }
+}
+
 /// Whether the text character at `index` parses as inline syntax anywhere on a line.
-fn needs_escape(chars: &[Char], index: usize, backticks: usize, tier: Tier) -> bool {
+fn needs_escape(chars: &[Char], index: usize, syntax: &Syntax, tier: Tier) -> bool {
     let at = |i: usize| chars.get(i).map(|x| x.c);
     let next = at(index + 1);
     match chars[index].c {
         '\\' => next.is_some_and(|c| c.is_ascii_punctuation()),
-        '*' | '_' | '~' => tier != Tier::Minimal && delimiter_run_is_active(chars, index),
-        '`' => backticks > 1,
+        '*' | '_' | '~' => tier != Tier::Minimal && syntax.active_delimiters[index],
+        '`' => syntax.backticks > 1,
         '<' => next.is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')),
         '&' => entity_follows(at, index),
         // A link, a footnote reference or a reference definition.
-        '[' => {
-            next == Some('^')
-                || (index + 1..chars.len())
-                    .any(|i| chars[i].c == ']' && matches!(at(i + 1), Some('(' | '[' | ':')))
-        }
+        '[' => next == Some('^') || syntax.last_link_end.is_some_and(|end| end > index),
         ']' => chars[index].in_link,
         '!' => next == Some('['),
         // Text such as `$x$` would read back as math (MTH-01); prices stay as they are
@@ -924,17 +981,10 @@ fn touches_formula(chars: &[Char], index: usize) -> bool {
         && (formula_edge(index.checked_sub(1)) || formula_edge(Some(index + 1)))
 }
 
-/// Whether the run of `*`, `_` or `~` around `index` can open or close emphasis.
-fn delimiter_run_is_active(chars: &[Char], index: usize) -> bool {
-    let c = chars[index].c;
-    let mut start = index;
-    while start > 0 && chars[start - 1].c == c {
-        start -= 1;
-    }
-    let mut end = index + 1;
-    while end < chars.len() && chars[end].c == c {
-        end += 1;
-    }
+/// Whether the run of `*`, `_` or `~` at `run` can open or close emphasis.
+fn delimiter_run_is_active(chars: &[Char], run: Range<usize>) -> bool {
+    let (start, end) = (run.start, run.end);
+    let c = chars[start].c;
     // Next to a delimiter the emitter writes, the run changes that delimiter.
     if chars[start..end].iter().any(|x| !x.text) {
         return true;
