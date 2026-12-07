@@ -12,12 +12,12 @@ Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, ap
 | WP-92a | done | `wp/92a-mermaid-typst-perf` | Wave 1 (Opus). Verifier PASS after one FIX (helper wait bounded). Mermaid batch -20 %, Typst CJK fallback -60 %; parallel PNG pages reverted (+33 % memory) |
 | WP-93a | done | `wp/93a-markdown-nesting-safety` | Wave 1 (Opus). Verifier PASS. New warnings HTM-01.too-deep, FTN-01.cut, FTN-02.duplicate, INL-09.dropped; quote cap (QUO-01) and non-recursive inline walk beyond the brief |
 | WP-94a | done | `wp/94a-theme-svg-syntect` | Wave 1 (Sonnet). Verifier PASS. WebP/TIFF logos now refused (SMP-16, as SPEC says) |
-| WP-92b | review | `wp/92b-fonts-pdf-perf` | Wave 2 (Opus) |
+| WP-92b | done | `wp/92b-fonts-pdf-perf` | Wave 2 (Opus). Verifier PASS. LibreOffice export -0.2 s (one `soffice` start, skeleton in `$TMPDIR/formwork-libreoffice-profile`); html-fonts gain within noise. Minor: a cached "Word installed" is not rechecked until `available()` |
 | WP-93b | in progress | `wp/93b-markdown-linear` | Wave 2 (Opus, needs 93a, 94a) |
 | WP-97a | done | `wp/97a-app-front-memory` | Wave 2 (Sonnet). Verifier PASS after one FIX (theme preview stuck busy). No visual check yet: WP-98 |
 | WP-94b | ready | `wp/94b-writers-nesting` | Wave 3 (Opus, needs 93b, 94a) |
 | WP-95 | ready | `wp/95-docx-package-pipeline` | Wave 3 (Opus, needs 93b) |
-| WP-96b | ready | `wp/96b-preview-cache` | Wave 3 (Opus, needs 91, 92b) |
+| WP-96b | in progress | `wp/96b-preview-cache` | Wave 3 (Opus, needs 91, 92b) |
 | WP-96a | ready | `wp/96a-shared-pipeline` | Wave 4 (Opus, needs 95) |
 | WP-97b | ready | `wp/97b-app-backend-previews` | Wave 4 (Sonnet, needs 91, 96b, 97a) |
 | WP-98 | ready | `wp/98-efficiency-gate` | Wave 5 (Sonnet, needs all) |
