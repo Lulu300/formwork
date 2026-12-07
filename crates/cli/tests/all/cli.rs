@@ -1804,6 +1804,51 @@ fn theme_previews_and_page_come_from_the_cache_without_a_helper() {
     );
 }
 
+/// A cache hit gives the warnings of the render it comes from: the writer's (SMP-19, the
+/// Polish words) and the helper's (SMP-03, a font nowhere to be found).
+#[test]
+fn a_theme_preview_cache_hit_gives_the_warnings_of_its_render() {
+    let home = Home::new();
+    let store = home.store();
+    let cli = Path::new(env!("CARGO_BIN_EXE_formwork"));
+    let look = home.write(
+        "look.yaml",
+        "base: report\nfonts:\n  text: Nosuch Sans Formwork\n",
+    );
+    let look = formwork_ops::read_theme(&look).unwrap();
+    formwork_ops::set_theme(&store, CORP, None, Some(look)).unwrap();
+    formwork_ops::add_variant(&store, CORP, "pl", Some("en"), None).unwrap();
+    let pages = |cli: Option<&Path>| {
+        formwork_ops::render_theme_pages(&store, home.root(), CORP, Some("pl"), cli, 1).unwrap()
+    };
+
+    let rendered = pages(Some(cli));
+    let ids: Vec<&str> = rendered.warnings.iter().map(|w| w.id).collect();
+    assert!(
+        ids.contains(&"SMP-19") && ids.contains(&"SMP-03"),
+        "{ids:?}"
+    );
+    assert_eq!(
+        pages(None),
+        rendered,
+        "the same images and warnings, no helper"
+    );
+}
+
+/// `profile remove` removes the preview cache of the profile and keeps the others'.
+#[test]
+fn profile_remove_removes_its_preview_cache() {
+    let home = Home::new();
+    let cache = home.root().join("cache/previews");
+    for id in [CORP, "default"] {
+        fs::create_dir_all(cache.join(id).join("en")).unwrap();
+    }
+    let removed = formwork(&home, &["profile", "remove", CORP]);
+    assert_eq!(removed.code, 0, "{}", removed.stderr);
+    assert!(!cache.join(CORP).exists());
+    assert!(cache.join("default/en").is_dir());
+}
+
 /// The theme commands (V4-D12): a theme profile without a Word template, the theme part
 /// of a profile, languages without a Word template, the part filter and the built-in
 /// themes, and the conversions the output rules refuse. Acme is made up.
@@ -2371,7 +2416,13 @@ fn theme_texts_are_edited_in_files_and_the_typography_is_linked_and_unlinked() {
         "--json",
     ]);
     assert!(owns(&set));
-    let shown = run(&["profile", "show", "acme"]).stdout;
+    // The profile as shown, without its `modified` stamp: a save stamps it to the second.
+    let show = || {
+        let shown = run(&["profile", "show", "acme"]).stdout;
+        let lines = shown.lines().filter(|line| !line.starts_with("modified:"));
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    let shown = show();
     assert!(shown.contains("notice: Confidentiel") && shown.contains("contents: Sommaire"));
 
     // A file for a language the profile lacks is an error, and nothing changes.
@@ -2389,7 +2440,7 @@ fn theme_texts_are_edited_in_files_and_the_typography_is_linked_and_unlinked() {
     );
     assert_eq!(refused.code, 1);
     assert!(refused.stderr.contains("de"), "{}", refused.stderr);
-    assert_eq!(run(&["profile", "show", "acme"]).stdout, shown);
+    assert_eq!(show(), shown);
 
     run(&["profile", "typography", "unlink", "acme", "--lang", "en"]);
     assert!(
@@ -2398,5 +2449,5 @@ fn theme_texts_are_edited_in_files_and_the_typography_is_linked_and_unlinked() {
             .contains("typography: {}")
     );
     run(&["profile", "typography", "link", "acme", "--lang", "en"]);
-    assert_eq!(run(&["profile", "show", "acme"]).stdout, shown);
+    assert_eq!(show(), shown);
 }

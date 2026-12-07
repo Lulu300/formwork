@@ -213,9 +213,9 @@ pub fn preview_files(
     })
 }
 
-/// Removes from the preview cache of the Formwork folder `home` the folders of the
-/// profiles `store` no longer has: at the app's start and after a profile is removed. The
-/// built-in `default` is always there.
+/// Removes from the preview cache of the Formwork folder `home` the folders of every
+/// profile `store` no longer has installed: at the app's start and after a profile is
+/// removed. The built-in `default` is always there.
 pub fn prune_stale_previews(store: &ProfileStore, home: &Path) -> Result<(), Error> {
     let installed: HashSet<String> = store.list_ids()?.into_iter().collect();
     remove_entries(&cache_root(home), |id| {

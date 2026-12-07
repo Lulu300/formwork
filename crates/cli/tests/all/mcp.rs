@@ -1943,3 +1943,17 @@ async fn theme_texts_words_and_typography_travel_through_the_tools() {
     let message = error(&client, "save_profile", bad).await;
     assert!(message.contains("contents"), "{message}");
 }
+
+/// `remove_profile` removes the preview cache of the profile and keeps the others'.
+#[tokio::test]
+async fn remove_profile_removes_its_preview_cache() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let cache = home.root().join("cache/previews");
+    for id in ["corp", "default"] {
+        std::fs::create_dir_all(cache.join(id).join("en")).unwrap();
+    }
+    ok(&client, "remove_profile", json!({ "id": "corp" })).await;
+    assert!(!cache.join("corp").exists());
+    assert!(cache.join("default/en").is_dir());
+}
