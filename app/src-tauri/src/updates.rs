@@ -86,18 +86,20 @@ pub async fn check_update<R: Runtime>(
     app: AppHandle<R>,
     pending: State<'_, PendingUpdate>,
 ) -> Result<Option<UpdateOffer>, UpdateFailure> {
-    let mut builder = app
+    let builder = app
         .updater_builder()
         .version_comparator(|current, release| is_newer(&current, &release.version));
     // A debug build may ask a local server instead, to test an update end to end.
     #[cfg(debug_assertions)]
-    if let Some(endpoint) = option_env!("FORMWORK_UPDATE_ENDPOINT") {
-        let url = endpoint.parse().map_err(|_| UpdateFailure {
-            kind: "other",
-            message: format!("bad FORMWORK_UPDATE_ENDPOINT: {endpoint}"),
-        })?;
-        builder = builder.endpoints(vec![url])?;
-    }
+    let builder = match option_env!("FORMWORK_UPDATE_ENDPOINT") {
+        Some(endpoint) => {
+            builder.endpoints(vec![endpoint.parse().map_err(|_| UpdateFailure {
+                kind: "other",
+                message: format!("bad FORMWORK_UPDATE_ENDPOINT: {endpoint}"),
+            })?])?
+        }
+        None => builder,
+    };
     let update = builder.build()?.check().await?;
     let found = update
         .as_ref()
