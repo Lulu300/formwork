@@ -2,6 +2,20 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.4.1] - unreleased
+
+### Added
+
+- TPL-30: a template with a content control bound to data by an XPath prefix its binding does not declare now warns at inspect, profile new, template check, replace and variant add, naming the control and the prefix (LibreOffice before 24.2 cannot open such documents). The binding is left unchanged.
+
+### Changed
+
+- Adding a language with its own template (`variant add --template`, MCP `add_variant`, the app's add language with a file) now warns about styles in another proofing language (TPL-14), as profile new does.
+
+### Fixed
+
+- The "sets nothing" error of `profile save` now lists every variant setting, `align_proofing` included.
+
 ## [4.4.0] - 2026-12-08
 
 ### Added
