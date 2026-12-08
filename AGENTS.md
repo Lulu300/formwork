@@ -17,7 +17,7 @@ Formwork converts Markdown to Office documents that follow company templates. Wh
 6. When you change code, update its comments and docs in the same commit.
 7. Test what matters: each pitfall ID, the main paths of each public function, and each fixed bug. Do not test trivial code. Keep tests fast and light: add tests to the crate's existing test binary, not a new `tests/*.rs` file, and share setup and fixtures.
 8. Never lose content silently. Every drop or fallback emits a warning with its pitfall ID.
-9. No network calls at runtime.
+9. No network calls at runtime. The one exception is the app's update check (SPEC §14, Updates), which the user can turn off; nothing else may call the network.
 
 ## Done means
 

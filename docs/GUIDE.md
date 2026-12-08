@@ -592,13 +592,25 @@ Six sections. Each change is saved and applies at once.
 - **Appearance**: the theme (Automatic, Light, Dark or OLED, and which dark theme the automatic one uses), the interface size (90 to 120 %, also with ⌘+, ⌘− and ⌘0, or Ctrl on Windows and Linux) and the interface language (system, English or French).
 - **Home**: the start view (with or without the folder column), the side of the folder column, the number of recent files shown, "Clear history…", and the pinned folders table.
 - **Conversion**: the default profile, the formats checked at first, where the outputs go (next to the original file, or a folder you choose), what to do when an output exists (ask, add a number, replace) and after a conversion (show the result, open the file, show it in its folder, or nothing).
-- **Advanced**: the PDF engine (Automatic, Word or LibreOffice, with what was found on this computer and its version); the profile folder, with "Open" and "Change…", which uses the new folder as it is or copies or moves your profiles there; export, import or delete all profiles; the version of Formwork; and export, import or reset the settings.
+- **Advanced**: the PDF engine (Automatic, Word or LibreOffice, with what was found on this computer and its version); the profile folder, with "Open" and "Change…", which uses the new folder as it is or copies or moves your profiles there; export, import or delete all profiles; the version of Formwork, with "Check" and "Check for updates at start" (see [Updates](#updates)); and export, import or reset the settings.
 - **CLI et IA**: what the CLI and the [MCP server](#mcp) are for, the path of the CLI installed with the app (and whether it answers), the basic commands, and the setup of Claude Code, Claude Desktop and Codex with that path filled in, each ready to copy, with "Copy instructions for my AI agent". Each command or setup is one card, with its code box and a Copy button; a command wraps only between arguments, and a path or a JSON block scrolls instead of wrapping.
 - **Champs** ("Profiles and fields"): what a field is; what Formwork does by itself (it marks the fields in its own copy of the template, keeps your file as you gave it, and marks again after a replace); how to mark a field in Word (a content control tagged `formwork:<key>`) or in LibreOffice (`{{formwork:<key>}}`, or a content control with that tag); where the body starts; and how keys are written. The Fields tab, the place picker and the check after a replace link to it.
 
 The settings live in `settings.json` in the Formwork folder, next to `history.json` (the conversions) and `pinned.json` (the pinned folders). Only the app reads them. The profile folder setting lives in `config.json`, which the CLI and the MCP server read too.
 
 What the app adds to the CLI: French warnings and errors (the CLI and MCP stay in English), the home page, the forms, the profile editor, and the settings above.
+
+### Updates
+
+From 4.6, the app looks for a new version of Formwork a few seconds after it starts, and when you click "Check" in Settings → Advanced → Formwork. This is the only connection Formwork makes: one request to the [releases page](https://github.com/Lulu300/formwork/releases) on GitHub, which sends nothing about you or your files. Turn off "Check for updates at start" and the app makes no request at all; the CLI and the MCP server never make one.
+
+When a new version is out, a banner shows it with "What's new" (the release notes in your browser), "Later" and "Install and restart". Nothing installs until you click. The app then downloads the update, checks its signature, installs it and opens again:
+
+- **macOS:** the new app replaces `/Applications/Formwork.app`, with the `formwork` command inside it, so the command keeps working. When the app was installed by the `.pkg`, macOS asks for an administrator password; without it nothing changes, and the banner says so.
+- **Windows:** the setup file runs on its own, with a progress window, and the app opens again.
+- **Linux:** the banner links to the release page; download the new `.deb` and install it as before.
+
+Offline, the check at start says nothing; "Check" says it could not reach GitHub.
 
 ## Version history
 
@@ -1061,7 +1073,6 @@ The layout rules give no warning of their own: `inspect` and `profile show --lay
 - **A block changed in Word comes back as canonical Markdown, whole.** Change one item and the whole list is rewritten in one style. When kept text would read differently next to an edited block (for example, a footnote label used both by a kept block and by an edited one), the whole body is canonical, with a TXT-05 warning. A DOCX made by Formwork 1.0.0 keeps the text of unchanged blocks, but not nested quotes or remote images.
 - **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.
 - **PDF needs Word or LibreOffice.** Formwork drives an installed engine; it has no PDF engine of its own yet. On Windows, Word exports only in a user session (not from a service); otherwise use LibreOffice or a theme, which needs neither.
-- **No updates yet.** The "automatic updates" switch and the "Check" button of the app's Settings are disabled until a later version. Download each new version from the [releases page](https://github.com/Lulu300/formwork/releases/latest).
 - **Formulas in Word and LibreOffice** have the limits listed under [Formulas](#formulas): a heading's formula becomes flat text when Word updates the table of contents, and LibreOffice draws equations with its own fonts and spacing.
 - **Gantt charts** draw their labels at about 6 pt on an A4 portrait page, with no warning (see [Mermaid diagrams](#mermaid-diagrams)).
 - **Formwork 3.x and 4.0 files.** A 3.x Formwork opens a DOCX made by 4.0 and reads it as before, without the round trip of formulas and diagrams: 3.0.4 gives each equation back as plain text and each diagram as an image. It drops the `layout:` record of a profile it imports or saves.

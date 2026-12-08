@@ -4,6 +4,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- App: updates. A few seconds after start, and on Settings › Advanced › Formwork › "Check", the app looks for a newer version on GitHub Releases; a banner offers "What's new" and "Install and restart", and nothing installs without that click. On macOS an app installed by the `.pkg` asks for the administrator password; on Linux the banner links to the release page. "Check for updates at start" turns the check off; it is the only network call Formwork makes.
+
 ### Changed
 
 - Downloads: releases are published on GitHub Releases from 4.6.0, and the repository is mirrored to GitHub; the README and the guide link to the new releases page.
