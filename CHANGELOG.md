@@ -2,6 +2,32 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.4.0] - unreleased
+
+### Added
+
+- The variant option `align_proofing` checks every template style in the document language, except code and no-proof styles. Formwork warns when a template's styles use another proofing language (TPL-14), at `inspect`, `profile new`, `profile template check` and a template replace.
+- PDF-10: `--pdf-engine` (MCP `pdf_engine`) without a PDF output warns that it has no effect.
+- App: a built-in theme's work screen lets you pick the document language, and Convert again keeps it.
+- App: a "One proofing language" switch per language in the Layout tab, offered from the template check.
+- App: the preview note says when a save moved the field marks.
+- `scripts/app-screenshots.sh` takes screenshots of the app's screens in the background (for maintainers).
+
+### Changed
+
+- DOCX to Markdown reads each part of the document once for all fields (about 10 % less work on a 100-page document).
+- `formwork check` parses the Markdown once (about 5 % less work).
+- On Linux, the app's web view frees pictures no screen shows; on Windows it uses less memory while the window is minimized.
+- The German, Spanish, Italian, Dutch and Portuguese theme words are reviewed.
+- Small windows (900 x 600): field places, the drop zone and the theme gallery are no longer cut.
+
+### Fixed
+
+- A crafted `.docx` can no longer fill the memory: each part is capped at 256 MB unpacked and the whole file at 1 GB, with an error naming the part.
+- A list item that starts with a heading or a table no longer comes back twice or before its list; one that starts with code or a sublist keeps it after an edit (LST-04).
+- A quote that starts with a table keeps it after a Word save (QUO-02).
+- `info` reports the language a document was made in, region included (`en-GB`).
+
 ## [4.3.0] - 2026-12-07
 
 ### Added
