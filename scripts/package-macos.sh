@@ -6,13 +6,16 @@
 # program. Both are signed ad hoc with the hardened runtime, since Apple Silicon refuses
 # to run unsigned code. The app's resources hold THIRD_PARTY_NOTICES.txt, the licences of
 # the third-party code inside. The binaries name no folder of the build machine
-# (package-paths.sh). The script then checks the package it wrote.
+# (package-paths.sh). The script then checks the package it wrote. The same Formwork.app,
+# CLI inside, also goes into the archive the app's updater installs, signed for the updater
+# (sign-update.sh).
 #
 # Usage: scripts/package-macos.sh
 # Builds the `release` profile; FORMWORK_DIST=1 builds `dist` (full LTO), for a final release.
 # Needs: the Xcode command line tools, rustup with the aarch64-apple-darwin and
 # x86_64-apple-darwin targets, Node and npm. Installs nothing but the app's npm packages.
-# Writes: target/package/Formwork-<version>-macos-universal.pkg and its .sha256 file.
+# Writes: target/package/Formwork-<version>-macos-universal.pkg and its .sha256 file, and
+# Formwork-<version>-macos-universal.app.tar.gz (the update) with its .sig file.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -48,6 +51,7 @@ done
 version=$(cargo pkgid -p formwork | sed 's/.*@//')
 out="$root/target/package"
 pkg="$out/Formwork-$version-macos-universal.pkg"
+update="$out/Formwork-$version-macos-universal.app.tar.gz"
 app="$root/target/universal-apple-darwin/$profile/bundle/macos/Formwork.app"
 notices="$root/THIRD_PARTY_NOTICES.txt"
 [[ -f $notices ]] || fail "$notices is missing; write it with: node scripts/notices.mjs"
@@ -194,6 +198,21 @@ header=$(printf '{"protocol":1,"version":"%s","diagrams":[]}' "$version" |
     fail "the app's diagram helper answers '$header'"
 
 (cd "$out" && shasum -a 256 "$(basename "$pkg")" >"$(basename "$pkg").sha256")
+
+echo "==> Building the update"
+# The updater replaces the whole bundle with the archive's Formwork.app, its first folder.
+# No AppleDouble files or extended attributes: only the bundle as the package installs it.
+COPYFILE_DISABLE=1 tar -czf "$update" --no-mac-metadata -C "$stage/Applications" Formwork.app
+unexpected=$(tar -tzf "$update" | grep -vE '^Formwork\.app(/.*)?$' || true)
+[[ -z $unexpected ]] || fail "unexpected files in the update:"$'\n'"$unexpected"
+unpacked="$work/update"
+mkdir "$unpacked"
+tar -xzf "$update" -C "$unpacked"
+codesign --verify --deep --strict "$unpacked/Formwork.app"
+cmp -s "$cli" "$unpacked/Formwork.app/Contents/MacOS/formwork" || fail "the update's CLI differs from the package's"
+scripts/sign-update.sh "$update" "$version"
+
 echo "==> Done"
 echo "package: $pkg ($(du -h "$pkg" | cut -f1 | xargs))"
+echo "update:  $update ($(du -h "$update" | cut -f1 | xargs))"
 echo "sha256:  $(cut -d' ' -f1 "$pkg.sha256")"

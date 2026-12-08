@@ -56,6 +56,8 @@ SPEC §15 asks for a manual check in Word before each release. Convert a few fix
 
 Set the dispatch input `release: true` on the three package runs (`macos.yml` with `jobs: package`, `windows.yml` with `jobs: package`, `linux.yml`): the installers are then built with the `dist` profile (full LTO, one codegen unit: slower to build, smaller and faster binaries). Without the input they use the quicker `release` profile (thin LTO), which is right for every test run. Locally, `FORMWORK_DIST=1 scripts/package-<os>` does the same.
 
+Each package script also signs the file the app's updater installs, through `scripts/sign-update.sh` (the setup file on Windows, in the script itself): the macOS app archive, the Windows setup file and the Linux `.deb` each get a `.sig` file, bound to the version. The key comes from `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, which the `package` jobs take from the Forgejo secrets (see [Update signing key](#update-signing-key)). Without them a local build warns and writes no `.sig`; a `dist` build fails.
+
 The three package scripts build without the build machine's folder paths: they pass `--remap-path-prefix` to rustc for the home folder, the checkout, `$CARGO_HOME` and `$RUSTUP_HOME`, so that panic messages show `~`, `/formwork`, `/cargo` or `/rustup` and the path inside (macOS and Linux: `scripts/package-paths.sh`). Each script then fails if the CLI or the app still holds a path under the home folder, the checkout, Cargo's or rustup's folder, `/Users/`, `/home/` or `C:\Users\`. These folders must not hold a space, since Cargo splits its flags there. Local `cargo build` runs keep the full paths.
 
 ### macOS
@@ -69,9 +71,11 @@ It needs the Xcode command line tools, Node and the two Rust targets (`rustup ta
 ```
 target/package/Formwork-<version>-macos-universal.pkg
 target/package/Formwork-<version>-macos-universal.pkg.sha256
+target/package/Formwork-<version>-macos-universal.app.tar.gz
+target/package/Formwork-<version>-macos-universal.app.tar.gz.sig
 ```
 
-The `package` job of `macos.yml` runs the same script on the Mac runner. Start it by hand (workflow dispatch of `macos.yml`, with the Mac runner running); it keeps both files as the `formwork-macos-package` artifact.
+The `.app.tar.gz` is the update: the same `Formwork.app`, CLI inside, which the script unpacks again to check its signature and its CLI. The `package` job of `macos.yml` runs the same script on the Mac runner. Start it by hand (workflow dispatch of `macos.yml`, with the Mac runner running); it keeps the four files as the `formwork-macos-package` artifact.
 
 ### Windows
 
@@ -86,9 +90,10 @@ It needs Node, the Visual Studio C++ build tools and the `x86_64-pc-windows-msvc
 ```
 target/package/Formwork-<version>-windows-x64-setup.exe
 target/package/Formwork-<version>-windows-x64-setup.exe.sha256
+target/package/Formwork-<version>-windows-x64-setup.exe.sig
 ```
 
-The `package` job of `.forgejo/workflows/windows.yml` runs the same script on the Windows runner. Start it by hand (workflow dispatch). It installs the setup file silently in the runner account, checks `formwork --version` with the user `PATH` of a new process, the app, the diagram helper of `bin\formwork.exe` beside it and one conversion, then uninstalls it and checks that the files and the `PATH` entry are gone. It keeps both files as the `formwork-windows-package` artifact.
+The `package` job of `.forgejo/workflows/windows.yml` runs the same script on the Windows runner. Start it by hand (workflow dispatch). It installs the setup file silently in the runner account, checks `formwork --version` with the user `PATH` of a new process, the app, the diagram helper of `bin\formwork.exe` beside it and one conversion, then uninstalls it and checks that the files and the `PATH` entry are gone. It keeps the three files as the `formwork-windows-package` artifact.
 
 ### Linux
 
@@ -103,7 +108,7 @@ target/package/formwork_<version>_amd64.deb
 target/package/formwork-<version>-linux-x64.tar.gz
 ```
 
-Each file has a `.sha256` file next to it. The `package` job of `.forgejo/workflows/linux.yml` runs the script in an Ubuntu 22.04 container, installs the `.deb` there, checks the diagram helper of `/usr/bin/formwork`, converts a fixture and removes the package again. Start it by hand (workflow dispatch); it keeps the files as the artifact `formwork-linux-package`.
+Each file has a `.sha256` file next to it, and the `.deb` a `.sig` file. The `package` job of `.forgejo/workflows/linux.yml` runs the script in an Ubuntu 22.04 container, installs the `.deb` there, checks the diagram helper of `/usr/bin/formwork`, converts a fixture and removes the package again. Start it by hand (workflow dispatch); it keeps the files as the artifact `formwork-linux-package`.
 
 ## 5. Install on a clean account
 
@@ -168,17 +173,29 @@ git tag -a v<version> -m "Formwork <version>"
 git push origin v<version>
 ```
 
-Push the tag, wait for the Forgejo push mirror to bring it to GitHub, then publish the release on GitHub Releases (`https://github.com/Lulu300/formwork/releases`), where users download Formwork. Collect the artifacts `formwork-macos-package`, `formwork-windows-package` and `formwork-linux-package` of the three `package` jobs (runs on the release commit), plus the update files, into one empty folder: the four packages, their `.sha256` files, and `latest.json` with its `.sig` when the release has them. Then, on the Mac:
+Push the tag, wait for the Forgejo push mirror to bring it to GitHub, then publish the release on GitHub Releases (`https://github.com/Lulu300/formwork/releases`), where users download Formwork. Collect the artifacts `formwork-macos-package`, `formwork-windows-package` and `formwork-linux-package` of the three `package` jobs (runs on the release commit) into one empty folder: the four packages, their `.sha256` files, the macOS `.app.tar.gz` and the three `.sig` files. Then, on the Mac, write `latest.json`, the file the app's updater reads (version, CHANGELOG entry, date, and per platform the download URL under `https://github.com/Lulu300/formwork/releases/download/v<version>/` with its signature), and publish:
 
 ```sh
+scripts/write-latest-json.sh <version> <folder>
 scripts/publish-github-release.sh <version> <folder>
 ```
 
-The script waits until the tag is on GitHub, then creates the release `Formwork <version>` from it. The notes are the CHANGELOG entry and the SHA-256 of each package. It refuses to run when the folder holds any other file or when the release already exists. It makes no network call besides `gh`.
+The apps find it at `https://github.com/Lulu300/formwork/releases/latest/download/latest.json`, so a release is offered as soon as it is the latest one on GitHub: publish only when its files are complete.
+
+The script waits until the tag is on GitHub, then creates the release `Formwork <version>` from it. The notes are the CHANGELOG entry and the SHA-256 of each file. It refuses to run when the folder holds any other file, when `latest.json` names another version or when the release already exists. It makes no network call besides `gh`.
 
 Releases up to 4.5.0 stay on Forgejo (only their tags are on GitHub); GitHub Releases start at 4.6.0.
 
 Users check a download with `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum -c <file>.sha256` (Linux) or `Get-FileHash <file>` (Windows).
+
+### Update signing key
+
+The updater installs only files signed with Formwork's update key (a minisign key pair made with `tauri signer generate`, protected by a password). The public key is `plugins.updater.pubkey` in `app/src-tauri/tauri.conf.json`. The private key and its password live in two places only, never in the repository:
+
+- the Forgejo Actions secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` of the repository, which the `package` jobs pass to the package scripts (Forgejo masks them in the logs);
+- the coordinator Mac's login keychain, as a backup: the generic passwords `formwork-updater-key` and `formwork-updater-key-password`.
+
+Losing the private key or its password means the installed apps accept no update any more: a new key pair needs a new public key in the app, which users then have to install by hand from the releases page once. Should the key leak, anyone could sign an update the apps would install, if they could also serve it from the releases of `Lulu300/formwork`: make a new pair, release with the new public key, and ask users to install that release by hand. To restore the secrets from the backup, read each keychain item with `security find-generic-password -s <name> -w` and send it through the Forgejo API (`PUT /api/v1/repos/Lulu300/formwork/actions/secrets/<NAME>`) from standard input, without printing it.
 
 ## CI runs
 

@@ -161,6 +161,10 @@ jobs:
       - name: Use sccache
         run: Invoke-Expression $env:USE_SCCACHE
       - run: ./scripts/package-windows.ps1
+        # The updater key signs the setup file; the logs never show it.
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: sccache statistics
         if: always()
         run: Invoke-Expression $env:SCCACHE_STATS
@@ -172,6 +176,7 @@ jobs:
           path: |
             target/package/*-setup.exe
             target/package/*-setup.exe.sha256
+            target/package/*-setup.exe.sig
           if-no-files-found: error
           # Kept only long enough to test it: releases carry their own files (AGENTS.md, disk hygiene).
           retention-days: 14

@@ -30,6 +30,14 @@
       }
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4NEU5RUE2RjQxOEI5OTcKUldTWHVSajBwcDVPV0N3MmhTT1JlTy9qRnFlSE81WExxOTRMQUthTG1rQWdPdkhHcFZ2czl3eDUK",
+      "endpoints": ["https://github.com/Lulu300/formwork/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

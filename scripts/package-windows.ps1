@@ -5,14 +5,16 @@
 # statically (.cargo/config.toml). The install folder also gets THIRD_PARTY_NOTICES.txt, the
 # licences of the third-party code inside. The programs name no folder of the build machine:
 # panic locations show /cargo\…, /rustup\… or /formwork\… instead. The script then checks
-# the setup file it wrote, without installing it.
+# the setup file it wrote, without installing it. The setup file is also what the app's
+# updater runs: the script signs it for the updater (as scripts/sign-update.sh does).
 #
 # Usage: scripts/package-windows.ps1 (PowerShell 7)
 # Builds the `release` profile; FORMWORK_DIST=1 builds `dist` (full LTO), for a final release.
 # Needs: rustup with the x86_64-pc-windows-msvc target, the Visual Studio C++ build tools,
 # Node and npm. 7-Zip is optional: with it, the script lists the files of the setup file.
 # Installs nothing but the app's npm packages; Tauri downloads NSIS on its first build.
-# Writes: target/package/Formwork-<version>-windows-x64-setup.exe and its .sha256 file.
+# Writes: target/package/Formwork-<version>-windows-x64-setup.exe, its .sha256 file and its
+# .sig file (the updater signature, when TAURI_SIGNING_PRIVATE_KEY is set).
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -203,6 +205,26 @@ if ($sevenZip) {
 $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
 # The format of `shasum -a 256`, as for the macOS package.
 [IO.File]::WriteAllText("$setup.sha256", "$hash  $name`n")
+
+# The updater signature, bound to this version. The key and its password come from
+# TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD; neither is printed.
+if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+    Push-Location app
+    try {
+        # The CLI prints the signature, which is public.
+        Invoke-Checked npx.cmd tauri signer sign --app-version $version $setup | Out-Null
+    } finally {
+        Pop-Location
+    }
+    if (-not (Test-Path "$setup.sig")) {
+        throw "$name.sig was not written"
+    }
+    "signed:  $name.sig"
+} elseif ($env:FORMWORK_DIST) {
+    throw 'a dist build signs its update file: set TAURI_SIGNING_PRIVATE_KEY'
+} else {
+    Write-Warning "TAURI_SIGNING_PRIVATE_KEY is not set: $name gets no update signature"
+}
 Write-Host '==> Done'
 "setup:  $setup ({0:N1} MB)" -f ((Get-Item $setup).Length / 1MB)
 "sha256: $hash"

@@ -26,6 +26,7 @@ formwork-docx.workspace = true
 formwork-ops.workspace = true
 formwork-pdf.workspace = true
 indexmap.workspace = true
+semver = "1"
 serde.workspace = true
 # `preserve_order` keeps the field order of a profile sent by the window.
 serde_json = { workspace = true, features = ["preserve_order"] }
@@ -34,6 +35,8 @@ sys-locale = "0.3"
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+# The update check, the one network call of the app (`updates`).
+tauri-plugin-updater = "2"
 tempfile.workspace = true
 
 # The web view settings of `webview`, through the crates Tauri already links on each

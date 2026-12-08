@@ -42,7 +42,7 @@ All three call the same core library and offer the same features, unless noted o
 
 ## 3. Principles
 
-1. **Local and offline.** No network calls for the work itself, no telemetry. The only planned exception, after V3, is the app's update check, which the user can turn off.
+1. **Local and offline.** No network calls for the work itself, no telemetry. The one exception is the app's update check (§14, 4.6): one request to GitHub Releases a few seconds after start and on "Check", which the user can turn off; with it off, Formwork makes no request at all. The CLI and the MCP server never make one.
 2. **Markdown is the source of truth.** The DOCX is an output that can come back.
 3. **The template wins.** DOCX → MD keeps what Markdown can express and drops the rest (custom colors, fonts, sizes, layout).
 4. **The round trip preserves meaning, not bytes.** MD → DOCX → MD gives an equivalent document. Unchanged blocks keep their original source (V2).

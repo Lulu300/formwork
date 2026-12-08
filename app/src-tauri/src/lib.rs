@@ -13,12 +13,14 @@ mod pinned;
 mod profiles;
 mod settings;
 mod themes;
+mod updates;
 mod webview;
 
 pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
 pub use profiles::FormworkHome;
 pub use settings::{LoadedSettings, Settings, SettingsFile};
 pub use themes::ThemeRequests;
+use updates::PendingUpdate;
 
 use tauri::ipc::Invoke;
 use tauri::{Manager, Runtime, generate_handler};
@@ -114,6 +116,9 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         pinned::list_folder,
         pinned::document_summary,
         pinned::is_folder,
+        updates::check_update,
+        updates::install_update,
+        updates::open_release_page,
     ]
 }
 
@@ -131,6 +136,8 @@ pub fn run() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // Makes no request by itself: the window asks for a check (`updates`).
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // The window shows the preview images and the theme files of the Formwork folder
         // in use, which `FORMWORK_HOME` may move out of the static asset scope. Its web
         // view keeps less memory (`webview`).
@@ -162,6 +169,7 @@ pub fn run() {
         .manage(OpenablePaths::default())
         .manage(UiLanguage::default())
         .manage(themes::ThemeRequests::default())
+        .manage(PendingUpdate::default())
         .manage(DiagramCli(formwork_ops::diagram::installed_cli()))
         .invoke_handler(handler())
         .run(tauri::generate_context!())
