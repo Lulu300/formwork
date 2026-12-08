@@ -6,22 +6,12 @@ Current phase: **4.4.1 fixes**, approved by the user on 2026-12-08 ("Peux-tu s'i
 
 ## Current work
 
-Packages: FIX-43 (the seven gate 4.4 notes below and the XPath prefix warning; one package), then WP-104 (4.4.1 validation, docs and version, Sonnet), and the release.
+Packages: FIX-43 (the seven gate 4.4 notes and the XPath prefix warning; one package), then WP-104 (4.4.1 validation, docs and version, Sonnet), and the release.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| FIX-43 | in progress | `fix/43-gate-notes` | Gate 4.4 notes and the XPath prefix warning (`FIX-43.md`) |
-| WP-104 | ready | — | 4.4.1 validation, docs and version (Sonnet, `WP-104.md`), after FIX-43 |
-
-## Gate 4.4 notes (for a later fix package)
-
-- `variant add --template` (MCP `add_variant`, the app's add language with a file) does not run the TPL-14 check; the warning shows only at a later template check (`crates/ops/src/variants.rs`).
-- A stray empty bullet typed in Word before a sub-item, in a Formwork DOCX, comes back as an empty `-` item (cosmetic, nothing lost; `crates/docx/src/read/inline.rs`).
-- `PreparedMarkdown::check` panics unless built with `prepare_markdown_for_check`: return an error instead (`crates/docx/src/template/convert.rs`).
-- The "sets nothing" variant error does not list `align_proofing` (`crates/core/src/family.rs`).
-- The MCP `check_template` description does not mention the TPL-14 problem.
-- `MEGABYTE` is defined in `core/archive.rs` and `core/family.rs`, and in two test modules; `1024 * 1024` is written out in `docx/package.rs` and `ops/bundles.rs`: one shared constant.
-- Every Formwork DOCX now reports its language with a region in `info` and MCP `document_info` (`fr-FR`); MCP clients comparing with variant keys must take the primary subtag.
+| FIX-43 | done | merged | Opus. Verifier PASS (1708 tests). `template_warnings` shared by inspect, profile new, check, replace and now `variant add` (TPL-14, TPL-30). New TPL-30: a binding XPath prefix not declared in `w:prefixMappings` warns at inspection, binding untouched. `PreparedMarkdown::check` returns `Error::Usage`. "sets nothing" lists the keys from serde. MCP descriptions name TPL-14/TPL-30; `document_info` says to compare the primary subtag. One `formwork_core::archive::MEGABYTE`. Coordinator decision 2026-12-08: the stray empty bullet is not fixed (Word shows it as an item that starts with a sublist, which FIX-40 keeps); LST-04 explains it. Changelog: Added "TPL-30: a template with a content control bound to data by an XPath prefix its binding does not declare now warns at inspect, profile new, template check, replace and variant add, naming the control and the prefix (LibreOffice before 24.2 cannot open such documents); the binding is left unchanged." Changed "Adding a language with its own template (`variant add --template`, MCP `add_variant`, the app's add language with a file) now warns about styles in another proofing language (TPL-14), as profile new does." Fixed "The 'sets nothing' error of `profile save` now lists every variant setting, `align_proofing` included." |
+| WP-104 | in progress | `wp/104-release-4-4-1` | 4.4.1 validation, docs and version (Sonnet, `WP-104.md`), after FIX-43 |
 
 ## Needs the user or Word, not a package
 
@@ -33,6 +23,7 @@ Packages: FIX-43 (the seven gate 4.4 notes below and the XPath prefix warning; o
 
 - A remembered language filter comes back when the organization filter changes back (FIX-18 verifier F2).
 - In a plain Word file without the `_Formwork*` bookmarks, a bold paragraph whose whole text is an alert type, right after code in an alert, is read as a new alert's label. This is the QUO-05 rule.
+- An empty bullet typed in Word before a sub-item reads back as an item that starts with a sublist (`-` then the nested item): Word shows the two the same, and FIX-40 keeps the latter (LST-04, coordinator decision 2026-12-08).
 - 4.0.x reading a 4.1 profile can leave `originals/<lang>.docx` stale or orphaned (`docs/spec/profile.md`).
 
 ## Later, with the user's go-ahead
