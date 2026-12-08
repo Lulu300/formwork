@@ -537,10 +537,14 @@ fn variant_settings_keep_the_parts_they_leave_out() {
     let saved = settings("fields: {}\n").apply(&installed);
     assert!(saved.fields.is_empty());
     for nothing in ["{}", "id: corp\nname: Corp\n"] {
-        assert!(matches!(
-            Mapping::from_yaml(nothing),
-            Err(Error::Profile(_))
-        ));
+        let Err(Error::Profile(message)) = Mapping::from_yaml(nothing) else {
+            panic!("{nothing} sets nothing");
+        };
+        // The message names every setting, the last ones added included.
+        assert!(
+            message.contains("page_numbers, align_proofing, theme, option_aliases)"),
+            "{message}"
+        );
     }
 }
 
@@ -1414,7 +1418,7 @@ fn zeros(megabytes: u64) -> Vec<u8> {
 #[test]
 fn prf_07_unknown_files_are_capped_in_all_before_they_are_read() {
     let compressed = zip_of(&[("theme/huge.bin", &zeros(MAX_UNKNOWN_BYTES / MEGABYTE + 1))]);
-    assert!(compressed.len() < 1024 * 1024, "{}", compressed.len());
+    assert!((compressed.len() as u64) < MEGABYTE, "{}", compressed.len());
     let package = package_with(vec![
         ("theme/logo.svg".into(), LOGO.to_vec()),
         (

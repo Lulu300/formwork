@@ -744,7 +744,8 @@ fn lst_04_a_table_or_heading_in_a_list_item_is_restored_or_warned() {
 /// LST-04: an item that starts with a heading or a table is an empty numbered paragraph in
 /// Word, read as that item. Unchanged, the list comes back as written; edited, the heading
 /// or table comes back after the item, the later items as another list, with a warning.
-/// An item that starts with code or a sublist keeps it, also edited.
+/// An item that starts with code keeps it, also edited. One that starts with a sublist is
+/// an empty bullet before deeper ones in Word: edited, they take its level.
 #[test]
 fn lst_04_an_item_that_starts_with_another_block_comes_back_as_that_item() {
     let package = profile_package();
@@ -768,7 +769,7 @@ fn lst_04_an_item_that_starts_with_another_block_comes_back_as_that_item() {
         ),
         (
             sublist.to_owned(),
-            sublist.replace("second", "second, edited"),
+            "- nested\n- more\n- second, edited\n".to_owned(),
             vec![],
         ),
     ];
@@ -812,6 +813,22 @@ fn lst_04_an_empty_numbered_paragraph_left_in_word_is_dropped() {
         xml
     });
     assert_eq!(edited.value.markdown, "- a2\n- c\n\nAfter.\n");
+    assert!(edited.warnings.is_empty(), "{:?}", edited.warnings);
+}
+
+/// LST-04, TXT-11: an empty bullet typed in Word just before a sub-item is no item: the
+/// sub-items stay under the previous item and every text comes back.
+#[test]
+fn lst_04_an_empty_bullet_typed_before_a_sub_item_is_dropped() {
+    let markdown = "- a\n  - sub\n  - sub 2\n- b\n";
+    let edited = edited(markdown, |mut xml| {
+        let first = paragraph(&xml, ">a<");
+        let empty = regex::Regex::new(r"(?s)<w:r>.*?</w:r>").expect("regex");
+        let stray = empty.replace_all(&xml[first.clone()], "").into_owned();
+        xml.insert_str(first.end, &stray);
+        xml.replace(">b<", ">b2<")
+    });
+    assert_eq!(edited.value.markdown, "- a\n  - sub\n  - sub 2\n- b2\n");
     assert!(edited.warnings.is_empty(), "{:?}", edited.warnings);
 }
 

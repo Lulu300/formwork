@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use common::{
     ACME_EN, ACME_FR, Acme, Home, acme, acme_body, convert_acme, minimal_docx, pixel_png,
 };
+use formwork_core::archive::MEGABYTE;
 use formwork_core::family::{Mapping, PreviewRecord, Previews};
 use formwork_core::profile::{Field, FieldDefault, Target};
 use formwork_ops::{
@@ -691,7 +692,7 @@ fn prf_10_a_save_past_80_percent_of_the_unknown_files_bound_warns() {
     // Theme files and originals share the 64 MB that Formwork 4.0 keeps.
     package
         .unknown_files
-        .insert("misc/blob.bin".into(), vec![0; 52 * 1024 * 1024]);
+        .insert("misc/blob.bin".into(), vec![0; 52 * MEGABYTE as usize]);
     store.save(&package).unwrap();
     let marked = mark_template(&store, ACME, None, true).unwrap();
     let ids: Vec<&str> = marked.warnings.iter().map(|w| w.id).collect();

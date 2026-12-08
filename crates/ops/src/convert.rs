@@ -861,7 +861,7 @@ pub(crate) fn check(
         );
     };
     let prepared = job.prepared(markdown)?;
-    let mut warnings = prepared.check(&renderer);
+    let mut warnings = prepared.check(&renderer)?;
     let base_dir = folder_of(&request.input);
     let package = &job.package;
     // The conversion's output is thrown away: only its warnings are made.

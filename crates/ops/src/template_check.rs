@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::document::today;
 use crate::previews::sample_markdown;
 use crate::profiles::{shown_key, variant_key};
-use crate::templates::{ReplacedField, TemplateReport, place_name};
+use crate::templates::{ReplacedField, TemplateReport, place_name, template_warnings};
 
 /// What checking the Word template of a variant found.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -204,8 +204,9 @@ pub(crate) fn check_variant(
     };
     let missing_start = formwork_docx::missing_body_start(template, profile, &shown_key(key))?;
     check.add(missing_start.clone().into_iter());
-    // Styles in another proofing language: only informs, the template works (TPL-14).
-    if let Some(warning) = formwork_docx::proofing_warning(template, profile, key)? {
+    // Styles in another proofing language and undeclared binding prefixes: only inform,
+    // the template works in Word (TPL-14, TPL-30).
+    for warning in template_warnings(template, profile, key)? {
         check.problems.push(CheckProblem { warning, fix: None });
     }
 

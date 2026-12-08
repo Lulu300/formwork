@@ -24,7 +24,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive};
 
 use crate::Error;
-use crate::archive::MAX_DOCX_PART_BYTES;
+use crate::archive::{MAX_DOCX_PART_BYTES, MEGABYTE};
 use crate::layout::{Layout, PageNumbers};
 use crate::message;
 use crate::profile::{
@@ -64,8 +64,6 @@ const TEMPLATES: &str = "templates";
 /// Folder of the original templates inside a package: the user's files as given, kept
 /// next to the marked copies in `templates/` (4.1, PRF-10, PRF-11).
 const ORIGINALS: &str = "originals";
-/// One megabyte, as the size limits are stated.
-const MEGABYTE: u64 = 1024 * 1024;
 /// Most bytes of one known package entry (`profile.yaml`, a template, a preview image):
 /// more than any real template, and a bound on what a malformed package can make Formwork
 /// read.
@@ -481,6 +479,42 @@ impl VariantSettings {
     fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+
+    /// The keys a file of variant settings can set, in order, as serde reads them: a new
+    /// setting is named wherever they are listed.
+    fn keys() -> &'static [&'static str] {
+        let mut keys: &'static [&'static str] = &[];
+        // The reader stops once it has the keys, so the error is expected.
+        let _ = Self::deserialize(StructKeys(&mut keys));
+        keys
+    }
+}
+
+/// A deserializer that only records the keys of the struct asked of it.
+struct StructKeys<'k>(&'k mut &'static [&'static str]);
+
+impl<'de> serde::Deserializer<'de> for StructKeys<'_> {
+    type Error = serde::de::value::Error;
+
+    fn deserialize_any<V: serde::de::Visitor<'de>>(self, _: V) -> Result<V::Value, Self::Error> {
+        Err(serde::de::Error::custom("not a struct"))
+    }
+
+    fn deserialize_struct<V: serde::de::Visitor<'de>>(
+        self,
+        _: &'static str,
+        fields: &'static [&'static str],
+        _: V,
+    ) -> Result<V::Value, Self::Error> {
+        *self.0 = fields;
+        Err(serde::de::Error::custom("keys recorded"))
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+        option unit unit_struct newtype_struct seq tuple tuple_struct map enum identifier
+        ignored_any
+    }
 }
 
 /// Every part of `variant`, as when a whole family is saved. A theme override it leaves
@@ -799,8 +833,8 @@ impl Mapping {
                 if settings.is_empty() {
                     return Err(Error::Profile(format!(
                         "{PROFILE_YAML} sets nothing: give a whole profile with `variants`, \
-                         or variant settings (body, fields, version_table, styles, options, \
-                         typography, layout, page_numbers, theme)"
+                         or variant settings ({})",
+                        VariantSettings::keys().join(", ")
                     )));
                 }
                 let unknown = serde_saphyr::from_str::<Override>(yaml).map_err(parse_error)?;

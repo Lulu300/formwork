@@ -17,6 +17,7 @@ use std::process::{Child, Command};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use formwork_core::archive::MEGABYTE;
 pub use formwork_core::diagram::{
     DiagramFont, DiagramRenderer, DiagramRequest, DiagramResult, NoRenderer,
 };
@@ -31,7 +32,7 @@ pub const HELPER_COMMAND: &str = "render-diagrams";
 pub const PROTOCOL: u32 = 1;
 
 /// The largest request the helper reads.
-pub const MAX_REQUEST_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_REQUEST_BYTES: u64 = 64 * MEGABYTE;
 
 /// The Formwork version on both sides of the protocol.
 const VERSION: &str = env!("CARGO_PKG_VERSION");

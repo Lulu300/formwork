@@ -20,6 +20,7 @@ use crate::marking::{
     is_marked_variant, mark_variant, numbered_mark, remark_variant, set_original,
 };
 use crate::template_check::{follow_replaces, pending_hashes};
+use crate::templates::template_warnings;
 use crate::themes::{ThemeEdit, apply_theme};
 
 /// The family data of a new profile that its mapping does not hold (D4, D5).
@@ -591,7 +592,7 @@ fn install_new(
         value: template,
         mut warnings,
     } = formwork_docx::add_missing_styles(&template, &profile)?;
-    warnings.extend(formwork_docx::proofing_warning(&template, &profile, &lang)?);
+    warnings.extend(template_warnings(&template, &profile, &lang)?);
     let profile = Profile {
         template: Some(template_path(&lang, source)),
         ..profile

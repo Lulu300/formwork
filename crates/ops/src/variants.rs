@@ -11,7 +11,7 @@ use serde::Serialize;
 use crate::files::read;
 use crate::marking::{has_marks, mark_variant, original_of, remark_variant, set_original};
 use crate::profiles::{shown_key, template_path, variant_key, variant_template};
-use crate::templates::{TemplateReport, follow_template};
+use crate::templates::{TemplateReport, follow_template, template_warnings};
 use crate::themes::without_texts;
 
 /// What [`add_variant`] did.
@@ -38,7 +38,9 @@ pub struct AddedVariant {
 /// a value in any language checks the same box. The version table follows the new
 /// template. A copied language without a Word template has no places to follow: it takes
 /// the body location `inspect` finds. A template that lacks where the body starts gives a
-/// TPL-21 warning. The file given is kept as the variant's original and its copy is marked
+/// TPL-21 warning; one with styles in another proofing language a TPL-14 warning, and one
+/// with a content control bound with an undeclared prefix a TPL-30 warning, as at
+/// `profile new`. The file given is kept as the variant's original and its copy is marked
 /// (TPL-28) unless it holds marks of its own; a copy of a marked variant keeps its original
 /// and marks.
 ///
@@ -93,6 +95,7 @@ pub fn add_variant(
             };
             let styled = formwork_docx::add_missing_styles(&new, &source)?;
             warnings.extend(styled.warnings);
+            warnings.extend(template_warnings(&styled.value, &source, &key)?);
             if let Some(followed) = &followed {
                 warnings.extend(followed.warnings());
             }

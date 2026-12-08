@@ -5,7 +5,8 @@ use std::io::{self, Read};
 
 use crate::Error;
 
-const MEGABYTE: u64 = 1024 * 1024;
+/// One megabyte, as Formwork states its size limits.
+pub const MEGABYTE: u64 = 1024 * 1024;
 
 /// Most bytes of one part of a `.docx` file, unpacked. Word opens no file past 512 MB,
 /// and no real part comes near this: a picture in a template is a few megabytes, a long

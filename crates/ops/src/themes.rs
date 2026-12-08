@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use formwork_core::archive::MEGABYTE;
 use formwork_core::family::{
     FamilyPackage, MAX_THEME_FILES, MAX_UNKNOWN_BYTES, UNDETERMINED, UnknownKeys, Variant,
     primary_subtag, theme_from_yaml, theme_to_yaml, variant_theme_from_yaml, variant_theme_to_yaml,
@@ -222,7 +223,7 @@ fn read_texts(folder: &Path) -> Result<BTreeMap<String, VariantTheme>, Error> {
 /// The error for theme files past the bound of a package (PRF-07).
 fn too_large() -> Error {
     Error::Usage(message::usage_theme_files_too_large(
-        MAX_UNKNOWN_BYTES / (1024 * 1024),
+        MAX_UNKNOWN_BYTES / MEGABYTE,
     ))
 }
 

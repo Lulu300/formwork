@@ -417,6 +417,13 @@ pub fn proofing_warning(
     template::props::proofing_warning(template, profile, lang)
 }
 
+/// The TPL-30 warning naming the content controls of `template` whose data binding uses
+/// a prefix it does not declare, which LibreOffice before 24.2 cannot open, with those
+/// prefixes; `None` when there are none. The bindings are never changed.
+pub fn binding_warning(template: &[u8]) -> Result<Option<Warning>, Error> {
+    template::binding::undeclared_prefixes(template)
+}
+
 /// Bakes the layout rules of `profile`, a variant in the language `lang`, that a template
 /// can carry into `template` (L5, SPEC §10): heading page breaks, keep with next and widow
 /// control into its styles, the TOC depth into its TOC, the page numbers into its footers.

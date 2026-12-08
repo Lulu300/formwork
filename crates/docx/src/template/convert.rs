@@ -144,13 +144,12 @@ impl<'m> PreparedMarkdown<'m> {
 
     /// The warnings of `formwork check` (see [`check`](crate::check)): the front matter's,
     /// the parse's and the lint's, with lines in the whole file, then the diagrams
-    /// `diagrams` refuses. The document must have been parsed for the check.
-    pub fn check(&self, diagrams: &dyn DiagramRenderer) -> Vec<Warning> {
-        let lint = self
-            .body
-            .lint
-            .clone()
-            .expect("the document was parsed for the check");
+    /// `diagrams` refuses. A document not parsed for the check
+    /// ([`prepare_markdown_for_check`](crate::prepare_markdown_for_check)) fails with
+    /// [`Error::Usage`].
+    pub fn check(&self, diagrams: &dyn DiagramRenderer) -> Result<Vec<Warning>, Error> {
+        let lint = (self.body.lint.clone())
+            .ok_or_else(|| Error::Usage(message::usage_not_prepared_for_check()))?;
         let mut warnings = self.head_warnings.clone();
         warnings.extend(self.body.warnings.iter().cloned());
         warnings.extend(lint.warnings);
@@ -159,7 +158,7 @@ impl<'m> PreparedMarkdown<'m> {
             to_file_lines(&mut refused, self.markdown, self.source);
             warnings.extend(refused);
         }
-        warnings
+        Ok(warnings)
     }
 
     /// The body as an output with `math` on or off reads it: the parsed one, or a new

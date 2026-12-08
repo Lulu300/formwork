@@ -180,7 +180,7 @@ pub fn check(
     options: &formwork_core::profile::Options,
     diagrams: &dyn DiagramRenderer,
 ) -> Result<Vec<Warning>, Error> {
-    Ok(PreparedMarkdown::for_check(markdown, options)?.check(diagrams))
+    PreparedMarkdown::for_check(markdown, options)?.check(diagrams)
 }
 
 /// The diagrams `diagrams` refuses in `blocks`, each at the line of its fence in

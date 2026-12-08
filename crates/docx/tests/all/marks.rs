@@ -180,6 +180,21 @@ fn tpl_28_a_sharepoint_bound_control_is_untouched() {
     )));
 }
 
+/// TPL-30: the SharePoint binding declares its prefixes, so the template is silent; the
+/// same binding without `ns3` declared is named with that prefix.
+#[test]
+fn tpl_30_only_an_undeclared_binding_prefix_warns() {
+    assert_eq!(formwork_docx::binding_warning(&template()).unwrap(), None);
+    let undeclared = edit_parts(&template(), |_, xml| {
+        xml.replace(" xmlns:ns3='a7d2c6e4-5b1f-4c3a-9e8d-1f2a3b4c5d6e'", "")
+    });
+    let warning = formwork_docx::binding_warning(&undeclared)
+        .unwrap()
+        .unwrap();
+    assert_eq!(warning.id, "TPL-30");
+    assert_eq!(warning.text.arg("controls"), Some("Client (ns3)"));
+}
+
 #[test]
 fn tpl_28_every_case_fills_and_reads_back() {
     let (marked, profile) = marked();
