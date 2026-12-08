@@ -3,7 +3,9 @@
 # /usr/bin/formwork, beside the app, which runs it to draw diagrams (V4-D9), and a .tar.gz
 # with the CLI alone. Both ship THIRD_PARTY_NOTICES.txt, the licences of the third-party
 # code inside: in /usr/share/doc/formwork/, and beside the CLI. The binaries name no folder
-# of the build machine (package-paths.sh). The script then checks what it wrote.
+# of the build machine (package-paths.sh). The script then checks what it wrote. The .deb
+# is also signed for the app's updater (sign-update.sh): on Linux the app only links to the
+# release page, but the update file lists each platform with its signature.
 # Build on the oldest release to support (CI uses Ubuntu 22.04): the binaries need its glibc
 # or newer.
 #
@@ -12,7 +14,7 @@
 # Needs: Rust, Node and npm, the Tauri build dependencies (WebKitGTK 4.1, GTK 3, librsvg,
 # patchelf), dpkg-deb and tar. Installs nothing but the app's npm packages.
 # Writes: target/package/formwork_<version>_amd64.deb, formwork-<version>-linux-x64.tar.gz
-# and their .sha256 files.
+# and their .sha256 files, and the .deb's .sig file.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -132,6 +134,7 @@ cli_version=$("$work/$archive_name/formwork" --version)
 for file in "$deb" "$archive"; do
     (cd "$out" && sha256sum "$(basename "$file")" >"$(basename "$file").sha256")
 done
+scripts/sign-update.sh "$deb" "$version"
 echo "==> Done"
 for file in "$deb" "$archive"; do
     echo "package: $file ($(du -h "$file" | cut -f1))"

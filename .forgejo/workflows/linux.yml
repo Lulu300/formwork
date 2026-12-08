@@ -64,6 +64,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: scripts/package-linux.sh
+        # The updater key signs the update file (scripts/sign-update.sh); the logs never show it.
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       # The container is thrown away: install the .deb for real and run the CLI from it.
       - name: Install check
         run: |
@@ -98,6 +102,7 @@ jobs:
             target/package/*.deb
             target/package/*.tar.gz
             target/package/*.sha256
+            target/package/*.deb.sig
           if-no-files-found: error
           # Kept only long enough to test it: releases carry their own files (AGENTS.md, disk hygiene).
           retention-days: 14
