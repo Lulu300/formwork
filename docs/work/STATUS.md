@@ -4,16 +4,25 @@ Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
 Current phase: **none approved.** Last release: 4.5.0 on 2026-12-08 (tag `v4.5.0`, Forgejo release 59). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-Next phase, proposed, **not approved**: the public GitHub mirror and automatic updates. A new coordinator session starts by showing the user the AUDIT-108 report (`docs/work/archive/AUDIT-108-report.md`) and asking the decisions below; it writes no brief before the user approves the audit and answers them.
+Next phase, proposed, **not approved**: the public GitHub mirror and automatic updates. The user answered the AUDIT-108 decisions (below). A new coordinator session proposes the phase's packages from them and writes no brief before the user approves the plan.
 
-## Decisions the user must take first
+## User decisions (2026-12-08)
 
-From AUDIT-108 (2026-12-08). Verdict: the repository can be mirrored after fixes, with no history rewrite required: no organization name, `samples/` content, secrets or large files anywhere in history; licences and notices are complete.
+On the four AUDIT-108 questions (`docs/work/archive/AUDIT-108-report.md`), word for word:
 
-1. **Author e-mail.** Every commit and tag carries the same author address, on the Forgejo host's domain. Keep it public, or rewrite authors (`git filter-repo --mailmap`, a history rewrite of what Forgejo already has).
-2. **Forgejo host name.** It appears in README (release links), `docs/RELEASE.md`, `ci/Dockerfile` and the workflows. Public or not.
-3. **Mirror scope.** `docs/work/` (briefs, STATUS with the user's words, VM names, local paths) and the agent-only parts of AGENTS.md should not be public. Either a public branch whose new history leaves them out (old commits still hold them if pushed), or a `filter-repo` rewrite that removes them from all history.
-4. **Default template look.** The synthetic default template copies the company layout and its generic labels (no name). Keep or change.
+> "Mon adresse d'email d'auteur qui est dans les commits, ça on peut la garder, c'est la même adresse email entre mon serveur interne et le serveur Git, c'est fait exprès. Le nom de mon serveur Forgejo, s'il peut ne pas être affiché, c'est beaucoup mieux pour le coup. Après je sais pas ce que ça engendrerait, surtout pour la CI, mais s'il peut ne pas être affiché ce serait vraiment beaucoup mieux.Pareil pour le dossier que tu me dis où il y a des briefs, des proposités, des noms de machines, des chemins locaux ou des choses comme ça il ne faut absolument pas que ça y soit, ou alors il faut qu'on anonymise d'abord, pour le coup et il faut absolument réécrire tout l'historique pour que ça ne soit plus visible du tout, après, pour le dernier point, pour l'apparence du modèle par défaut, pour moi, non, C'est pas grave, le temps qu'il n'y a pas du tout de mention nulle part, que ce soit visuel pour l'utilisateur ou vraiment dans le fichier de template au nom de l'organisation précédente ou des couleurs qui auraient pu venir de la charte graphique de mon ancienne organisation, le temps qu'il n'y a pas ça. Franchement, il n'y a pas de souci."
+
+What this means for the phase:
+
+1. **Author e-mail:** stays as it is. No author rewrite.
+2. **Forgejo host name:** must not be public, in the tree or in history. CI must keep working: the host moves out of tracked files (for example a Forgejo Actions variable or secret for the registry), and the history rewrite replaces it in old commits.
+3. **`docs/work/` and private details** (briefs, the user's words, machine names, local paths, and the infrastructure parts of AGENTS.md): absent from the public history, **rewritten out of every commit**, unless anonymized first. A branch that only drops them going forward is not enough.
+4. **Default template look:** may stay, provided nothing shows or contains the previous organization's name, and no colour comes from its brand guidelines. The phase must check the default template's colours (theme, styles, shapes) against the company template in `samples/` and replace any match. Report only "match / no match", never the values or names.
+
+Open design points for the new session to propose (recommendation first), then ask the user:
+
+- **Rewrite Forgejo too, or only the public copy.** Recommended: move `docs/work/` to its own private repository (checked out at the same path and ignored by the main repo), rewrite the Forgejo history once with `git filter-repo` (drop `docs/work/`, replace the host name, trim AGENTS.md), then use a plain Forgejo push mirror to GitHub. The other option, re-running a deterministic filter on every publish, keeps Forgejo intact but makes every mirror push a rewrite. A Forgejo rewrite changes every commit and tag hash: releases, open worktrees and the CI image tags must be checked after it.
+- Whether old tags and releases (v1 to v4.5.0) go to GitHub, and whether the `--help/` stray folder (AUDIT-108) is dropped in the same rewrite.
 
 Then, for the phase itself: a public release location (GitHub Releases filled by CI), `repository` fields and public links in README, and the updater with its signing key (public half in the repo, private half only in CI secrets). Maybe later: copying another language's Word template and editing its texts from the app.
 
