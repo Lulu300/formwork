@@ -1509,6 +1509,9 @@ fn tpl_14_styles_in_another_proofing_language_warn_at_inspect_new_and_check() {
     let check = formwork_ops::check_template(&store, "fr", None).unwrap();
     let ids: Vec<&str> = check.problems.iter().map(|p| p.warning.id).collect();
     assert_eq!(ids, ["TPL-14"]);
+    // A French variant added with that template says so too.
+    let added = add_variant(&store, CORP, "fr", None, Some(&french)).unwrap();
+    assert_eq!(named(&added.warnings).as_deref(), Some("heading 2"));
 
     // With the option on, the check says nothing more.
     let on = Mapping::from_yaml("align_proofing: true\n").unwrap();
@@ -1516,6 +1519,70 @@ fn tpl_14_styles_in_another_proofing_language_warn_at_inspect_new_and_check() {
     assert!(store.load("fr").unwrap().family.variants["fr"].align_proofing);
     let check = formwork_ops::check_template(&store, "fr", None).unwrap();
     assert!(check.problems.is_empty(), "{:#?}", check.problems);
+}
+
+/// TPL-30: a content control bound by a path whose prefix its binding does not declare
+/// warns once at each inspection of the template, naming the control and the prefix, and
+/// the binding stays as it is.
+#[test]
+fn tpl_30_an_undeclared_binding_prefix_warns_at_each_inspection() {
+    let home = Home::new();
+    let store = home.store();
+    let control = r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Client"/><w:tag w:val="ows_Client"/><w:dataBinding w:prefixMappings="xmlns:ns0='urn:properties'" w:xpath="/ns0:properties[1]/documentManagement[1]/ns3:Client[1]" w:storeItemID="{6C1B0A51-7A0B-4C2E-9E43-3B0D7A1C5E11}"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Client name</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    let bound = common::docx_with_body(&format!(
+        "{control}<w:p><w:r><w:t>{{{{body}}}}</w:t></w:r></w:p>"
+    ));
+    let bound = home.write("bound.docx", bound);
+    let named = |warnings: &[formwork_core::Warning]| {
+        let found: Vec<_> = warnings.iter().filter(|w| w.id == "TPL-30").collect();
+        assert_eq!(found.len(), 1, "{warnings:#?}");
+        found[0].text.arg("controls").map(str::to_owned)
+    };
+    let inspected = formwork_ops::inspect_template_file(&bound).unwrap();
+    assert_eq!(named(&inspected.warnings).as_deref(), Some("Client (ns3)"));
+    let created = new_profile(
+        &store,
+        &bound,
+        "bound",
+        "Bound",
+        &FamilyInfo::default(),
+        false,
+    );
+    assert_eq!(
+        named(&created.unwrap().warnings).as_deref(),
+        Some("Client (ns3)")
+    );
+    let check = formwork_ops::check_template(&store, "bound", None).unwrap();
+    let problems: Vec<_> = check.problems.into_iter().map(|p| p.warning).collect();
+    assert_eq!(named(&problems).as_deref(), Some("Client (ns3)"));
+    let added = add_variant(&store, CORP, "fr", None, Some(&bound)).unwrap();
+    assert_eq!(named(&added.warnings).as_deref(), Some("Client (ns3)"));
+    // The marked copy keeps the binding as it was.
+    let package = store.load("bound").unwrap();
+    let copy = package.templates.values().next().unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(copy)).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
+        .unwrap();
+    assert!(
+        xml.contains(r#"w:prefixMappings="xmlns:ns0='urn:properties'" w:xpath="/ns0:properties[1]/documentManagement[1]/ns3:Client[1]""#),
+        "{xml}"
+    );
+
+    // Declared, the same binding is silent.
+    let declared = home.write(
+        "declared.docx",
+        common::docx_with_body(&control.replace(
+            "xmlns:ns0='urn:properties'",
+            "xmlns:ns0='urn:properties' xmlns:ns3='urn:columns'",
+        )),
+    );
+    let inspected = formwork_ops::inspect_template_file(&declared).unwrap();
+    assert!(
+        inspected.warnings.iter().all(|w| w.id != "TPL-30"),
+        "{:#?}",
+        inspected.warnings
+    );
 }
 
 #[test]

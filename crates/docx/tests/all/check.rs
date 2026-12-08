@@ -7,6 +7,7 @@ use formwork_core::warning::Location;
 use formwork_docx::theme::{theme_input, theme_input_prepared};
 use formwork_docx::{
     check, document_title, markdown_to_docx, markdown_to_docx_warnings, prepare_markdown,
+    prepare_markdown_for_check,
 };
 
 /// Front matter warnings are kept, and body warnings point at file lines, not body lines.
@@ -48,4 +49,15 @@ fn a_prepared_document_reads_as_its_markdown() {
     let title = document_title(markdown, &package.profile.options).unwrap();
     assert_eq!(prepared.title(), title);
     assert_eq!(title.as_deref(), Some("Orbis \"plan\""));
+}
+
+/// A document prepared for a conversion only cannot be checked: an error, not a panic.
+#[test]
+fn checking_a_document_not_prepared_for_it_is_an_error() {
+    let package = common::default_package();
+    let prepared = prepare_markdown("# Title\n", &package).unwrap();
+    let error = prepared.check(&Sketch).unwrap_err();
+    assert!(matches!(error, formwork_core::Error::Usage(_)), "{error:?}");
+    let prepared = prepare_markdown_for_check("# Title\n", &package).unwrap();
+    assert!(prepared.check(&Sketch).is_ok());
 }

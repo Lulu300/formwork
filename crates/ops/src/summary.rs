@@ -289,6 +289,8 @@ fn element_text(
 
 #[cfg(test)]
 mod tests {
+    use formwork_core::archive::MEGABYTE;
+
     use super::*;
 
     const FRENCH: &str = "Le présent document décrit la migration du service de facturation \
@@ -327,7 +329,6 @@ mod tests {
     #[test]
     fn a_part_past_the_cap_fails_naming_it() {
         use std::io::Write;
-        const MEGABYTE: u64 = 1024 * 1024;
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
         writer
             .start_file(DOCUMENT_PART, zip::write::SimpleFileOptions::default())

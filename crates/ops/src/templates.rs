@@ -133,14 +133,15 @@ pub struct InspectedTemplate {
 
 /// Inspects the template file at `path`, read once: the profile it proposes, with the
 /// warnings of inspecting it, those of styles in another proofing language than the
-/// template's (TPL-14), and what it already does for each layout rule of that profile.
+/// template's (TPL-14) and of content controls bound with an undeclared prefix (TPL-30),
+/// and what it already does for each layout rule of that profile.
 pub fn inspect_template_file(path: &Path) -> Result<Output<InspectedTemplate>, Error> {
     let template = read(path)?;
     let Output {
         value: profile,
         mut warnings,
     } = formwork_docx::inspect(&template)?;
-    warnings.extend(formwork_docx::proofing_warning(
+    warnings.extend(template_warnings(
         &template,
         &profile,
         &template_lang(&template),
@@ -153,6 +154,19 @@ pub fn inspect_template_file(path: &Path) -> Result<Output<InspectedTemplate>, E
         },
         warnings,
     })
+}
+
+/// What every inspection of a template the user gives says about it, for `profile`, a
+/// variant in the language `lang`: the styles a conversion leaves in another proofing
+/// language (TPL-14) and the content controls bound with an undeclared prefix (TPL-30).
+pub(crate) fn template_warnings(
+    template: &[u8],
+    profile: &Profile,
+    lang: &str,
+) -> Result<Vec<Warning>, Error> {
+    let mut warnings = Vec::from_iter(formwork_docx::proofing_warning(template, profile, lang)?);
+    warnings.extend(formwork_docx::binding_warning(template)?);
+    Ok(warnings)
 }
 
 /// `places` with the keys of the `fields` whose target reaches each one, in mapping order:

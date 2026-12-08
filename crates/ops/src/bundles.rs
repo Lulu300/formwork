@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 use std::path::Path;
 
-use formwork_core::archive::read_limited;
+use formwork_core::archive::{MEGABYTE, read_limited};
 use formwork_core::family::{MAX_ENTRY_BYTES, PROFILE_YAML, needs_later_formwork};
 use formwork_core::profile::{ProfileStore, package_file, package_id};
 use formwork_core::theme::Parts;
@@ -353,7 +353,7 @@ fn packages(file: &Path) -> Result<Output<Vec<FamilyPackage>>, Error> {
             let path = format!("{}: {name}", file.display());
             warnings.push(Warning::new(message::prf_07_package_too_large(
                 path,
-                MAX_ENTRY_BYTES / (1024 * 1024),
+                MAX_ENTRY_BYTES / MEGABYTE,
             )));
             continue;
         };

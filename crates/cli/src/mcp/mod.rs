@@ -575,7 +575,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Read what a Markdown or DOCX file says about itself, without converting it: title, author, date, version, profile, lang (the language and its source: front_matter, variant, proofing, or guess from the text) and fields (every front matter key with a text)."
+        description = "Read what a Markdown or DOCX file says about itself, without converting it: title, author, date, version, profile, lang (the language and its source: front_matter, variant, proofing, or guess from the text; a Formwork DOCX gives it with its region, such as fr-FR, so compare its primary subtag, fr, with the variant keys) and fields (every front matter key with a text)."
     )]
     fn document_info(
         &self,
@@ -664,7 +664,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings but not its theme texts and words, and its template or the given one; with no_template, a language the profile's theme alone serves. With a template, the fields of a copied Word variant follow it: a field whose text it lacks takes the place at the same position (TPL-22 warning naming both targets), else it becomes disabled (TPL-20). Returns the saved profile."
+        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings but not its theme texts and words, and its template or the given one; with no_template, a language the profile's theme alone serves. With a template, the fields of a copied Word variant follow it: a field whose text it lacks takes the place at the same position (TPL-22 warning naming both targets), else it becomes disabled (TPL-20). With a template, it also warns as inspect_template does: TPL-14 when styles of the template proof in another language than the variant's (the variant option align_proofing, set with save_profile, aligns them) and TPL-30 for a content control bound with an XPath prefix its binding does not declare. Returns the saved profile."
     )]
     fn add_variant(
         &self,
@@ -734,7 +734,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Give a variant of an installed profile a new Word template and report the fields found (a moved text:…#n gets its new occurrence), matched (a target the new template lacks, found at the same position, as in a translated template; moved_from is the old target, TPL-22), lost (they become disabled and keep their target, TPL-20) and new (suggested by the new template). `check` is the check of the new template (as check_template). The previous template is kept until accept_template or restore_template (`check.pending`). With dry_run, only reports and checks."
+        description = "Give a variant of an installed profile a new Word template and report the fields found (a moved text:…#n gets its new occurrence), matched (a target the new template lacks, found at the same position, as in a translated template; moved_from is the old target, TPL-22), lost (they become disabled and keep their target, TPL-20) and new (suggested by the new template). `check` is the check of the new template (as check_template, TPL-14 and TPL-30 included). The previous template is kept until accept_template or restore_template (`check.pending`). With dry_run, only reports and checks."
     )]
     fn replace_template(
         &self,
@@ -793,7 +793,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Check the Word template of a variant of an installed profile without Word or LibreOffice (TPL-23): the body start (TPL-21), the place of each field (TPL-20), and a test conversion of a sample document with every field and the version table, read back and compared. Returns `problems` (warnings, each with `fix`: `field` with its key, or `body_start`, when one exists), `matched` (fields of a pending replace matched at the same position, TPL-22), `preview` (a preview can be rendered) and `pending` (the previous template is kept)."
+        description = "Check the Word template of a variant of an installed profile without Word or LibreOffice (TPL-23): the body start (TPL-21), the place of each field (TPL-20), a test conversion of a sample document with every field and the version table, read back and compared, the styles that proof in another language than the variant's (TPL-14; the variant option align_proofing, set with save_profile, aligns them) and the content controls bound with an XPath prefix their binding does not declare, which LibreOffice before 24.2 cannot open (TPL-30; Formwork leaves the binding as it is). Returns `problems` (warnings, each with `fix`: `field` with its key, or `body_start`, when one exists), `matched` (fields of a pending replace matched at the same position, TPL-22), `preview` (a preview can be rendered) and `pending` (the previous template is kept)."
     )]
     fn check_template(
         &self,
@@ -891,7 +891,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Detect the fields, version table and body start of a Word template. Returns the proposed profile, and layout_report: what the template already does for each layout rule with that profile, as get_profile reports it (table_width and split_rows are hints from the template's sample tables: Formwork writes its own tables, so setting them always applies)."
+        description = "Detect the fields, version table and body start of a Word template. Warns TPL-14 when styles of the template proof in another language than its own (the variant option align_proofing aligns them) and TPL-30 for a content control bound with an XPath prefix its binding does not declare. Returns the proposed profile, and layout_report: what the template already does for each layout rule with that profile, as get_profile reports it (table_width and split_rows are hints from the template's sample tables: Formwork writes its own tables, so setting them always applies)."
     )]
     fn inspect_template(
         &self,
@@ -906,7 +906,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Install a profile from a Word template and a mapping, as a profile with one language variant; without a mapping, the inspect proposal is saved, and an installed profile with the same id is replaced only with force. Without a template, save an edited mapping over an installed profile, which keeps its templates: the settings of one variant (lang, else the default one), which may hold only the parts that change, such as typography, layout (the layout rules: tables, headings, widow_control, toc_levels, enabled), page_numbers (enabled, format, position), align_proofing (true: the styles in another proofing language take the document's, TPL-14) or theme (the language's override: header, footer, notice, cover_note and closing, which replace the family's; words, an object of the theme words it changes; typography, its own rules for the theme outputs, null to follow the variant's again; and pdf; the override replaces the installed one but for its unknown keys, so to change one key, read the override with get_profile and send it back whole), or a whole profile with variants. theme adds, changes or (null) removes the theme part; with no template, mapping or installed id, it creates a profile with that theme and no Word template. Returns the saved profile."
+        description = "Install a profile from a Word template and a mapping, as a profile with one language variant; without a mapping, the inspect proposal is saved, and an installed profile with the same id is replaced only with force. Without a template, save an edited mapping over an installed profile, which keeps its templates: the settings of one variant (lang, else the default one), which may hold only the parts that change, such as typography, layout (the layout rules: tables, headings, widow_control, toc_levels, enabled), page_numbers (enabled, format, position), align_proofing (true: the styles in another proofing language take the document's, TPL-14) or theme (the language's override: header, footer, notice, cover_note and closing, which replace the family's; words, an object of the theme words it changes; typography, its own rules for the theme outputs, null to follow the variant's again; and pdf; the override replaces the installed one but for its unknown keys, so to change one key, read the override with get_profile and send it back whole), or a whole profile with variants. With a template, it warns as inspect_template does (TPL-14: styles in another proofing language, which align_proofing aligns; TPL-30). theme adds, changes or (null) removes the theme part; with no template, mapping or installed id, it creates a profile with that theme and no Word template. Returns the saved profile."
     )]
     fn save_profile(
         &self,

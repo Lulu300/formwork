@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use formwork_core::archive::MEGABYTE;
 use formwork_core::{Error, Output, message};
 use formwork_typst_writer::{
     FontRequest, Render, Rendered, TypstCompiler, TypstJob, compile_warnings,
@@ -30,7 +31,7 @@ pub const HELPER_COMMAND: &str = "render-theme";
 pub const PROTOCOL: u32 = 1;
 
 /// The largest request the helper reads: pictures travel inside it.
-pub const MAX_REQUEST_BYTES: u64 = 256 * 1024 * 1024;
+pub const MAX_REQUEST_BYTES: u64 = 256 * MEGABYTE;
 
 /// The Formwork version on both sides of the protocol.
 const VERSION: &str = env!("CARGO_PKG_VERSION");

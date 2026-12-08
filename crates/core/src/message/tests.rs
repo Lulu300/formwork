@@ -255,6 +255,10 @@ fn english_texts_are_unchanged() {
             "the Word template of language EN has no Heading 1 paragraph, but the profile starts the body at the first one: replace the template, or change where the body starts in the profile",
         ),
         (
+            usage_not_prepared_for_check(),
+            "the document was not parsed for the check: prepare it with prepare_markdown_for_check",
+        ),
+        (
             usage_variant_exists("corp", "de"),
             "profile corp already has a de variant",
         ),
@@ -970,6 +974,10 @@ fn english_texts_are_unchanged() {
         (
             tpl_28_split("text:CODE1", "code"),
             "the place text:CODE1 of field `code` spans a field code, a link or a checkbox; it is not marked",
+        ),
+        (
+            tpl_30_undeclared_prefix("Client (ns3)"),
+            "content controls of the template are bound to data by a path with a prefix their binding does not declare: Client (ns3); LibreOffice before 24.2 cannot open the documents made from it. Formwork leaves the bindings as they are: declare the prefix, or remove the binding, in the tool that made it",
         ),
         (
             tpl_28_field_boxes("choice:Accessibilité", "access"),

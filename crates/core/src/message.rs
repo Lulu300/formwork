@@ -454,6 +454,10 @@ catalog! {
         en: "the Word template of language {lang} has no Heading 1 paragraph, but the profile starts the body at the first one: replace the template, or change where the body starts in the profile",
         fr: "Le modèle Word de la langue {lang} n’a pas de paragraphe Titre 1, mais le profil fait commencer le corps au premier : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
     }
+    usage_not_prepared_for_check() "usage.not-prepared-for-check" {
+        en: "the document was not parsed for the check: prepare it with prepare_markdown_for_check",
+        fr: "Le document n’a pas été analysé pour la vérification : préparez-le avec prepare_markdown_for_check",
+    }
 
     // ---- Warnings: the key starts with the pitfall ID (docs/pitfalls/) ----
     brk_02_inline_marker() "BRK-02.inline-marker" {
@@ -1135,6 +1139,10 @@ catalog! {
     tpl_28_split(target, key) "TPL-28.split" {
         en: "the place {target} of field `{key}` spans a field code, a link or a checkbox; it is not marked",
         fr: "L’emplacement {target} du champ `{key}` chevauche un code de champ, un lien ou une case à cocher ; il n’est pas marqué",
+    }
+    tpl_30_undeclared_prefix(controls) "TPL-30.undeclared-prefix" {
+        en: "content controls of the template are bound to data by a path with a prefix their binding does not declare: {controls}; LibreOffice before 24.2 cannot open the documents made from it. Formwork leaves the bindings as they are: declare the prefix, or remove the binding, in the tool that made it",
+        fr: "Des contrôles de contenu du modèle sont liés à des données par un chemin dont le préfixe n’est pas déclaré dans leur liaison : {controls} ; LibreOffice avant 24.2 ne peut pas ouvrir les documents faits avec lui. Formwork laisse les liaisons telles quelles : déclarez le préfixe, ou supprimez la liaison, dans l’outil qui l’a créée",
     }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",

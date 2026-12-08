@@ -15,6 +15,7 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use formwork_core::archive::MEGABYTE;
 use formwork_core::{Output, Warning, message};
 use formwork_html_writer::{FaceRequest, FontEmbedder, PageJob};
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ pub const HELPER_COMMAND: &str = "render-page";
 pub const PROTOCOL: u32 = 2;
 
 /// The largest request the helper reads: the faces and the characters each shows.
-pub const MAX_REQUEST_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_REQUEST_BYTES: u64 = 64 * MEGABYTE;
 
 /// The Formwork version on both sides of the protocol.
 const VERSION: &str = env!("CARGO_PKG_VERSION");

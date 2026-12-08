@@ -10,7 +10,7 @@ use std::io::{Cursor, Read, Write};
 use std::sync::OnceLock;
 
 use formwork_core::archive::{
-    MAX_DOCX_BYTES, MAX_DOCX_PART_BYTES, docx_part_too_large, read_limited,
+    MAX_DOCX_BYTES, MAX_DOCX_PART_BYTES, MEGABYTE, docx_part_too_large, read_limited,
 };
 use formwork_core::metadata::NAMESPACE;
 use formwork_core::{EmbeddedMetadata, Error, message};
@@ -825,7 +825,7 @@ fn read_part(
         }
         return Err(Error::Docx(format!(
             "{name} takes the parts of the file past {} MB unpacked",
-            budget.total / (1024 * 1024)
+            budget.total / MEGABYTE
         )));
     };
     budget.used += data.len() as u64;
@@ -1132,11 +1132,9 @@ mod tests {
         assert_eq!(package.parts.len(), 2);
     }
 
-    const MEGABYTE: usize = 1024 * 1024;
-
     /// The message of opening `parts` with one megabyte a part and two in all.
     fn open_past_cap(parts: &[(&str, &str)]) -> String {
-        let budget = Budget::new(MEGABYTE as u64, 2 * MEGABYTE as u64);
+        let budget = Budget::new(MEGABYTE, 2 * MEGABYTE);
         Package::open_within(&zip_of(parts), budget)
             .unwrap_err()
             .to_string()
@@ -1146,7 +1144,7 @@ mod tests {
     /// cap. (`formwork_core::archive` tests a part that unpacks past what it declares.)
     #[test]
     fn a_part_past_the_cap_fails_naming_it() {
-        let big = "0".repeat(MEGABYTE + 1);
+        let big = "0".repeat(MEGABYTE as usize + 1);
         let message = open_past_cap(&[(CONTENT_TYPES, "<Types/>"), ("word/big.xml", &big)]);
         assert!(
             message.contains("word/big.xml is larger than 1 MB unpacked"),
@@ -1157,7 +1155,7 @@ mod tests {
     /// Parts within the cap of one part each still fail past the cap of all the parts.
     #[test]
     fn parts_past_the_total_cap_fail_naming_the_last() {
-        let one = "0".repeat(MEGABYTE);
+        let one = "0".repeat(MEGABYTE as usize);
         let message = open_past_cap(&[
             (CONTENT_TYPES, "<Types/>"),
             ("word/a.xml", &one),
