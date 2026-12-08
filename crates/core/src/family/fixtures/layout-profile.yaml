@@ -24,6 +24,8 @@ variants:
         page_break_before:
         - 1
         - 2
+        page_break_after:
+        - 3
         keep_with_next: true
       widow_control: true
       toc_levels: 4

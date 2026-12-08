@@ -36,7 +36,7 @@ Styles missing from the template are added from Formwork defaults. Callout style
 
 **Layout rules (V4).** The variant's `layout:` rules (§6.1) apply to the output only; `enabled: false` skips them all and writes tables as in 3.0.
 - Tables: `width: content` (the default) writes automatic table and cell widths, which Word fits to the text, and a column grid estimated from the text for LibreOffice, which draws the grid as written (LAY-04). `page` spans the text width with equal columns. `split_rows: false` adds `w:cantSplit` to every row of the body tables, `true` writes it off. The version table and the template's own tables are never touched.
-- Headings: the heading styles of the output get `w:pageBreakBefore` for the levels listed in `page_break_before` and `w:val="0"` for the others; `keep_with_next` sets `w:keepNext`, with `w:keepLines` when on. Both go on styles, never on paragraphs (LAY-01), and handle `w:basedOn` (LAY-03).
+- Headings: the heading styles of the output get `w:pageBreakBefore` for the levels listed in `page_break_before` and `w:val="0"` for the others; `keep_with_next` sets `w:keepNext`, with `w:keepLines` when on. Both go on styles, never on paragraphs (LAY-01), and handle `w:basedOn` (LAY-03). `page_break_after` (4.5) writes a page break paragraph after each body heading of the levels listed, unless the next block starts a page itself or the body ends there; reading takes it out again (LAY-12).
 - `widow_control` sets `w:widowControl` in the document defaults, and in the body style when it sets the other value, itself or through `w:basedOn`; when the template lacks the body style, in the style it is added on (`Normal`).
 - A style or settings rule the template already follows writes nothing (LAY-05).
 

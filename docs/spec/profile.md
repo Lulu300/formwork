@@ -92,6 +92,7 @@ variants:                    # keyed by language code
         split_rows: false    # false: a table row never splits across pages
       headings:
         page_break_before: [1]  # levels 1-6 that start a new page; [] removes the template's breaks
+        page_break_after: [1]   # 4.5: levels 1-6 whose next block starts a new page
         keep_with_next: true
       widow_control: true
       toc_levels: 3          # 1-9
@@ -122,11 +123,12 @@ variants:                    # keyed by language code
 - `tables.split_rows: false`: a row of a body table never splits across pages; `true` lets rows split. Unset, rows may split unless the profile's table style says otherwise.
 - **Table rules and the template.** Formwork writes the body tables itself and never copies the template's sample tables, so what those samples do (fit their content, keep rows whole) never reaches the output. Detection reports them as a hint, but a table rule that matches them is never a no-op.
 - `headings.page_break_before`: the heading levels (1 to 6, each once) whose headings start a new page; the levels left out never do, so `[]` removes the breaks of the template's heading styles.
+- `headings.page_break_after` (4.5): the heading levels (1 to 6, each once) after which the next block starts a new page (LAY-12). No template style can do it, so it has two states only: unset or `[]` breaks after no heading.
 - `headings.keep_with_next`: a heading stays on the same page as the paragraph after it.
 - `widow_control`: widow and orphan control for the whole document.
 - `toc_levels`: how many heading levels the TOC lists, 1 to 9. Unset, a template TOC keeps its own depth (TPL-10), and a TOC Formwork writes lists 3 levels.
 - A level or a TOC depth out of range, a level listed twice, or an unknown value (`width: wide`) is an error naming the key. Unknown keys are ignored, as in the rest of the profile.
-- **Compatibility.** The profile format stays 2: Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile. A variant without `layout:` is written exactly as before. The record counts in the profile hash, so previews rendered before a layout change count as stale.
+- **Compatibility.** The profile format stays 2: Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile. A variant without `layout:` is written exactly as before. Formwork 4.4 and older read and convert a record with `headings.page_break_after` without it, but drop it when they save the profile, as they drop any key of `layout:` they do not know. The record counts in the profile hash, so previews rendered before a layout change count as stale.
 - **Bypass.** `enabled: false` in the record skips every rule, the table width included: the output is laid out as in Formwork 3.0. A conversion request can set it for that conversion only, without changing the profile.
 
 **Page numbers** (`page_numbers`, 4.1): the page number in the footer of the body section's pages, applied to the output at conversion (§7).

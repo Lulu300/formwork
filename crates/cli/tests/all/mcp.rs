@@ -1524,14 +1524,22 @@ async fn reports_the_layout_and_saves_its_rules() {
     let english = &saved["profile"]["variants"]["en"];
     assert_eq!(english["layout"], layout["layout"]);
     assert_eq!(english["fields"], fields);
-    let invalid = json!({ "layout": { "headings": { "page_break_before": [7] } } });
-    let refused = error(
-        &client,
-        "save_profile",
-        json!({ "id": "corp", "mapping": invalid }),
-    )
-    .await;
-    assert!(refused.contains("heading level 7"), "{refused}");
+    for (rule, levels) in [
+        ("page_break_before", json!([7])),
+        ("page_break_after", json!([2, 2])),
+    ] {
+        let invalid = json!({ "layout": { "headings": { rule: levels } } });
+        let refused = error(
+            &client,
+            "save_profile",
+            json!({ "id": "corp", "mapping": invalid }),
+        )
+        .await;
+        assert!(
+            refused.contains(&format!("{rule}: heading level")),
+            "{refused}"
+        );
+    }
     let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
     assert_eq!(
         shown["profile"]["variants"]["en"]["layout"],
@@ -1578,7 +1586,7 @@ async fn get_profile_reads_a_profile_whose_variant_has_no_layout_report() {
 async fn the_guide_covers_every_layout_key() {
     let every: Layout = serde_saphyr::from_str(
         "enabled: false\ntables: {width: content, split_rows: false}\n\
-         headings: {page_break_before: [1], keep_with_next: true}\n\
+         headings: {page_break_before: [1], page_break_after: [2], keep_with_next: true}\n\
          widow_control: true\ntoc_levels: 3\n",
     )
     .unwrap();
@@ -1592,7 +1600,7 @@ async fn the_guide_covers_every_layout_key() {
     }
     let mut names = vec!["layout".to_owned(), "layout_report".to_owned()];
     keys(&serde_json::to_value(&every).unwrap(), &mut names);
-    assert!(names.len() >= 2 + 9, "only {names:?} were checked");
+    assert!(names.len() >= 2 + 10, "only {names:?} were checked");
 
     let home = Home::new();
     let guide = guide_text(&connect(&home).await).await;

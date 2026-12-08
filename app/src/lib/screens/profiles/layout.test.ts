@@ -65,6 +65,8 @@ describe("layout rows", () => {
       splitRows: "template",
       pageBreaks: "template",
       levels: [],
+      breaksAfter: false,
+      afterLevels: [],
       keepWithNext: "template",
       widowControl: "template",
       tocLevels: null,
@@ -84,6 +86,11 @@ describe("layout rows", () => {
     });
     expect(toLayout(rows({ pageBreaks: "off", levels: [2] }))).toEqual({ headings: { page_break_before: [] } });
     expect(toLayout(rows({ pageBreaks: "template", levels: [2] }))).toBeUndefined();
+    expect(toLayout(rows({ breaksAfter: true, afterLevels: [2, 1, 2] }))).toEqual({
+      headings: { page_break_after: [1, 2] },
+    });
+    // No template breaks after a heading: "No" writes nothing (LAY-12).
+    expect(toLayout(rows({ breaksAfter: false, afterLevels: [2] }))).toBeUndefined();
     expect(toLayout(rows({ keepWithNext: "on" }))).toEqual({ headings: { keep_with_next: true } });
     expect(toLayout(rows({ keepWithNext: "off" }))).toEqual({ headings: { keep_with_next: false } });
     expect(toLayout(rows({ widowControl: "on" }))).toEqual({ widow_control: true });
@@ -94,13 +101,14 @@ describe("layout rows", () => {
   it("read back what they write, `[]` as No and a turned-off record kept off", () => {
     const full: api.Layout = {
       tables: { width: "page", split_rows: false },
-      headings: { page_break_before: [1, 2], keep_with_next: true },
+      headings: { page_break_before: [1, 2], page_break_after: [3], keep_with_next: true },
       widow_control: false,
       toc_levels: 2,
     };
     expect(toLayout(toRows(full))).toEqual(full);
     expect(toRows({ headings: { page_break_before: [] } }).pageBreaks).toBe("off");
     expect(toRows({ headings: { page_break_before: [2] } })).toMatchObject({ pageBreaks: "on", levels: [2] });
+    expect(toRows({ headings: { page_break_after: [] } })).toMatchObject({ breaksAfter: false, afterLevels: [] });
     expect(toLayout(toRows({ enabled: false }))).toEqual({ enabled: false });
   });
 

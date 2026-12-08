@@ -31,20 +31,24 @@ fn markdown_fixtures_survive_a_docx_round_trip() {
 }
 
 /// The layout rules change the Word output only: every fixture reads back as with the
-/// layout turned off, with and without the metadata (V4-D3, LAY-01).
+/// layout turned off, with and without the metadata (V4-D3, LAY-01, LAY-12).
 #[test]
 fn layout_rules_leave_the_round_trip_as_it_is() {
     let off = layout_package(serde_json::json!({ "enabled": false }));
     let layouts = [
         serde_json::json!({
             "tables": { "width": "content", "split_rows": false },
-            "headings": { "page_break_before": [1, 2], "keep_with_next": true },
+            "headings": { "page_break_before": [1, 2], "page_break_after": [3], "keep_with_next": true },
             "widow_control": true,
             "toc_levels": 5
         }),
         serde_json::json!({
             "tables": { "width": "page", "split_rows": true },
-            "headings": { "page_break_before": [], "keep_with_next": false },
+            "headings": {
+                "page_break_before": [],
+                "page_break_after": [1, 2, 3, 4, 5, 6],
+                "keep_with_next": false
+            },
             "widow_control": false,
             "toc_levels": 1
         }),

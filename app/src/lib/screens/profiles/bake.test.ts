@@ -82,6 +82,13 @@ describe("bake plan", () => {
     expect(without.layout).toEqual({ headings: { page_break_before: [1], keep_with_next: true } });
     const back = withRules(without, draft, ["split_rows"]);
     expect(back.layout.tables).toEqual({ split_rows: false });
+    // A heading rule moves alone, next to the others of its group.
+    const after: Rules = { layout: { headings: { page_break_after: [2] } }, pageNumbers: {} };
+    expect(withRules(draft, after, ["page_break_after"]).layout.headings).toEqual({
+      page_break_before: [1],
+      page_break_after: [2],
+      keep_with_next: true,
+    });
     // The source is never changed.
     expect(draft.layout.widow_control).toBe(true);
   });

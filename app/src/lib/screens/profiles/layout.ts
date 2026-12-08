@@ -29,6 +29,10 @@ export interface LayoutRows {
   pageBreaks: Choice;
   /** The levels that start a new page while `pageBreaks` is `on`, in order. */
   levels: number[];
+  /** Whether the block after the headings of `afterLevels` starts a new page (LAY-12). */
+  breaksAfter: boolean;
+  /** The levels after which the next block starts a new page, while `breaksAfter`. */
+  afterLevels: number[];
   keepWithNext: Choice;
   widowControl: Choice;
   /** `null`: the template's depth. */
@@ -46,12 +50,15 @@ const valueOf = (choice: Choice): boolean | undefined =>
 /** The rows of a `layout` record; unset rules show "as the template", tables fit their content. */
 export function toRows(layout: api.Layout | undefined): LayoutRows {
   const breaks = layout?.headings?.page_break_before;
+  const after = layout?.headings?.page_break_after ?? [];
   return {
     enabled: layout?.enabled !== false,
     tableWidth: layout?.tables?.width ?? "content",
     splitRows: choiceOf(layout?.tables?.split_rows),
     pageBreaks: breaks === undefined ? "template" : breaks.length > 0 ? "on" : "off",
     levels: breaks ?? [],
+    breaksAfter: after.length > 0,
+    afterLevels: after,
     keepWithNext: choiceOf(layout?.headings?.keep_with_next),
     widowControl: choiceOf(layout?.widow_control),
     tocLevels: layout?.toc_levels ?? null,
@@ -74,6 +81,7 @@ export function toLayout(rows: LayoutRows): api.Layout | undefined {
   const headings: NonNullable<api.Layout["headings"]> = {};
   if (rows.pageBreaks === "on") headings.page_break_before = [...new Set(rows.levels)].toSorted((a, b) => a - b);
   if (rows.pageBreaks === "off") headings.page_break_before = [];
+  if (rows.breaksAfter) headings.page_break_after = [...new Set(rows.afterLevels)].toSorted((a, b) => a - b);
   const keep = valueOf(rows.keepWithNext);
   if (keep !== undefined) headings.keep_with_next = keep;
   if (Object.keys(headings).length > 0) layout.headings = headings;

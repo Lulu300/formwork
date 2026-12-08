@@ -4,6 +4,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Layout: `layout.headings.page_break_after` makes the content after each heading of the chosen levels start a new page, without a blank page or a break in the TOC (LAY-12); the CLI, the MCP guide and the app's Layout tab ("Page break after headings") set and show it.
+
 ### Fixed
 
 - App: the delete dialog names the profile by its name, as its title does, not by its organization and kind.
@@ -16,7 +20,7 @@ The public library crates are `formwork-core`, `formwork-docx`, `formwork-ops` a
 - `formwork-core`:
   - Templates are optional, since a language can have a theme only: `Profile::template` and `Variant::template` are `Option<String>`, `ProfilePackage::template` is `Option<Vec<u8>>` (`ProfilePackage::word_template` returns it or an error), and `Variant::body` is `Option<Body>`.
   - `PdfEngine::Typst` is renamed `PdfEngine::Theme`; `typst` still reads as `theme`.
-  - New public fields, which code that builds these structs must set: `Profile` and `Variant` (`align_proofing`, `page_numbers`; `Variant` also `original` and `theme`), `VariantSettings` (`align_proofing`, `page_numbers`, `theme`), `ProfileFamily::theme`, `FamilyPackage::theme_files`, `ProfilePackage` (`organization`, `pdf_from_theme`, `theme`, `theme_files`), `FrontMatter` (`pdf`, `theme`) and `LayoutReport::page_numbers`.
+  - New public fields, which code that builds these structs must set: `Profile` and `Variant` (`align_proofing`, `page_numbers`; `Variant` also `original` and `theme`), `VariantSettings` (`align_proofing`, `page_numbers`, `theme`), `ProfileFamily::theme`, `FamilyPackage::theme_files`, `ProfilePackage` (`organization`, `pdf_from_theme`, `theme`, `theme_files`), `FrontMatter` (`pdf`, `theme`), `LayoutReport::page_numbers`, `HeadingLayout::page_break_after` and `LayoutRules::page_break_after`.
   - Added: the modules `theme` (theme records, built-in themes, `Parts`), `pending` (templates kept until a replace is accepted) and `archive` (bounded zip reads), and page number settings in `layout`.
 - `formwork-docx`: no breaking change. Added: the `theme` module (input of the theme PDF and web page), `prepare_markdown` and `markdown_to_docx_prepared`, `markdown_to_docx_warnings`, `OpenedDocx` and `docx_to_markdown_opened`, template marking (`mark`, `remark`, `unmark`), `bake_template` and its report types, `proofing_warning`, `binding_warning` and `link_scheme`.
 - `formwork-ops`:

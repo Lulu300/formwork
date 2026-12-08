@@ -2,7 +2,8 @@
      switch that turns them all off (`enabled: false`, the 3.0 layout). Each row
      says what the template already does, marks a choice that changes nothing as such
      without disabling it, and the heading page breaks warn when they also reach the cover
-     (LAY-02). The page numbers group sets the variant's `page_numbers` record, which the
+     (LAY-02). The page break after headings has no template state: no style can do it
+     (LAY-12). The page numbers group sets the variant's `page_numbers` record, which the
      same switch turns off. Two options follow the rules: the page break after the TOC and
      one proofing language (`align_proofing`, TPL-14). "Bake into the template…" writes the
      rules into the variant's Word template (L5). -->
@@ -102,6 +103,7 @@
       width: tableChip("width", report, t),
       split: tableChip("split", report, t),
       breaks: pageBreakChip(report, language, t),
+      after: { text: t("layout.pageBreaksAfterChip"), on: false },
       keep: ruleChip(report.keep_with_next, language, t),
       widows: ruleChip(report.widow_control, language, t),
       toc: tocChip(report, t, (count) => plural(count, "layout.tocOne", "layout.tocOther")),
@@ -141,8 +143,13 @@
     update({ pageBreaks: choice, levels: choice === "on" ? prefilledLevels(report) : [] });
   }
 
-  function setLevel(level: number, on: boolean) {
-    update({ levels: on ? [...rows.levels, level] : rows.levels.filter((other) => other !== level) });
+  /** `levels` with `level` added or taken out. */
+  const toggled = (levels: number[], level: number, on: boolean) =>
+    on ? [...levels, level] : levels.filter((other) => other !== level);
+
+  /** "Yes" starts from level 1, the usual wish (a chapter title page). */
+  function setBreaksAfter(choice: Choice) {
+    update({ breaksAfter: choice === "on", afterLevels: choice === "on" ? [1] : [] });
   }
 
   function setTocBreak(on: boolean) {
@@ -158,6 +165,11 @@
     { value: "template", label: t("layout.asTemplate") },
     { value: "on", label: t("layout.yes") },
     { value: "off", label: t("layout.no") },
+  ]);
+  /** No template can break after a heading, so "No" is "as the template". */
+  const AFTER_CHOICES = $derived<{ value: Choice; label: string }[]>([
+    { value: "off", label: t("layout.no") },
+    { value: "on", label: t("layout.yes") },
   ]);
   const WIDTHS = $derived<{ value: api.TableWidth; label: string }[]>([
     { value: "content", label: t("layout.widthContent") },
@@ -190,6 +202,22 @@
         {#if idle}<span class="idle" title={t("layout.noEffectHint")}><Badge>{t("layout.noEffect")}</Badge></span>{/if}
       </span>
     {/if}
+  </div>
+{/snippet}
+
+{#snippet levelChips(levels: number[], set: (level: number, on: boolean) => void)}
+  <div class="extra levels" role="group" aria-label={t("layout.levels")}>
+    <span class="caption">{t("layout.levels")}</span>
+    {#each HEADING_LEVELS as level (level)}
+      <!-- The last level checked stays: "No" is the way to none. -->
+      <ChoiceChip
+        checked={levels.includes(level)}
+        disabled={levels.length === 1 && levels.includes(level)}
+        onchange={(on) => set(level, on)}
+      >
+        <span class="sr-only">{t("layout.level", { level })}</span><span aria-hidden="true">{level}</span>
+      </ChoiceChip>
+    {/each}
   </div>
 {/snippet}
 
@@ -247,18 +275,7 @@
         <SegmentedControl options={CHOICES} value={rows.pageBreaks} label={t("layout.pageBreaks")} onchange={setPageBreaks} />
       </div>
       {#if rows.pageBreaks === "on"}
-        <div class="extra levels" role="group" aria-label={t("layout.levels")}>
-          <span class="caption">{t("layout.levels")}</span>
-          {#each HEADING_LEVELS as level (level)}
-            <ChoiceChip
-              checked={rows.levels.includes(level)}
-              disabled={rows.levels.length === 1 && rows.levels.includes(level)}
-              onchange={(on) => setLevel(level, on)}
-            >
-              <span class="sr-only">{t("layout.level", { level })}</span><span aria-hidden="true">{level}</span>
-            </ChoiceChip>
-          {/each}
-        </div>
+        {@render levelChips(rows.levels, (level, on) => update({ levels: toggled(rows.levels, level, on) }))}
       {/if}
       {#each cover as paragraph (paragraph)}
         <p class="extra warning">
@@ -266,6 +283,23 @@
           <span>{t("layout.cover", { text: clipped(paragraph.text), style: styleName(paragraph.style, language) })}</span>
         </p>
       {/each}
+    </div>
+
+    <div class="rule">
+      {@render about(t("layout.pageBreaksAfter"), t("layout.pageBreaksAfterHint"), chips?.after, false)}
+      <div class="control">
+        <SegmentedControl
+          options={AFTER_CHOICES}
+          value={rows.breaksAfter ? "on" : "off"}
+          label={t("layout.pageBreaksAfter")}
+          onchange={setBreaksAfter}
+        />
+      </div>
+      {#if rows.breaksAfter}
+        {@render levelChips(rows.afterLevels, (level, on) =>
+          update({ afterLevels: toggled(rows.afterLevels, level, on) }),
+        )}
+      {/if}
     </div>
 
     <div class="rule">

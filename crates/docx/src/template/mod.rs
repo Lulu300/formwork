@@ -13,6 +13,7 @@ pub(crate) mod binding;
 mod checkbox;
 pub(crate) mod convert;
 mod fill;
+pub(crate) mod heading_break;
 pub(crate) mod headings;
 pub(crate) mod inspect;
 mod layout;

@@ -12,7 +12,7 @@ use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
 
 use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
 use crate::package::{Package, Relationship};
-use crate::template::{body_range, start_heading_ids, toc_break};
+use crate::template::{body_range, heading_break, start_heading_ids, toc_break};
 use crate::write::slug::Slugger;
 use crate::write::xml::INDENT_STEP;
 use crate::write::{ALERT_BOOKMARK, CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOOKMARK};
@@ -77,6 +77,7 @@ pub fn read_body(
         let template_toc = follows_template_toc(package, profile, body_xml)?;
         toc_break::remove_breaks(&mut blocks, template_toc, package, profile)?;
     }
+    heading_break::remove_breaks(&mut blocks, package, profile)?;
     Ok(Output {
         value: blocks,
         warnings: reader.warnings,

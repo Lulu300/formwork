@@ -23,6 +23,7 @@ const RULES: api.LayoutKey[] = [
   "table_width",
   "split_rows",
   "page_break_before",
+  "page_break_after",
   "keep_with_next",
   "widow_control",
   "toc_levels",
@@ -34,6 +35,7 @@ const LAYOUT_PATHS: Record<Exclude<api.LayoutKey, "page_numbers">, [string] | [s
   table_width: ["tables", "width"],
   split_rows: ["tables", "split_rows"],
   page_break_before: ["headings", "page_break_before"],
+  page_break_after: ["headings", "page_break_after"],
   keep_with_next: ["headings", "keep_with_next"],
   widow_control: ["widow_control"],
   toc_levels: ["toc_levels"],
@@ -44,6 +46,7 @@ export const RULE_NAMES: Record<api.LayoutKey, MessageKey> = {
   table_width: "layout.tableWidth",
   split_rows: "layout.splitRows",
   page_break_before: "layout.pageBreaks",
+  page_break_after: "layout.pageBreaksAfter",
   keep_with_next: "layout.keepWithNext",
   widow_control: "layout.widowControl",
   toc_levels: "layout.tocLevels",
@@ -53,6 +56,7 @@ export const RULE_NAMES: Record<api.LayoutKey, MessageKey> = {
 /** Why a rule stays in the profile. */
 export const REASONS: Record<api.KeptReason, MessageKey> = {
   tables: "bake.reasonTables",
+  break_after: "bake.reasonBreakAfter",
   no_template_toc: "bake.reasonNoToc",
   turned_off: "bake.reasonOff",
   depends_on_document: "bake.reasonCover",

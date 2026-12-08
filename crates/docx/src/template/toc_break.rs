@@ -182,7 +182,7 @@ fn after_toc(blocks: &[Block], template_toc: bool) -> Vec<usize> {
 
 /// Whether the paragraph style of `block` starts a new page, read from `styles`. Only
 /// headings and body paragraphs are checked.
-fn starts_page(
+pub(super) fn starts_page(
     block: &Block,
     package: &Package,
     profile: &Profile,
