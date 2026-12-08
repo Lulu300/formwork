@@ -1,6 +1,8 @@
 {
   "name": "formwork-app",
   "description": "Formwork desktop app",
+  "repository": "https://github.com/Lulu300/formwork",
+  "homepage": "https://github.com/Lulu300/formwork",
   "type": "module",
   "scripts": {
     "dev": "vite dev",

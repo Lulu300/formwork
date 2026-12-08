@@ -6,6 +6,7 @@ description = "LaTeX <-> OMML (Word equations), and LaTeX -> Typst math and Math
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+repository.workspace = true
 # The vendored code keeps its upstream licence; the rest of Formwork is MIT OR Apache-2.0.
 license = "Apache-2.0"
 publish = false
