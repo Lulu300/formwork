@@ -13,7 +13,7 @@ Current phase: **public GitHub mirror and automatic updates**, approved by the u
 | CHECK-112 | done | Sonnet | — | Default template and theme colours against the company template: "match / no match" only; replace any match |
 | FIX-45 | done | Sonnet | 112 | Recolour three Word-saved DOCX test fixtures that still hold the old default colours (found by REWRITE-113 round 1, which stopped before pushing) |
 | REWRITE-113 | done | Opus | 110, 111, 112, FIX-45 | Mirror backup, `git filter-repo` replace-text and replace-message on all history, drop `--help/`, force-push branches and tags to Forgejo, server-side cleanup, AUDIT-108 searches again |
-| WP-114 | ready | Sonnet | 113 | GitHub repository, Forgejo push mirror, `repository` fields and public links, release CI uploads to GitHub Releases |
+| WP-114 | done | Sonnet | 113 | GitHub repository, Forgejo push mirror, `repository` fields and public links, release CI uploads to GitHub Releases |
 | WP-115 | ready | Opus | 114 | Updater: signing key (public half in the repo, private half only in CI secrets), update check and "Install and restart", Linux notice only |
 | WP-116 | todo | Sonnet | 115 | Validation on three OSes with a real update from one build to the next, docs, version 4.6.0 |
 
@@ -53,7 +53,7 @@ Maybe later: copying another language's Word template and editing its texts from
 
 - REWRITE-113 (2026-12-08): history rewritten in two rounds (round 1 stopped before pushing; FIX-45 fixed the cause), force-pushed, server cleaned, verifier PASS. Backups `backup-pre-rewrite.git` and `backup-pre-rewrite-2.git` (11 MB each) and the private rule files stay in `../formwork-rewrite/` until the user lets them go.
 - The tag force-push started `ci.yml` on old tags (their workflows still ran on tags): v1.0.0 to v3.0.4 failed, v4.0.0 to v4.1.1 were cancelled by the coordinator. Check the home server's CI Docker for leftover job containers and volumes at phase end.
-- The GitHub repository `Lulu300/formwork` exists, private and empty, created by the coordinator on 2026-12-08. WP-114 needs the user's push-mirror token in the keychain (`formwork-github-mirror`).
+- The GitHub repository `Lulu300/formwork` was created private by the coordinator on 2026-12-08; WP-114 set up the Forgejo push mirror (user token in the keychain, `formwork-github-mirror`). It stays private until the user says to make it public.
 
 ## Accepted, not fixed
 
