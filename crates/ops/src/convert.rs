@@ -223,8 +223,8 @@ pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<
 
 /// Warns, in the result of [`convert`] for `request`, that the PDF engine it names has no
 /// effect when the conversion made no PDF (PDF-10). For the CLI and the MCP server, where
-/// the engine is given for this conversion; the app passes its Settings engine with every
-/// conversion, so it leaves this out.
+/// the engine is given for this conversion; the app sends an engine only with a PDF, so it
+/// leaves this out.
 pub fn warn_unused_pdf_engine(request: &ConvertRequest, converted: &mut Output<Converted>) {
     // A PDF asked for records its engine, also when it failed.
     if let (Some(engine), None) = (request.pdf_engine, &converted.value.pdf_engine) {
