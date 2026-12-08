@@ -2,6 +2,31 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- App: the delete dialog names the profile by its name, as its title does, not by its organization and kind.
+- App: a file of a pinned folder that was never converted offers "Convert", not "Convert again".
+
+### Library API
+
+The public library crates are `formwork-core`, `formwork-docx`, `formwork-ops` and `formwork-pdf`. The other crates are internal (`publish = false`), `formwork` is the CLI and MCP server, and `formwork-app` the desktop app. Changes since 4.0.4:
+
+- `formwork-core`:
+  - Templates are optional, since a language can have a theme only: `Profile::template` and `Variant::template` are `Option<String>`, `ProfilePackage::template` is `Option<Vec<u8>>` (`ProfilePackage::word_template` returns it or an error), and `Variant::body` is `Option<Body>`.
+  - `PdfEngine::Typst` is renamed `PdfEngine::Theme`; `typst` still reads as `theme`.
+  - New public fields, which code that builds these structs must set: `Profile` and `Variant` (`align_proofing`, `page_numbers`; `Variant` also `original` and `theme`), `VariantSettings` (`align_proofing`, `page_numbers`, `theme`), `ProfileFamily::theme`, `FamilyPackage::theme_files`, `ProfilePackage` (`organization`, `pdf_from_theme`, `theme`, `theme_files`), `FrontMatter` (`pdf`, `theme`) and `LayoutReport::page_numbers`.
+  - Added: the modules `theme` (theme records, built-in themes, `Parts`), `pending` (templates kept until a replace is accepted) and `archive` (bounded zip reads), and page number settings in `layout`.
+- `formwork-docx`: no breaking change. Added: the `theme` module (input of the theme PDF and web page), `prepare_markdown` and `markdown_to_docx_prepared`, `markdown_to_docx_warnings`, `OpenedDocx` and `docx_to_markdown_opened`, template marking (`mark`, `remark`, `unmark`), `bake_template` and its report types, `proofing_warning`, `binding_warning` and `link_scheme`.
+- `formwork-ops`:
+  - `read_bundle` returns `Output<Vec<BundleEntry>>`, with the warnings of the packages it leaves out (PRF-06, PRF-07).
+  - `replace_template` returns `Output<Replaced>`: the `TemplateReport` and the `TemplateCheck` of the new template.
+  - `export_previews` takes the `Preview` to write (from `render_preview` or `preview_files`) instead of rendering it, and returns `Vec<PathBuf>`.
+  - New public fields: `ConvertRequest` (`theme`, `cancel`), `Converted` (`html`, `theme`), `BundleEntry` (`parts`, `custom_theme`), `ImportedProfile::custom_theme`, `FormField::word`, `ProfileFilter::part` and `TemplateReport` (`marked`, `disabled`). `Format` has a new variant, `Html`.
+  - Added: theme parts (`set_theme`, `read_theme`, `export_theme`, `new_theme_profile`, `add_theme_variant`…), the `theme_pdf` and `web_page` helper modules, `Cancel`, template checks (`check_template`, `accept_template`, `restore_template`), `mark_template`, `bake_template`, `document_choice`, `edit_profile` and `warn_unused_pdf_engine`.
+- `formwork-pdf`: `page_images(&[u8], …)` is replaced by `page_images_owned(Vec<u8>, …)`.
+
 ## [4.4.1] - 2026-12-08
 
 ### Added

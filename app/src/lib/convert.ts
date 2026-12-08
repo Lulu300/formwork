@@ -190,6 +190,14 @@ export function pdfChoice(
 }
 
 /**
+ * The `pdf_engine` a request carries: `engine` when it writes a PDF, else none, so that a
+ * PDF source left from unticked boxes never reaches a request without a PDF (PDF-10).
+ */
+export function requestEngine(outputs: Outputs, engine: PdfChoice | null | undefined): PdfChoice | undefined {
+  return outputs.pdf ? (engine ?? undefined) : undefined;
+}
+
+/**
  * The engine a PDF from Word is made with again ("Retry the PDF"): the Settings engine,
  * else the first Word engine `known` (the one the conversion used or was asked of), never
  * the theme; `undefined` lets the DOCX and its profile decide, as in 4.0.

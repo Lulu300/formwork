@@ -95,6 +95,21 @@ describe("elide", () => {
   });
 });
 
+describe("profile and file actions", () => {
+  it("names the profile to delete by its name, as the dialog title does", () => {
+    const templates = translate("fr", "delete.templatesOther", { count: 2 });
+    expect(translate("fr", "delete.text", { name: "Note", templates, languages: "FR, EN" })).toBe(
+      "Le profil « Note » et ses 2 modèles Word (FR, EN) sont retirés de Formwork. Les documents déjà convertis ne changent pas.",
+    );
+    expect(translate("en", "delete.textNoTemplate", { name: "Note" })).toMatch(/^The profile “Note” and its settings/);
+  });
+
+  it("offers Convert for a file never converted, Convert again after a conversion", () => {
+    expect([translate("fr", "home.convert"), translate("fr", "home.reconvert")]).toEqual(["Convertir", "Reconvertir"]);
+    expect([translate("en", "home.convert"), translate("en", "home.reconvert")]).toEqual(["Convert", "Convert again"]);
+  });
+});
+
 describe("unsaved changes summary", () => {
   it("leaves the punctuation of each line to the list, so the last one ends with a full stop", () => {
     const lines = ["name", "organization", "kind", "outputName", "defaultLang", "field", "fieldOf"]

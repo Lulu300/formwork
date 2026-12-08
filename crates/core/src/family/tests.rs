@@ -1203,6 +1203,23 @@ fn smp_04_the_nested_theme_records_keep_their_unknown_keys() {
     assert_eq!(kept.toc.unwrap().depth, theme.toc.unwrap().depth);
 }
 
+/// SMP-04: the list of nested theme records is every key of `Theme` that holds a record (one
+/// an empty mapping can be read into), so a new record cannot lose its unknown keys.
+#[test]
+fn smp_04_the_nested_theme_records_are_every_record_of_the_theme() {
+    let records: Vec<&str> = known_keys::<Theme>()
+        .iter()
+        .copied()
+        .filter(|key| serde_json::from_value::<Theme>(serde_json::json!({ *key: {} })).is_ok())
+        .collect();
+    let listed: Vec<&str> = Theme::default()
+        .records_unknown()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(listed, records);
+}
+
 #[test]
 fn an_edit_keeps_the_theme_and_the_theme_counts_in_the_hash() {
     let package = FamilyPackage::from_bytes(&theme_zip(THEME_YAML)).unwrap();
