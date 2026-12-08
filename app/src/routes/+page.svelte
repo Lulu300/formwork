@@ -1,8 +1,8 @@
 <!-- The app shell (SPEC §14): the top bar with the logo, the tagline, the organization
-     filter and the Convert, Profiles and Settings tabs; the screens below; the overlay slot, the
-     confirmations, the window of a failed PDF and the messages above them. A screen mounts
-     when its tab is first shown, then stays mounted, so switching tabs keeps what each one
-     shows. On macOS the top bar is the title bar: the window buttons sit in it and it moves
+     filter and the Convert, Profiles and Settings tabs; the update banner and the screens
+     below; the overlay slot, the confirmations, the window of a failed PDF and the messages
+     above them. A screen mounts when its tab is first shown, then stays mounted, so
+     switching tabs keeps what each one shows. On macOS the top bar is the title bar: the window buttons sit in it and it moves
      the window. -->
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -11,6 +11,7 @@
   import * as api from "$lib/api";
   import OrganizationMenu from "$lib/components/OrganizationMenu.svelte";
   import PdfFailureHost from "$lib/components/PdfFailureHost.svelte";
+  import UpdateBanner from "$lib/components/UpdateBanner.svelte";
   import { onMac, startAppearance } from "$lib/appearance.svelte";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -21,11 +22,12 @@
   import ProfilesScreen from "$lib/screens/ProfilesScreen.svelte";
   import ImportHost from "$lib/screens/profiles/ImportHost.svelte";
   import SettingsScreen from "$lib/screens/SettingsScreen.svelte";
-  import { applyLanguage, loadSettings } from "$lib/settings.svelte";
+  import { appSettings, applyLanguage, loadSettings } from "$lib/settings.svelte";
   import AlertHost from "$lib/ui/AlertHost.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Logo from "$lib/ui/Logo.svelte";
   import ToastHost from "$lib/ui/ToastHost.svelte";
+  import { checkAtStart } from "$lib/updates.svelte";
 
   const LABELS: Record<Tab, MessageKey> = {
     convert: "tabs.convert",
@@ -50,7 +52,9 @@
       }
       await reloadProfiles().catch(show);
       const steps = await api.tour().catch(() => null);
+      // A tour shows the screens as they are: no update banner over them.
       if (steps) void import("$lib/tour").then((tour) => tour.run(steps));
+      else checkAtStart(appSettings.settings);
     })();
     return () => stop?.();
   });
@@ -108,6 +112,7 @@
       {#if error}
         <div class="startup-error"><Banner tone="error">{error}</Banner></div>
       {/if}
+      <UpdateBanner />
       <div
         class="panel"
         role="tabpanel"

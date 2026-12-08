@@ -647,6 +647,8 @@ export interface Settings {
   after_conversion: AfterConversion;
   /** The organization whose profiles the lists show (D23): `null` for all, `""` for the profiles without one. */
   organization: string | null;
+  /** Whether the app looks for a newer version a few seconds after it starts. */
+  check_updates: boolean;
 }
 
 /** The settings and what loading them found (`settings::LoadedSettings`). */
@@ -1084,6 +1086,32 @@ export const detectPdfEngines = () => invoke<PdfEngines>("detect_pdf_engines");
 
 /** The version of the app, e.g. `3.0.0`. */
 export const appVersion = () => invoke<string>("app_version");
+
+/** A newer version of Formwork (`updates::UpdateOffer`). */
+export interface UpdateOffer {
+  /** The new version, e.g. `4.6.1`. */
+  version: string;
+  /** Its release page, which says what is new. */
+  notes_url: string;
+  /** Whether the app installs it; else (Linux) the banner links to the release page. */
+  installs: boolean;
+}
+
+/** Why an update failed (`updates::UpdateFailure`): `permission` when the app could not replace itself. */
+export interface UpdateFailure {
+  kind: "permission" | "other";
+  /** What the updater reported, in English. */
+  message: string;
+}
+
+/** Asks GitHub for the latest release: the newer version, or `null` when this one is the latest. */
+export const checkUpdate = () => invoke<UpdateOffer | null>("check_update");
+
+/** Installs the version the last check found and restarts the app. */
+export const installUpdate = () => invoke<void>("install_update");
+
+/** Opens the release page of `version` in the browser. */
+export const openReleasePage = (version: string) => invoke<void>("open_release_page", { version });
 
 /**
  * Writes the settings in effect to a file chosen in the save dialog. An existing file is

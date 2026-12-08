@@ -1,0 +1,192 @@
+//! Automatic updates (SPEC §14, Settings › Advanced › Formwork): the one network call of
+//! Formwork, which the user can turn off. The app asks GitHub Releases for `latest.json`;
+//! a newer version shows a banner, and nothing installs before the user clicks "Install and
+//! restart". On Linux the banner links to the release page instead (the `.deb` stays the
+//! user's to install).
+//!
+//! Each request builds its own HTTP client and drops it when done: no connection, thread
+//! or cache outlives a check.
+
+use std::sync::{Mutex, PoisonError};
+
+use semver::Version;
+use serde::Serialize;
+use tauri::{AppHandle, Runtime, State};
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+/// The release pages of Formwork, one per tag `v<version>`.
+const RELEASES: &str = "https://github.com/Lulu300/formwork/releases";
+
+/// Whether this platform installs an update itself: not Linux, where the banner links to
+/// the release page.
+pub const INSTALLS: bool = !cfg!(target_os = "linux");
+
+/// The update found by the last check, kept for "Install and restart".
+#[derive(Default)]
+pub struct PendingUpdate(Mutex<Option<Update>>);
+
+/// A newer version, as the banner shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UpdateOffer {
+    /// The new version, e.g. `4.6.1`.
+    pub version: String,
+    /// Its release page, which says what is new.
+    pub notes_url: String,
+    /// Whether the app installs it ("Install and restart"), else the banner links to the
+    /// release page.
+    pub installs: bool,
+}
+
+/// The offer of `version`; `installs` is [`INSTALLS`] outside tests.
+pub fn offer(version: &str, installs: bool) -> UpdateOffer {
+    UpdateOffer {
+        version: version.to_owned(),
+        notes_url: release_page(version),
+        installs,
+    }
+}
+
+/// The release page of `version`.
+fn release_page(version: &str) -> String {
+    format!("{RELEASES}/tag/v{version}")
+}
+
+/// Whether `remote` is newer than `current`, by semantic versioning: `4.10.0` is newer
+/// than `4.9.0`, a release newer than its pre-releases. Never an older version.
+pub fn is_newer(current: &Version, remote: &Version) -> bool {
+    remote > current
+}
+
+/// Why an update failed, as the window receives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UpdateFailure {
+    /// `permission` when the app could not replace itself (on macOS, the administrator
+    /// password was not given), else `other`.
+    pub kind: &'static str,
+    /// What the updater reported, in English.
+    pub message: String,
+}
+
+impl From<tauri_plugin_updater::Error> for UpdateFailure {
+    fn from(error: tauri_plugin_updater::Error) -> Self {
+        let permission = matches!(&error, tauri_plugin_updater::Error::Io(io)
+            if io.kind() == std::io::ErrorKind::PermissionDenied);
+        Self {
+            kind: if permission { "permission" } else { "other" },
+            message: error.to_string(),
+        }
+    }
+}
+
+/// Asks for the latest release. `None` when this version is the latest; an error when
+/// offline or when the answer cannot be read. The window stays silent about errors at
+/// start and shows them after "Check".
+#[tauri::command]
+pub async fn check_update<R: Runtime>(
+    app: AppHandle<R>,
+    pending: State<'_, PendingUpdate>,
+) -> Result<Option<UpdateOffer>, UpdateFailure> {
+    let mut builder = app
+        .updater_builder()
+        .version_comparator(|current, release| is_newer(&current, &release.version));
+    // A debug build may ask a local server instead, to test an update end to end.
+    #[cfg(debug_assertions)]
+    if let Some(endpoint) = option_env!("FORMWORK_UPDATE_ENDPOINT") {
+        let url = endpoint.parse().map_err(|_| UpdateFailure {
+            kind: "other",
+            message: format!("bad FORMWORK_UPDATE_ENDPOINT: {endpoint}"),
+        })?;
+        builder = builder.endpoints(vec![url])?;
+    }
+    let update = builder.build()?.check().await?;
+    let found = update
+        .as_ref()
+        .map(|update| offer(&update.version, INSTALLS));
+    *pending.0.lock().unwrap_or_else(PoisonError::into_inner) = update;
+    Ok(found)
+}
+
+/// Downloads the update the last check found, checks its signature, installs it and
+/// restarts the app. On macOS, an app the user cannot replace (the package installs it as
+/// root) asks for the administrator password; refused, it fails as `permission`.
+#[tauri::command]
+pub async fn install_update<R: Runtime>(
+    app: AppHandle<R>,
+    pending: State<'_, PendingUpdate>,
+) -> Result<(), UpdateFailure> {
+    let update = pending
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .filter(|_| INSTALLS)
+        .ok_or_else(|| UpdateFailure {
+            kind: "other",
+            message: "no update to install".into(),
+        })?;
+    update.download_and_install(|_, _| {}, || {}).await?;
+    #[cfg(target_os = "macos")]
+    open_bundle_to_all();
+    app.restart()
+}
+
+/// Lets every user read and run the new bundle again: the updater moves it into place from
+/// a private temporary folder, whose mode it keeps. Best effort: the app runs either way.
+#[cfg(target_os = "macos")]
+fn open_bundle_to_all() {
+    use std::os::unix::fs::PermissionsExt;
+    let bundle = std::env::current_exe()
+        .ok()
+        .and_then(|exe| tauri_plugin_updater::extract_path_from_executable(&exe).ok());
+    if let Some(bundle) = bundle {
+        let _ = std::fs::set_permissions(bundle, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+/// Opens the release page of `version` in the browser: what is new, and on Linux the
+/// `.deb` to download.
+#[tauri::command]
+pub fn open_release_page(version: String) -> Result<(), UpdateFailure> {
+    let version = Version::parse(&version).map_err(|error| UpdateFailure {
+        kind: "other",
+        message: error.to_string(),
+    })?;
+    tauri_plugin_opener::open_url(release_page(&version.to_string()), None::<&str>).map_err(
+        |error| UpdateFailure {
+            kind: "other",
+            message: error.to_string(),
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn version(text: &str) -> Version {
+        Version::parse(text).expect("version")
+    }
+
+    #[test]
+    fn only_a_newer_version_is_offered() {
+        assert!(is_newer(&version("4.6.0"), &version("4.6.1")));
+        assert!(is_newer(&version("4.9.0"), &version("4.10.0")));
+        assert!(is_newer(&version("4.6.0-dev.1"), &version("4.6.0-dev.2")));
+        assert!(is_newer(&version("4.6.0-dev.2"), &version("4.6.0")));
+        assert!(!is_newer(&version("4.6.0"), &version("4.6.0")));
+        assert!(!is_newer(&version("4.6.1"), &version("4.6.0")));
+        assert!(!is_newer(&version("4.6.0"), &version("4.6.0-dev.2")));
+    }
+
+    #[test]
+    fn the_offer_links_to_the_release_page_and_linux_only_links() {
+        let page = "https://github.com/Lulu300/formwork/releases/tag/v4.6.1";
+        let mac_or_windows = offer("4.6.1", true);
+        assert_eq!(mac_or_windows.notes_url, page);
+        assert!(mac_or_windows.installs);
+        let linux = offer("4.6.1", false);
+        assert_eq!(linux.notes_url, page);
+        assert!(!linux.installs);
+        assert_eq!(INSTALLS, !cfg!(target_os = "linux"));
+    }
+}

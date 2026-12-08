@@ -51,6 +51,9 @@ pub struct Settings {
     /// The organization whose profiles the lists show (D23): `None` for every
     /// organization, an empty text for the profiles without one.
     pub organization: Option<String>,
+    /// Whether the app looks for a newer version a few seconds after it starts, its only
+    /// network call (`updates`).
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -71,6 +74,7 @@ impl Default for Settings {
             on_existing: OnExisting::Fail,
             after_conversion: AfterConversion::default(),
             organization: None,
+            check_updates: true,
         }
     }
 }

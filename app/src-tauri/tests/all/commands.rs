@@ -938,7 +938,8 @@ fn default_settings() -> Value {
         "default_formats": ["docx"],
         "on_existing": "fail",
         "after_conversion": "show_result",
-        "organization": null
+        "organization": null,
+        "check_updates": true
     })
 }
 
@@ -986,7 +987,8 @@ fn settings_are_saved_and_read_back() {
         "default_formats": ["docx", "pdf"],
         "on_existing": "keep_both",
         "after_conversion": "open_folder",
-        "organization": "ACME"
+        "organization": "ACME",
+        "check_updates": false
     });
     app.invoke("save_settings", json!({ "settings": settings }))
         .expect("save");

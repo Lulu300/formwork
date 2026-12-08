@@ -7,7 +7,7 @@ import { setLanguage } from "./i18n/current.svelte";
 import { reloadProfiles } from "./profiles.svelte";
 
 /** The settings of a missing file, as the backend gives them (`settings::Settings::default`). */
-const DEFAULT_SETTINGS: api.Settings = {
+export const DEFAULT_SETTINGS: api.Settings = {
   default_profile: null,
   pdf_engine: null,
   output_folder: null,
@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS: api.Settings = {
   on_existing: "fail",
   after_conversion: "show_result",
   organization: null,
+  check_updates: true,
 };
 
 /** The settings in effect, and what loading them found. Change them with `changeSettings`. */
