@@ -8,7 +8,7 @@ Current phase: **public GitHub mirror and automatic updates**, approved by the u
 
 | WP | Status | Model | Needs | Content |
 |---|---|---|---|---|
-| WP-110 | review | Opus | — | Anonymize `docs/work/` (archive included), AGENTS.md, README, `docs/` document by document; build the private replacement list for the rewrite from all history |
+| WP-110 | done | Opus | — | Anonymize `docs/work/` (archive included), AGENTS.md, README, `docs/` document by document; build the private replacement list for the rewrite from all history |
 | WP-111 | review | Sonnet | — | The Forgejo host leaves the workflows and `ci/Dockerfile`; CI reads it from a Forgejo variable or secret and still runs |
 | CHECK-112 | in progress | Sonnet | — | Default template and theme colours against the company template: "match / no match" only; replace any match |
 | REWRITE-113 | todo | Opus | 110, 111, 112 | Mirror backup, `git filter-repo` replace-text and replace-message on all history, drop `--help/`, force-push branches and tags to Forgejo, server-side cleanup, AUDIT-108 searches again |
