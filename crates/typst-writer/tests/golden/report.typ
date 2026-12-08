@@ -14,7 +14,7 @@
   status: none,
   history: (),
   draft: false,
-  accent: rgb("#5E3A8C"),
+  accent: rgb("#5e3a8c"),
   paper: "a4",
   size: 10.50pt,
   numbering: true,

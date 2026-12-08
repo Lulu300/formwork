@@ -80,7 +80,7 @@ pub struct CodeColours {
 /// The dark code blocks of `docs`.
 const DARK_CODE: CodeColours = CodeColours {
     background: "#1e2433",
-    text: "#EDEADE",
+    text: "#edeade",
     label: "#7f8ba3",
 };
 
@@ -130,7 +130,7 @@ pub const MANIFESTS: [Manifest; 7] = [
     },
     Manifest {
         id: "report",
-        accent: "#5E3A8C",
+        accent: "#5e3a8c",
         text_font: "Source Serif 4",
         headings_font: "Inter",
         code_font: "IBM Plex Mono",
@@ -1060,7 +1060,7 @@ mod tests {
     #[test]
     fn unset_settings_take_the_base_theme_tokens() {
         let report = Look::of(&Theme::from_base("report".parse().unwrap()));
-        assert_eq!(report.accent, "#5E3A8C");
+        assert_eq!(report.accent, "#5e3a8c");
         assert!(report.cover && report.numbering && report.toc_depth == 2);
         assert_eq!(report.family(Role::Headings), ("Inter", "Inter"));
         assert_eq!(report.scheme, ColorScheme::Light);

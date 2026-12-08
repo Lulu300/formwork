@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Default look: a few colours of the built-in template (accent, table header tint, callout fills), the report theme accent, the docs theme code text, the dark code string colour and the theme cover pictures are replaced by new ones; the template and its previews are regenerated.
+
 ## [4.5.0] - 2026-12-08
 
 ### Added
