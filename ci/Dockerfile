@@ -1,6 +1,6 @@
 # The image of the Linux CI jobs (.forgejo/workflows): everything they used to install on
 # each run. Built by .forgejo/workflows/ci-image.yml for two Ubuntu releases and pushed as
-# <forgejo-host>/lulu300/formwork-ci:<rust version>-<n>-<ubuntu version>; the workflows
+# <REGISTRY_HOST>/lulu300/formwork-ci:<rust version>-<n>-<ubuntu version>; the workflows
 # name the tags. 22.04 is the oldest release the .deb supports (scripts/package-linux.sh):
 # the installer jobs use it. The test jobs use 24.04, the LibreOffice of the runner's
 # default image: LibreOffice 7.3 of 22.04 cannot load the marks-output.docx fixture.

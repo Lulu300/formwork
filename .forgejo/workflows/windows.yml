@@ -23,7 +23,7 @@ on:
 
 # A new push to a pull request cancels the run it supersedes. Manual runs queue behind
 # each other, and behind the manual runs of the other home-server workflows: one heavy job
-# at a time on the home server, which hosts the Linux runner and the Windows VM. Forgejo
+# at a time on the runner host, which hosts the Linux runner and the Windows VM. Forgejo
 # reads `concurrency` at the workflow level only.
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && 'formwork-home-server' || format('windows-{0}', github.ref) }}

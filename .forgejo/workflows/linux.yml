@@ -17,7 +17,7 @@ on:
 
 # A new push to a pull request cancels the run it supersedes. Manual runs queue behind
 # each other, and behind the manual runs of the other home-server workflows: one heavy job
-# at a time on the home server, which hosts the Linux runner and the Windows VM. Forgejo
+# at a time on the runner host, which hosts the Linux runner and the Windows VM. Forgejo
 # reads `concurrency` at the workflow level only.
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && 'formwork-home-server' || format('linux-{0}', github.ref) }}
@@ -35,7 +35,7 @@ jobs:
   app:
     runs-on: ubuntu-latest
     # Ubuntu 22.04: the oldest release the installers support, see package-linux.sh.
-    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2-22.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-22.04
     # Cold build of the Tauri app, no cache between runs.
     timeout-minutes: 60
     steps:
@@ -56,7 +56,7 @@ jobs:
   package:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2-22.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-22.04
     # Cold release build of the CLI and the app (full LTO for `release: true`).
     timeout-minutes: 90
     env:
