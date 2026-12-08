@@ -1,6 +1,6 @@
 /* docs: online documentation (MkDocs Material, Docusaurus). A top bar, the contents in
    a sticky sidebar on wide screens, dark code blocks, Material alerts. */
-.fw-theme-docs { --fw-side: #EFE9F6; --fw-leading: 1.65; }
+.fw-theme-docs { --fw-side: #efe9f6; --fw-leading: 1.65; }
 .fw-theme-docs .fw-topbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 1.2em; align-items: center; height: 52px; padding: 0 20px; background: var(--fw-accent); color: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.15); }
 .fw-theme-docs .fw-site { font-weight: 700; }
 .fw-theme-docs .fw-doc-title { opacity: 0.85; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }

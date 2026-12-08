@@ -959,8 +959,8 @@ mod tests {
 
     #[test]
     fn checked_values_refuse_what_the_renderers_cannot_use() {
-        assert!(Accent::try_from("#5E3A8C".to_owned()).is_ok());
-        for colour in ["5E3A8C", "#14507", "#14507G", "blue"] {
+        assert!(Accent::try_from("#5e3a8c".to_owned()).is_ok());
+        for colour in ["5E3A8C", "#5E3A8", "#5E3A8G", "blue"] {
             assert!(Accent::try_from(colour.to_owned()).is_err(), "{colour}");
         }
         assert!(ThemeFile::try_from("theme/logo.svg".to_owned()).is_ok());

@@ -27,8 +27,8 @@
 
 See #link(<fw-h1>)[the scope]\.],
   strings: ("note": "Note", "tip": "Tip", "important": "Important", "warning": "Warning", "caution": "Caution", "contents": "Contents", "on-this-page": "On this page", "footnotes": "Footnotes", "back-to-text": "Back to the text", "abstract": "Abstract", "history": "Revision history", "version": "Version", "date": "Date", "author": "Author", "authors": "Authors", "status": "Status", "changes": "Changes", "memo": "Memo", "to": "To", "from": "From", "subject": "Subject", "specification": "Specification", "draft": "Draft", "figure": "Figure", "page": "Page", "of": "of", ),
-  alert-colors: (note: rgb("#115DF2"), tip: rgb("#1a7f37"), important: rgb("#8250df"), warning: rgb("#9a6700"), caution: rgb("#cf222e"), ),
-  code-colors: (background: rgb("#1e2433"), text: rgb("#EDEADE"), label: rgb("#7f8ba3")),
+  alert-colors: (note: rgb("#115df2"), tip: rgb("#1a7f37"), important: rgb("#8250df"), warning: rgb("#9a6700"), caution: rgb("#cf222e"), ),
+  code-colors: (background: rgb("#1e2433"), text: rgb("#edeade"), label: rgb("#7f8ba3")),
   logo: none,
   fonts: (text: ("Inter",), headings: ("Inter",), code: ("IBM Plex Mono",), math: ("Libertinus Math",), ),
 ))

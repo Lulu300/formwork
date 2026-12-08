@@ -80,7 +80,7 @@ pub struct CodeColours {
 /// The dark code blocks of `docs`.
 const DARK_CODE: CodeColours = CodeColours {
     background: "#1e2433",
-    text: "#EDEADE",
+    text: "#edeade",
     label: "#7f8ba3",
 };
 
@@ -88,7 +88,7 @@ const DARK_CODE: CodeColours = CodeColours {
 pub const MANIFESTS: [Manifest; 7] = [
     Manifest {
         id: "paper",
-        accent: "#115DF2",
+        accent: "#115df2",
         text_font: "Inter",
         headings_font: "Inter",
         code_font: "IBM Plex Mono",
@@ -130,7 +130,7 @@ pub const MANIFESTS: [Manifest; 7] = [
     },
     Manifest {
         id: "report",
-        accent: "#5E3A8C",
+        accent: "#5e3a8c",
         text_font: "Source Serif 4",
         headings_font: "Inter",
         code_font: "IBM Plex Mono",
@@ -919,7 +919,7 @@ pub fn alert_name(kind: AlertKind) -> &'static str {
 /// The colour of an alert kind on a light page.
 pub fn alert_colour(kind: AlertKind) -> &'static str {
     match kind {
-        AlertKind::Note => "#115DF2",
+        AlertKind::Note => "#115df2",
         AlertKind::Tip => "#1a7f37",
         AlertKind::Important => "#8250df",
         AlertKind::Warning => "#9a6700",
@@ -1060,12 +1060,12 @@ mod tests {
     #[test]
     fn unset_settings_take_the_base_theme_tokens() {
         let report = Look::of(&Theme::from_base("report".parse().unwrap()));
-        assert_eq!(report.accent, "#5E3A8C");
+        assert_eq!(report.accent, "#5e3a8c");
         assert!(report.cover && report.numbering && report.toc_depth == 2);
         assert_eq!(report.family(Role::Headings), ("Inter", "Inter"));
         assert_eq!(report.scheme, ColorScheme::Light);
         let theme = Theme {
-            accent: Some(Accent::try_from("#06344E".to_owned()).unwrap()),
+            accent: Some(Accent::try_from("#06344e".to_owned()).unwrap()),
             fonts: Some(ThemeFonts {
                 text: Some("Acme Sans".into()),
                 ..ThemeFonts::default()
@@ -1079,7 +1079,7 @@ mod tests {
             ..Theme::from_base("paper".parse().unwrap())
         };
         let paper = Look::of(&theme);
-        assert_eq!(paper.accent, "#06344E");
+        assert_eq!(paper.accent, "#06344e");
         assert_eq!(paper.family(Role::Text), ("Acme Sans", "Inter"));
         // Paper sets its headings in its text font, so they follow it.
         assert_eq!(paper.family(Role::Headings), ("Acme Sans", "Inter"));

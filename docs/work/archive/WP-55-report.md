@@ -144,7 +144,7 @@ organization: Acme
 type: theme                 # new
 theme: report               # built-in look it starts from
 look:                       # every key optional; unset = the theme's default
-  accent: "#5E3A8C"
+  accent: "#5e3a8c"
   fonts: { text: Source Serif 4, headings: Inter, code: IBM Plex Mono }
   logo: assets/logo.svg     # cover and header
   cover: true
