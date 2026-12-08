@@ -1,6 +1,6 @@
 # Formwork — Specification
 
-Status: 4.4.1 (4.0.0 released 2026-11-29, 4.0.4 on 2026-12-04, 4.1.0 and 4.1.1 on 2026-12-06, 4.3.0 on 2026-12-07) · 2026-12-08 · License: MIT OR Apache-2.0
+Status: 4.5.0 (4.0.0 released 2026-11-29, 4.0.4 on 2026-12-04, 4.1.0 and 4.1.1 on 2026-12-06, 4.3.0 on 2026-12-07, 4.4.1 on 2026-12-08) · 2026-12-08 · License: MIT OR Apache-2.0
 Related: [docs/pitfalls/](../pitfalls/README.md) (Markdown ⇄ Word traps and the rule for each)
 
 ## Files
