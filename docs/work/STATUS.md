@@ -16,13 +16,19 @@ What this means for the phase:
 
 1. **Author e-mail:** stays as it is. No author rewrite.
 2. **Forgejo host name:** must not be public, in the tree or in history. CI must keep working: the host moves out of tracked files (for example a Forgejo Actions variable or secret for the registry), and the history rewrite replaces it in old commits.
-3. **`docs/work/` and private details** (briefs, the user's words, machine names, local paths, and the infrastructure parts of AGENTS.md): absent from the public history, **rewritten out of every commit**, unless anonymized first. A branch that only drops them going forward is not enough.
+3. **`docs/work/` stays in the repository and public**, briefs and explanations included, but anonymized (see the correction below): the organization name, IP addresses, local paths, machine and host names and similar details are replaced, and the rewrite applies the same replacements to every past commit.
 4. **Default template look:** may stay, provided nothing shows or contains the previous organization's name, and no colour comes from its brand guidelines. The phase must check the default template's colours (theme, styles, shapes) against the company template in `samples/` and replace any match. Report only "match / no match", never the values or names.
 
-Open design points for the new session to propose (recommendation first), then ask the user:
+Correction the same day, word for word:
 
-- **Rewrite Forgejo too, or only the public copy.** Recommended: move `docs/work/` to its own private repository (checked out at the same path and ignored by the main repo), rewrite the Forgejo history once with `git filter-repo` (drop `docs/work/`, replace the host name, trim AGENTS.md), then use a plain Forgejo push mirror to GitHub. The other option, re-running a deterministic filter on every publish, keeps Forgejo intact but makes every mirror push a rewrite. A Forgejo rewrite changes every commit and tag hash: releases, open worktrees and the CI image tags must be checked after it.
-- Whether old tags and releases (v1 to v4.5.0) go to GitHub, and whether the `--help/` stray folder (AUDIT-108) is dropped in the same rewrite.
+> "Mais le dossier Docs Work, je ne veux pas le dégager du repo. Je veux juste qu'on anonymise ce qui a besoin d'être anonymisé en fait. C'est-à-dire que s'il y a des explications sur qu'est-ce qu'on doit faire pour les tickets, machin, tout ça, faut le laisser. Par contre, si à des moments il y avait le nom de mon organisation dedans, ou qu'il y avait des IP, des chemins locaux, des choses comme ça c'est ça qu'il faut anonymiser, mais le reste du contenu on peut le garder. Donc l'agent faudra qu'il me qu'il fasse document par document tout ça pour le faire proprement. Pour le reste, par contre, je suis d'accord."
+
+Approach to propose to the user before any brief:
+
+- An agent goes through `docs/work/` (and AGENTS.md, RELEASE.md, workflows, README) **document by document** and lists every private detail with a neutral replacement (`<forgejo-host>`, `<home>/…`, `vm-windows` kept or renamed, private IPs → documentation ranges). The content itself stays.
+- That list becomes a `git filter-repo --replace-text` file, run once on the Forgejo history, so no past commit shows the originals; the live files and the CI read the host from a Forgejo variable or secret. Afterwards a plain Forgejo push mirror feeds GitHub.
+- A rewrite changes every commit and tag hash: check releases, open worktrees and CI image tags after it. The scan after the rewrite repeats the AUDIT-108 searches and must find none of the originals.
+- Ask: whether old tags and releases (v1 to v4.5.0) go to GitHub, and whether the `--help/` stray folder (AUDIT-108) is dropped in the same rewrite.
 
 Then, for the phase itself: a public release location (GitHub Releases filled by CI), `repository` fields and public links in README, and the updater with its signing key (public half in the repo, private half only in CI secrets). Maybe later: copying another language's Word template and editing its texts from the app.
 
