@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.4.2 checks and fixes**, approved by the user on 2026-12-08 (quotes under "User decisions"). No brief is written yet: the coordinator of the new session writes them from this section, one page each, then runs the packages in the order below. Previous release: 4.4.1 on 2026-12-08 (tag `v4.4.1`, Forgejo release 57). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.4.2 checks and fixes**, approved by the user on 2026-12-08 (quotes under "User decisions"). Briefs CHECK-105, CHECK-106a and CHECK-106b are written; FIX-44 and WP-107 get theirs from the check reports. Previous release: 4.4.1 on 2026-12-08 (tag `v4.4.1`, Forgejo release 57). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
 Goal: start the next phases from a sound base. This phase clears every open check and old finding, ships the fixes as a small version (the coordinator proposes 4.4.2; 4.5.0 only if a package adds a user-visible feature), and ends with the repository audit that unblocks the GitHub mirror.
 
@@ -24,13 +24,14 @@ Reading of it:
 
 | WP | Status | Model | Content |
 |---|---|---|---|
-| CHECK-105 | todo | Sonnet | Re-check the old findings below on 4.4.1; report each as still a bug (with steps) or gone (with the commit or test that shows it). Also the template override rules: compare the V4 idea (memory and `docs/work/V4-layout-proposal.md` §8) with what shipped (layout rules 4.0, bake 4.1) and list what is missing, if anything. Report only |
+| CHECK-105 | in progress | Sonnet | Re-check the old findings below on 4.4.1; report each as still a bug (with steps) or gone (with the commit or test that shows it). Also the template override rules: compare the V4 idea (memory and `docs/work/V4-layout-proposal.md` §8) with what shipped (layout rules 4.0, bake 4.1) and list what is missing, if anything. Report only |
 | FIX-44 | todo | Opus | Fix what CHECK-105 confirms, and the public API note (below). Split into FIX-44a/b if it does not fit one page |
-| CHECK-106 | todo | Opus | Release and Word checks (below), on this Mac and the Windows VM. Report, with a fix package FIX-45 if a check fails |
+| CHECK-106a | in progress | Opus | Release and Word checks (below) on the Windows VM, plus the Linux package result. Report; FIX-45 if a check fails |
+| CHECK-106b | ready | Opus | Release and Word checks (below) that need this Mac's screen, Word or the installer. Runs when the user says the screen is free. Report; FIX-45 if a check fails |
 | WP-107 | todo | Sonnet | Validation, docs and version, modelled on `WP-104.md`; then CI on three systems, installers, and the user's go to publish |
 | AUDIT-108 | todo | Opus | Last, after the release: full audit of the repository and its history for the public GitHub mirror (no real organization name anywhere in history, no `samples/` content, no secrets, licences and notices, personal paths and e-mail addresses in commits). Report for the user's approval; it unblocks the next phase |
 
-CHECK-105 and CHECK-106 can run in parallel: they touch nothing in common.
+CHECK-105, CHECK-106a and CHECK-106b can run in parallel: they touch nothing in common.
 
 ### Old findings to re-check (CHECK-105)
 
