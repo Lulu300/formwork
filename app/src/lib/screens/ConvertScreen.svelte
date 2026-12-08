@@ -40,6 +40,7 @@
     outputFormats,
     outputTarget,
     pdfChoice,
+    requestEngine,
     pdfSourceKey,
     retryEngine,
     themeKey,
@@ -204,15 +205,18 @@
       ? {
           input,
           to: outputFormats(format, outputs),
-          pdf_engine: markdown
-            ? pdfChoice(
-                source,
-                settings.pdf_engine,
-                themeKey(variant, session.file.pdfAsked),
-                variant,
-                session.file.pdfEngine,
-              )
-            : (settings.pdf_engine ?? undefined),
+          pdf_engine: requestEngine(
+            outputs,
+            markdown
+              ? pdfChoice(
+                  source,
+                  settings.pdf_engine,
+                  themeKey(variant, session.file.pdfAsked),
+                  variant,
+                  session.file.pdfEngine,
+                )
+              : settings.pdf_engine,
+          ),
           ...(session.profile.theme
             ? { theme: session.profile.id, lang: session.profile.lang || undefined }
             : { profile: session.profile.id, lang: session.profile.lang }),

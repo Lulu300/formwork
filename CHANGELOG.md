@@ -2,6 +2,13 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- App: the delete dialog names the profile by its name, as its title does, not by its organization and kind.
+- App: a file of a pinned folder that was never converted offers "Convert", not "Convert again".
+
 ## [4.4.1] - 2026-12-08
 
 ### Added

@@ -1,7 +1,8 @@
 <!-- The detail of a file chosen in a pinned folder (01-02, 01-06): the cover of its
      profile (a static picture, D11) next to the document's own title, author and date, the
      profile and its language, the last conversion (with a PDF that failed), the files to
-     open (Markdown, Word, PDF), "Retry the PDF" after a failed PDF, and "Convert again". -->
+     open (Markdown, Word, PDF), "Retry the PDF" after a failed PDF, and "Convert again", or
+     "Convert" for a file never converted. -->
 <script lang="ts">
   import * as api from "$lib/api";
   import { inputFormat } from "$lib/convert";
@@ -143,7 +144,7 @@
     {/if}
     <Button size="small" variant="outline" onclick={again}>
       <Icon name="refresh" size={14} />
-      {t("home.reconvert")}
+      {t(conversion ? "home.reconvert" : "home.convert")}
     </Button>
   </div>
 </div>

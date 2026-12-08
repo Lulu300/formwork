@@ -24,6 +24,7 @@ import {
   pdfChoice,
   pdfFailure,
   pdfSourceKey,
+  requestEngine,
   retryEngine,
   themeKey,
   prefill,
@@ -145,6 +146,14 @@ describe("PDF source (V4-D12)", () => {
     const office: Variant = { body: null, fields: {}, options: { pdf_engine: "word" } };
     expect(pdfChoice("word", null, true, office, "libreoffice")).toBe("libreoffice");
     expect(pdfChoice("word", "word", true, office, "libreoffice")).toBe("word");
+  });
+
+  it("carries no engine without a PDF, even with a theme source left from an unticked box (PDF-10)", () => {
+    const wordOnly = { document: true, pdf: false, html: false };
+    expect(requestEngine(wordOnly, pdfChoice("theme", null, false))).toBeUndefined();
+    expect(requestEngine(wordOnly, "libreoffice")).toBeUndefined();
+    expect(requestEngine({ ...wordOnly, pdf: true }, pdfChoice("theme", null, false))).toBe("theme");
+    expect(requestEngine({ ...wordOnly, pdf: true }, null)).toBeUndefined();
   });
 
   it("retries a PDF from Word with the Settings engine, else the engine it used, never the theme", () => {

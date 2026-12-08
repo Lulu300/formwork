@@ -1,10 +1,10 @@
-<!-- Deleting a profile (08-07): it names the profile's Word templates, or says it has none,
-     and what else uses it, and offers to export it first. -->
+<!-- Deleting a profile (08-07): it names the profile by its name, as the title does, and
+     its Word templates, or says it has none, and what else uses it, and offers to export
+     it first. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
   import { wordLanguages } from "$lib/parts";
-  import { profileDetails } from "$lib/profiles";
   import { profileUsers } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -25,7 +25,6 @@
 
   /** The languages with a Word template: a theme-only language has none to remove. */
   const languages = $derived(wordLanguages(profile).map((lang) => lang.toUpperCase()));
-  const details = $derived(profileDetails(profile));
 
   $effect(() => {
     void profileUsers.pinnedFolders(profile.id).then((names) => (folders = names));
@@ -39,12 +38,12 @@
       <p>
         {#if languages.length > 0}
           {t("delete.text", {
-            profile: details || profile.id,
+            name: profile.name,
             templates: plural(languages.length, "delete.templatesOne", "delete.templatesOther"),
             languages: languages.join(", "),
           })}
         {:else}
-          {t("delete.textNoTemplate", { profile: details || profile.id })}
+          {t("delete.textNoTemplate", { name: profile.name })}
         {/if}
       </p>
       {#if profile.id === "default"}<p>{t("delete.builtInBack")}</p>{/if}
