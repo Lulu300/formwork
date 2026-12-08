@@ -26,7 +26,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - A crafted `.docx` can no longer fill the memory: each part is capped at 256 MB unpacked and the whole file at 1 GB, with an error naming the part.
 - A list item that starts with a heading or a table no longer comes back twice or before its list; one that starts with code or a sublist keeps it after an edit (LST-04).
 - A quote that starts with a table keeps it after a Word save (QUO-02).
-- `info` reports the language a document was made in, region included (`en-GB`).
+- `info` (MCP `document_info`) reports the language a Formwork document was made in with its region (`fr-FR`, or `en-GB` after `--lang en-GB`), not the bare variant.
 
 ## [4.3.0] - 2026-12-07
 

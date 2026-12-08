@@ -369,7 +369,7 @@ formwork info report.md
 formwork info report.docx --json
 ```
 
-It reads the front matter of a Markdown file, the data Formwork stores in its DOCX, or the title and author of a plain Word file. The language line names where the language comes from: the front matter (`front_matter`), the variant a Formwork DOCX was made with (`variant`), the proofing language of a plain Word file (`proofing`, with its region: `en-GB`), or a guess from the text (`guess`). Formwork guesses only for a text of 20 words or more, among English, French, German, Spanish, Italian, Dutch and Portuguese, offline.
+It reads the front matter of a Markdown file, the data Formwork stores in its DOCX, or the title and author of a plain Word file. The language line names where the language comes from: the front matter (`front_matter`), the variant a Formwork DOCX was made with (`variant`, with the region of the document's proofing language: `fr-FR`, or `en-GB` after `--lang en-GB`), the proofing language of a plain Word file (`proofing`, without its region: `en`), or a guess from the text (`guess`). Formwork guesses only for a text of 20 words or more, among English, French, German, Spanish, Italian, Dutch and Portuguese, offline.
 
 ### check
 
