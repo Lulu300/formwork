@@ -34,3 +34,7 @@ Access: the host is in `git remote get-url origin`, the API token in `security f
 - If any step 4 check fails, stop before pushing and report.
 - Never touch another repository on the server, the installed app, `/usr/local/bin/formwork`, the Formwork config folder or `samples/`.
 - Report in at most 15 lines: results per step, the backup's path and size, and what you removed. Remove the temp folders; keep `../formwork-rewrite/`.
+
+## Round 2 (2026-12-08)
+
+Round 1 stopped at step 4, before any push: six colour rules still matched inside three DOCX test fixtures. FIX-45 recoloured them on `main`. Run again from step 1 with the same backup (take a new one only if `main` moved past it, which it did: keep both). The step 3 callback also gives every past version of those three fixtures today's blob (`crates/docx/tests/data/mth-03-word-equations.docx`, `crates/docx/tests/data/quo-05-alerts-written-by-3.0.1.docx`, `tests/fixtures/mer/MER-01-word-saved/expected.docx`). The step 4 scan opens zip parts, as round 1 did.

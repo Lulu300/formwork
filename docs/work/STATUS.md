@@ -11,7 +11,7 @@ Current phase: **public GitHub mirror and automatic updates**, approved by the u
 | WP-110 | done | Opus | — | Anonymize `docs/work/` (archive included), AGENTS.md, README, `docs/` document by document; build the private replacement list for the rewrite from all history |
 | WP-111 | done | Sonnet | — | The Forgejo host leaves the workflows and `ci/Dockerfile`; CI reads it from a Forgejo variable or secret and still runs |
 | CHECK-112 | done | Sonnet | — | Default template and theme colours against the company template: "match / no match" only; replace any match |
-| FIX-45 | ready | Sonnet | 112 | Recolour three Word-saved DOCX test fixtures that still hold the old default colours (found by REWRITE-113 round 1, which stopped before pushing) |
+| FIX-45 | done | Sonnet | 112 | Recolour three Word-saved DOCX test fixtures that still hold the old default colours (found by REWRITE-113 round 1, which stopped before pushing) |
 | REWRITE-113 | ready | Opus | 110, 111, 112, FIX-45 | Mirror backup, `git filter-repo` replace-text and replace-message on all history, drop `--help/`, force-push branches and tags to Forgejo, server-side cleanup, AUDIT-108 searches again |
 | WP-114 | todo | Sonnet | 113 | GitHub repository, Forgejo push mirror, `repository` fields and public links, release CI uploads to GitHub Releases |
 | WP-115 | todo | Opus | 114 | Updater: signing key (public half in the repo, private half only in CI secrets), update check and "Install and restart", Linux notice only |
