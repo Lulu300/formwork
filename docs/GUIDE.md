@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.4. For installation and a first conversion, start with the [README](../README.md#install); the 4.4.1 installers are `Formwork-4.4.1-macos-universal.pkg` (macOS), `Formwork-4.4.1-windows-x64-setup.exe` (Windows), `formwork_4.4.1_amd64.deb` and `formwork-4.4.1-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.5. For installation and a first conversion, start with the [README](../README.md#install); the 4.5.0 installers are `Formwork-4.5.0-macos-universal.pkg` (macOS), `Formwork-4.5.0-windows-x64-setup.exe` (Windows), `formwork_4.5.0_amd64.deb` and `formwork-4.5.0-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -919,12 +919,15 @@ layout:                    # in a variant; every key is optional
     split_rows: false      # false: a table row never splits across two pages
   headings:
     page_break_before: [1] # these levels start a new page; [] removes the template's breaks
+    page_break_after: [1]  # the content after each heading of these levels starts a new page
     keep_with_next: true   # a heading stays on the page of the paragraph after it
   widow_control: true      # widow and orphan control
   toc_levels: 3            # the table of contents lists heading levels 1 to 3
 ```
 
 The rules on and off are both real choices: `keep_with_next: false` removes what the template does. A heading, widow or TOC rule the template already follows changes nothing. Heading rules reach every paragraph in that heading style, a cover title included.
+
+**Page break after a heading** (4.5). `page_break_after: [1]` makes what follows each level 1 heading start a new page, for instance a heading alone above a cover note. OOXML has no "break after" setting, so Formwork writes a page break paragraph of its own after the heading, which leaves the heading and its table of contents entry clean. No break is added when the next block already starts a page (a page break, a heading with `page_break_before`, or the end of the document), so no page is left blank. A heading in a quote, an alert or a list gets none, with a LAY-12 warning, since a break would split its container. No template can do it, so the report shows `never` and the rule always applies; `profile template bake` keeps it in the profile. Back in Markdown, such a break is not shown, so the text is unchanged. Set it with `profile save` (`layout.headings.page_break_after`), the MCP `save_profile`, or in the app's Layout tab, row "Page break after headings" ("Saut de page après les titres"), with one box per level.
 
 **What the template already does.** `formwork inspect template.docx` and `formwork profile show corp --layout-report` print, after the YAML, what the template does for each rule and where it says so (a style, the document defaults, the TOC field):
 
@@ -933,6 +936,7 @@ The rules on and off are both real choices: `keep_with_next: false` removes what
 #   tables.width: unset
 #   tables.split_rows: unset
 #   headings.page_break_before: level 1 on (style "heading 1"); other levels unset
+#   headings.page_break_after: never: no style can break after a paragraph (LAY-12)
 #   headings.keep_with_next: on (style "heading 1", style "heading 2")
 #   widow_control: off (document defaults)
 #   toc_levels: 3
@@ -1019,7 +1023,7 @@ The warnings of 4.4:
 | ID | When |
 |---|---|
 | TPL-14 | A template style proofs its text in another language than the variant's, listed at `inspect`, `profile new`, `profile template check`, a template replace, `variant add --template` and in the app's template check. `align_proofing: true` on the variant aligns them (see [One proofing language](#one-proofing-language)). |
-| PDF-10 | `--pdf-engine` (MCP `pdf_engine`) given when no PDF is made, for instance `--to docx --pdf-engine theme`: the engine has no effect. The app does not give it, since it always sends its Settings engine. |
+| PDF-10 | `--pdf-engine` (MCP `pdf_engine`) given when no PDF is made, for instance `--to docx --pdf-engine theme`: the engine has no effect. The app sends its Settings engine only when a PDF is asked, so it never triggers this warning. |
 
 The warnings of 4.3, for nested or looping Markdown (the text is always kept):
 
@@ -1041,6 +1045,7 @@ The warnings of the 4.1 and 4.2 features:
 | TPL-27 to TPL-29 | Marked fields: a mark that Word or LibreOffice moved or flattened (27), a template that cannot take the marks (28), and a field that no longer matches its mark after an edit (29). |
 | TPL-30 | A content control is bound to data by an XPath prefix that its binding does not declare (`w:prefixMappings`). Formwork names the control and the prefix at `inspect`, `profile new`, `profile template check`, a template replace and `variant add --template`, and leaves the binding unchanged. LibreOffice before 24.2 cannot open such a document. |
 | LAY-06 to LAY-11 | Page numbers and baking: a number that shares its line with other content is left as it is (06), a number that also reaches the cover (07), a number with its own text replaced (08), the table rules that stay in the profile (09), a style in another proofing language (10), a rule the template still contradicts after baking (11). |
+| LAY-12 | A heading of a level set in `page_break_after` sits in a quote, an alert or a list: it gets no page break after it, since the break would split its container. |
 | LNK-10 | A link that runs code (`javascript:`, `vbscript:`, `data:`) keeps its text only, in every output. |
 | TXT-12 | Characters a Word document cannot hold become U+FFFD, with one warning that lists them. |
 | FMT-12 | `formwork: pdf_engine: theme` in the front matter, which 4.0 cannot read: ignored; write `pdf: theme`. |
