@@ -18,8 +18,8 @@ use super::fill::{self, Context};
 use super::learn::learn_styles;
 use super::props::text_part;
 use super::{
-    BODY_BOOKMARK, body_range, headings, locate_body, read_back, start_heading_ids, toc, toc_break,
-    version_table, xml,
+    BODY_BOOKMARK, body_range, heading_break, headings, locate_body, read_back, start_heading_ids,
+    toc, toc_break, version_table, xml,
 };
 use crate::markdown::{
     Lint, formulas, has_manual_number, parse_linted, parse_with_math, refused_diagrams,
@@ -239,6 +239,7 @@ pub(crate) fn markdown_to_docx(
     }
     warnings.extend(super::layout::apply(&mut docx, profile, &blocks)?);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
+    warnings.extend(heading_break::add_breaks(&mut blocks, &docx, profile)?);
     if options.page_break_after_toc != Some(false) {
         let template_toc = toc_break::follows_toc(&template, &range)? == TocGap::Empty;
         toc_break::add_breaks(&mut blocks, template_toc, &docx, profile)?;

@@ -1,5 +1,5 @@
-//! Tests of the layout rules a conversion writes into the output's styles and TOC
-//! (V4-D3, LAY-01…05), on variants of the synthetic template. All content is made up.
+//! Tests of the layout rules a conversion writes into the output's styles, TOC and body
+//! (V4-D3, LAY-01…05, LAY-12), on variants of the synthetic template. All content is made up.
 
 use std::path::Path;
 
@@ -341,4 +341,84 @@ fn lay_a_layout_turned_off_leaves_the_styles_as_they_are() {
         part(&unset, "word/styles.xml")
     );
     assert!(part(&off, "word/document.xml").contains(r#" TOC \o "1-2" \h \z \u "#));
+}
+
+/// The body of the output of `package` for `markdown`, from the first body heading on,
+/// and the warnings of the conversion.
+fn body_of(package: &ProfilePackage, markdown: &str) -> (String, Vec<String>) {
+    let output = markdown_to_docx(
+        markdown,
+        Path::new("."),
+        package,
+        &[],
+        true,
+        None,
+        &NoRenderer,
+    )
+    .unwrap();
+    let ids = output.warnings.iter().map(|w| w.id.to_owned()).collect();
+    let document = part(&Package::open(&output.value).unwrap(), "word/document.xml");
+    let start = document.find(r#"<w:pStyle w:val="Titre"#).unwrap();
+    (document[start..].to_owned(), ids)
+}
+
+#[test]
+fn lay_12_the_block_after_a_chosen_heading_starts_a_page() {
+    let package = package(
+        |s| s,
+        serde_json::json!({ "headings": { "page_break_after": [2] } }),
+    );
+    let (body, _) = body_of(&package, MARKDOWN);
+    // A page break paragraph of its own between `Scope` and its text: the heading
+    // paragraph, which the TOC lists, holds no break (LAY-12).
+    let scope = body.find("Scope").unwrap();
+    let heading_end = scope + body[scope..].find("</w:p>").unwrap();
+    assert!(!body[..heading_end].contains(PAGE_BREAK));
+    assert!(
+        body[heading_end..].starts_with(r#"</w:p><w:p><w:r><w:br w:type="page"/></w:r></w:p>"#),
+        "{body}"
+    );
+    assert!(!body.contains("pageBreakBefore"), "LAY-01");
+    // Read back, it is no `<!-- pagebreak -->` (LAY-01).
+    assert_eq!(read_back(&package), read_back(&package_without_rules()));
+}
+
+#[test]
+fn lay_12_no_break_where_the_next_block_starts_a_page() {
+    // After `# One`, `## Two` starts a page by its style; `<!-- pagebreak -->` is one
+    // break; the body ends after `# End`.
+    let package = package(
+        |s| s,
+        serde_json::json!({ "headings": { "page_break_before": [2], "page_break_after": [1] } }),
+    );
+    let markdown = "# One\n\n## Two\n\n# Three\n\n<!-- pagebreak -->\n\nText.\n\n# End\n";
+    let (body, ids) = body_of(&package, markdown);
+    assert_eq!(body.matches(PAGE_BREAK).count(), 1, "{body}");
+    assert!(ids.is_empty(), "{ids:?}");
+    // A template style that starts a page counts too.
+    let package = self::package(
+        breaking_heading,
+        serde_json::json!({ "headings": { "page_break_after": [2] } }),
+    );
+    let (body, _) = body_of(&package, "## Two\n\n# One\n\nText.\n");
+    assert_eq!(body.matches(PAGE_BREAK).count(), 0, "{body}");
+    // Two chosen headings in a row: each one ends its page.
+    let (body, _) = body_of(&package, "## Two\n\n## Three\n\nText.\n");
+    assert_eq!(body.matches(PAGE_BREAK).count(), 2, "{body}");
+}
+
+#[test]
+fn lay_12_a_heading_in_a_quote_gets_no_break_and_warns() {
+    let package = package(
+        |s| s,
+        serde_json::json!({ "headings": { "page_break_after": [2] } }),
+    );
+    let (body, ids) = body_of(&package, "# One\n\n> ## Quoted\n>\n> Text.\n\nEnd.\n");
+    assert_eq!(body.matches(PAGE_BREAK).count(), 0, "{body}");
+    // The quote style is added too (TPL-15).
+    assert_eq!(
+        ids.iter().filter(|id| *id == "LAY-12").count(),
+        1,
+        "{ids:?}"
+    );
 }

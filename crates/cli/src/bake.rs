@@ -156,6 +156,7 @@ fn key(rule: LayoutKey) -> &'static str {
         LayoutKey::TableWidth => "tables.width",
         LayoutKey::SplitRows => "tables.split_rows",
         LayoutKey::PageBreakBefore => "headings.page_break_before",
+        LayoutKey::PageBreakAfter => "headings.page_break_after",
         LayoutKey::KeepWithNext => "headings.keep_with_next",
         LayoutKey::WidowControl => "widow_control",
         LayoutKey::TocLevels => "toc_levels",
@@ -168,6 +169,9 @@ fn reason(reason: KeptReason) -> &'static str {
     match reason {
         KeptReason::Tables => {
             "Formwork writes it on each table it makes; no template part carries it (LAY-09)"
+        }
+        KeptReason::BreakAfter => {
+            "Formwork writes a page break after each such heading; no style carries it (LAY-12)"
         }
         KeptReason::NoTemplateToc => "the template has no TOC; it shapes the one Formwork writes",
         KeptReason::TurnedOff => "the layout rules are turned off (layout.enabled: false)",

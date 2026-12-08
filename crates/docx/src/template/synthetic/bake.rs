@@ -1,4 +1,4 @@
-//! Tests of the bake (L5, LAY-09 to LAY-11): the layout rules a template can carry, written
+//! Tests of the bake (L5, LAY-09 to LAY-12): the layout rules a template can carry, written
 //! into it, the rules that stay in the profile, the language alignment, and a conversion
 //! with the baked template that gives the same document. All content is made up.
 
@@ -221,11 +221,11 @@ fn lay_bake_writes_the_page_numbers_into_the_footer() {
 }
 
 #[test]
-fn lay_09_lay_11_the_table_rules_and_the_rules_still_needed_stay_in_the_profile() {
+fn lay_09_lay_11_lay_12_the_rules_no_style_carries_and_those_still_needed_stay() {
     let profile = with_rules(
         serde_json::json!({
             "tables": { "width": "page", "split_rows": false },
-            "headings": { "keep_with_next": false }
+            "headings": { "page_break_after": [2], "keep_with_next": false }
         }),
         serde_json::json!({}),
     );
@@ -236,6 +236,7 @@ fn lay_09_lay_11_the_table_rules_and_the_rules_still_needed_stay_in_the_profile(
         [
             kept(LayoutKey::TableWidth, KeptReason::Tables),
             kept(LayoutKey::SplitRows, KeptReason::Tables),
+            kept(LayoutKey::PageBreakAfter, KeptReason::BreakAfter),
             kept(LayoutKey::KeepWithNext, KeptReason::StillNeeded),
         ]
     );
@@ -252,7 +253,7 @@ fn lay_09_lay_11_the_table_rules_and_the_rules_still_needed_stay_in_the_profile(
             .iter()
             .all(|rule| rule.reason == KeptReason::TurnedOff)
     );
-    assert_eq!(report.kept.len(), 3);
+    assert_eq!(report.kept.len(), 4);
 }
 
 #[test]
@@ -382,7 +383,7 @@ fn lay_10_a_code_style_based_on_an_aligned_style_keeps_its_language() {
 fn lay_11_a_conversion_with_the_baked_template_gives_the_same_document() {
     let profile = with_rules(
         serde_json::json!({
-            "headings": { "page_break_before": [1], "keep_with_next": true },
+            "headings": { "page_break_before": [1], "page_break_after": [2], "keep_with_next": true },
             "widow_control": true,
             "toc_levels": 3,
             "tables": { "split_rows": false }
@@ -397,7 +398,11 @@ fn lay_11_a_conversion_with_the_baked_template_gives_the_same_document() {
     assert_eq!(
         report.removed.len(),
         5,
-        "every rule but the table ones leaves the profile: {report:?}"
+        "every rule but the table ones and the breaks after headings leaves the profile: {report:?}"
+    );
+    assert_eq!(
+        report.layout.headings.page_break_after,
+        profile.layout.headings.page_break_after
     );
     let after = Profile {
         layout: report.layout.clone(),

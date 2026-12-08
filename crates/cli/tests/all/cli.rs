@@ -1597,8 +1597,8 @@ fn profile_save_takes_a_layout_part_and_profile_show_prints_it() {
 
     home.write(
         "layout.yaml",
-        "layout:\n  tables: {width: page}\n  headings: {page_break_before: [2, 1]}\n  \
-         toc_levels: 2\n",
+        "layout:\n  tables: {width: page}\n  \
+         headings: {page_break_before: [2, 1], page_break_after: [3]}\n  toc_levels: 2\n",
     );
     let args = ["profile", "save", "corp", "--mapping", "layout.yaml"];
     let saved = formwork(&home, &args);
@@ -1607,7 +1607,8 @@ fn profile_save_takes_a_layout_part_and_profile_show_prints_it() {
     assert!(
         shown.stdout.contains(
             "    layout:\n      tables:\n        width: page\n      headings:\n        \
-             page_break_before:\n        - 1\n        - 2\n      toc_levels: 2\n"
+             page_break_before:\n        - 1\n        - 2\n        page_break_after:\n        \
+             - 3\n      toc_levels: 2\n"
         ),
         "{}",
         shown.stdout

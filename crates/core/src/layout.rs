@@ -1,10 +1,10 @@
 //! Layout rules of a profile variant (SPEC §6.1, V4-D3): table width, rows split across
-//! pages, heading page breaks, keep with next, widow control and TOC depth, and the page
+//! pages, page breaks before and after headings, keep with next, widow control and TOC depth, and the page
 //! numbers in the footer (`page_numbers:`, next to `layout:`). This module holds the
 //! records, the resolved view and the report of what a template already does; the output
 //! format's crate applies the rules and fills the report.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::typography::is_true;
 
@@ -55,8 +55,18 @@ pub struct TableLayout {
 pub struct HeadingLayout {
     /// The levels whose headings start a new page. The levels left out never do, so `[]`
     /// removes the page breaks of the template's heading styles.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "page_break_before"
+    )]
     pub page_break_before: Option<HeadingLevels>,
+    /// The levels whose headings end their page: the block after each one starts a new
+    /// page (LAY-12). No template style can do it, so the levels left out never do.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "page_break_after"
+    )]
+    pub page_break_after: Option<HeadingLevels>,
     /// A heading stays on the same page as the paragraph after it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep_with_next: Option<bool>,
@@ -74,8 +84,8 @@ pub enum TableWidth {
 
 /// Heading levels, each from 1 to [`HEADING_LEVELS`] and listed once. Kept in ascending
 /// order, whatever the order written.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<u8>", into = "Vec<u8>")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(into = "Vec<u8>")]
 pub struct HeadingLevels(Vec<u8>);
 
 /// A TOC depth, from 1 to [`MAX_TOC_LEVELS`].
@@ -152,6 +162,9 @@ pub struct LayoutRules {
     pub split_rows: Toggle,
     /// Whether the headings of each level start a new page; index 0 is level 1.
     pub page_break_before: [Toggle; HEADING_LEVELS],
+    /// Whether the block after each heading of a level starts a new page; index 0 is
+    /// level 1. A template never does it (LAY-12), so it has no "as the template" state.
+    pub page_break_after: [bool; HEADING_LEVELS],
     /// Whether headings stay with the paragraph after them.
     pub keep_with_next: Toggle,
     /// Widow and orphan control.
@@ -186,14 +199,17 @@ impl Layout {
         if !self.enabled {
             return LayoutRules::OFF;
         }
-        let breaks = self.headings.page_break_before.as_ref();
+        let listed = |levels: &Option<HeadingLevels>, index: usize| {
+            let level = u8::try_from(index + 1).expect("six levels fit in u8");
+            levels.as_ref().map(|levels| levels.0.contains(&level))
+        };
+        let before = &self.headings.page_break_before;
+        let after = &self.headings.page_break_after;
         LayoutRules {
             table_width: self.tables.width.unwrap_or(TableWidth::Content),
             split_rows: self.tables.split_rows.into(),
-            page_break_before: std::array::from_fn(|index| {
-                let level = u8::try_from(index + 1).expect("six levels fit in u8");
-                breaks.map(|levels| levels.0.contains(&level)).into()
-            }),
+            page_break_before: std::array::from_fn(|index| listed(before, index).into()),
+            page_break_after: std::array::from_fn(|index| listed(after, index) == Some(true)),
             keep_with_next: self.headings.keep_with_next.into(),
             widow_control: self.widow_control.into(),
             toc_levels: self.toc_levels.map(u8::from),
@@ -222,6 +238,7 @@ impl LayoutRules {
         table_width: TableWidth::Page,
         split_rows: Toggle::Template,
         page_break_before: [Toggle::Template; HEADING_LEVELS],
+        page_break_after: [false; HEADING_LEVELS],
         keep_with_next: Toggle::Template,
         widow_control: Toggle::Template,
         toc_levels: None,
@@ -239,25 +256,47 @@ impl From<Option<bool>> for Toggle {
     }
 }
 
-impl TryFrom<Vec<u8>> for HeadingLevels {
-    type Error = String;
-
-    fn try_from(mut levels: Vec<u8>) -> Result<Self, Self::Error> {
+impl HeadingLevels {
+    /// The levels of `levels`, checked and sorted; an error names `key`, the rule they
+    /// belong to.
+    fn new(key: &str, mut levels: Vec<u8>) -> Result<Self, String> {
         let max = HEADING_LEVELS as u8;
         if let Some(level) = levels.iter().find(|level| !(1..=max).contains(*level)) {
             return Err(format!(
-                "page_break_before: heading level {level} is not between 1 and {max}"
+                "{key}: heading level {level} is not between 1 and {max}"
             ));
         }
         levels.sort_unstable();
         if let Some(pair) = levels.windows(2).find(|pair| pair[0] == pair[1]) {
-            return Err(format!(
-                "page_break_before: heading level {} is listed twice",
-                pair[0]
-            ));
+            return Err(format!("{key}: heading level {} is listed twice", pair[0]));
         }
         Ok(Self(levels))
     }
+}
+
+/// Reads the levels of `headings.page_break_before`.
+fn page_break_before<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<HeadingLevels>, D::Error> {
+    heading_levels(deserializer, "page_break_before")
+}
+
+/// Reads the levels of `headings.page_break_after`.
+fn page_break_after<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<HeadingLevels>, D::Error> {
+    heading_levels(deserializer, "page_break_after")
+}
+
+/// Reads the heading levels of the rule `key`, failing with an error that names it.
+fn heading_levels<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    key: &str,
+) -> Result<Option<HeadingLevels>, D::Error> {
+    Option::<Vec<u8>>::deserialize(deserializer)?
+        .map(|levels| HeadingLevels::new(key, levels))
+        .transpose()
+        .map_err(serde::de::Error::custom)
 }
 
 impl From<HeadingLevels> for Vec<u8> {
@@ -443,8 +482,8 @@ mod tests {
 
     /// The YAML of the proposal (§4.1), every rule set.
     const FULL: &str = "tables:\n  width: content\n  split_rows: false\nheadings:\n  \
-                        page_break_before:\n  - 1\n  keep_with_next: true\n\
-                        widow_control: true\ntoc_levels: 3\n";
+                        page_break_before:\n  - 1\n  page_break_after:\n  - 2\n  \
+                        keep_with_next: true\nwidow_control: true\ntoc_levels: 3\n";
 
     #[test]
     fn the_record_reads_and_writes_every_rule() {
@@ -472,7 +511,9 @@ mod tests {
             [Toggle::Off; HEADING_LEVELS]
         );
 
-        // Levels are kept in order; unknown keys are ignored, as in the rest of a profile.
+        // Levels are kept in order; unknown keys are ignored, as in the rest of a profile,
+        // so a Formwork that predates a heading rule (4.4 and `page_break_after`) still
+        // reads the record.
         let unordered: Layout = serde_saphyr::from_str(
             "headings: {page_break_before: [3, 1], spacing: 2}\nmargins: wide\n",
         )
@@ -520,9 +561,17 @@ mod tests {
                 Toggle::Off
             ]
         );
+        assert_eq!(
+            rules.page_break_after,
+            [false, true, false, false, false, false]
+        );
         assert_eq!(rules.keep_with_next, Toggle::On);
         assert_eq!(rules.widow_control, Toggle::On);
         assert_eq!(rules.toc_levels, Some(3));
+        // `[]` breaks after no heading, as unset does: a template never does it (LAY-12).
+        let none: Layout = serde_saphyr::from_str("headings: {page_break_after: []}\n").unwrap();
+        assert_eq!(none.rules().page_break_after, [false; HEADING_LEVELS]);
+        assert!(!none.is_unset());
 
         let page: Layout = serde_saphyr::from_str("tables: {width: page}\n").unwrap();
         assert_eq!(page.rules().table_width, TableWidth::Page);
@@ -547,7 +596,15 @@ mod tests {
             ),
             (
                 "headings: {page_break_before: [2, 1, 2]}\n",
-                "heading level 2 is listed twice",
+                "page_break_before: heading level 2 is listed twice",
+            ),
+            (
+                "headings: {page_break_after: [0]}\n",
+                "page_break_after: heading level 0 is not between 1 and 6",
+            ),
+            (
+                "headings: {page_break_after: [3, 3]}\n",
+                "page_break_after: heading level 3 is listed twice",
             ),
             ("toc_levels: 0\n", "toc_levels: 0 is not between 1 and 9"),
             ("toc_levels: 10\n", "toc_levels: 10 is not between 1 and 9"),

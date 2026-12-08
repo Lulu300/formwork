@@ -1421,6 +1421,10 @@ fn layout_text(report: &LayoutReport, lang: Option<&str>) -> String {
     };
     line("headings.page_break_before", breaks);
     line(
+        "headings.page_break_after",
+        "never: no style can break after a paragraph (LAY-12)".to_owned(),
+    );
+    line(
         "headings.keep_with_next",
         rule_text(&report.keep_with_next, "on", "off"),
     );
@@ -1627,6 +1631,8 @@ mod tests {
             "\n#   tables.split_rows: unset\n",
             "\n#   headings.page_break_before: level 1 off; level 2 off; level 3 off; \
              level 4 off; level 5 off; level 6 off\n",
+            "\n#   headings.page_break_after: never: no style can break after a paragraph \
+             (LAY-12)\n",
             "\n#   widow_control: mixed (document defaults)\n",
             "\n#   toc_levels: 2\n",
             "\n#   options.page_break_after_toc: on (page break)\n",

@@ -92,6 +92,8 @@ export interface Layout {
   headings?: {
     /** The heading levels (1–6) that start a new page, in order; `[]` removes every break. */
     page_break_before?: number[];
+    /** The heading levels (1–6) after which the next block starts a new page (LAY-12). */
+    page_break_after?: number[];
     keep_with_next?: boolean;
   };
   widow_control?: boolean;
@@ -179,6 +181,7 @@ export type LayoutKey =
   | "table_width"
   | "split_rows"
   | "page_break_before"
+  | "page_break_after"
   | "keep_with_next"
   | "widow_control"
   | "toc_levels"
@@ -187,6 +190,7 @@ export type LayoutKey =
 /** Why a rule stays in the profile after a bake (`formwork_docx::KeptReason`, LAY-09, LAY-11). */
 export type KeptReason =
   | "tables"
+  | "break_after"
   | "no_template_toc"
   | "turned_off"
   | "depends_on_document"

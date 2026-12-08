@@ -9,7 +9,8 @@
 //! `no-styles-output.docx`, `first-heading-output.docx` and `dotx-output.docx`, a
 //! document converted with a profile made from each of the last three. Last,
 //! `baked.docx`, the built-in template with layout rules baked in (L5), and
-//! `baked-output.docx`, a document converted once the bake is installed.
+//! `baked-output.docx`, a document converted once the bake is installed, with a page
+//! break after each `Heading 2` (LAY-12).
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -48,7 +49,7 @@ fn bake(store: &ProfileStore, folder: &Path) {
         .load(DEFAULT_PROFILE_ID)
         .expect("the built-in profile");
     let rules = serde_json::json!({
-        "headings": { "page_break_before": [1], "keep_with_next": true },
+        "headings": { "page_break_before": [1], "page_break_after": [2], "keep_with_next": true },
         "widow_control": true,
         "toc_levels": 4
     });

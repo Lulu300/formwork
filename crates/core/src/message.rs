@@ -684,6 +684,10 @@ catalog! {
         en: "the template's page number `{old}` is replaced by `{new}`, as page_numbers.format asks; its other text is dropped",
         fr: "Le numéro de page du modèle `{old}` est remplacé par `{new}`, comme le demande page_numbers.format ; son autre texte est supprimé",
     }
+    lay_12_nested(level) "LAY-12.nested" {
+        en: "a level {level} heading inside a quote, an alert or a list gets no page break after it (layout.headings.page_break_after): a break there would split its container",
+        fr: "Un titre de niveau {level} dans une citation, une alerte ou une liste n’est pas suivi d’un saut de page (layout.headings.page_break_after) : le saut couperait son conteneur",
+    }
     lnk_01_no_heading(url) "LNK-01.no-heading" {
         en: "Link `{url}` matches no heading; the link is kept but leads nowhere",
         fr: "Le lien `{url}` ne correspond à aucun titre ; il est gardé mais ne mène nulle part",

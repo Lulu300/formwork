@@ -127,6 +127,8 @@ pub enum LayoutKey {
     SplitRows,
     /// `layout.headings.page_break_before`.
     PageBreakBefore,
+    /// `layout.headings.page_break_after`.
+    PageBreakAfter,
     /// `layout.headings.keep_with_next`.
     KeepWithNext,
     /// `layout.widow_control`.
@@ -153,6 +155,9 @@ pub enum KeptReason {
     /// A rule of the tables Formwork writes: no template part carries it, not even a
     /// table style (LAY-09).
     Tables,
+    /// A page break after a heading is a block Formwork writes after it: no style
+    /// property carries it (LAY-12).
+    BreakAfter,
     /// The TOC depth of a template without a TOC: it shapes the TOC Formwork writes.
     NoTemplateToc,
     /// The layout rules of the variant are turned off (`layout.enabled: false`).
@@ -189,10 +194,11 @@ pub struct StyleLanguage {
 }
 
 /// Every rule, in the order the report lists them.
-const RULES: [LayoutKey; 7] = [
+const RULES: [LayoutKey; 8] = [
     LayoutKey::TableWidth,
     LayoutKey::SplitRows,
     LayoutKey::PageBreakBefore,
+    LayoutKey::PageBreakAfter,
     LayoutKey::KeepWithNext,
     LayoutKey::WidowControl,
     LayoutKey::TocLevels,
@@ -209,6 +215,9 @@ impl LayoutKey {
             Self::SplitRows => only.tables.split_rows = layout.tables.split_rows.take(),
             Self::PageBreakBefore => {
                 only.headings.page_break_before = layout.headings.page_break_before.take();
+            }
+            Self::PageBreakAfter => {
+                only.headings.page_break_after = layout.headings.page_break_after.take();
             }
             Self::KeepWithNext => {
                 only.headings.keep_with_next = layout.headings.keep_with_next.take();
@@ -245,13 +254,14 @@ impl LayoutKey {
 
 /// Bakes the layout rules of `profile`, a variant in the language `lang`, into `template`:
 ///
-/// - the heading page breaks, keep with next and widow control, into the styles and the
-///   document defaults, as a conversion writes them into its output;
+/// - the page breaks before headings, keep with next and widow control, into the styles
+///   and the document defaults, as a conversion writes them into its output;
 /// - the TOC depth, into the template's TOC field, with the `TOC n` styles it needs;
 /// - the page numbers, into the footers of the body section, unless where they go depends
 ///   on the document (LAY-07).
 ///
-/// The table rules stay in the profile (LAY-09). A rule leaves the profile only when the
+/// The table rules (LAY-09) and the page breaks after headings (LAY-12) stay in the
+/// profile. A rule leaves the profile only when the
 /// baked template, prepared as a conversion prepares it, already does all it asks; else it
 /// stays, so the output never changes. The styles in another proofing language than
 /// `lang` are listed, and those named in `align` (by name or id) take it (V4-D4). The
@@ -300,6 +310,7 @@ pub(crate) fn bake(
     let mut reasons = HashMap::from([
         (LayoutKey::TableWidth, KeptReason::Tables),
         (LayoutKey::SplitRows, KeptReason::Tables),
+        (LayoutKey::PageBreakAfter, KeptReason::BreakAfter),
     ]);
     if !profile.page_numbers.is_unset() {
         match bake_page_numbers(&mut docx, profile, lang)? {
@@ -446,7 +457,7 @@ fn redundant(baked: &[u8], profile: &Profile, lang: &str, rule: LayoutKey) -> Re
     let prepared = prepare(baked, &alone, levels.clone())?.value;
     let mut docx = prepared.docx.clone();
     match rule {
-        LayoutKey::TableWidth | LayoutKey::SplitRows => Ok(false),
+        LayoutKey::TableWidth | LayoutKey::SplitRows | LayoutKey::PageBreakAfter => Ok(false),
         LayoutKey::PageBreakBefore | LayoutKey::KeepWithNext | LayoutKey::WidowControl => {
             // The heading styles the template lacks are added first, so that only the
             // rule's own changes count.

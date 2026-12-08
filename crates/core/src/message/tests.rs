@@ -1069,6 +1069,10 @@ fn english_texts_are_unchanged() {
             "the template has no section properties, so Formwork cannot tell which footer the body pages show; the page_numbers settings are not applied",
         ),
         (
+            lay_12_nested("2"),
+            "a level 2 heading inside a quote, an alert or a list gets no page break after it (layout.headings.page_break_after): a break there would split its container",
+        ),
+        (
             lay_08_custom_replaced("Pg. 3 – Acme", "Page 3 of 12"),
             "the template's page number `Pg. 3 – Acme` is replaced by `Page 3 of 12`, as page_numbers.format asks; its other text is dropped",
         ),
