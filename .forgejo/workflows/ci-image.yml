@@ -25,15 +25,16 @@ jobs:
         env:
           TOKEN: ${{ secrets.REGISTRY_TOKEN || github.token }}
           BUILD: ${{ github.event.inputs.build }}
+          REGISTRY: ${{ vars.REGISTRY_HOST }}
         run: |
           set -euo pipefail
           rust=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
-          echo "$TOKEN" | docker login <forgejo-host> -u "${{ github.actor }}" --password-stdin
+          echo "$TOKEN" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
           for ubuntu in 22.04 24.04; do
-            image="<forgejo-host>/lulu300/formwork-ci:$rust-$BUILD-$ubuntu"
+            image="$REGISTRY/lulu300/formwork-ci:$rust-$BUILD-$ubuntu"
             docker build --build-arg "RUST_VERSION=$rust" --build-arg "UBUNTU_VERSION=$ubuntu" \
               -t "$image" ci
             docker push "$image"
             echo "pushed $image"
           done
-          docker logout <forgejo-host>
+          docker logout "$REGISTRY"

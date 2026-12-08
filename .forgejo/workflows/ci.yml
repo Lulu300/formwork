@@ -25,7 +25,7 @@ on:
 
 # A new push to a branch cancels the run it supersedes. Manual runs queue behind each
 # other, and behind the manual runs of linux.yml and windows.yml: one heavy job at a time
-# on the home server, which hosts the Linux runner and the Windows VM. Forgejo reads
+# on the runner host, which hosts the Linux runner and the Windows VM. Forgejo reads
 # `concurrency` at the workflow level only.
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && 'formwork-home-server' || format('ci-{0}', github.ref) }}
@@ -45,7 +45,7 @@ jobs:
       github.event_name != 'workflow_dispatch'
       || contains(fromJSON('["lint", "linux"]'), github.event.inputs.jobs)
     runs-on: ubuntu-latest
-    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
     env:
       # The checks below reuse the debug build of the tests instead of a release build.
       FORMWORK_CARGO_PROFILE: dev
@@ -87,7 +87,7 @@ jobs:
   dependencies:
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
     runs-on: ubuntu-latest
-    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -113,7 +113,7 @@ jobs:
   msrv:
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
     runs-on: ubuntu-latest
-    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
     steps:
       - uses: actions/checkout@v4
       # Keep in step with `rust-version` in Cargo.toml: the image holds that Rust

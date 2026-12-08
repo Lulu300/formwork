@@ -1,6 +1,6 @@
 # macOS: engine and app checks and the installer, on manual runs only, on the user's Mac
 # (started on demand). A separate file, in no shared concurrency group, so that the Mac
-# jobs never wait behind the home server's.
+# jobs never wait behind the runner host's.
 # A manual run starts what its `jobs` input names: `tests` (engine and app checks),
 # `package` (the installer) or `all` (both). `release: true` builds the installer with
 # the `dist` profile (full LTO), for the final release run only.
