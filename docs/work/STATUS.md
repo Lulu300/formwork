@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.4.2 checks and fixes**, approved by the user on 2026-12-08 (quotes under "User decisions"). Briefs CHECK-105, CHECK-106a, CHECK-106b and FIX-44 are written; WP-107 gets its brief once the checks are in. Previous release: 4.4.1 on 2026-12-08 (tag `v4.4.1`, Forgejo release 57). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.4.2 checks and fixes**, approved by the user on 2026-12-08 (quotes under "User decisions"). Every brief up to WP-107 is written; AUDIT-108 gets its brief after the release. Previous release: 4.4.1 on 2026-12-08 (tag `v4.4.1`, Forgejo release 57). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
 Goal: start the next phases from a sound base. This phase clears every open check and old finding, ships the fixes as a small version (4.5.0: WP-109 adds a feature), and ends with the repository audit that unblocks the GitHub mirror.
 
@@ -35,7 +35,7 @@ Reading of it:
 | CHECK-106a | done | Opus | Report 2026-12-08, all pass, no FIX-45. VM reinstall of 4.4.1 (§5 Windows checks, one `PATH` entry, uninstall keeps profiles; left installed); PDF through Word on Windows, 8 pages, headings on the same pages as Word; diagram pictures edited in Word: resized comes back unchanged, cropped keeps its source with MER-01, replaced comes back as an image with MER-01; equation edited comes back as LaTeX; layout rules in Word (page breaks before levels 1–2, TOC `\o "1-2"`, rows not split); Linux package run #1007 green. For WP-107: RELEASE.md §3 says a resized or cropped picture comes back as an image, which MER-01 and the code contradict. Minor: the silent uninstall leaves the WebView2 data folder `%LOCALAPPDATA%\io.github.lulu300.formwork` |
 | CHECK-106b | in progress | Opus | Report 2026-12-08: PDF through Word on the Mac pass (8 pages, headings on the same pages as Word); app file and folder dialogs, drag and drop, 10 launches with no blank window, all pass; WP-58 fixed (the CLI gives up after 120 s with the grant message and Word is quit). Left: the reinstall needs the user's `sudo` password (script in the session scratchpad), then a look at the app icon. No FIX-45 |
 | WP-109 | done | Opus | Verifier PASS round 1. `layout.headings.page_break_after`: a page-break paragraph after each top-level heading of a chosen level, none when the next block starts a page, removed on read-back (LAY-12); nested headings warn LAY-12; bake keeps it (`break_after`); CLI, MCP guide, app Layout tab. Word check on the VM by the implementer: no blank page, TOC clean. 4.4 and older drop the key when they save the profile (spec profile.md) |
-| WP-107 | todo | Sonnet | Validation, docs and version, modelled on `WP-104.md`; then CI on three systems, installers, and the user's go to publish |
+| WP-107 | in progress | Sonnet | Validation, docs and version 4.5.0 (brief `WP-107.md`); then CI on three systems, installers, and the user's go to publish |
 | AUDIT-108 | todo | Opus | Last, after the release: full audit of the repository and its history for the public GitHub mirror (no real organization name anywhere in history, no `samples/` content, no secrets, licences and notices, personal paths and e-mail addresses in commits). Report for the user's approval; it unblocks the next phase |
 
 CHECK-105, CHECK-106a and CHECK-106b can run in parallel: they touch nothing in common.
