@@ -2,9 +2,30 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **none approved.** Last release: 4.5.0 on 2026-12-08 (tag `v4.5.0`, Forgejo release 59). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **public GitHub mirror and automatic updates**, approved by the user on 2026-12-08 (quotes below). It ends with release 4.6.0, the first public release. Last release: 4.5.0 on 2026-12-08 (tag `v4.5.0`, Forgejo release 59). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-Next phase, proposed, **not approved**: the public GitHub mirror and automatic updates. The user answered the AUDIT-108 decisions (below). A new coordinator session proposes the phase's packages from them and writes no brief before the user approves the plan.
+## Phase packages
+
+| WP | Status | Model | Needs | Content |
+|---|---|---|---|---|
+| WP-110 | ready | Opus | — | Anonymize `docs/work/` (archive included), AGENTS.md, README, `docs/` document by document; build the private replacement list for the rewrite from all history |
+| WP-111 | ready | Sonnet | — | The Forgejo host leaves the workflows and `ci/Dockerfile`; CI reads it from a Forgejo variable or secret and still runs |
+| CHECK-112 | ready | Sonnet | — | Default template and theme colours against the company template: "match / no match" only; replace any match |
+| REWRITE-113 | todo | Opus | 110, 111, 112 | Mirror backup, `git filter-repo` replace-text and replace-message on all history, drop `--help/`, force-push branches and tags to Forgejo, server-side cleanup, AUDIT-108 searches again |
+| WP-114 | todo | Sonnet | 113 | GitHub repository, Forgejo push mirror, `repository` fields and public links, release CI uploads to GitHub Releases |
+| WP-115 | todo | Opus | 114 | Updater: signing key (public half in the repo, private half only in CI secrets), update check and "Install and restart", Linux notice only |
+| WP-116 | todo | Sonnet | 115 | Validation on three OSes with a real update from one build to the next, docs, version 4.6.0 |
+
+Wave 1: WP-110, WP-111 and CHECK-112 in parallel (separate paths). While WP-110 runs, the coordinator edits only `STATUS.md` and the briefs of this phase in `docs/work/`.
+
+## User decisions on the phase (2026-12-08)
+
+The coordinator proposed the packages above; the user chose, word for word (option labels of the questions):
+
+- Plan, force-push of the rewritten history to Forgejo included: "Approuvé (Recommended)".
+- Old releases: "Tags seuls (Recommended)": the tags v1 to v4.5.0 reach GitHub with the mirror; GitHub Releases start at 4.6.0; the old installers stay on Forgejo.
+- The stray `--help/` folder: "Oui, le retirer (Recommended)", in the same rewrite.
+- Updates: "Avis + bouton (Recommended)": check at start, on by default and can be turned off; a banner offers "Install and restart"; nothing installs without a click. On Linux (`.deb`), a notice with a link only.
 
 ## User decisions (2026-12-08)
 
@@ -23,14 +44,7 @@ Correction the same day, word for word:
 
 > "Mais le dossier Docs Work, je ne veux pas le dégager du repo. Je veux juste qu'on anonymise ce qui a besoin d'être anonymisé en fait. C'est-à-dire que s'il y a des explications sur qu'est-ce qu'on doit faire pour les tickets, machin, tout ça, faut le laisser. Par contre, si à des moments il y avait le nom de mon organisation dedans, ou qu'il y avait des IP, des chemins locaux, des choses comme ça c'est ça qu'il faut anonymiser, mais le reste du contenu on peut le garder. Donc l'agent faudra qu'il me qu'il fasse document par document tout ça pour le faire proprement. Pour le reste, par contre, je suis d'accord."
 
-Approach to propose to the user before any brief:
-
-- An agent goes through `docs/work/` (and AGENTS.md, RELEASE.md, workflows, README) **document by document** and lists every private detail with a neutral replacement (`<forgejo-host>`, `<home>/…`, `vm-windows` kept or renamed, private IPs → documentation ranges). The content itself stays.
-- That list becomes a `git filter-repo --replace-text` file, run once on the Forgejo history, so no past commit shows the originals; the live files and the CI read the host from a Forgejo variable or secret. Afterwards a plain Forgejo push mirror feeds GitHub.
-- A rewrite changes every commit and tag hash: check releases, open worktrees and CI image tags after it. The scan after the rewrite repeats the AUDIT-108 searches and must find none of the originals.
-- Ask: whether old tags and releases (v1 to v4.5.0) go to GitHub, and whether the `--help/` stray folder (AUDIT-108) is dropped in the same rewrite.
-
-Then, for the phase itself: a public release location (GitHub Releases filled by CI), `repository` fields and public links in README, and the updater with its signing key (public half in the repo, private half only in CI secrets). Maybe later: copying another language's Word template and editing its texts from the app.
+Maybe later: copying another language's Word template and editing its texts from the app.
 
 ## Accepted, not fixed
 
