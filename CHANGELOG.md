@@ -2,11 +2,15 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [4.5.0] - unreleased
 
 ### Added
 
-- Layout: `layout.headings.page_break_after` makes the content after each heading of the chosen levels start a new page, without a blank page or a break in the TOC (LAY-12); the CLI, the MCP guide and the app's Layout tab ("Page break after headings") set and show it.
+- Layout: `layout.headings.page_break_after` makes the content after each heading of the chosen levels start a new page, without a blank page or a break in the TOC (LAY-12); the CLI, the MCP guide and the app's Layout tab ("Page break after headings") set and show it. No break is added when the next block already starts a page, and a heading in a quote, an alert or a list gets none, with a LAY-12 warning. Back in Markdown the break is not shown, so the text is unchanged. `profile template bake` keeps the rule in the profile. Formwork 4.4 and older drop the key when they save a profile that has it.
+
+### Changed
+
+- App: the conversion no longer sends a PDF engine when no PDF is asked, so it no longer triggers PDF-10.
 
 ### Fixed
 
