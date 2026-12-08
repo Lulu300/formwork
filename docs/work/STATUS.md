@@ -10,8 +10,8 @@ Current phase: **public GitHub mirror and automatic updates**, approved by the u
 |---|---|---|---|---|
 | WP-110 | done | Opus | — | Anonymize `docs/work/` (archive included), AGENTS.md, README, `docs/` document by document; build the private replacement list for the rewrite from all history |
 | WP-111 | done | Sonnet | — | The Forgejo host leaves the workflows and `ci/Dockerfile`; CI reads it from a Forgejo variable or secret and still runs |
-| CHECK-112 | in progress | Sonnet | — | Default template and theme colours against the company template: "match / no match" only; replace any match |
-| REWRITE-113 | todo | Opus | 110, 111, 112 | Mirror backup, `git filter-repo` replace-text and replace-message on all history, drop `--help/`, force-push branches and tags to Forgejo, server-side cleanup, AUDIT-108 searches again |
+| CHECK-112 | done | Sonnet | — | Default template and theme colours against the company template: "match / no match" only; replace any match |
+| REWRITE-113 | ready | Opus | 110, 111, 112 | Mirror backup, `git filter-repo` replace-text and replace-message on all history, drop `--help/`, force-push branches and tags to Forgejo, server-side cleanup, AUDIT-108 searches again |
 | WP-114 | todo | Sonnet | 113 | GitHub repository, Forgejo push mirror, `repository` fields and public links, release CI uploads to GitHub Releases |
 | WP-115 | todo | Opus | 114 | Updater: signing key (public half in the repo, private half only in CI secrets), update check and "Install and restart", Linux notice only |
 | WP-116 | todo | Sonnet | 115 | Validation on three OSes with a real update from one build to the next, docs, version 4.6.0 |
@@ -25,6 +25,8 @@ The coordinator proposed the packages above; the user chose, word for word (opti
 - Plan, force-push of the rewritten history to Forgejo included: "Approuvé (Recommended)".
 - Old releases: "Tags seuls (Recommended)": the tags v1 to v4.5.0 reach GitHub with the mirror; GitHub Releases start at 4.6.0; the old installers stay on Forgejo.
 - The stray `--help/` folder: "Oui, le retirer (Recommended)", in the same rewrite.
+- Old binary versions of the default template and its previews (they keep colours near the company's): "Remplacer partout (Recommended)": every past version becomes today's.
+- Server cleanup after the force-push, as on 2026-11-19, without asking again: "Oui, comme en novembre (Recommended)".
 - Updates: "Avis + bouton (Recommended)": check at start, on by default and can be turned off; a banner offers "Install and restart"; nothing installs without a click. On Linux (`.deb`), a notice with a link only.
 
 ## User decisions (2026-12-08)
