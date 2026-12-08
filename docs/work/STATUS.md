@@ -2,15 +2,15 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.4.1 fixes, proposed, waiting for the user's approval**. Ask the user first; once approved, write the brief `docs/work/FIX-43.md` from "Gate 4.4 notes" below, then run it like any FIX package (Opus implementer, Sonnet verifier), then a release package and the release as in RELEASE.md. Previous release: 4.4.0 on 2026-12-08 (tag `v4.4.0`, Forgejo release 56). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.4.1 fixes**, approved by the user on 2026-12-08 ("Peux-tu s'il te plaît lancer la prochaine phase, qui normalement doit mener une version 4.4.1"). FIX-43 (Opus implementer, Sonnet verifier), then WP-104, then the release as in RELEASE.md. The user also chose on 2026-12-08: the XPath prefix item joins FIX-43 as a warning at template inspection ("Avertir à l'inspection"), and 4.4.1 may be published as soon as CI on three systems and the installers are green ("Publier directement"). Previous release: 4.4.0 on 2026-12-08 (tag `v4.4.0`, Forgejo release 56). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
 ## Current work
 
-Proposed packages: FIX-43 (the seven gate 4.4 notes below; small, one package), then WP-104 (4.4.1 validation, docs and version, Sonnet), and the release. Ask the user at the same time about the XPath prefix item under "Later, with the user's go-ahead": it could join FIX-43.
+Packages: FIX-43 (the seven gate 4.4 notes below and the XPath prefix warning; one package), then WP-104 (4.4.1 validation, docs and version, Sonnet), and the release.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| FIX-43 | todo | — | Gate 4.4 notes; brief to write after the user's approval |
+| FIX-43 | ready | — | Gate 4.4 notes and the XPath prefix warning (`FIX-43.md`) |
 | WP-104 | todo | — | 4.4.1 validation, docs and version (Sonnet), modelled on `WP-103.md` |
 
 ## Gate 4.4 notes (for a later fix package)
@@ -36,8 +36,6 @@ Proposed packages: FIX-43 (the seven gate 4.4 notes below; small, one package), 
 - 4.0.x reading a 4.1 profile can leave `originals/<lang>.docx` stale or orphaned (`docs/spec/profile.md`).
 
 ## Later, with the user's go-ahead
-
-- A template whose content-control binding uses an XPath prefix it does not declare (`w:prefixMappings`) gives documents that LibreOffice before 24.2 cannot open (found in FIX-38 on a synthetic file; real SharePoint files declare their prefixes). Warn at inspect, or declare the prefix in the output?
 
 - Copy another language's Word template and edit its texts from the app.
 - Template override rules per profile (V4 idea).
