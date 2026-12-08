@@ -1,5 +1,9 @@
 //! Markdown ⇄ DOCX conversion: template injection, DOCX reading and
 //! canonical Markdown output. See SPEC §7, §8 (`docs/spec/`) and docs/pitfalls/.
+//!
+//! Public library API: `formwork-core`, `formwork-docx`, `formwork-ops` and `formwork-pdf`
+//! are the crates a library calls. Changes to them are listed under "Library API" in
+//! `CHANGELOG.md`.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};

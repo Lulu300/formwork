@@ -2,6 +2,10 @@
 //! theme is made from Markdown by the theme engine, not exported from a DOCX. Also draws
 //! the pages of a PDF as images, for profile previews.
 //! See SPEC §11 (`docs/spec/pdf.md`) and docs/pitfalls/PDF.md.
+//!
+//! Public library API: `formwork-core`, `formwork-docx`, `formwork-ops` and `formwork-pdf`
+//! are the crates a library calls. Changes to them are listed under "Library API" in
+//! `CHANGELOG.md`.
 
 use std::fmt;
 use std::path::Path;

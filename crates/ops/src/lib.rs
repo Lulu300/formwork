@@ -4,6 +4,10 @@
 //!
 //! The engine crates work on bytes and strings. This crate is the only one that
 //! touches files, so the three front ends behave the same way.
+//!
+//! Public library API: `formwork-core`, `formwork-docx`, `formwork-ops` and `formwork-pdf`
+//! are the crates a library calls. Changes to them are listed under "Library API" in
+//! `CHANGELOG.md`.
 
 mod bundles;
 mod convert;
