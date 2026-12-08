@@ -1,6 +1,6 @@
 # FIX-27 — 4.0.2: clearer failures after a template replace
 
-Goal: the problems a colleague met after replacing a template in 4.0.0 can no longer hide behind an unreadable dialog or a cryptic error. The root cause, XML parts with a byte order mark, is fixed in 3492f1e (ENC-01), released in 4.0.1. This package fixes what made it hard to understand. It goes into the 4.0.2 patch, on the `release/4.0` branch.
+Goal: the problems a colleague met after replacing a template in 4.0.0 can no longer hide behind an unreadable dialog or a cryptic error. The root cause, XML parts with a byte order mark, is fixed in be5f604 (ENC-01), released in 4.0.1. This package fixes what made it hard to understand. It goes into the 4.0.2 patch, on the `release/4.0` branch.
 
 Read:
 - AGENTS.md;

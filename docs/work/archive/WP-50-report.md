@@ -1,6 +1,6 @@
 # WP-50: Mermaid diagrams, spike report
 
-Date: 2026-11-27. Repo at `ec9c7cc`. Every diagram is synthetic. `samples/` was not read.
+Date: 2026-11-27. Repo at `ffd81eb`. Every diagram is synthetic. `samples/` was not read.
 The proofs are in `wp50-shots/`, next to this report.
 
 ## Verdict
@@ -93,7 +93,7 @@ slowly (not measured). Not pursued.
 ## 2. Output in Word
 
 Tested with Formwork's existing SVG + PNG fallback (`resvg` 0.49, IMG-04) through a CLI built from
-`ec9c7cc`. Exported to PDF by Word for Mac (JXA, `word-export`) and by LibreOffice (headless).
+`ffd81eb`. Exported to PDF by Word for Mac (JXA, `word-export`) and by LibreOffice (headless).
 
 | SVG embedded | Word for Mac | LibreOffice | Shot |
 |---|---|---|---|

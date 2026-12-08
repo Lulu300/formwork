@@ -1,6 +1,6 @@
 # WP-56: how themes fit with profiles (design proposal, V4-D11)
 
-Date: 2026-11-28. Repo at `17f9658`, not modified. `samples/`, the user's Formwork folder and the installed
+Date: 2026-11-28. Repo at `d5ea05f`, not modified. `samples/`, the user's Formwork folder and the installed
 app were not touched. All content is synthetic (Acme, Orbis, Globex).
 Mock-ups: `wp56-mockups/` (start with `screens/index.html`, which shows every 1280 × 800 picture with links to
 the 900 × 600 and dark versions). They are static HTML built from the app's own tokens

@@ -1,7 +1,7 @@
 # WP-83: 4.2 design proposal: theme texts per language and a clearer profile page
 
 Date: 2026-12-06, revisions 1 to 3 the same day (the user's feedback at the end of WP-83: §1.3, §2–§5
-and "Later" follow it). Repo at `f464f18` (`main`), read only. `samples/`, the user's Formwork folder, their
+and "Later" follow it). Repo at `4063637` (`main`), read only. `samples/`, the user's Formwork folder, their
 profiles and the installed app were not touched. All content is synthetic (Acme, Orbis, Globex).
 Mock-ups: `mockups/index.html` shows every picture (14 screens × 1280 × 800 and 900 × 600, light and dark).
 They are static HTML built from the app's `tokens.css` and the values of `layout.css`, `base.css` and the

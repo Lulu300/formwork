@@ -1,6 +1,6 @@
 # WP-48 — Formulas spike: report
 
-Date: 2026-11-26. Base: `main` at db638e1. Nothing merged, nothing pushed.
+Date: 2026-11-26. Base: `main` at 482b3aa. Nothing merged, nothing pushed.
 Word for Mac (via `word-export`, JXA) and LibreOffice 26.8.3 rendered every proof.
 Proofs: PNG renders and the test formulas are kept outside the repo (session scratchpad).
 Fingerprint prototype: `wp48-fingerprint.py` (Python, evidence only).

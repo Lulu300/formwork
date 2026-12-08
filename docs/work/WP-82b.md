@@ -77,7 +77,7 @@ Owns:
 
 ## Fix round 1 (coordinator, 2026-12-06)
 
-Runs 3212–3214 on `85f0b51` found two problems.
+Runs 3212–3214 on `0e1f085` found two problems.
 
 1. **Node.** The image has Node 20.18.1. The app needs Node ≥ 22.12 (vitest 5, vite 8, rolldown), so `npm ci` fails in `linux.yml` `app`. Set `NODE_VERSION=24.22.3` (LTS) in `ci/Dockerfile`, and verify the download against the release's `SHASUMS256.txt`. Bump the image tag to `1.100.1-2` in every workflow and doc that names it. The coordinator builds and pushes the image.
 2. **The shared group does nothing.** Forgejo 17 ignores job-level `concurrency`: run 3213 `linux` and run 3214 `package` ran at the same time. Forgejo supports `concurrency` only at the workflow level. There, a shared `group` with `cancel-in-progress: false` queues every run, across files of the same repository. Apply:

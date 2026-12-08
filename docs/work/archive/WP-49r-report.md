@@ -1,6 +1,6 @@
 # WP-49r — Source review of easydoc-math 0.1.2: report
 
-Date: 2026-11-26. Base: `main` at 4dd5b48. Repo untouched; nothing committed or pushed.
+Date: 2026-11-26. Base: `main` at 8245504. Repo untouched; nothing committed or pushed.
 Reviewed: `easydoc-math` 0.1.2 and `easydoc-core` 0.1.1 from crates.io (SHA-256 matching the
 index), the upstream repository at `9d09c8f` and at `main` (`c4b60cf`). Every build, test and
 fuzz run happened in throw-away crates under `$TMPDIR/formwork-wp49r.*`, since removed.

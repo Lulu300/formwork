@@ -33,7 +33,7 @@ All briefs follow `AGENTS.md` and the workflow in `docs/work/PLAN.md`:
 - Parallelism (`std::thread::scope`) is kept only where a timing in the report shows a clear gain and peak memory does not grow noticeably. The goal includes memory: a faster but heavier result is not a win.
 - No public WP-00 contract changes without the user's approval; only additive helpers unless a brief says otherwise.
 
-## Baseline (main at `027294e`, Apple M5 Pro, 2026-12-06)
+## Baseline (main at `f84b7fc`, Apple M5 Pro, 2026-12-06)
 
 `cargo run --release -p formwork-ops --example perf`, three runs:
 

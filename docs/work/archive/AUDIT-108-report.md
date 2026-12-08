@@ -1,6 +1,6 @@
 # AUDIT-108 report: repository and history audit for the public GitHub mirror
 
-Date: 2026-12-08. Scope: a fresh `git clone --mirror` of origin at a01aa3e: 1 branch (`main`), 19 annotated tags, 1,261 commits, 14,791 objects, nothing unreachable, no other refs. Report only; nothing was changed. Values are masked.
+Date: 2026-12-08. Scope: a fresh `git clone --mirror` of origin at 3a76f19: 1 branch (`main`), 19 annotated tags, 1,261 commits, 14,791 objects, nothing unreachable, no other refs. Report only; nothing was changed. Values are masked.
 
 | # | Area | Finding | Severity | Suggested fix |
 |---|---|---|---|---|
@@ -15,7 +15,7 @@ Date: 2026-12-08. Scope: a fresh `git clone --mirror` of origin at a01aa3e: 1 br
 | 6 | Private infrastructure | The Forgejo host appears 178 times in history; on main in README (release links), `docs/RELEASE.md`, `ci/Dockerfile` and the 5 workflows (registry image, `docker login`). Workflows name runner labels, the `formwork-home-server` queue and describe the home server and its VM. `AGENTS.md` names `<ci-docker>` and its workspace path. `docs/work/` has 191 files (1.4 MB): briefs, STATUS with the user's words, home topology, VM names, local paths. GitHub ignores `.forgejo/`. | should fix | Leave `docs/work/` and the agent-only parts of AGENTS.md out of the public tree; decide whether the host name may be public. |
 | 7 | Large files | None: largest blob 683 KB (`THIRD_PARTY_NOTICES.txt`), pack 10.9 MB. | — | — |
 | 8 | Automatic updates | No updater (`tauri.conf.json` has no `updater`, `pubkey`, `endpoints`); no `repository`/`homepage` in Cargo or npm; README release links point to Forgejo; bundle id already `io.github.lulu300.formwork`. A git mirror copies refs only, not releases. | note | A public release location (GitHub Releases filled by CI) and an update signing key (public half in the repo, private half in CI secrets). |
-| — | Stray files | Commit `667d243` (2026-12-05) added a `--help/` folder of 18 synthetic test outputs (54 KB), removed in the next commit, reachable from tags v4.1.0–v4.2.0. No private data. | note | Optional; only a rewrite removes it. |
+| — | Stray files | Commit `cf19b2f` (2026-12-05) added a `--help/` folder of 18 synthetic test outputs (54 KB), removed in the next commit, reachable from tags v4.1.0–v4.2.0. No private data. | note | Optional; only a rewrite removes it. |
 
 **Verdict:** mirror after the fixes above; no history rewrite is required. Nothing in the history holds the organization name, `samples/` content, secrets or large files. A rewrite is needed only to hide the author e-mail or to purge `docs/work/` from past commits.
 

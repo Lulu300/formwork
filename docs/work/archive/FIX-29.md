@@ -5,7 +5,7 @@ Goal: fix the five should-fix items and four nits found by the whole-app verific
 Read:
 - AGENTS.md;
 - `docs/work/V4.md` (V4-D10 to V4-D12), `docs/work/archive/WP-56.md` §1, `docs/work/archive/WP-66.md`, `docs/work/archive/WP-67.md`;
-- the verification report: `<scratchpad>/app41-verify.md`, with its screenshots in `scratchpad/app41v/shots/` (the report names the file for each finding). The report covers main at 2f5882a; line numbers may have moved.
+- the verification report: `<scratchpad>/app41-verify.md`, with its screenshots in `scratchpad/app41v/shots/` (the report names the file for each finding). The report covers main at 33506b0; line numbers may have moved.
 
 Owns:
 - `app/src/` (screens, components, i18n) and `app/src-tauri/src/`;

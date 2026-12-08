@@ -1,6 +1,6 @@
 # WP-55: themes for the simple PDF and HTML output (spike report)
 
-Date: 2026-11-28. Repo at `b31e351`, not modified. `samples/` was not read. All content is synthetic
+Date: 2026-11-28. Repo at `0c367c6`, not modified. `samples/` was not read. All content is synthetic
 (Acme, Orbis, Globex). Typst CLI 0.15.1 (prebuilt, temp folder), Chrome 158 headless for the HTML shots
 (own profile in the temp folder, every host blocked with `--host-resolver-rules`).
 Deliverables: `wp55-shots/` (PNGs, `overview-pdf.png` and `overview-html.png` first) and `wp55-mockups/`

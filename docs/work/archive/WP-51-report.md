@@ -1,6 +1,6 @@
 # WP-51 — Typst PDF engine: spike report
 
-Date: 2026-11-27. Base: `main` at ec9c7cc. Nothing merged, nothing committed or pushed.
+Date: 2026-11-27. Base: `main` at ffd81eb. Nothing merged, nothing committed or pushed.
 Prototype: a throw-away crate (~1,000 lines) in a `formwork-wp51-` temp folder, depending on the
 worktree's `formwork-core`, `formwork-docx` and `formwork-pdf`; removed after the spike.
 Engines compared: Word for Mac (via `word-export`, JXA, through `formwork_pdf::export`; Word was
