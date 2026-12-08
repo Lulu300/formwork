@@ -10,8 +10,8 @@ Packages: FIX-43 (the seven gate 4.4 notes below and the XPath prefix warning; o
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| FIX-43 | ready | — | Gate 4.4 notes and the XPath prefix warning (`FIX-43.md`) |
-| WP-104 | todo | — | 4.4.1 validation, docs and version (Sonnet), modelled on `WP-103.md` |
+| FIX-43 | in progress | `fix/43-gate-notes` | Gate 4.4 notes and the XPath prefix warning (`FIX-43.md`) |
+| WP-104 | ready | — | 4.4.1 validation, docs and version (Sonnet, `WP-104.md`), after FIX-43 |
 
 ## Gate 4.4 notes (for a later fix package)
 
