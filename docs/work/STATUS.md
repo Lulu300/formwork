@@ -8,9 +8,9 @@ Current phase: **public GitHub mirror and automatic updates**, approved by the u
 
 | WP | Status | Model | Needs | Content |
 |---|---|---|---|---|
-| WP-110 | ready | Opus | — | Anonymize `docs/work/` (archive included), AGENTS.md, README, `docs/` document by document; build the private replacement list for the rewrite from all history |
-| WP-111 | ready | Sonnet | — | The Forgejo host leaves the workflows and `ci/Dockerfile`; CI reads it from a Forgejo variable or secret and still runs |
-| CHECK-112 | ready | Sonnet | — | Default template and theme colours against the company template: "match / no match" only; replace any match |
+| WP-110 | review | Opus | — | Anonymize `docs/work/` (archive included), AGENTS.md, README, `docs/` document by document; build the private replacement list for the rewrite from all history |
+| WP-111 | review | Sonnet | — | The Forgejo host leaves the workflows and `ci/Dockerfile`; CI reads it from a Forgejo variable or secret and still runs |
+| CHECK-112 | in progress | Sonnet | — | Default template and theme colours against the company template: "match / no match" only; replace any match |
 | REWRITE-113 | todo | Opus | 110, 111, 112 | Mirror backup, `git filter-repo` replace-text and replace-message on all history, drop `--help/`, force-push branches and tags to Forgejo, server-side cleanup, AUDIT-108 searches again |
 | WP-114 | todo | Sonnet | 113 | GitHub repository, Forgejo push mirror, `repository` fields and public links, release CI uploads to GitHub Releases |
 | WP-115 | todo | Opus | 114 | Updater: signing key (public half in the repo, private half only in CI secrets), update check and "Install and restart", Linux notice only |
@@ -63,4 +63,4 @@ Maybe later: copying another language's Word template and editing its texts from
 - A LibreOffice save of a marked template sets `w15:appearance hidden` on every control (TPL-27). Formwork never changes other tools' controls (R6).
 - Word PDF export on the VM works through a scheduled task with an interactive token (`-LogonType Interactive`) in the user's disconnected logon session (CHECK-106a, script `run-interactive.ps1`). After a VM reboot, the user must log on once over RDP and disconnect without signing out.
 - Word through COM in the VM's session 0 needs `C:\Windows\System32\config\systemprofile\Desktop` (and the SysWOW64 one) to open files. `ExportAsFixedFormat` and `SaveAs2` still hang there; `Save` works. Create the folders for a check and remove them after.
-- A failed or cancelled Linux CI job can leave its container and its work volume in the home server's CI Docker (`<ci-docker>` on <home-server>): on 2026-12-07, two jobs from 2026-12-04 still held 29 GB. Their volumes are mounted at `/workspace/<owner>/<repo>`.
+- A failed or cancelled Linux CI job can leave its container and its work volume in the home server's CI Docker (`<ci-docker>`, the Linux runner's Docker-in-Docker container; `docker ps` on the home server names it, see the fleet inventory): on 2026-12-07, two jobs from 2026-12-04 still held 29 GB. Their volumes are mounted at `/workspace/<owner>/<repo>`.
