@@ -2,17 +2,57 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **none approved**. Previous release: 4.4.1 on 2026-12-08 (tag `v4.4.1`, Forgejo release 57). A new session asks the user which phase comes next; the candidates are under "Later, with the user's go-ahead" below. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.4.2 checks and fixes**, approved by the user on 2026-12-08 (quotes under "User decisions"). No brief is written yet: the coordinator of the new session writes them from this section, one page each, then runs the packages in the order below. Previous release: 4.4.1 on 2026-12-08 (tag `v4.4.1`, Forgejo release 57). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+
+Goal: start the next phases from a sound base. This phase clears every open check and old finding, ships the fixes as a small version (the coordinator proposes 4.4.2; 4.5.0 only if a package adds a user-visible feature), and ends with the repository audit that unblocks the GitHub mirror.
+
+## User decisions
+
+2026-12-08, word for word:
+
+> Merci beaucoup, écoute, je veux bien qu'on mette dans le prochain lot, en fin du prochain lot, l'audit complet pour que ça puisse nous débloquer le miroir GitHub avec les mises à jour automatiques. La vérbe d'environnement on oublie. Qu'on ajoute la note de la revue de fin de phase sur les changements d'API public, la règle de surcharge du modèle par profil, les points qui ont besoin de moi ou de Word, qu'on les traite dans le prochain lot. Pour le point 3, les contrôles de publication jamais faits. Le premier, c'est pas possible parce que j'ai pas d'autres machines avec des comptes vierges, donc on peut juste refaire un test d'installation en supprimant le plus possible ce qui a été fait, l'agent peut le faire automatiquement pour voir si ça marche ou pas. PDF via Word, l'agent peut le faire sur Windows et sur Mac vu qu'il y a Word sur les deux. Et les 2 autres points, pareil, il faut qu'un agent le teste, donc on le met dans le prochain lot. Bon, les défauts acceptés non, corrigés qu'ils sont déjà dans des décisions prises, on s'en fiche, du coup ça sert à rien de me les ressortir. et que dans le prochain lot il vérifie aussi les constats anciens dont tu ne trouves pas de la correction. [...] ça fera une petite version potentiellement 4.2. Et comme ça, on pourra potentiellement dans la prochaine version mettre le miroir GitHub avec les mises à jour automatiques, et peut-être regarder comment faire la copie du modèle Word d'une langue à l'autre.
+
+Reading of it:
+- "point 3" is the four RELEASE.md checks never done for 4.3.0 to 4.4.1: clean-account installs, PDF through Word, a diagram picture edited in Word, a layout-rules profile in Word. "Les 2 autres points" are the last two.
+- "potentiellement 4.2" means the next small version after 4.4.1.
+- The reinstall test is allowed to remove the installed Formwork on this Mac, an exception to AGENTS.md "Never delete" for that check only: back up the Formwork config folder (profiles, settings) first and put it back after, and leave the released version installed at the end.
+- The "Accepted, not fixed" items below are settled: do not raise them with the user again.
+- The environment variable that keeps agents from starting Word is dropped.
+- Publishing the release is not pre-approved: ask the user once CI and installers are green.
 
 ## Current work
 
-None.
+| WP | Status | Model | Content |
+|---|---|---|---|
+| CHECK-105 | todo | Sonnet | Re-check the old findings below on 4.4.1; report each as still a bug (with steps) or gone (with the commit or test that shows it). Also the template override rules: compare the V4 idea (memory and `docs/work/V4-layout-proposal.md` §8) with what shipped (layout rules 4.0, bake 4.1) and list what is missing, if anything. Report only |
+| FIX-44 | todo | Opus | Fix what CHECK-105 confirms, and the public API note (below). Split into FIX-44a/b if it does not fit one page |
+| CHECK-106 | todo | Opus | Release and Word checks (below), on this Mac and the Windows VM. Report, with a fix package FIX-45 if a check fails |
+| WP-107 | todo | Sonnet | Validation, docs and version, modelled on `WP-104.md`; then CI on three systems, installers, and the user's go to publish |
+| AUDIT-108 | todo | Opus | Last, after the release: full audit of the repository and its history for the public GitHub mirror (no real organization name anywhere in history, no `samples/` content, no secrets, licences and notices, personal paths and e-mail addresses in commits). Report for the user's approval; it unblocks the next phase |
 
-## Needs the user or Word, not a package
+CHECK-105 and CHECK-106 can run in parallel: they touch nothing in common.
 
-- The native file and folder dialogs, and drag and drop: they need the app in the foreground.
-- Once in 9 launches at the 3.0.2 gate, the window stayed blank; it has not been reproduced since.
-- WP-58: Word may stay open after a failed first export to a folder with no access grant yet. Checking it needs Word on the Mac.
+### Old findings to re-check (CHECK-105)
+
+- UI audit 3.0.3 N1 (`docs/work/archive/UI-AUDIT-303.md`): opening the editor of a profile whose field has `options` and leaving without an edit asks to save the field ("valeurs possibles").
+- UI audit 3.0.3 N2: the delete dialog names the profile by "organization · kind" instead of its name. N3: a file never converted offers "Reconvertir".
+- FIX-29 verification (`docs/work/V4.md`, "From the FIX-29 verification"): `profile import` accepts an enabled field without a target in a variant with a Word template, then `save_profile` refuses every save of that profile ("field has no target"); the nested theme records are listed in three places (`Theme::over`, `unknown_keys`, `ThemeUnknown`); a Word-only request can carry `pdf_engine: theme` after the user unticks a theme PDF.
+
+### Public API note (FIX-44)
+
+Gate review note: public API changes since v4.0.4 (`Option` templates, `PdfEngine::Theme`, `read_bundle`, `replace_template` returning `Replaced`) are not written down anywhere. Record them where a library user would look (CHANGELOG or the crate docs) and say which crates are public API at all.
+
+### Release and Word checks (CHECK-106)
+
+- **Reinstall test on this Mac**, as close to a clean account as possible: back up the Formwork config folder, remove the app, `/usr/local/bin/formwork` and the package receipt (RELEASE.md §5 "To start again from scratch"), install the 4.4.1 package, run the §5 macOS checks, put the config back. The unsigned package needs "Open Anyway" in System Settings: if that needs the user, ask once. On the Windows VM: uninstall, remove what is left, install the setup file, run the §5 Windows checks. Linux: the `linux.yml` package job already installs the `.deb` in a fresh container; note its result.
+- **PDF through Word** on the Mac (`--pdf-engine word`; allowed for this check) and on the Windows VM. Trap: `ExportAsFixedFormat` hangs in the VM's session 0 (Notes below); find a way that runs in an interactive session, or report why it cannot.
+- **A diagram picture edited in Word**, saved, converted back: an image with an MER-01 warning (RELEASE.md §3).
+- **A layout-rules profile** (heading page breaks, `toc_levels`, `split_rows: false`) converted and opened in Word: the rules show.
+- **The items that needed the user or Word** (former section): the native file and folder dialogs and drag and drop in the app; the blank window seen once at the 3.0.2 gate (launch the app 10 times); WP-58, Word left open after a failed first export to a folder with no access grant. These take the Mac's screen: tell the user before, do them in one block.
+
+### Next phase (not approved yet; ask the user after AUDIT-108)
+
+The GitHub mirror and automatic updates, once the user approves the audit; maybe copying another language's Word template and editing its texts from the app.
 
 ## Accepted, not fixed
 
@@ -23,11 +63,8 @@ None.
 
 ## Later, with the user's go-ahead
 
+- The GitHub mirror and automatic updates: the phase after AUDIT-108, once the user approves the audit.
 - Copy another language's Word template and edit its texts from the app.
-- Template override rules per profile (V4 idea).
-- The GitHub mirror and automatic updates, after a full audit of the repository and its history that the user approves.
-- An environment variable that keeps agents from starting Word on the Mac. The user does not mind Word opening now and then, so it is optional.
-- Gate review note: public API changes since v4.0.4 (`Option` templates, `PdfEngine::Theme`, `read_bundle`, `replace_template` returning `Replaced`).
 
 ## Notes
 
