@@ -168,7 +168,7 @@ git tag -a v<version> -m "Formwork <version>"
 git push origin v<version>
 ```
 
-On https://<forgejo-host>/Lulu300/formwork/releases, create a release from the tag:
+On the Forgejo releases page (`https://<forgejo-host>/Lulu300/formwork/releases`; the host is in `git remote get-url origin`), create a release from the tag:
 
 - title `Formwork <version>`;
 - notes: the CHANGELOG entry, then the SHA-256 of each file;

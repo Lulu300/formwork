@@ -12,7 +12,7 @@ Owns: nothing in the repository. Scripts and files you write live in your scratc
 
 User decisions (2026-12-08, word for word): "PDF via Word, l'agent peut le faire sur Windows et sur Mac vu qu'il y a Word sur les deux. Et les 2 autres points, pareil, il faut qu'un agent le teste" and "on peut juste refaire un test d'installation en supprimant le plus possible ce qui a été fait, l'agent peut le faire automatiquement pour voir si ça marche ou pas."
 
-Access: `ssh -o BatchMode=yes vm-windows` (user `agent`, PowerShell). The 4.4.1 setup file is an asset of Forgejo release 57 (`https://<forgejo-host>/Lulu300/formwork`, token: `security find-generic-password -s formwork-forgejo-api -w`, never printed); check its `.sha256`.
+Access: `ssh -o BatchMode=yes vm-windows` (user `agent`, PowerShell). The 4.4.1 setup file is an asset of Forgejo release 57 (`https://<forgejo-host>/Lulu300/formwork`, host from `git remote get-url origin`, token: `security find-generic-password -s formwork-forgejo-api -w`, never printed); check its `.sha256`.
 
 ## Deliver
 
