@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.4.2 checks and fixes**, approved by the user on 2026-12-08 (quotes under "User decisions"). Briefs CHECK-105, CHECK-106a and CHECK-106b are written; FIX-44 and WP-107 get theirs from the check reports. Previous release: 4.4.1 on 2026-12-08 (tag `v4.4.1`, Forgejo release 57). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.4.2 checks and fixes**, approved by the user on 2026-12-08 (quotes under "User decisions"). Briefs CHECK-105, CHECK-106a, CHECK-106b and FIX-44 are written; WP-107 gets its brief once the checks are in. Previous release: 4.4.1 on 2026-12-08 (tag `v4.4.1`, Forgejo release 57). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
 Goal: start the next phases from a sound base. This phase clears every open check and old finding, ships the fixes as a small version (the coordinator proposes 4.4.2; 4.5.0 only if a package adds a user-visible feature), and ends with the repository audit that unblocks the GitHub mirror.
 
@@ -24,8 +24,8 @@ Reading of it:
 
 | WP | Status | Model | Content |
 |---|---|---|---|
-| CHECK-105 | in progress | Sonnet | Re-check the old findings below on 4.4.1; report each as still a bug (with steps) or gone (with the commit or test that shows it). Also the template override rules: compare the V4 idea (memory and `docs/work/V4-layout-proposal.md` §8) with what shipped (layout rules 4.0, bake 4.1) and list what is missing, if anything. Report only |
-| FIX-44 | todo | Opus | Fix what CHECK-105 confirms, and the public API note (below). Split into FIX-44a/b if it does not fit one page |
+| CHECK-105 | done | Sonnet | Report 2026-12-08 on 0a96bfa. Still bugs: N2 (`DeleteDialog.svelte:26` body uses organization · kind), N3 (`FileDetail.svelte:146` always "Reconvertir"), theme records named in three places (`core/theme.rs:568,581`, `core/family.rs:1528`; `record_over` clones the record), `pdfChoice` (`convert.ts:180`) sends `theme` with no PDF ticked (harmless). Gone: N1 (d3c1936), `und` on convert again (f264997), theme language select (9b9a5c5), parts worked out twice (f264997), import of an unplaced field (d3c1936, PRF-12). Override rules: everything agreed in §8 shipped; gaps for the user: no "page break after" a heading level (the user's 2026-11-23 wording said "before or after"), the other L6 settings never built (image width, cell padding, borders, spacing…), table rules applied without detection (Formwork writes the tables) |
+| FIX-44 | in progress | Opus | N2, N3, theme records in one place, no `pdf_engine` without a PDF, and the public API note (below). Brief `FIX-44.md` |
 | CHECK-106a | in progress | Opus | Release and Word checks (below) on the Windows VM, plus the Linux package result. Report; FIX-45 if a check fails |
 | CHECK-106b | ready | Opus | Release and Word checks (below) that need this Mac's screen, Word or the installer. Runs when the user says the screen is free. Report; FIX-45 if a check fails |
 | WP-107 | todo | Sonnet | Validation, docs and version, modelled on `WP-104.md`; then CI on three systems, installers, and the user's go to publish |
