@@ -568,10 +568,7 @@ impl Theme {
     pub fn over(mut self, installed: Option<&Theme>) -> Theme {
         if let Some(installed) = installed {
             self.unknown = merge_unknown_keys(installed.unknown.clone(), self.unknown);
-            self.fonts = record_over(self.fonts, installed.fonts.as_ref());
-            self.toc = record_over(self.toc, installed.toc.as_ref());
-            self.html = record_over(self.html, installed.html.as_ref());
-            self.custom = record_over(self.custom, installed.custom.as_ref());
+            self.records_over(installed);
         }
         self
     }
@@ -579,14 +576,8 @@ impl Theme {
     /// The keys of this record this Formwork does not know, then those of its nested
     /// records as `record.key` (`html.sidebar`): what the SMP-04 warnings name.
     pub fn unknown_keys(&self) -> Vec<String> {
-        let nested = [
-            ("fonts", self.fonts.as_ref().map(|record| &record.unknown)),
-            ("toc", self.toc.as_ref().map(|record| &record.unknown)),
-            ("html", self.html.as_ref().map(|record| &record.unknown)),
-            ("custom", self.custom.as_ref().map(|record| &record.unknown)),
-        ];
         let mut keys: Vec<String> = self.unknown.keys().cloned().collect();
-        for (name, unknown) in nested {
+        for (name, unknown) in self.records_unknown() {
             let unknown = unknown.into_iter().flat_map(UnknownKeys::keys);
             keys.extend(unknown.map(|key| format!("{name}.{key}")));
         }
@@ -652,39 +643,67 @@ impl Theme {
     }
 }
 
-/// A record nested in the family `theme` record (`fonts`, `toc`, `html`, `custom`), which
-/// keeps the keys this Formwork does not know as the theme record does (SMP-04).
-pub(crate) trait ThemeRecord: Default + Clone {
+/// A record nested in the family `theme` record, which keeps the keys this Formwork does
+/// not know as the theme record does (SMP-04).
+pub(crate) trait ThemeRecord: Default {
     /// Its keys this Formwork does not know.
-    fn unknown(&mut self) -> &mut UnknownKeys;
+    fn unknown(&self) -> &UnknownKeys;
+    /// The same keys, to change.
+    fn unknown_mut(&mut self) -> &mut UnknownKeys;
 }
 
+/// Calls the macro `$then` with the records nested in the family `theme` record, as
+/// `field: Type`: the one list of them, so that what keeps their unknown keys (SMP-04)
+/// never forgets one. A test checks it against the fields of [`Theme`].
+macro_rules! with_theme_records {
+    ($then:ident) => {
+        $then! { fonts: ThemeFonts, toc: ThemeToc, html: HtmlSettings, custom: CustomFiles }
+    };
+}
+pub(crate) use with_theme_records;
+
+/// What [`Theme`] does with each nested record.
 macro_rules! theme_records {
-    ($($record:ty),*) => {
+    ($($field:ident: $record:ty),*) => {
         $(impl ThemeRecord for $record {
-            fn unknown(&mut self) -> &mut UnknownKeys {
+            fn unknown(&self) -> &UnknownKeys {
+                &self.unknown
+            }
+
+            fn unknown_mut(&mut self) -> &mut UnknownKeys {
                 &mut self.unknown
             }
         })*
+
+        impl Theme {
+            /// Each nested record's name, with its unknown keys when it is set.
+            pub(crate) fn records_unknown(&self) -> Vec<(&'static str, Option<&UnknownKeys>)> {
+                vec![$((stringify!($field), self.$field.as_ref().map(ThemeRecord::unknown))),*]
+            }
+
+            /// Each nested record as an edit leaves it over the `installed` one ([`record_over`]).
+            fn records_over(&mut self, installed: &Theme) {
+                $(self.$field = record_over(self.$field.take(), installed.$field.as_ref());)*
+            }
+        }
     };
 }
 
-theme_records!(ThemeFonts, ThemeToc, HtmlSettings, CustomFiles);
+with_theme_records!(theme_records);
 
 /// The nested record `edited` over the `installed` one: the installed keys this Formwork
 /// does not know stay unless the edit gives them, in a record of their own when the edit
 /// removed it.
 fn record_over<T: ThemeRecord>(edited: Option<T>, installed: Option<&T>) -> Option<T> {
     let kept = installed
-        .cloned()
-        .map(|mut record| std::mem::take(record.unknown()))
+        .map(|record| record.unknown().clone())
         .unwrap_or_default();
     if kept.is_empty() {
         return edited;
     }
     let mut record = edited.unwrap_or_default();
-    let given = std::mem::take(record.unknown());
-    *record.unknown() = merge_unknown_keys(kept, given);
+    let given = std::mem::take(record.unknown_mut());
+    *record.unknown_mut() = merge_unknown_keys(kept, given);
     Some(record)
 }
 

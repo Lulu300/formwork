@@ -33,7 +33,7 @@ use crate::profile::{
 };
 use crate::theme::{
     CustomFiles, HtmlSettings, Parts, THEME_FOLDER, Theme, ThemeFonts, ThemeId, ThemePdf,
-    ThemeRecord, ThemeToc, VariantTheme, WORD_KEYS,
+    ThemeRecord, ThemeToc, VariantTheme, WORD_KEYS, with_theme_records,
 };
 use crate::typography::Typography;
 use crate::warning::{Output, Warning};
@@ -1522,38 +1522,32 @@ fn read_family(
     Ok(family)
 }
 
-/// The keys of a family `theme` mapping this Formwork does not know: its own, and those of
-/// the records nested in it (SMP-04).
-#[derive(Deserialize)]
-struct ThemeUnknown {
-    #[serde(flatten)]
-    keys: Unknown<Theme>,
-    #[serde(default)]
-    fonts: Option<Unknown<ThemeFonts>>,
-    #[serde(default)]
-    toc: Option<Unknown<ThemeToc>>,
-    #[serde(default)]
-    html: Option<Unknown<HtmlSettings>>,
-    #[serde(default)]
-    custom: Option<Unknown<CustomFiles>>,
-}
+/// Makes `ThemeUnknown` from the list of the records nested in the family `theme` record.
+macro_rules! theme_unknown {
+    ($($field:ident: $record:ty),*) => {
+        /// The keys of a family `theme` mapping this Formwork does not know: its own, and
+        /// those of the records nested in it (SMP-04).
+        #[derive(Deserialize)]
+        struct ThemeUnknown {
+            #[serde(flatten)]
+            keys: Unknown<Theme>,
+            $(#[serde(default)]
+            $field: Option<Unknown<$record>>,)*
+        }
 
-impl ThemeUnknown {
-    /// Puts the keys into `theme`, read from the same mapping.
-    fn keep_in(self, theme: &mut Theme) {
-        /// Puts the keys of one nested record into it.
-        fn nested<T: ThemeRecord>(record: &mut Option<T>, unknown: Option<Unknown<T>>) {
-            if let (Some(record), Some(unknown)) = (record.as_mut(), unknown) {
-                *record.unknown() = unknown.keys;
+        impl ThemeUnknown {
+            /// Puts the keys into `theme`, read from the same mapping.
+            fn keep_in(self, theme: &mut Theme) {
+                theme.unknown = self.keys.keys;
+                $(if let (Some(record), Some(unknown)) = (theme.$field.as_mut(), self.$field) {
+                    *record.unknown_mut() = unknown.keys;
+                })*
             }
         }
-        theme.unknown = self.keys.keys;
-        nested(&mut theme.fonts, self.fonts);
-        nested(&mut theme.toc, self.toc);
-        nested(&mut theme.html, self.html);
-        nested(&mut theme.custom, self.custom);
-    }
+    };
 }
+
+with_theme_records!(theme_unknown);
 
 /// The keys of a YAML mapping that the derived `Deserialize` of `T` does not read, with
 /// their values. `format_version` is never one: Formwork writes it apart from the family.
