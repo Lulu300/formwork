@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.4. For installation and a first conversion, start with the [README](../README.md#install); the 4.4.0 installers are `Formwork-4.4.0-macos-universal.pkg` (macOS), `Formwork-4.4.0-windows-x64-setup.exe` (Windows), `formwork_4.4.0_amd64.deb` and `formwork-4.4.0-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.4. For installation and a first conversion, start with the [README](../README.md#install); the 4.4.1 installers are `Formwork-4.4.1-macos-universal.pkg` (macOS), `Formwork-4.4.1-windows-x64-setup.exe` (Windows), `formwork_4.4.1_amd64.deb` and `formwork-4.4.1-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -976,7 +976,7 @@ In the app, "Intégrer au modèle…" in the Layout tab shows the same lists wit
 
 ### One proofing language
 
-Word checks the spelling of each style in the language set on that style, and the style's own language wins over the document's. A French template whose `Heading 2` or `Quote` style says English (US) therefore has those headings proofed as English. Formwork never changes this on its own, since some templates do it on purpose (a bilingual abstract, code). It warns instead, at `formwork inspect`, `profile new`, `profile template check` and a template replace, and in the app's template check: `TPL-14: styles of the template proof their text in another language than fr-FR: Heading 2; the variant option align_proofing proofs them in the document's language`.
+Word checks the spelling of each style in the language set on that style, and the style's own language wins over the document's. A French template whose `Heading 2` or `Quote` style says English (US) therefore has those headings proofed as English. Formwork never changes this on its own, since some templates do it on purpose (a bilingual abstract, code). It warns instead, at `formwork inspect`, `profile new`, `profile template check`, a template replace and `variant add --template`, and in the app's template check: `TPL-14: styles of the template proof their text in another language than fr-FR: Heading 2; the variant option align_proofing proofs them in the document's language`.
 
 To have every style proofed in the document's language, set `align_proofing: true` on the variant, next to `layout`:
 
@@ -1018,7 +1018,7 @@ The warnings of 4.4:
 
 | ID | When |
 |---|---|
-| TPL-14 | A template style proofs its text in another language than the variant's, listed at `inspect`, `profile new`, `profile template check`, a template replace and in the app's template check. `align_proofing: true` on the variant aligns them (see [One proofing language](#one-proofing-language)). |
+| TPL-14 | A template style proofs its text in another language than the variant's, listed at `inspect`, `profile new`, `profile template check`, a template replace, `variant add --template` and in the app's template check. `align_proofing: true` on the variant aligns them (see [One proofing language](#one-proofing-language)). |
 | PDF-10 | `--pdf-engine` (MCP `pdf_engine`) given when no PDF is made, for instance `--to docx --pdf-engine theme`: the engine has no effect. The app does not give it, since it always sends its Settings engine. |
 
 The warnings of 4.3, for nested or looping Markdown (the text is always kept):
@@ -1039,6 +1039,7 @@ The warnings of the 4.1 and 4.2 features:
 | TPL-23 | A replaced template is checked: a document that does not convert with it, a field that writes nowhere, a version table or body start that is gone. Each problem comes with its fix (`profile template check`). |
 | TPL-24 to TPL-26 | A repeating section left as it is (24), a value that is not a choice of a drop-down list (25), a date control in another language than the variant's (26). |
 | TPL-27 to TPL-29 | Marked fields: a mark that Word or LibreOffice moved or flattened (27), a template that cannot take the marks (28), and a field that no longer matches its mark after an edit (29). |
+| TPL-30 | A content control is bound to data by an XPath prefix that its binding does not declare (`w:prefixMappings`). Formwork names the control and the prefix at `inspect`, `profile new`, `profile template check`, a template replace and `variant add --template`, and leaves the binding unchanged. LibreOffice before 24.2 cannot open such a document. |
 | LAY-06 to LAY-11 | Page numbers and baking: a number that shares its line with other content is left as it is (06), a number that also reaches the cover (07), a number with its own text replaced (08), the table rules that stay in the profile (09), a style in another proofing language (10), a rule the template still contradicts after baking (11). |
 | LNK-10 | A link that runs code (`javascript:`, `vbscript:`, `data:`) keeps its text only, in every output. |
 | TXT-12 | Characters a Word document cannot hold become U+FFFD, with one warning that lists them. |
