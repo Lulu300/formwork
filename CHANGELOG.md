@@ -17,7 +17,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 - DOCX to Markdown reads each part of the document once for all fields (about 10 % less work on a 100-page document).
 - `formwork check` parses the Markdown once (about 5 % less work).
-- On Linux, the app's web view frees pictures no screen shows; on Windows it uses less memory while the window is minimized. On macOS the app holds about 100 MB when idle and 131 to 138 MB after browsing every screen.
+- On Linux, the app's web view frees pictures no screen shows; on Windows it uses less memory while the window is minimized. On macOS the app holds about 100 MB when idle and 131 to 138 MB after browsing every screen with an empty profile folder, and about 107 to 112 MB and 147 to 152 MB with eight profiles and 30 recent files.
 - The German, Spanish, Italian, Dutch and Portuguese theme words are reviewed.
 - Small windows (900 x 600): field places, the drop zone and the theme gallery are no longer cut.
 
