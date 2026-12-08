@@ -168,11 +168,15 @@ git tag -a v<version> -m "Formwork <version>"
 git push origin v<version>
 ```
 
-On the Forgejo releases page (`https://<forgejo-host>/Lulu300/formwork/releases`; the host is in `git remote get-url origin`), create a release from the tag:
+Push the tag, wait for the Forgejo push mirror to bring it to GitHub, then publish the release on GitHub Releases (`https://github.com/Lulu300/formwork/releases`), where users download Formwork. Collect the artifacts `formwork-macos-package`, `formwork-windows-package` and `formwork-linux-package` of the three `package` jobs (runs on the release commit), plus the update files, into one empty folder: the four packages, their `.sha256` files, and `latest.json` with its `.sig` when the release has them. Then, on the Mac:
 
-- title `Formwork <version>`;
-- notes: the CHANGELOG entry, then the SHA-256 of each file;
-- attach the four files and their `.sha256` files: the artifacts `formwork-macos-package`, `formwork-windows-package` and `formwork-linux-package` of the three `package` jobs, from runs on the release commit.
+```sh
+scripts/publish-github-release.sh <version> <folder>
+```
+
+The script waits until the tag is on GitHub, then creates the release `Formwork <version>` from it. The notes are the CHANGELOG entry and the SHA-256 of each package. It refuses to run when the folder holds any other file or when the release already exists. It makes no network call besides `gh`.
+
+Releases up to 4.5.0 stay on Forgejo (only their tags are on GitHub); GitHub Releases start at 4.6.0.
 
 Users check a download with `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum -c <file>.sha256` (Linux) or `Get-FileHash <file>` (Windows).
 

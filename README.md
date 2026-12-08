@@ -33,7 +33,7 @@ Version 4.5 adds a page break after chosen heading levels (`layout.headings.page
 
 **macOS (app and CLI).**
 
-1. Download `Formwork-4.5.0-macos-universal.pkg` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
+1. Download `Formwork-4.5.0-macos-universal.pkg` from the [releases page](https://github.com/Lulu300/formwork/releases/latest). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
 2. Open it. The package is not signed, so macOS may block it the first time. Then either:
    - open System Settings → Privacy & Security, scroll down and click "Open Anyway"; or
    - run `xattr -d com.apple.quarantine Formwork-4.5.0-macos-universal.pkg` in a terminal, then open the package again.
@@ -48,14 +48,14 @@ formwork --version
 
 **Windows (app and CLI).**
 
-1. Download `Formwork-4.5.0-windows-x64-setup.exe` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Windows 10 or later, 64-bit.
+1. Download `Formwork-4.5.0-windows-x64-setup.exe` from the [releases page](https://github.com/Lulu300/formwork/releases/latest). It runs on Windows 10 or later, 64-bit.
 2. Open it. The file is not signed, so Microsoft Defender SmartScreen may warn you: click "More info", then "Run anyway".
 3. Follow the installer. It installs Formwork for your account only, without administrator rights, in `%LOCALAPPDATA%\Formwork`, and adds `%LOCALAPPDATA%\Formwork\bin` (the `formwork` CLI) to your user `PATH`.
 4. Open a new terminal to get the `formwork` command: terminals opened before the install keep the old `PATH`.
 
 **Linux (app and CLI).** Debian 12 or later, Ubuntu 22.04 or later, x86_64.
 
-1. Download `formwork_4.5.0_amd64.deb` from the releases page.
+1. Download `formwork_4.5.0_amd64.deb` from the [releases page](https://github.com/Lulu300/formwork/releases/latest).
 2. Run `sudo apt install ./formwork_4.5.0_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
 
 The `.deb` is not signed: `apt` installs a local file without a signature check, and nothing else warns you. Check the download against its `.sha256` file if you want to be sure.
