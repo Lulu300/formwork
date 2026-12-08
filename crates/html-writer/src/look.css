@@ -4,7 +4,7 @@
    CSS follows this file and redefines what it styles its own way. The rules after the
    dark mark are the dark colours, used as the theme's colour scheme says. */
 :root {
-  --fw-ink: #131B24; --fw-muted: #59636e; --fw-rule: #C9DDDC; --fw-canvas: #F8F3E3; --fw-bg: #ffffff;
+  --fw-ink: #131b24; --fw-muted: #59636e; --fw-rule: #c9dddc; --fw-canvas: #f8f3e3; --fw-bg: #ffffff;
   --fw-leading: 1.6; --fw-measure: 52rem; --fw-link: var(--fw-accent);
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -101,5 +101,5 @@ math[display="block"] { margin: 1em 0; overflow-x: auto; }
   pre, figure, table, .alert { break-inside: avoid; }
 }
 /* @dark */
-:root { --fw-ink: #E6F9F7; --fw-muted: #9198a1; --fw-rule: #3d444d; --fw-canvas: #151b23; --fw-bg: #0D151F; --fw-link: color-mix(in srgb, var(--fw-accent) 55%, white); --fw-note: #3CABE0; --fw-tip: #3fb950; --fw-important: #ab7df8; --fw-warning: #d29922; --fw-caution: #f85149; }
+:root { --fw-ink: #e6f9f7; --fw-muted: #9198a1; --fw-rule: #3d444d; --fw-canvas: #151b23; --fw-bg: #0d151f; --fw-link: color-mix(in srgb, var(--fw-accent) 55%, white); --fw-note: #3cabe0; --fw-tip: #3fb950; --fw-important: #ab7df8; --fw-warning: #d29922; --fw-caution: #f85149; }
 figure.diagram svg, figure.picture img[src^="data:image/svg"] { background: #ffffff; border-radius: 6px; padding: 8px; }

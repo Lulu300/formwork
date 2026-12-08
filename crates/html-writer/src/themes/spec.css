@@ -1,7 +1,7 @@
 /* spec: specifications and procedures. The organization and kind above the title, a
    document control table, the revision history and contents, headings numbered with the
    number in the margin, gridded tables, a DRAFT watermark while `status` says so. */
-.fw-theme-spec { --fw-grid: #BBCCCA; --fw-cell: #F2E8F6; --fw-leading: 1.6; --fw-measure: 50rem; }
+.fw-theme-spec { --fw-grid: #bbccca; --fw-cell: #f2e8f6; --fw-leading: 1.6; --fw-measure: 50rem; }
 .fw-theme-spec .fw-kicker { display: block; font-size: 0.75em; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--fw-muted); margin: 0 0 0.6em; }
 .fw-theme-spec .fw-kicker span + span::before { content: " · "; }
 .fw-theme-spec .fw-title { border-bottom: 2px solid var(--fw-accent); padding-bottom: 0.6em; }
