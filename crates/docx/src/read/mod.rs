@@ -668,19 +668,14 @@ impl<'a> Reader<'a> {
             previous = Some(list.level);
         }
         let mut position = 0;
-        let lists = self.list_level(&mut run, &mut position, 0);
-        blocks.extend(lists.into_iter().map(Block::List));
+        blocks.extend(self.list_level(&mut run, &mut position, 0));
     }
 
     /// Reads the lists at `level`, until an item of a shallower level.
     ///
     /// A new list starts when the kind changes (LST-08) or, at the top level, when
     /// the numbering instance changes, since each Markdown list has its own.
-    ///
-    /// An empty item just before a deeper one is a bullet left in Word, not an item that
-    /// starts with a sublist: the deeper items go under the previous item, or take its
-    /// level when there is none, as the Word list shows them (LST-04, TXT-11).
-    fn list_level(&mut self, run: &mut [Para], position: &mut usize, level: u32) -> Vec<List> {
+    fn list_level(&mut self, run: &mut [Para], position: &mut usize, level: u32) -> Vec<Block> {
         let mut lists: Vec<List> = Vec::new();
         let mut current_num = String::new();
         while let Some(list_ref) = run.get(*position).and_then(|p| p.list.clone()) {
@@ -691,19 +686,6 @@ impl<'a> Reader<'a> {
             // An item that starts with another block has no text of its own (LST-04).
             content.retain(|block| !matches!(block, Block::Paragraph(c) if c.is_empty()));
             *position += 1;
-            let before_deeper = (run.get(*position))
-                .and_then(|next| next.list.as_ref())
-                .is_some_and(|next| next.level > level);
-            if content.is_empty() && list_ref.task.is_none() && before_deeper {
-                match lists.last_mut().and_then(|list| list.items.last_mut()) {
-                    Some(previous) => self.item_body(run, position, level, previous),
-                    None => {
-                        lists.extend(self.list_level(run, position, level + 1));
-                        current_num = list_ref.num_id;
-                    }
-                }
-                continue;
-            }
             let same_list = lists.last().is_some_and(|l| {
                 std::mem::discriminant(&l.kind) == std::mem::discriminant(&list_ref.kind)
             }) && (level > 0 || current_num == list_ref.num_id);
@@ -723,7 +705,7 @@ impl<'a> Reader<'a> {
                 list.items.push(item);
             }
         }
-        lists
+        lists.into_iter().map(Block::List).collect()
     }
 
     /// Adds continuation paragraphs and nested lists to a list item.
@@ -737,8 +719,8 @@ impl<'a> Reader<'a> {
         while let Some(next) = run.get(*position) {
             match &next.list {
                 Some(list) if list.level > level => {
-                    let lists = self.list_level(run, position, level + 1);
-                    item.content.extend(lists.into_iter().map(Block::List));
+                    item.content
+                        .extend(self.list_level(run, position, level + 1));
                 }
                 Some(_) => break,
                 None => {
