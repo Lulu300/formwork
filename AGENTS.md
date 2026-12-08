@@ -90,7 +90,7 @@ These rules cover this project only. Agents must clean up after themselves so th
   - runs `cargo clean` in the main checkout;
   - deletes CI artifacts that are no longer needed;
   - removes merged worktrees and branches;
-  - removes Formwork job containers and volumes left in the home server's CI Docker (`<ci-docker>`). A failed or cancelled job can leave them; their volumes are mounted at `/workspace/<owner>/<repo>`.
+  - removes Formwork job containers and volumes left in the home server's CI Docker (`<ci-docker>`: the Docker-in-Docker container of the Linux runner; `docker ps` on the home server names it, see the fleet inventory for access). A failed or cancelled job can leave them; their volumes are mounted at `/workspace/<owner>/<repo>`.
 - **Never delete:**
   - the user's installs and profiles (`/Applications/Formwork.app`, `/usr/local/bin/formwork`, the Formwork config folder);
   - `samples/`;
