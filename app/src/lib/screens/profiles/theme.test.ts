@@ -194,8 +194,8 @@ describe("theme changes", () => {
 
 describe("the look controls", () => {
   it("offer the base accent first, each colour once", () => {
-    expect(swatches("#5E3A8C")[0]).toBe("#5E3A8C");
-    expect(swatches("#5E3A8C").filter((colour) => colour.toLowerCase() === "#5E3A8C")).toHaveLength(1);
+    expect(swatches("#5e3a8c")[0]).toBe("#5e3a8c");
+    expect(swatches("#5e3a8c").filter((colour) => colour.toLowerCase() === "#5e3a8c")).toHaveLength(1);
   });
 
   it("list the shipped fonts first, then this computer's, then one set elsewhere", () => {

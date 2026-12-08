@@ -864,7 +864,7 @@ variants:
 const FAMILY_HASH_4_0: &str = "1cc5f83aa94486b2ff8102ef653cbe812bc55581a8459524f019b8807d4a1aec";
 /// [`FamilyPackage::hash`] of [`THEME_YAML`] with its templates, in Formwork 4.0.0.
 #[cfg(not(windows))]
-const THEME_HASH_4_0: &str = "4bb82202b17421df58b0caad0704262831bd08357f01c5d0c915e84dd2f72101";
+const THEME_HASH_4_0: &str = "fdaa4f9cf4faf170e2e72492b59c80662b55e49c680e9e6fbf783d4c0c219f9c";
 
 /// [`THEME_YAML`] as Formwork 4.0 wrote it back, keeping the theme keys it did not know:
 /// 4.1 writes the same bytes.

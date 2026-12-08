@@ -11,7 +11,7 @@
 
    Every rule below is an example: move it out of this comment to use it.
 
-:root { --fw-accent: #5E3A8C; --fw-measure: 48rem; }
+:root { --fw-accent: #5e3a8c; --fw-measure: 48rem; }
 .fw-title .fw-logo { height: 4rem; }
 .fw-body blockquote { border-left-color: var(--fw-accent); }
 */
