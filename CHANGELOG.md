@@ -2,15 +2,16 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [4.6.0] - unreleased
 
 ### Added
 
 - App: updates. A few seconds after start, and on Settings › Advanced › Formwork › "Check", the app looks for a newer version on GitHub Releases; a banner offers "What's new" and "Install and restart", and nothing installs without that click. On macOS an app installed by the `.pkg` asks for the administrator password; on Linux the banner links to the release page. "Check for updates at start" turns the check off; it is the only network call Formwork makes.
+- Releases: each release carries signed update files (a macOS `.app.tar.gz`, beside the `.pkg`, and a `.sig` for each update file) and `latest.json`, which the app reads; the app installs only files signed with Formwork's update key.
 
 ### Changed
 
-- Downloads: releases are published on GitHub Releases from 4.6.0, and the repository is mirrored to GitHub; the README and the guide link to the new releases page.
+- Downloads: releases are published on GitHub Releases from 4.6.0, and the repository is mirrored to GitHub; the README and the guide link to the new releases page. Older installers stay where they were; their tags are on GitHub.
 - Default look: a few colours of the built-in template (accent, table header tint, callout fills), the report theme accent, the docs theme code text, the dark code string colour and the theme cover pictures are replaced by new ones; the template and its previews are regenerated.
 
 ## [4.5.0] - 2026-12-08

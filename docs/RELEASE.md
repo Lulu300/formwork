@@ -1,13 +1,13 @@
 # Release checklist
 
-Steps for the maintainer, in order. One release ships four files, each with its `.sha256` file, published on the Forgejo repository:
+Steps for the maintainer, in order. One release ships four files, each with its `.sha256` file, published on GitHub Releases, with the update files and `latest.json` (step 6):
 
 - `Formwork-<version>-macos-universal.pkg`;
 - `Formwork-<version>-windows-x64-setup.exe`;
 - `formwork_<version>_amd64.deb`;
 - `formwork-<version>-linux-x64.tar.gz`.
 
-For 4.5.0: `Formwork-4.5.0-macos-universal.pkg`, `Formwork-4.5.0-windows-x64-setup.exe`, `formwork_4.5.0_amd64.deb` and `formwork-4.5.0-linux-x64.tar.gz`.
+For 4.6.0: `Formwork-4.6.0-macos-universal.pkg`, `Formwork-4.6.0-windows-x64-setup.exe`, `formwork_4.6.0_amd64.deb` and `formwork-4.6.0-linux-x64.tar.gz`.
 
 ## 1. Bump the version
 
