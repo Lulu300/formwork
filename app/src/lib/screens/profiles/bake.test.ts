@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type * as api from "$lib/api";
 import { type Language, type MessageKey, translate } from "$lib/i18n";
-import { bakePlan, bakeRows, changeLines, changeRules, warningsOf, windowDraft, NO_RULES, type Rules, withRules } from "./bake";
+import { bakePlan, bakeRows, changeLines, changeRules, REASONS, RULE_NAMES, warningsOf, windowDraft, NO_RULES, type Rules, withRules } from "./bake";
 
 const tr = (lang: Language) => (key: MessageKey, params?: Record<string, string | number>) =>
   translate(lang, key, params);
@@ -66,6 +66,7 @@ describe("bake rows", () => {
       kept: [
         { rule: "cell_padding", reason: "tables" },
         { rule: "image_align", reason: "images" },
+        { rule: "captions", reason: "images" },
       ],
     });
     expect(bakeRows(baked).map((row) => [row.rule, row.changes.map((change) => change.kind)])).toEqual([
@@ -79,6 +80,11 @@ describe("bake rows", () => {
     expect(lines("table_borders")).toEqual(["Table Grid : bordures par défaut"]);
     expect(lines("heading_numbering")).toEqual(["Styles de titre : plus numérotés"]);
     expect(lines("line_spacing")).toEqual(["Style Formwork Body"]);
+    // Captions (LAY-19) stay in the profile, as the other picture rules.
+    const kept = baked.kept.map((rule) => `${tr("fr")(RULE_NAMES[rule.rule])}: ${tr("fr")(REASONS[rule.reason])}`);
+    expect(kept.at(-1)).toBe(
+      "Légendes: Formwork applique cette règle à chaque image qu’il écrit : aucun modèle ne peut la porter.",
+    );
   });
 
   // The 4.7 rules move between records by their nested keys, a padding pair as one rule.

@@ -220,8 +220,8 @@ export interface LayoutReport {
   justify: RuleReport;
   /** 4.7: `on` when the template numbers its headings from one list (HDG-08). */
   heading_numbering: RuleReport;
-  /** 4.7 (WP-120): whether the template has the `caption` style; absent from an engine without captions. */
-  caption_style?: boolean;
+  /** 4.7: whether the template has the `caption` style; without it, Formwork adds its own (LAY-19). */
+  caption_style: boolean;
 }
 
 /** A layout rule of a variant: a key of its `layout`, or its `page_numbers` (`formwork_docx::LayoutKey`). */

@@ -61,6 +61,7 @@ function report(changes: Partial<api.LayoutReport> = {}): api.LayoutReport {
     line_spacing: { value: null, sources: [] },
     justify: unset,
     heading_numbering: unset,
+    caption_style: true,
     ...changes,
   };
 }

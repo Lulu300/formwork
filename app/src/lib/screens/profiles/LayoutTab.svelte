@@ -572,8 +572,7 @@
       </div>
       {#if rows.captions}
         <p class="extra note">{t("layout.captionsSample", { text: captionSample(editor.lang) })}</p>
-        <!-- `caption_style` comes with WP-120: a report without it says nothing. -->
-        {#if report?.caption_style === false}<p class="extra note">{t("layout.captionStyle")}</p>{/if}
+        {#if report && !report.caption_style}<p class="extra note">{t("layout.captionStyle")}</p>{/if}
       {/if}
     </div>
 

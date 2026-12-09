@@ -949,7 +949,7 @@
   "bake.droppedLanguage": "L’intégration au modèle {lang} en attente d’enregistrement est annulée avec sa langue.",
   "bake.rulesOff": "Les règles de mise en page de cette langue sont désactivées : aucune ne va dans le modèle. La langue des styles peut toujours être alignée.",
   "bake.droppedRulesOff": "L’intégration au modèle {lang} en attente d’enregistrement est annulée, car les règles sont désactivées : elles restent dans le profil.",
-  "bake.reasonImages": "Formwork l’applique à chaque image qu’il écrit : aucun modèle ne peut la porter.",
+  "bake.reasonImages": "Formwork applique cette règle à chaque image qu’il écrit : aucun modèle ne peut la porter.",
   "bake.bordersChange": "{style} : bordures par défaut",
   "bake.bodyStyle": "Style Formwork Body",
   "bake.numberingChange": "Styles de titre : numérotés",
