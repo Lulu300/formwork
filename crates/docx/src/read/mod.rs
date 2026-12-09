@@ -428,7 +428,9 @@ impl<'a> Reader<'a> {
     /// A caption Formwork wrote, `p` (LAY-19). Right after a picture paragraph it is no
     /// block: its text after the label, the number and the colon is the picture's title,
     /// so an edit in Word changes the title. Elsewhere, its picture deleted or moved in
-    /// Word, it reads as a paragraph, with a warning. Its quote and alert bounds stay.
+    /// Word, it reads as a paragraph, with a warning. A caption that lost its shape (a
+    /// deleted number or colon) gives its whole text as the title, with a warning. Its
+    /// quote and alert bounds stay.
     fn caption(&mut self, p: &Node, following: Option<Following>, out: &mut Vec<Item>) {
         let mut items = Vec::new();
         self.paragraph(p, following, &mut items);
@@ -436,9 +438,16 @@ impl<'a> Reader<'a> {
             Item::Para(para) => Some(flat_text(&para.content)),
             _ => None,
         });
-        let title = text.as_deref().and_then(caption_title);
+        // A caption that lost its `Label n: ` shape in Word gives its whole text.
+        let shaped = text.as_deref().map(|text| (text, caption_title(text)));
+        let title = shaped
+            .map(|(text, title)| title.unwrap_or(text).trim().to_owned())
+            .filter(|title| !title.is_empty());
         if out.last_mut().is_some_and(|last| retitle(last, title)) {
             items.retain(|item| !matches!(item, Item::Para(_)));
+            if let Some((text, None)) = shaped {
+                self.warn(message::lay_19_shape(text.trim()));
+            }
         } else if let Some(text) = text {
             self.warn(message::lay_19_moved(text.trim()));
         }
@@ -853,17 +862,17 @@ fn is_caption(p: &Node) -> bool {
     })
 }
 
-/// The title a caption's text gives: what follows its label, its number and the colon
-/// (`Figure 1: Title`, `Figure 1 : Titre`); without a number, what follows the first
-/// colon, else the whole text. `None` when that is empty.
-fn caption_title(text: &str) -> Option<String> {
-    let rest = match text.find(|c: char| c.is_ascii_digit()) {
-        Some(at) => text[at..].trim_start_matches(|c: char| c.is_ascii_digit()),
-        None => text.split_once(':').map_or(text, |(_, rest)| rest),
-    };
-    let rest = rest.trim_start();
-    let rest = rest.strip_prefix(':').unwrap_or(rest).trim();
-    (!rest.is_empty()).then(|| rest.to_owned())
+/// The title a caption's text gives when it keeps the shape Formwork wrote: what follows
+/// its label, its number and the colon (`Figure 1: Title`, `Figure 1 : Titre`). `None`
+/// when the text lost that shape in Word, such as a deleted number or colon.
+fn caption_title(text: &str) -> Option<&str> {
+    let at = text.find(|c: char| c.is_ascii_digit())?;
+    let (label, rest) = text.split_at(at);
+    if label.contains(':') {
+        return None;
+    }
+    let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    Some(rest.trim_start().strip_prefix(':')?.trim())
 }
 
 /// Gives the picture of `item` the caption title `title`, when `item` is a picture

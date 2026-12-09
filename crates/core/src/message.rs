@@ -716,6 +716,10 @@ catalog! {
         en: "the caption `{text}` is no longer right after its picture: it is read as a paragraph",
         fr: "La légende `{text}` ne suit plus son image : elle est lue comme un paragraphe",
     }
+    lay_19_shape(text) "LAY-19.shape" {
+        en: "the caption `{text}` no longer reads as label, number and title: its whole text is the picture's title",
+        fr: "La légende `{text}` ne se lit plus comme étiquette, numéro et titre : tout son texte devient le titre de l’image",
+    }
     lnk_01_no_heading(url) "LNK-01.no-heading" {
         en: "Link `{url}` matches no heading; the link is kept but leads nowhere",
         fr: "Le lien `{url}` ne correspond à aucun titre ; il est gardé mais ne mène nulle part",

@@ -172,7 +172,8 @@ fn lay_19_captions_read_back_as_the_titles_they_show() {
 }
 
 /// LAY-19: a caption edited in Word changes the title, a diagram's `accTitle` included;
-/// one whose picture was deleted reads as a paragraph, with a warning.
+/// one that lost its number gives its whole text, and one whose picture was deleted reads
+/// as a paragraph, each with a warning.
 #[test]
 fn lay_19_an_edited_caption_changes_the_title_and_a_lone_one_is_a_paragraph() {
     let source = fs::read_to_string(captions_fixture().input()).unwrap();
@@ -198,6 +199,23 @@ fn lay_19_an_edited_caption_changes_the_title_and_a_lone_one_is_a_paragraph() {
     );
     for (markdown, warnings) in captions_edited("en", without_picture) {
         assert_eq!(markdown, alone);
+        assert_eq!(warnings, ["LAY-19"]);
+    }
+    // A caption whose number was deleted in Word gives its whole text, with a warning.
+    let without_number = |xml: String| {
+        let at = xml.find("_FormworkCaption1").unwrap();
+        let start = at
+            + xml[at..]
+                .find(r#"<w:r><w:fldChar w:fldCharType="begin"/>"#)
+                .unwrap();
+        let end_tag = r#"<w:fldChar w:fldCharType="end"/></w:r>"#;
+        let end = start + xml[start..].find(end_tag).unwrap() + end_tag.len();
+        let xml = format!("{}{}", &xml[..start], &xml[end..]);
+        xml.replace(">: Sales by quarter<", ">: Report 2024<")
+    };
+    let reshaped = source.replace("Sales by quarter", "Figure : Report 2024");
+    for (markdown, warnings) in captions_edited("en", without_number) {
+        assert_eq!(markdown, reshaped);
         assert_eq!(warnings, ["LAY-19"]);
     }
     // A caption made in Word, without the bookmark, is a paragraph, as before 4.7.

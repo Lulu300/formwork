@@ -1117,6 +1117,10 @@ fn english_texts_are_unchanged() {
             "the caption `Figure 1: Sales` is no longer right after its picture: it is read as a paragraph",
         ),
         (
+            lay_19_shape("Figure : Report 2024"),
+            "the caption `Figure : Report 2024` no longer reads as label, number and title: its whole text is the picture's title",
+        ),
+        (
             lay_08_custom_replaced("Pg. 3 – Acme", "Page 3 of 12"),
             "the template's page number `Pg. 3 – Acme` is replaced by `Page 3 of 12`, as page_numbers.format asks; its other text is dropped",
         ),
