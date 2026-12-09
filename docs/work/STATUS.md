@@ -14,7 +14,7 @@ On the coordinator's plan (version 4.7.0 rather than 4.6.1; all seven layout set
 
 ## Phase packages
 
-Order: WP-117, then WP-118, WP-119 and WP-121 in parallel, then WP-120, then WP-122 and WP-123, then the real update from 4.6.0 with the user (Mac including an app owned by root after a `.pkg` install, Windows VM, Linux notice). Each package gets a verifier.
+Order: WP-117, then WP-118, WP-119 and WP-121 in parallel, then WP-120 and WP-122 in parallel (WP-122 owns only `app/`), then WP-123, then the real update from 4.6.0 with the user (Mac including an app owned by root after a `.pkg` install, Windows VM, Linux notice). Each package gets a verifier.
 
 | WP | Status | Model | Content |
 |---|---|---|---|
@@ -23,7 +23,7 @@ Order: WP-117, then WP-118, WP-119 and WP-121 in parallel, then WP-120, then WP-
 | WP-119 | done | Opus | Body paragraphs (indent, justification, line spacing) on a body style of their own; heading numbering on or off. Verifier PASS after one FIX round (doc comments), merged 2026-12-09. For WP-123: check in Word that `w:firstLine` with `w:hanging="0"` indents |
 | WP-120 | in progress | Opus | Figure captions, dropped on the way back |
 | WP-121 | done | Opus | Template texts: list and edit, copy a language's Word template onto another; CLI and MCP. Verifier PASS, merged 2026-12-09. Open for WP-122: the text list has no flag for the texts that also rename a profile place (TPL-35) |
-| WP-122 | todo | Opus | App: new Layout rows, "copy the template from…", the template texts window |
+| WP-122 | in progress | Opus | App: new Layout rows, "copy the template from…", the template texts window |
 | WP-123 | todo | Sonnet | Word and LibreOffice checks of the new settings, docs, version 4.7.0 |
 
 Also open, not in the phase: app idle memory is 100.0–100.4 MB at 4.6.0, just over the 100 MB target (the same at 4.4, so the updater did not cause it). The user may run `../formwork-update-check.sh` with `sudo` (root-owned macOS update; its inputs are in `../formwork-update-check/`, 161 MB, removed after).
