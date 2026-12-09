@@ -12,7 +12,7 @@ use super::xml::{
 };
 
 /// A legacy box, or the mark of a checkbox content control.
-static BOX: LazyLock<Regex> =
+pub(super) static BOX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"\[[ xX]\]|{CONTROL_MARK}")).expect("valid regex"));
 
 /// Boxes next to one label, in a paragraph or a table row.

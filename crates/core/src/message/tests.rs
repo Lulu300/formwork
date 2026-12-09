@@ -720,6 +720,26 @@ fn english_texts_are_unchanged() {
             "profile acme has no Word template for es: its theme makes a PDF or a web page instead; add a Word template to that language to make a Word document",
         ),
         (
+            usage_text_unknown("footer1:7"),
+            "the template has no fixed text footer1:7; list them with profile template texts",
+        ),
+        (
+            usage_text_edit("footer1:0", "the text must keep {PAGE} in this order"),
+            "text footer1:0: the text must keep {PAGE} in this order",
+        ),
+        (
+            usage_text_target("document:2", "x.yz", "version"),
+            "text document:2: the new text holds x.yz, which field version fills; it would add a place to that field",
+        ),
+        (
+            usage_copy_same("fr"),
+            "the fr template cannot be copied onto itself; name another language",
+        ),
+        (
+            usage_copy_no_template("acme", "es"),
+            "profile acme has no Word template for es: a template copy goes from a language with a Word template to another one; give es its first template with profile variant add --copy or profile template replace",
+        ),
+        (
             usage_no_pending("acme", "en"),
             "the en template of profile acme has no replace waiting to be accepted or undone",
         ),
@@ -974,6 +994,22 @@ fn english_texts_are_unchanged() {
         (
             tpl_28_split("text:CODE1", "code"),
             "the place text:CODE1 of field `code` spans a field code, a link or a checkbox; it is not marked",
+        ),
+        (
+            tpl_31_look("document:0"),
+            "text document:0: the runs the new text replaces looked different (bold, italic, another font); it takes the look of the first one",
+        ),
+        (
+            tpl_33_fallback("header1:2"),
+            "text header1:2: the copy of its text box that older readers show holds another text, so it keeps its old text",
+        ),
+        (
+            tpl_34_accepted("document:3"),
+            "text document:3: its tracked changes are accepted",
+        ),
+        (
+            tpl_36_untranslated(7, "en", "fr"),
+            "7 fixed texts of the en template are the same as in fr, so they read as untranslated; edit them with profile template texts",
         ),
         (
             tpl_30_undeclared_prefix("Client (ns3)"),

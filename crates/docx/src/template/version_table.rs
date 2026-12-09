@@ -92,7 +92,7 @@ pub(crate) fn fill(
 }
 
 /// Whether two header rows have the same cell texts, ignoring case and spacing.
-fn same_header(cells: &[String], header: &[String]) -> bool {
+pub(super) fn same_header(cells: &[String], header: &[String]) -> bool {
     cells.len() == header.len()
         && cells
             .iter()

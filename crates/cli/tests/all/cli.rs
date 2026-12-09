@@ -2498,3 +2498,82 @@ fn theme_texts_are_edited_in_files_and_the_typography_is_linked_and_unlinked() {
     run(&["profile", "typography", "link", "acme", "--lang", "en"]);
     assert_eq!(show(), shown);
 }
+
+/// `profile template texts` prints YAML that `--apply` reads back, and `copy` reports as
+/// a replace does (TPL-31, TPL-32, TPL-36). Acme is made up.
+#[test]
+fn profile_template_texts_round_trip_and_copy_reports_like_replace() {
+    let home = Home::new();
+    let run = |args: &[&str]| {
+        let run = formwork(&home, args);
+        assert_ne!(run.code, 1, "{args:?}: {}", run.stderr);
+        run
+    };
+    home.write("acme-fr.docx", common::acme(&common::ACME_FR));
+    home.write("acme-en.docx", common::acme(&common::ACME_EN));
+    let new = ["profile", "new", "--from", "acme-fr.docx", "--id", "acme"];
+    run(&[&new[..], &["--lang", "fr"]].concat());
+    let add = ["profile", "variant", "add", "acme", "--lang", "en"];
+    run(&[&add[..], &["--template", "acme-en.docx"]].concat());
+
+    let listed = run(&["profile", "template", "texts", "acme"]);
+    assert!(
+        listed.stdout.starts_with(
+            "# Cover\n# original: Version : x.yz\n\"document:1\": \"Version : {version}\"\n"
+        ),
+        "{}",
+        listed.stdout
+    );
+    assert!(
+        listed.stdout.contains("# Version table\n"),
+        "{}",
+        listed.stdout
+    );
+    let edited = listed.stdout.replace("Nom et rôle", "Nom, rôle");
+    home.write("texts.yaml", &edited);
+    let package = home.root().join("profiles/acme.formwork-profile");
+    let before = fs::read(&package).unwrap();
+    let apply = [
+        "profile",
+        "template",
+        "texts",
+        "acme",
+        "--apply",
+        "texts.yaml",
+    ];
+    let dry = run(&[&apply[..], &["--dry-run"]].concat());
+    assert_eq!(dry.stdout, "would write: document:2\n");
+    assert_eq!(fs::read(&package).unwrap(), before);
+    let applied = run(&[&apply[..], &["--json"]].concat()).json();
+    assert_eq!(
+        applied["value"]["changed"],
+        serde_json::json!(["document:2"])
+    );
+    assert_eq!(applied["value"]["texts"][1]["text"], "Nom, rôle");
+    assert_eq!(applied["value"]["texts"][1]["original"], "Nom et rôle");
+    assert_eq!(run(&apply).stdout, "no text changed\n");
+    // A lost token is an error that names the text, and nothing is saved (TPL-32).
+    home.write("texts.yaml", "document:1: Version\n");
+    let lost = formwork(&home, &apply);
+    assert_eq!(lost.code, 1);
+    assert!(lost.stderr.contains("document:1"), "{}", lost.stderr);
+
+    let copy = [
+        "profile", "template", "copy", "acme", "--from", "fr", "--lang", "en",
+    ];
+    let copied = formwork(&home, &copy);
+    assert_eq!(copied.code, 2, "{}", copied.stderr);
+    assert!(copied.stdout.starts_with("found:\n"), "{}", copied.stdout);
+    assert!(
+        copied
+            .stdout
+            .contains("Go back: formwork profile template restore acme --lang en"),
+        "{}",
+        copied.stdout
+    );
+    assert!(
+        copied.stderr.contains("TPL-36: 7 fixed texts"),
+        "{}",
+        copied.stderr
+    );
+}

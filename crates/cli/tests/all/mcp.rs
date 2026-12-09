@@ -98,8 +98,10 @@ async fn lists_the_tools_with_schemas() {
             "check_template",
             "convert_docx",
             "convert_markdown",
+            "copy_template",
             "document_info",
             "document_starter",
+            "edit_template_texts",
             "export_profiles",
             "export_template",
             "get_profile",
@@ -113,7 +115,8 @@ async fn lists_the_tools_with_schemas() {
             "replace_template",
             "restore_template",
             "save_profile",
-            "template_places"
+            "template_places",
+            "template_texts"
         ]
     );
     for tool in &tools {
@@ -826,7 +829,7 @@ fn the_server_answers_initialize_and_tools_list() {
     let tools = receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(24),
+        Some(27),
         "{tools}"
     );
 
@@ -952,6 +955,35 @@ async fn replaces_a_template_with_a_report() {
     assert_eq!(
         shown["profile"]["variants"]["en"]["fields"]["version"]["disabled"],
         true
+    );
+}
+
+#[tokio::test]
+async fn edits_the_fixed_texts_and_copies_a_template() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let listed = ok(&client, "template_texts", json!({ "id": "corp" })).await;
+    let first = &listed["texts"][0];
+    assert_eq!(first["text"], "Version {version}");
+    let id = first["id"].as_str().unwrap();
+
+    let edit = |text: &str| json!({ "id": "corp", "texts": { id: text } });
+    let lost = error(&client, "edit_template_texts", edit("Release")).await;
+    assert!(lost.contains(id), "{lost}");
+    let edited = ok(&client, "edit_template_texts", edit("Release {version}")).await;
+    assert_eq!(edited["changed"], json!([id]));
+    assert_eq!(edited["texts"][0]["original"], "Version {version}");
+    assert_eq!(edited["profile"]["id"], "corp");
+    assert_eq!(edited["warnings"], json!([]));
+
+    let added = json!({ "id": "corp", "lang": "fr", "copy_from": "en" });
+    ok(&client, "add_variant", added).await;
+    let copy = json!({ "id": "corp", "from": "en", "lang": "fr", "dry_run": true });
+    let copied = ok(&client, "copy_template", copy).await;
+    assert_eq!(copied["check"]["pending"], false);
+    assert_eq!(
+        copied["warnings"].as_array().unwrap().last().unwrap()["id"],
+        "TPL-36"
     );
 }
 
@@ -1627,7 +1659,7 @@ async fn the_theme_arguments_shape_the_tools() {
     let home = Home::new();
     let client = connect(&home).await;
     let tools = client.list_all_tools().await.expect("tools");
-    assert_eq!(tools.len(), 24);
+    assert_eq!(tools.len(), 27);
     let schema = |name: &str| {
         let tool = tools.iter().find(|t| t.name == name).expect(name);
         Value::Object(tool.input_schema.as_ref().clone()).to_string()

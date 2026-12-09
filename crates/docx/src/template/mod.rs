@@ -1,6 +1,6 @@
 //! Template inspection and filling: fields, choices, version table, TOC, properties,
 //! styles learned from samples (WP-08, TPL-16), field values read back (WRD-11), and
-//! the marks of fields (TPL-28, TPL-29).
+//! the marks of fields (TPL-28, TPL-29), and the fixed texts (TPL-31 to TPL-35).
 
 use std::ops::Range;
 
@@ -26,6 +26,7 @@ pub(crate) mod props;
 pub(crate) mod read_back;
 #[cfg(test)]
 mod synthetic;
+pub(crate) mod texts;
 pub(crate) mod toc;
 pub(crate) mod toc_break;
 mod version_table;
