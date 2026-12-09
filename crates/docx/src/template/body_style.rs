@@ -82,12 +82,10 @@ fn properties(styles: &Styles, id: &str, rules: &BodyRules) -> Vec<Property> {
         let current = first_line(styles, id);
         let indent = i64::from(indent);
         if current.map_or(0, |(value, _)| value) != indent {
-            let hanging = current.is_some_and(|(value, _)| value < 0);
             let mut attributes = kept(styles, id, "w:ind", KEPT_INDENT);
+            // `w:firstLine` alone: it replaces the base's hanging indent, while a
+            // `w:hanging="0"` beside it would win over it in Word.
             attributes.push_str(&format!(r#" w:firstLine="{indent}""#));
-            if hanging {
-                attributes.push_str(r#" w:hanging="0""#);
-            }
             properties.push(("w:ind".to_owned(), format!("<w:ind{attributes}/>")));
         }
     }
