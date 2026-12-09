@@ -1,8 +1,17 @@
 # Status history
 
-Finished work and the phase log up to 2026-12-09 (4.6.0). The current state is in `docs/work/STATUS.md`.
+Finished work and the phase log up to 2026-12-09 (4.7.0). The current state is in `docs/work/STATUS.md`.
 
 ## Phase log
+
+4.7.0 phase (2026-12-09), chosen by the user on 2026-12-09 ("pour la première version 4.6.1, … faire le réglage des mises en page qui n'ont jamais été faits … la copie du modèle d'une langue à l'autre … directement depuis l'application") and approved as 4.7.0 ("Je valide, tu peux lancer"). Eleven packages, each merged after a verifier PASS:
+- **Contract** (WP-117): SPEC, pitfalls LAY-13 to LAY-19 and TPL-31 to TPL-36, and the `core` records of the seven layout settings and the template texts. The new keys live under `layout:`, so 4.6 converts without them and drops them when it saves.
+- **Layout settings** (WP-118, WP-119, WP-120, FIX-48): image width and alignment, cell padding, default table borders; body indent, justification and line spacing on a `Formwork Body` style; heading numbering on or off; figure captions with a `SEQ` field, read back as the picture's title. FIX-48 writes `w:firstLine` alone, since Word gave no indent over an inherited hanging one.
+- **Template texts** (WP-121, FIX-47): list and edit the fixed texts of a Word template with the original alongside, and copy another language's template, in the CLI, the MCP server (27 tools) and `ops`; the listing flags the texts that rename a profile place (TPL-35).
+- **App** (WP-122): the new Layout rows, the "Textes du modèle" window and "Copier le modèle de …".
+- **Release** (WP-123): Word checks of every setting on the VM, validation, docs, version.
+
+Release 4.7.0 was published on GitHub Releases on 2026-12-09 after the user's go ("oui, on publie la version 4.7.0 sur GitHub"), with the PDF through Word checked first in the user's RDP session. Packages: macos.yml 1059, linux.yml 1060, windows.yml 1061 (dist profile) on ee6e8f83; tag `v4.7.0` on 7dc96c12. The user then updated from 4.6.0 through the app on the Mac (root-owned `.pkg` install, password asked) and on the Windows VM: both work.
 
 GitHub mirror and automatic updates phase (2026-12-08 to 2026-12-09), approved by the user on 2026-12-08 after AUDIT-108 ("Approuvé (Recommended)"; tags only on GitHub, `--help/` removed, old binary template versions replaced everywhere, server cleanup as on 2026-11-19, "Avis + bouton" updates). The phase had nine packages, each merged after a verifier PASS:
 - **Anonymization and CI** (WP-110, WP-111): the private details left `docs/work/` (anonymized document by document, content kept), AGENTS.md, the README and the docs. The Forgejo host left the CI files; the workflows read the `REGISTRY_HOST` variable.

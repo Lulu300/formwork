@@ -2,35 +2,23 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.7.0, layout settings and template texts**, approved by the user on 2026-12-09. **4.7.0 published on GitHub Releases on 2026-12-09** (tag `v4.7.0` on 7dc96c12, packages from runs 1059–1061 on ee6e8f83, the three update signatures checked, PDF through Word checked on the VM in the user's RDP session: same page count as LibreOffice). Left in the phase: the real update from 4.6.0 with the user. Last release before it: 4.6.0 on 2026-12-09, the first public release. Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **none approved.** Last release: **4.7.0 on 2026-12-09** (tag `v4.7.0`, GitHub Releases), the first one installed through the app's updater. Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-## User decisions on the phase
+## Next phase: the user's feedback on the first update, plan not yet approved
 
-2026-12-09, word for word:
+The user ran the update from 4.6.0 to 4.7.0 on 2026-12-09: it works on the Mac (the `.pkg` install owned by root asked for the administrator password) and on the Windows VM. Their feedback, word for word:
 
-> "pour la première version 4.6.1, pour en même temps essayer que les mises à jour fonctionnent, pourquoi ne pas faire le réglage des mises en page qui n'ont jamais été faits pour l'instant, et regarder comment on pourrait faire la copie du modèle d'une langue à un autre et de d'une langue à l'autre et de tout faire directement depuis l'application."
+> "Alors ça marche, par contre le bandeau c'est pas très ergonomique, tu vois le texte à gauche n'est pas aligné en hauteur par rapport au bouton à droite. Par contre ça marche, c'est dommage qu'il n'y ait pas une barre de progression quand on lance l'installation, parce qu'on ne sait pas ce qui se passe. Ensuite ça nous réduit l'app, ça nous ouvre la pop-up de Mac classiquement pour mettre le mot de passe, pour confirmer l'installation, ça c'est très bien. Par contre derrière on ne sait pas ce qui se passe parce qu'en fait la fenêtre ne se remet pas au premier plan, on n'a rien, ça serait Ce serait intéressant peut-être qu'on ait un petit pop-up pour nous dire que ça a bien été mis à jour. Ça ça nous remet l'app en premier plan, ça nous met un petit pop-up sur l'app qui nous dit votre app a bien été mis à jour en blablabla avec un texte court du changelog. Si on ne l'a pas déjà fait, faudrait un texte très court et très simple pour les utilisateurs. Pour le changelog avec un petit bouton. Si vous voulez voir le change log complet, cliquez ici et là ça les redirige vers le change log complet de la release sur GitHub.Sur Windows, ça marche. Il semblerait que l'app se remet au premier plan, mais je ne suis pas sûr, mais il semblerait. Parce que j'ai réduit une fenêtre en même temps, donc peut-être que c'était dû à mon action, je ne sais pas, mais en tout cas ça marche bien.Pour Linux, je ne vais pas essayer, mais on n'a pas moyen de packager l'application sous un autre format pour pouvoir proposer des mises à jour automatiques comme ça."
 
-On the coordinator's plan (version 4.7.0 rather than 4.6.1; all seven layout settings, captions included; "texts" means the fixed texts of the Word template: cover, headers, footers, version table and TOC titles, edited line by line in an app window with the original text alongside), 2026-12-09: "Je valide, tu peux lancer".
+What this means for the next coordinator session (propose packages, write no brief before the user approves):
 
-On publishing, 2026-12-09, word for word: "Pour les décisions à prendre, oui, on publie la version 4.7.0 sur GitHub. Juste avant, tu vas pouvoir faire ton test d'export PDF par Word sur la VM Windows, car je viens de lancer une session en RDP dessus."
+1. **Banner:** the text and the buttons are not centred on the same line (screenshot of 2026-12-09: the text sits higher than the buttons).
+2. **Progress:** a progress bar from "Install and restart" until the installer takes over (download, then install).
+3. **After the update:** the app comes back to the front and shows a small window "Formwork has been updated to <version>" with a very short user text of what changed and a button to the full changelog of the GitHub release. The short text needs a place in the release (for example a short summary in `latest.json` `notes` or a new CHANGELOG line per release) written for non-technical users.
+4. **Linux:** the updater plugin in use (`tauri-plugin-updater` 2.12.0) can install a `.deb` itself (`dpkg -i` with an administrator prompt) and an AppImage without one, and 4.7.0 already publishes a signed `.deb` in `latest.json`. Only the app's choice (WP-115: a notice with a link on Linux) stops it. Propose enabling it, and test on a Linux VM.
+5. Facts from the test: after the update the Mac app belongs to the user (`lulu:staff`), so the next update will not ask for a password; `/usr/local/bin/formwork` still leads into the app and says 4.7.0. Windows: 4.7.0, one `PATH` entry, profiles kept.
 
-## Phase packages
-
-Order: WP-117, then WP-118, WP-119 and WP-121 in parallel, then WP-120 and WP-122 in parallel (WP-122 owns only `app/`), then WP-123, then the real update from 4.6.0 with the user (Mac including an app owned by root after a `.pkg` install, Windows VM, Linux notice). Each package gets a verifier.
-
-| WP | Status | Model | Content |
-|---|---|---|---|
-| WP-117 | done | Opus | Contract: SPEC, pitfalls and `core` records for the new layout settings and the template texts. Verifier PASS, merged 2026-12-09. The layout report fields of the new rules come with WP-118 to WP-120 |
-| WP-118 | done | Sonnet | Image width and alignment, table cell padding, default table borders. Verifier PASS, merged 2026-12-09 |
-| WP-119 | done | Opus | Body paragraphs (indent, justification, line spacing) on a body style of their own; heading numbering on or off. Verifier PASS after one FIX round (doc comments), merged 2026-12-09. For WP-123: check in Word that `w:firstLine` with `w:hanging="0"` indents |
-| WP-120 | done | Opus | Figure captions, dropped on the way back. Verifier PASS, one extra round (a caption without its number keeps its text, LAY-19), merged 2026-12-09. For WP-123: add a captioned document to the Word check |
-| WP-121 | done | Opus | Template texts: list and edit, copy a language's Word template onto another; CLI and MCP. Verifier PASS, merged 2026-12-09. Open for WP-122: the text list has no flag for the texts that also rename a profile place (TPL-35) |
-| WP-122 | done | Opus | App: new Layout rows, "copy the template from…", the template texts window. Verifier PASS, merged 2026-12-09. Idle memory 94.3–94.4 MB (load 7.7–8.1) |
-| FIX-47 | done | Sonnet | The text listing flags TPL-35 renames, the app uses it and stops guessing the original's language, the TPL-36 warning names no CLI command, the CLI layout report shows the caption style. Verifier PASS after one FIX round (one group lookup for flag and edit), merged 2026-12-09 |
-| FIX-48 | done | Sonnet | Body first-line indent over a hanging indent: write `w:firstLine` alone (found by WP-123 in Word; LibreOffice also indents). Verifier PASS, merged 2026-12-09 |
-| WP-123 | done | Sonnet | Word and LibreOffice checks of the new settings, docs, version 4.7.0. Verifier PASS, merged 2026-12-09. Word checks pass on the VM except the PDF through Word (blocked: no logged-on session). App idle 101.0–104.5 MB (load 3–4), over the 100 MB target |
-
-Also open, not in the phase: app idle memory is 100.0–100.4 MB at 4.6.0, just over the 100 MB target (the same at 4.4, so the updater did not cause it). The user may run `../formwork-update-check.sh` with `sudo` (root-owned macOS update; its inputs are in `../formwork-update-check/`, 161 MB, removed after).
+Also open: app idle memory is 101.0–104.5 MB at 4.7.0 (WP-123, load 3–4), over the 100 MB target (4.6.0: 100.0–100.4).
 
 ## Accepted, not fixed
 
