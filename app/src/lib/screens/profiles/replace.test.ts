@@ -68,6 +68,7 @@ describe("pending check", () => {
       matched: [{ key: "date", label: "Date", from: "cc:datum", to: "cc:date" }],
       undoable: false,
       marked: [],
+      untranslated: null,
     });
   });
 

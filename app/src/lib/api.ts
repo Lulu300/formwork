@@ -88,6 +88,27 @@ export interface Layout {
     width?: TableWidth;
     /** `false`: a row never splits across two pages. */
     split_rows?: boolean;
+    /** 4.7, LAY-15: the space around a cell's text, each a length (`0.2cm`); a pair left out follows the table style. */
+    cell_padding?: { horizontal?: string; vertical?: string };
+    /** 4.7, LAY-16: the borders of a table whose table style draws none. */
+    borders?: TableBorders;
+  };
+  /** 4.7: the pictures alone in their paragraph, diagrams included. */
+  images?: {
+    /** The widest a picture may be, in percent of the text width (10–100, LAY-13). */
+    max_width?: number;
+    /** LAY-14. */
+    align?: PageNumberPosition;
+    /** `true`: a numbered caption under each picture with a title (LAY-19). */
+    captions?: boolean;
+  };
+  /** 4.7, LAY-17: the body paragraphs, on the style `Formwork Body`. */
+  body?: {
+    /** A length, 0 to 5 cm. */
+    first_line_indent?: string;
+    justify?: boolean;
+    /** A multiple of single spacing, 1 to 3. */
+    line_spacing?: number;
   };
   headings?: {
     /** The heading levels (1–6) that start a new page, in order; `[]` removes every break. */
@@ -95,11 +116,16 @@ export interface Layout {
     /** The heading levels (1–6) after which the next block starts a new page (LAY-12). */
     page_break_after?: number[];
     keep_with_next?: boolean;
+    /** 4.7, LAY-18: `true` numbers the headings, `false` removes the template's numbers. */
+    numbering?: boolean;
   };
   widow_control?: boolean;
   /** The heading levels the TOC lists, from 1 to this one (1–9). */
   toc_levels?: number;
 }
+
+/** The default borders of a body table (`formwork_core::layout::TableBorders`). */
+export type TableBorders = "grid" | "horizontal";
 
 /** What a page number says (`formwork_core::layout::PageNumberFormat`): 3, 3 / 12, Page 3 of 12. */
 export type PageNumberFormat = "number" | "of_total" | "page_of_total";
@@ -157,6 +183,13 @@ export interface OutsideBody {
   text: string;
 }
 
+/** What a template gives a rule that takes a value, and where (`formwork_core::layout::ValueReport`, 4.7). */
+export interface ValueReport<T> {
+  /** `null` when the template does not say. */
+  value: T | null;
+  sources: RuleSource[];
+}
+
 /** What a variant's template already does for each layout rule (`formwork_core::layout::LayoutReport`). */
 export interface LayoutReport {
   /** `on` when the sample tables fit their content: a hint only. */
@@ -174,6 +207,21 @@ export interface LayoutReport {
   outside_body: OutsideBody[];
   /** The page number of the body pages; `null` when the template shows none. */
   page_numbers: TemplatePageNumber | null;
+  /** 4.7: the `w:jc` a picture paragraph gets from the body style (`left`, `center`, `right`, `both`). */
+  image_align: ValueReport<string>;
+  /** 4.7: the cell padding of the profile's table style, lengths in centimetres (`0.19cm`); a hint only. */
+  cell_padding: ValueReport<{ horizontal: string; vertical: string }>;
+  /** 4.7: `on` when the profile's table style draws borders, so the borders rule does nothing. */
+  table_borders: RuleReport;
+  /** 4.7: what the body paragraphs get without the rules, in centimetres; negative for a hanging indent. */
+  first_line_indent: ValueReport<string>;
+  /** 4.7: a multiple of single spacing (`1.15`), else `exact 12pt` or `at least 12pt`. */
+  line_spacing: ValueReport<string>;
+  justify: RuleReport;
+  /** 4.7: `on` when the template numbers its headings from one list (HDG-08). */
+  heading_numbering: RuleReport;
+  /** 4.7: whether the template has the `caption` style; without it, Formwork adds its own (LAY-19). */
+  caption_style: boolean;
 }
 
 /** A layout rule of a variant: a key of its `layout`, or its `page_numbers` (`formwork_docx::LayoutKey`). */
@@ -185,12 +233,22 @@ export type LayoutKey =
   | "keep_with_next"
   | "widow_control"
   | "toc_levels"
-  | "page_numbers";
+  | "page_numbers"
+  | "cell_padding"
+  | "table_borders"
+  | "image_max_width"
+  | "image_align"
+  | "captions"
+  | "first_line_indent"
+  | "justify"
+  | "line_spacing"
+  | "heading_numbering";
 
 /** Why a rule stays in the profile after a bake (`formwork_docx::KeptReason`, LAY-09, LAY-11). */
 export type KeptReason =
   | "tables"
   | "break_after"
+  | "images"
   | "no_template_toc"
   | "turned_off"
   | "depends_on_document"
@@ -207,6 +265,12 @@ export type BakeChange =
   | { kind: "toc_levels"; levels: number }
   | { kind: "toc_style"; style: string }
   | { kind: "page_numbers" }
+  /** The profile's table style gets the default borders (LAY-16). */
+  | { kind: "table_borders"; style: string }
+  /** The style `Formwork Body` is added or changed to hold the body rules (LAY-17). */
+  | { kind: "body_style" }
+  /** The heading styles are numbered, or no longer (LAY-18). */
+  | { kind: "heading_numbering"; on: boolean }
   /** A code or no-proof style keeps its language when the style it is based on is aligned. */
   | { kind: "language_kept"; style: string; lang: string }
   | { kind: "language"; style: string; from: string; to: string };
@@ -795,6 +859,55 @@ export const removeVariant = (id: string, lang: string) =>
  */
 export const replaceTemplate = (id: string, lang: string, file: string, dryRun = false) =>
   invoke<Output<Replaced>>("replace_template", { id, lang, file, dryRun });
+
+/**
+ * Gives the variant `lang` the Word template of the language `from` (TPL-36), reported
+ * and checked as a replace; the previous one is kept until accepted or restored. `dryRun`
+ * only reports.
+ */
+export const copyTemplate = (id: string, lang: string, from: string, dryRun: boolean) =>
+  invoke<Output<Replaced>>("copy_template", { id, lang, from, dryRun });
+
+/** What a fixed text of a Word template belongs to (`formwork_core::template_text::TextPart`). */
+export type TextPart = "cover" | "toc" | "version_table" | "header" | "footer";
+
+/**
+ * One fixed text of a variant's Word template (`formwork_core::template_text::TemplateText`):
+ * a paragraph, each item that is not plain text a `{…}` token, a brace doubled.
+ */
+export interface TemplateText {
+  /** Its part and rank, e.g. `document:12`, `footer1:0`; it stays across edits. */
+  id: string;
+  part: TextPart;
+  text: string;
+  /** The same paragraph in the variant's original; `null` when the original has none. */
+  original: string | null;
+  /** The paragraph style as the template stores its name. */
+  style: string;
+}
+
+/** A new text for one fixed text, by id (`formwork_core::template_text::TextEdit`). */
+export interface TextEdit {
+  id: string;
+  text: string;
+}
+
+/** What editing fixed texts did (`formwork_ops::EditedTexts`). */
+export interface EditedTexts {
+  /** The ids of the texts written. */
+  changed: string[];
+  /** Every fixed text, after the edit. */
+  texts: TemplateText[];
+  /** The saved family: a version table header or a checkbox label changes it (TPL-35). */
+  profile: ProfileFamily;
+}
+
+/** The fixed texts of a variant's Word template: cover, TOC title, version table header, headers, footers. */
+export const templateTexts = (id: string, lang: string) => invoke<TemplateText[]>("template_texts", { id, lang });
+
+/** Writes new fixed texts into a variant's Word template and saves the profile at once (TPL-31 to TPL-35). */
+export const editTemplateTexts = (id: string, lang: string, edits: TextEdit[]) =>
+  invoke<Output<EditedTexts>>("edit_template_texts", { id, lang, edits });
 
 /** Checks the Word template of a variant (TPL-23). */
 export const checkTemplate = (id: string, lang: string) => invoke<TemplateCheck>("check_template", { id, lang });

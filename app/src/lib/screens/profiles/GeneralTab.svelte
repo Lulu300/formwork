@@ -55,6 +55,8 @@
     dryRun: api.Output<api.TemplateReport>;
     first: boolean;
   } | null>(null);
+  /** A copy of another language's Word template, asked before it is made (TPL-36). */
+  let copying = $state<{ lang: string; from: string; dryRun: api.Output<api.TemplateReport> } | null>(null);
   /** The language whose fields the window "Marquer les champs" marks. */
   let marking = $state<string | null>(null);
   /** The language whose body start the window sets. */
@@ -195,6 +197,14 @@
       replacing = { lang, file, dryRun, first: !family.variants[lang]?.template };
     });
 
+  /** Asks before giving `lang` a copy of the Word template of `from`, with what the copy finds. */
+  const copyTemplate = (lang: string, from: string) =>
+    attempt(async () => {
+      if (editor.id === null) return;
+      const dryRun = await api.copyTemplate(editor.id, lang, from, true);
+      copying = { lang, from, dryRun };
+    });
+
   const removeLanguage = (lang: string) =>
     attempt(async () => {
       const others = editor.languages.filter((code) => code !== lang);
@@ -288,6 +298,8 @@
     mark: (lang) => (marking = lang),
     exportTemplate,
     bodyStart: (lang) => (bodyStart = lang),
+    templateTexts: (lang) => (editor.textsFor = lang),
+    copyTemplate,
     remove: removeLanguage,
     texts: (lang) => onsection("appearance", lang),
     words: (lang) => (editor.wordsFor = lang),
@@ -498,6 +510,19 @@
     {labels}
     onconfirm={() => attempt(() => editor.replaceTemplate(lang, file, labels))}
     onclose={() => (replacing = null)}
+  />
+{/if}
+
+{#if copying}
+  {@const { lang, from, dryRun } = copying}
+  {@const labels = labelsOf(lang)}
+  <ReplaceDialog
+    {lang}
+    {from}
+    {dryRun}
+    {labels}
+    onconfirm={() => attempt(() => editor.copyTemplate(lang, from, labels))}
+    onclose={() => (copying = null)}
   />
 {/if}
 

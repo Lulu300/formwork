@@ -37,6 +37,7 @@
   import { ownWords, setWords, typographyLinked } from "./theme";
   import { builtInTexts, loadCatalog } from "./theme-catalog.svelte";
   import ThemePreview from "./ThemePreview.svelte";
+  import TemplateTextsDialog from "./TemplateTextsDialog.svelte";
   import ThemeWordsDialog from "./ThemeWordsDialog.svelte";
   import TypographyTab from "./TypographyTab.svelte";
   import UnsavedDialog from "./UnsavedDialog.svelte";
@@ -353,6 +354,10 @@
     }}
     onclose={() => (editor.wordsFor = null)}
   />
+{/if}
+
+{#if editor.textsFor !== null && editor.id !== null}
+  <TemplateTextsDialog {editor} id={editor.id} lang={editor.textsFor} onclose={() => (editor.textsFor = null)} />
 {/if}
 
 {#if asking}

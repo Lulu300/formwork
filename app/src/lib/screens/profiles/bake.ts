@@ -18,14 +18,24 @@ export interface Rules {
 /** No rule set. */
 export const NO_RULES: Rules = { layout: {}, pageNumbers: {} };
 
-/** Every rule, in the order the window lists them. */
+/** The body rules, which a bake moves into one style, `Formwork Body` (LAY-17). */
+const BODY_RULES: api.LayoutKey[] = ["first_line_indent", "justify", "line_spacing"];
+
+/** Every rule, in the order the window lists them: the order of the Layout tab. */
 const RULES: api.LayoutKey[] = [
   "table_width",
   "split_rows",
+  "cell_padding",
+  "table_borders",
   "page_break_before",
   "page_break_after",
   "keep_with_next",
+  "heading_numbering",
+  ...BODY_RULES,
   "widow_control",
+  "image_max_width",
+  "image_align",
+  "captions",
   "toc_levels",
   "page_numbers",
 ];
@@ -34,10 +44,19 @@ const RULES: api.LayoutKey[] = [
 const LAYOUT_PATHS: Record<Exclude<api.LayoutKey, "page_numbers">, [string] | [string, string]> = {
   table_width: ["tables", "width"],
   split_rows: ["tables", "split_rows"],
+  cell_padding: ["tables", "cell_padding"],
+  table_borders: ["tables", "borders"],
   page_break_before: ["headings", "page_break_before"],
   page_break_after: ["headings", "page_break_after"],
   keep_with_next: ["headings", "keep_with_next"],
+  heading_numbering: ["headings", "numbering"],
+  first_line_indent: ["body", "first_line_indent"],
+  justify: ["body", "justify"],
+  line_spacing: ["body", "line_spacing"],
   widow_control: ["widow_control"],
+  image_max_width: ["images", "max_width"],
+  image_align: ["images", "align"],
+  captions: ["images", "captions"],
   toc_levels: ["toc_levels"],
 };
 
@@ -45,10 +64,19 @@ const LAYOUT_PATHS: Record<Exclude<api.LayoutKey, "page_numbers">, [string] | [s
 export const RULE_NAMES: Record<api.LayoutKey, MessageKey> = {
   table_width: "layout.tableWidth",
   split_rows: "layout.splitRows",
+  cell_padding: "layout.cellPadding",
+  table_borders: "layout.borders",
   page_break_before: "layout.pageBreaks",
   page_break_after: "layout.pageBreaksAfter",
   keep_with_next: "layout.keepWithNext",
+  heading_numbering: "layout.numbering",
+  first_line_indent: "layout.indent",
+  justify: "layout.justify",
+  line_spacing: "layout.lineSpacing",
   widow_control: "layout.widowControl",
+  image_max_width: "layout.imageWidth",
+  image_align: "layout.imageAlign",
+  captions: "layout.captions",
   toc_levels: "layout.tocLevels",
   page_numbers: "layout.pageNumbers",
 };
@@ -56,6 +84,7 @@ export const RULE_NAMES: Record<api.LayoutKey, MessageKey> = {
 /** Why a rule stays in the profile. */
 export const REASONS: Record<api.KeptReason, MessageKey> = {
   tables: "bake.reasonTables",
+  images: "bake.reasonImages",
   break_after: "bake.reasonBreakAfter",
   no_template_toc: "bake.reasonNoToc",
   turned_off: "bake.reasonOff",
@@ -71,21 +100,34 @@ const PROPERTIES: Record<api.StyleProperty, MessageKey> = {
   widow_control: "bake.widows",
 };
 
-/** The rule a template change comes from; `null` for a language change, which is no rule. */
-export function changeRule(change: api.BakeChange): api.LayoutKey | null {
+/**
+ * The rules a template change comes from; none for a language change, which is no rule.
+ * The `Formwork Body` style holds every body rule: it goes with each one the bake
+ * `outcome` names, removed or kept.
+ */
+export function changeRules(change: api.BakeChange, outcome: api.BakeOutcome): api.LayoutKey[] {
   switch (change.kind) {
+    case "table_borders":
+      return ["table_borders"];
+    case "heading_numbering":
+      return ["heading_numbering"];
+    case "body_style": {
+      const named = [...outcome.removed, ...outcome.kept.map((kept) => kept.rule)];
+      const rules = BODY_RULES.filter((rule) => named.includes(rule));
+      return rules.length > 0 ? rules : [BODY_RULES[0]];
+    }
     case "style":
-      return change.property === "keep_lines" ? "keep_with_next" : change.property;
+      return [change.property === "keep_lines" ? "keep_with_next" : change.property];
     case "doc_defaults":
-      return "widow_control";
+      return ["widow_control"];
     case "toc_levels":
     case "toc_style":
-      return "toc_levels";
+      return ["toc_levels"];
     case "page_numbers":
-      return "page_numbers";
+      return ["page_numbers"];
     case "language":
     case "language_kept":
-      return null;
+      return [];
   }
 }
 
@@ -107,7 +149,7 @@ export interface BakeRow {
 export function bakeRows(outcome: api.BakeOutcome): BakeRow[] {
   return RULES.flatMap((rule) => {
     const changes = outcome.changes.filter(
-      (change): change is RuleChange => changeRule(change) === rule,
+      (change): change is RuleChange => changeRules(change, outcome).includes(rule),
     );
     const removed = outcome.removed.includes(rule);
     return changes.length > 0 || removed ? [{ rule, changes, removed }] : [];
@@ -227,6 +269,15 @@ export function changeLines(changes: RuleChange[], lang: Language, t: Translate)
         break;
       case "page_numbers":
         lines.push(t("bake.pageNumbersChange"));
+        break;
+      case "table_borders":
+        lines.push(t("bake.bordersChange", { style: styleName(change.style, lang) }));
+        break;
+      case "body_style":
+        lines.push(t("bake.bodyStyle"));
+        break;
+      case "heading_numbering":
+        lines.push(t(change.on ? "bake.numberingChange" : "bake.numberingRemoved"));
         break;
     }
   }

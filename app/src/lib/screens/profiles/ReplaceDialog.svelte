@@ -3,7 +3,8 @@
      same position (TPL-22), the ones lost (they will be disabled), the new texts
      (suggested), and a body start the new template lacks (TPL-21). The first Word
      template of a language that had the theme only (`first`, V4-D12) lists instead the
-     fields it has no place for, which will be disabled. -->
+     fields it has no place for, which will be disabled. A copy of another language's
+     template (`from`, TPL-36) asks its question first, then lists the same. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { fileName } from "$lib/convert";
@@ -17,7 +18,10 @@
 
   interface Props {
     lang: string;
-    file: string;
+    /** The new template file; absent for a copy. */
+    file?: string;
+    /** The language whose template is copied, instead of a file. */
+    from?: string;
     /** What the dry run of the replace found, with its warnings. */
     dryRun: api.Output<api.TemplateReport>;
     /** The label of each field, by key. */
@@ -28,7 +32,12 @@
     onclose: () => void;
   }
 
-  let { lang, file, dryRun, labels, first = false, onconfirm, onclose }: Props = $props();
+  let { lang, file, from, dryRun, labels, first = false, onconfirm, onclose }: Props = $props();
+
+  const codes = $derived({ lang: lang.toUpperCase(), from: from?.toUpperCase() ?? "" });
+  const title = $derived(t(from ? "copy.title" : first ? "replace.firstTitle" : "replace.title", codes));
+  const intro = $derived(t(from ? "copy.question" : first ? "replace.firstIntro" : "replace.intro", codes));
+  const confirmLabel = $derived(t(from ? "copy.confirm" : first ? "replace.firstConfirm" : "replace.confirm"));
 
   let open = $state(true);
   const report = $derived(dryRun.value);
@@ -38,14 +47,8 @@
   const disabled = $derived(report.disabled ?? []);
 </script>
 
-<Modal
-  bind:open
-  title={t(first ? "replace.firstTitle" : "replace.title", { lang: lang.toUpperCase() })}
-  subtitle={fileName(file)}
-  width="wide"
-  {onclose}
->
-  <p>{t(first ? "replace.firstIntro" : "replace.intro")}</p>
+<Modal bind:open {title} subtitle={file && fileName(file)} width="wide" {onclose}>
+  <p>{intro}</p>
   <div class="item done">
     <Icon name="check" />
     <span>{plural(report.found.length, "replace.foundOne", "replace.foundOther")}</span>
@@ -119,7 +122,7 @@
         onconfirm();
       }}
     >
-      {t(first ? "replace.firstConfirm" : "replace.confirm")}
+      {confirmLabel}
     </Button>
   {/snippet}
 </Modal>

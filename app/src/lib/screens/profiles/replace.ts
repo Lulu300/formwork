@@ -1,8 +1,9 @@
 // What giving a variant a new Word template changes that needs the user, after replacing
 // its template or adding a language with its own: the fields matched at the same position
 // (TPL-22), the fields it disables (TPL-20) and a body start it lacks (TPL-21), for the
-// replace window and the editor's note after it (D10); and, after a replace, the check of
-// the new template until the user keeps it or goes back (TPL-23).
+// replace window and the editor's note after it (D10); and, after a replace or a copy from
+// another language (TPL-36), the check of the new template until the user keeps it or goes
+// back (TPL-23).
 
 import type * as api from "$lib/api";
 
@@ -72,6 +73,8 @@ export interface PendingCheck {
   undoable: boolean;
   /** The labels of the fields Formwork marked in the new copy; unknown after a restart. */
   marked: string[];
+  /** After a copy from another language, the warning on its texts still in that language (TPL-36); unknown after a restart. */
+  untranslated: api.Warning | null;
 }
 
 /** The check `check` of the new template of the variant `lang`, its fields named by their `labels`. */
@@ -81,6 +84,14 @@ export function pendingCheck(
   labels: Record<string, string>,
   undoable: boolean,
   marked: string[] = [],
+  untranslated: api.Warning | null = null,
 ): PendingCheck {
-  return { lang, check, matched: matchedFields(check.matched, labels), undoable, marked: marked.map((key) => labels[key] ?? key) };
+  return {
+    lang,
+    check,
+    matched: matchedFields(check.matched, labels),
+    undoable,
+    marked: marked.map((key) => labels[key] ?? key),
+    untranslated,
+  };
 }

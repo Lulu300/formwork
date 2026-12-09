@@ -5,6 +5,7 @@
 
 import type * as api from "$lib/api";
 import type { Language, MessageKey } from "$lib/i18n";
+import { formatNumber, rounded } from "$lib/ui/number";
 import type { Change } from "$lib/profiles";
 import type { ThemeChange } from "./theme";
 
@@ -37,6 +38,21 @@ export interface LayoutRows {
   widowControl: Choice;
   /** `null`: the template's depth. */
   tocLevels: number | null;
+  /** 4.7: each side pair as stored (`0.2cm`, `6pt`); `null` follows the table style. */
+  cellPadding: { horizontal: string | null; vertical: string | null };
+  /** `null`: as the template, no borders on a table style without any. */
+  borders: api.TableBorders | null;
+  /** The widest a picture may be, in percent; `null`: as the template, 100 %. */
+  imageWidth: number | null;
+  imageAlign: api.PageNumberPosition | null;
+  /** No template captions Formwork's pictures: off is as the template (LAY-19). */
+  captions: boolean;
+  /** The first-line indent as stored; `null`: as the template. */
+  indent: string | null;
+  justify: Choice;
+  /** A multiple of single spacing; `null`: as the template. */
+  lineSpacing: number | null;
+  numbering: Choice;
 }
 
 /** The choice an optional on/off rule stands for. */
@@ -62,7 +78,25 @@ export function toRows(layout: api.Layout | undefined): LayoutRows {
     keepWithNext: choiceOf(layout?.headings?.keep_with_next),
     widowControl: choiceOf(layout?.widow_control),
     tocLevels: layout?.toc_levels ?? null,
+    cellPadding: {
+      horizontal: layout?.tables?.cell_padding?.horizontal ?? null,
+      vertical: layout?.tables?.cell_padding?.vertical ?? null,
+    },
+    borders: layout?.tables?.borders ?? null,
+    imageWidth: layout?.images?.max_width ?? null,
+    imageAlign: layout?.images?.align ?? null,
+    captions: layout?.images?.captions === true,
+    indent: layout?.body?.first_line_indent ?? null,
+    justify: choiceOf(layout?.body?.justify),
+    lineSpacing: layout?.body?.line_spacing ?? null,
+    numbering: choiceOf(layout?.headings?.numbering),
   };
+}
+
+/** `record` without its unset (`undefined` or `null`) keys; `undefined` when none is set. */
+function setOnly<T extends object>(record: T): { [K in keyof T]?: NonNullable<T[K]> } | undefined {
+  const set = Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined && value !== null));
+  return Object.keys(set).length > 0 ? (set as { [K in keyof T]?: NonNullable<T[K]> }) : undefined;
 }
 
 /**
@@ -73,17 +107,33 @@ export function toRows(layout: api.Layout | undefined): LayoutRows {
 export function toLayout(rows: LayoutRows): api.Layout | undefined {
   const layout: api.Layout = {};
   if (!rows.enabled) layout.enabled = false;
-  const tables: NonNullable<api.Layout["tables"]> = {};
-  if (rows.tableWidth === "page") tables.width = "page";
-  const split = valueOf(rows.splitRows);
-  if (split !== undefined) tables.split_rows = split;
-  if (Object.keys(tables).length > 0) layout.tables = tables;
+  const tables = setOnly({
+    width: rows.tableWidth === "page" ? ("page" as const) : undefined,
+    split_rows: valueOf(rows.splitRows),
+    cell_padding: setOnly(rows.cellPadding),
+    borders: rows.borders ?? undefined,
+  });
+  if (tables) layout.tables = tables;
+  const images = setOnly({
+    max_width: rows.imageWidth ?? undefined,
+    align: rows.imageAlign ?? undefined,
+    captions: rows.captions || undefined,
+  });
+  if (images) layout.images = images;
+  const body = setOnly({
+    first_line_indent: rows.indent ?? undefined,
+    justify: valueOf(rows.justify),
+    line_spacing: rows.lineSpacing ?? undefined,
+  });
+  if (body) layout.body = body;
   const headings: NonNullable<api.Layout["headings"]> = {};
   if (rows.pageBreaks === "on") headings.page_break_before = [...new Set(rows.levels)].toSorted((a, b) => a - b);
   if (rows.pageBreaks === "off") headings.page_break_before = [];
   if (rows.breaksAfter) headings.page_break_after = [...new Set(rows.afterLevels)].toSorted((a, b) => a - b);
   const keep = valueOf(rows.keepWithNext);
   if (keep !== undefined) headings.keep_with_next = keep;
+  const numbering = valueOf(rows.numbering);
+  if (numbering !== undefined) headings.numbering = numbering;
   if (Object.keys(headings).length > 0) layout.headings = headings;
   const widows = valueOf(rows.widowControl);
   if (widows !== undefined) layout.widow_control = widows;
@@ -366,7 +416,17 @@ export const tocBreakNoEffect = (on: boolean, report: api.LayoutReport | null) =
   on && report?.page_break_after_toc.state === "on";
 
 /** A row of the Layout tab whose choice may equal what the template does. */
-export type Row = "pageBreaks" | "keepWithNext" | "widowControl" | "tocLevels";
+export type Row =
+  | "pageBreaks"
+  | "keepWithNext"
+  | "widowControl"
+  | "tocLevels"
+  | "imageWidth"
+  | "imageAlign"
+  | "indent"
+  | "justify"
+  | "lineSpacing"
+  | "numbering";
 
 /**
  * Whether the choice of a row changes nothing, since the template already does it: the
@@ -396,6 +456,23 @@ export function noEffect(row: Row, rows: LayoutRows, report: api.LayoutReport | 
       return same(rows.widowControl, report.widow_control);
     case "tocLevels":
       return rows.tocLevels !== null && rows.tocLevels === report.toc_levels;
+    // As the template, a picture is as wide as the text: the IMG-02 cap.
+    case "imageWidth":
+      return rows.imageWidth === 100;
+    case "imageAlign":
+      return rows.imageAlign !== null && rows.imageAlign === report.image_align.value;
+    case "indent": {
+      const template = report.first_line_indent.value;
+      return rows.indent !== null && template !== null && lengthCm(rows.indent) === lengthCm(template);
+    }
+    case "justify":
+      return same(rows.justify, report.justify);
+    case "lineSpacing":
+      return rows.lineSpacing !== null && Number(report.line_spacing.value) === rows.lineSpacing;
+    // Without a numbered chain, there is no number to remove (LAY-18).
+    case "numbering":
+      return (rows.numbering === "on" && report.heading_numbering.state === "on") ||
+        (rows.numbering === "off" && report.heading_numbering.state !== "on");
   }
 }
 
@@ -410,4 +487,142 @@ export function coverReached(rows: LayoutRows, report: api.LayoutReport | null):
     (rows.pageBreaks === "on" && rows.levels.includes(level)) ||
     report.page_break_before[level - 1]?.state === "on";
   return report.outside_body.filter((paragraph) => reached(paragraph.level));
+}
+
+// The 4.7 rules
+
+/** Centimetres in each unit a profile length may use. */
+const CM_PER_UNIT: Record<string, number> = { cm: 1, mm: 0.1, pt: 2.54 / 72, in: 2.54 };
+
+/**
+ * A length as a profile or a layout report writes it (`1.25cm`, `6pt`, `-0.63cm`, a bare
+ * `0`) in centimetres, rounded to hundredths; `null` when it is not one.
+ */
+export function lengthCm(length: string): number | null {
+  const match = /^\s*(-?\d+(?:\.\d+)?)\s*(cm|mm|pt|in)?\s*$/.exec(length);
+  if (!match || (match[2] === undefined && Number(match[1]) !== 0)) return null;
+  return rounded(Number(match[1]) * CM_PER_UNIT[match[2] ?? "cm"]);
+}
+
+/** `cm` centimetres as a profile stores a length: `1.25cm`, without trailing zeros. */
+export const cmLength = (cm: number) => `${rounded(cm)}cm`;
+
+/** A length in centimetres as the UI shows it, with its decimal sign: `1,25 cm`. */
+export const shownCm = (cm: number, lang: Language) => `${formatNumber(cm, lang)} cm`;
+
+/** The line spacings offered as a choice; another one is "Other". */
+export const LINE_SPACINGS = [1, 1.15, 1.5, 2];
+
+/** The line spacing "Other" starts from. */
+export const OTHER_SPACING = 1.25;
+
+/** The picture widths offered, in percent, from the widest; a stored width not listed is added. */
+export function imageWidths(current: number | null): number[] {
+  const widths = [100, 90, 80, 75, 70, 60, 50, 40, 30, 20, 10];
+  return current === null || widths.includes(current) ? widths : [...widths, current].toSorted((a, b) => b - a);
+}
+
+/**
+ * The cell padding "Custom" starts from: the table style's, so that only the side the
+ * user changes does something; Word's (0.19 cm, 0) when the report says nothing.
+ */
+export function prefilledPadding(report: api.LayoutReport | null): { horizontal: string; vertical: string } {
+  const padding = report?.cell_padding.value;
+  return { horizontal: padding?.horizontal ?? "0.19cm", vertical: padding?.vertical ?? "0cm" };
+}
+
+/** `value` as the UI shows it in a chip: `Modèle : …`, with where the template says it. */
+function valueChip(value: string, sources: api.RuleSource[], lang: Language, t: Translate, on = true): Chip {
+  return chip(t("layout.templateValue", { value }), { state: on ? "on" : "unset", sources }, lang, t);
+}
+
+const ALIGN_TEXTS: Record<string, MessageKey> = {
+  left: "layout.alignLeft",
+  center: "layout.alignCenter",
+  right: "layout.alignRight",
+  both: "layout.alignJustified",
+};
+
+/**
+ * The chips of the 4.7 rows: what the template does for each, as `Modèle : …` with its
+ * style. The table rules stay hints (never in the accent colour); the captions have no
+ * template state, as no template captions Formwork's pictures.
+ */
+export function chips47(report: api.LayoutReport, lang: Language, t: Translate) {
+  const unset: Chip = { text: t("layout.templateUnset"), on: false };
+  const padding = report.cell_padding;
+  const cm = (length: string) => {
+    const value = lengthCm(length);
+    return value === null ? length : shownCm(value, lang);
+  };
+  const indent = report.first_line_indent.value;
+  const spacing = report.line_spacing.value;
+  const align = report.image_align.value;
+  return {
+    padding: padding.value
+      ? valueChip(
+          t("layout.paddingValue", { horizontal: cm(padding.value.horizontal), vertical: cm(padding.value.vertical) }),
+          padding.sources,
+          lang,
+          t,
+          false,
+        )
+      : unset,
+    borders:
+      report.table_borders.state === "on"
+        ? chip(t("layout.bordersOn"), report.table_borders, lang, t)
+        : { text: t("layout.bordersNone"), on: false },
+    imageWidth: { text: t("layout.templateValue", { value: t("layout.widthFull") }), on: false },
+    imageAlign:
+      align === null
+        ? unset
+        : valueChip(t(ALIGN_TEXTS[align] ?? "layout.alignLeft"), report.image_align.sources, lang, t),
+    captions: { text: t("layout.captionsChip"), on: false },
+    indent: indent === null ? unset : valueChip(indentText(indent, lang, t), report.first_line_indent.sources, lang, t),
+    justify: ruleChip(report.justify, lang, t),
+    lineSpacing: spacing === null ? unset : valueChip(spacingText(spacing, lang, t), report.line_spacing.sources, lang, t),
+    numbering:
+      report.heading_numbering.state === "on"
+        ? chip(t("layout.numberingOn"), report.heading_numbering, lang, t)
+        : { text: t("layout.numberingNone"), on: false },
+  };
+}
+
+/** A first-line indent of the report as it reads: `1,25 cm`, none, or a hanging indent. */
+function indentText(length: string, lang: Language, t: Translate): string {
+  const cm = lengthCm(length);
+  if (cm === null) return length;
+  if (cm === 0) return t("layout.indentNone");
+  return cm < 0 ? t("layout.indentHanging", { length: shownCm(-cm, lang) }) : shownCm(cm, lang);
+}
+
+/** A line spacing of the report as it reads: `1,15`, `exactement 12 pt`, `au moins 12 pt`. */
+function spacingText(spacing: string, lang: Language, t: Translate): string {
+  const fixed = /^(exact|at least) (\d+(?:\.\d+)?)pt$/.exec(spacing);
+  if (fixed) {
+    const points = formatNumber(Number(fixed[2]), lang);
+    return t(fixed[1] === "exact" ? "layout.spacingExact" : "layout.spacingAtLeast", { points });
+  }
+  const multiple = Number(spacing);
+  return Number.isNaN(multiple) ? spacing : formatNumber(multiple, lang);
+}
+
+/** The caption label of each language Formwork writes captions in (LAY-19), and a sample title. */
+const CAPTIONS: Record<string, { label: string; title: string; colon: string }> = {
+  en: { label: "Figure", title: "Image title", colon: ":" },
+  fr: { label: "Figure", title: "Titre de l’image", colon: "\u00a0:" },
+  de: { label: "Abbildung", title: "Bildtitel", colon: ":" },
+  es: { label: "Figura", title: "Título de la imagen", colon: ":" },
+  it: { label: "Figura", title: "Titolo dell’immagine", colon: ":" },
+  pt: { label: "Figura", title: "Título da imagem", colon: ":" },
+  nl: { label: "Figuur", title: "Titel van de afbeelding", colon: ":" },
+};
+
+/**
+ * A caption as the conversion writes it in the variant language `lang`: `Figure 1 : Titre
+ * de l’image`; another language gets the English label (with a warning at conversion).
+ */
+export function captionSample(lang: string): string {
+  const caption = CAPTIONS[lang.toLowerCase().split(/[-_]/)[0]] ?? CAPTIONS.en;
+  return `${caption.label} 1${caption.colon} ${caption.title}`;
 }

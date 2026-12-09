@@ -54,6 +54,15 @@ describe("replace check panel", () => {
     expect(body.match(/<section/g)).toHaveLength(1);
   });
 
+  it("tpl_36 counts the texts a copy left untranslated, with the button to their window", () => {
+    const untranslated: api.Warning = { id: "TPL-36", message: "12 fixed texts of the EN template are the same as in FR", location: null };
+    const check = { problems: [], matched: [], preview: true, pending: true };
+    const body = panel(pendingCheck("fr", check, {}, true, [], untranslated));
+    expect(body).toContain("1 problem found:");
+    expect(body).toContain("TPL-36");
+    expect(body).toContain("Template texts…");
+  });
+
   it("tpl_14 offers one proofing language for styles proofed in another language, then says it is on", () => {
     const other: api.CheckProblem = {
       id: "TPL-14",

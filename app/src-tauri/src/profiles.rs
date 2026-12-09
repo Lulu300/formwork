@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use formwork_core::layout::{Layout, PageNumbers};
 use formwork_core::profile::Field;
 use formwork_ops::{
-    AddedVariant, BakeOutcome, BakeRequest, BundleEntry, CurrentPreview, Error, FamilyInfo,
-    ImportChoice, ImportedProfile, LayoutReport, Mapping, MarkReport, Output, PdfEngine, Preview,
-    Profile, ProfileFamily, ProfilePlace, ProfileStore, Replaced, TemplateCheck, TemplateVersion,
-    Typography,
+    AddedVariant, BakeOutcome, BakeRequest, BundleEntry, CurrentPreview, EditedTexts, Error,
+    FamilyInfo, ImportChoice, ImportedProfile, LayoutReport, Mapping, MarkReport, Output,
+    PdfEngine, Preview, Profile, ProfileFamily, ProfilePlace, ProfileStore, Replaced,
+    TemplateCheck, TemplateText, TemplateVersion, TextEdit, Typography,
 };
 use indexmap::IndexMap;
 use tauri::State;
@@ -237,6 +237,60 @@ pub fn replace_template(
     ))?;
     replaced.value.check = replaced.value.check.in_language(ui.get());
     Ok(replaced)
+}
+
+/// Gives the variant `lang` the Word template of the language `from` (TPL-36): a replace
+/// with the other language's template, reported and checked as [`replace_template`]
+/// reports it, pending until accepted or restored; with `dry_run`, only reports.
+#[tauri::command(async)]
+pub fn copy_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+    from: String,
+    dry_run: bool,
+) -> Result<Output<Replaced>, CommandError> {
+    let mut copied = ui.output(formwork_ops::copy_template(
+        &store,
+        &id,
+        &from,
+        Some(&lang),
+        dry_run,
+    ))?;
+    copied.value.check = copied.value.check.in_language(ui.get());
+    Ok(copied)
+}
+
+/// The fixed texts of the Word template of the variant `lang` (SPEC §10, "Template
+/// texts"), each with its text in the variant's original.
+#[tauri::command(async)]
+pub fn template_texts(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+) -> Result<Vec<TemplateText>, CommandError> {
+    ui.value(formwork_ops::template_texts(&store, &id, Some(&lang)))
+}
+
+/// Writes new fixed texts, by id, into the Word template of the variant `lang` and saves
+/// the profile at once (TPL-31 to TPL-35); an edit that loses a token saves nothing.
+#[tauri::command(async)]
+pub fn edit_template_texts(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+    edits: Vec<TextEdit>,
+) -> Result<Output<EditedTexts>, CommandError> {
+    ui.output(formwork_ops::edit_template_texts(
+        &store,
+        &id,
+        Some(&lang),
+        &edits,
+        false,
+    ))
 }
 
 /// Checks the Word template of the variant `lang` (TPL-23), its problems in the UI

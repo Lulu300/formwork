@@ -4,6 +4,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- App: the Layout tab sets the 4.7 rules, in groups (tables, headings, body text, pictures, document): cell padding, default table borders, heading numbering, first-line indent, justification, line spacing, picture width and alignment, and captions; each shows what the template does, and the bake window takes them. The WORD "⋯" of a language opens "Template texts", which edits the fixed texts of the template line by line beside the original, with fields and page numbers as fixed chips, and "Copy the XX template", which gives the language another language's template and flags the texts left untranslated (TPL-36).
+
 ### Library API
 
 - `formwork-core`:

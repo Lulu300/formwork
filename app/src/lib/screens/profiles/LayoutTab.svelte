@@ -6,7 +6,10 @@
      (LAY-12). The page numbers group sets the variant's `page_numbers` record, which the
      same switch turns off. Two options follow the rules: the page break after the TOC and
      one proofing language (`align_proofing`, TPL-14). "Bake into the template…" writes the
-     rules into the variant's Word template (L5). -->
+     rules into the variant's Word template (L5). The rules come in groups: tables (with the
+     4.7 cell padding and default borders), headings (with the numbering), body text (the
+     4.7 indent, justification and line spacing, LAY-17), images (4.7, LAY-13, LAY-14,
+     LAY-19) and the document; lengths show and are typed in centimetres. -->
 <script lang="ts">
   import * as api from "$lib/api";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
@@ -15,15 +18,24 @@
   import Button from "$lib/ui/Button.svelte";
   import ChoiceChip from "$lib/ui/ChoiceChip.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import NumberField from "$lib/ui/NumberField.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import {
     breaksAfterToc,
+    captionSample,
     type Chip,
+    chips47,
     type Choice,
+    cmLength,
     coverReached,
     HEADING_LEVELS,
+    imageWidths,
+    LINE_SPACINGS,
+    lengthCm,
+    OTHER_SPACING,
+    prefilledPadding,
     type LayoutRows,
     noEffect,
     PAGE_FORMATS,
@@ -50,6 +62,7 @@
   } from "./layout";
   import BakeDialog from "./BakeDialog.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
+  import { formatNumber } from "$lib/ui/number";
   import { plural } from "./shared";
   import VariantSwitch from "./VariantSwitch.svelte";
 
@@ -110,6 +123,7 @@
       tocBreak: tocBreakChip(report, language, t),
     },
   );
+  const more = $derived(report && chips47(report, language, t));
   const cover = $derived(coverReached(rows, report));
   const pageChips = $derived(report && pageNumberChips(report, language, t));
 
@@ -152,6 +166,38 @@
     update({ breaksAfter: choice === "on", afterLevels: choice === "on" ? [1] : [] });
   }
 
+  /** The two side pairs of the cell padding, with their names. */
+  const SIDES = [
+    ["horizontal", "layout.paddingHorizontal"],
+    ["vertical", "layout.paddingVertical"],
+  ] as const;
+  const paddingSet = $derived(rows.cellPadding.horizontal !== null || rows.cellPadding.vertical !== null);
+
+  /** "Custom" starts from the table style's padding: only the side then changed does something. */
+  function setPadding(custom: boolean) {
+    update({ cellPadding: custom ? prefilledPadding(report) : { horizontal: null, vertical: null } });
+  }
+
+  /** Sets one side pair of the cell padding; an empty field leaves it to the table style. */
+  function setPaddingSide(side: "horizontal" | "vertical", cm: number | null) {
+    update({ cellPadding: { ...rows.cellPadding, [side]: cm === null ? null : cmLength(cm) } });
+  }
+
+  /** "Custom" starts from 1 cm, the usual indent. */
+  const setIndent = (custom: boolean) => update({ indent: custom ? "1cm" : null });
+
+  /** The line spacing choice: a listed spacing, "Other" from 1.25, or as the template. */
+  const spacingChoice = $derived(
+    rows.lineSpacing === null ? "template" : LINE_SPACINGS.includes(rows.lineSpacing) ? String(rows.lineSpacing) : "other",
+  );
+
+  function setSpacing(choice: string) {
+    update({ lineSpacing: choice === "template" ? null : choice === "other" ? OTHER_SPACING : Number(choice) });
+  }
+
+  /** A stored length in centimetres, for its field; `null` when unset. */
+  const cm = (length: string | null) => (length === null ? null : lengthCm(length));
+
   function setTocBreak(on: boolean) {
     if (!variant) return;
     if (on) delete variant.options.page_break_after_toc;
@@ -166,11 +212,6 @@
     { value: "on", label: t("layout.yes") },
     { value: "off", label: t("layout.no") },
   ]);
-  /** No template can break after a heading, so "No" is "as the template". */
-  const AFTER_CHOICES = $derived<{ value: Choice; label: string }[]>([
-    { value: "off", label: t("layout.no") },
-    { value: "on", label: t("layout.yes") },
-  ]);
   const WIDTHS = $derived<{ value: api.TableWidth; label: string }[]>([
     { value: "content", label: t("layout.widthContent") },
     { value: "page", label: t("layout.widthPage") },
@@ -182,6 +223,39 @@
   const POSITIONS = $derived<SelectOption[]>([
     { value: "template", label: t("layout.asTemplate") },
     ...PAGE_POSITIONS.map((position) => ({ value: position, label: positionText(position, t) })),
+  ]);
+  const BORDERS = $derived<{ value: api.TableBorders | "template"; label: string }[]>([
+    { value: "template", label: t("layout.asTemplate") },
+    { value: "grid", label: t("layout.bordersGrid") },
+    { value: "horizontal", label: t("layout.bordersHorizontal") },
+  ]);
+  const ALIGNS = $derived<{ value: api.PageNumberPosition | "template"; label: string }[]>([
+    { value: "template", label: t("layout.asTemplate") },
+    { value: "left", label: t("layout.left") },
+    { value: "center", label: t("layout.center") },
+    { value: "right", label: t("layout.right") },
+  ]);
+  /** The page break after headings and the captions: no template does either, so "No" is "as the template". */
+  const NO_YES = $derived<{ value: "off" | "on"; label: string }[]>([
+    { value: "off", label: t("layout.no") },
+    { value: "on", label: t("layout.yes") },
+  ]);
+  const CUSTOM = $derived<{ value: "template" | "custom"; label: string }[]>([
+    { value: "template", label: t("layout.asTemplate") },
+    { value: "custom", label: t("layout.custom") },
+  ]);
+  const PADDING = $derived<{ value: "template" | "custom"; label: string }[]>([
+    { value: "template", label: t("layout.asTemplate") },
+    { value: "custom", label: t("layout.paddingCustom") },
+  ]);
+  const SPACINGS = $derived<{ value: string; label: string }[]>([
+    { value: "template", label: t("layout.asTemplate") },
+    ...LINE_SPACINGS.map((spacing) => ({ value: String(spacing), label: formatNumber(spacing, language) })),
+    { value: "other", label: t("layout.other") },
+  ]);
+  const WIDTHS_PERCENT = $derived<SelectOption[]>([
+    { value: "template", label: t("layout.asTemplate") },
+    ...imageWidths(rows.imageWidth).map((width) => ({ value: String(width), label: t("layout.percent", { count: width }) })),
   ]);
   const TOC = $derived<SelectOption[]>([
     { value: "template", label: t("layout.asTemplate") },
@@ -203,6 +277,10 @@
       </span>
     {/if}
   </div>
+{/snippet}
+
+{#snippet group(title: string, hint: string)}
+  <h4 class="group">{title}{#if hint}<span class="hint">{hint}</span>{/if}</h4>
 {/snippet}
 
 {#snippet levelChips(levels: number[], set: (level: number, on: boolean) => void)}
@@ -245,6 +323,7 @@
   <!-- Turned off, the rules keep their values for later but cannot change. -->
   <fieldset class="rules" disabled={!rows.enabled}>
     <legend class="sr-only">{t("editor.layout")}</legend>
+    {@render group(t("layout.groupTables"), "")}
     <div class="rule">
       {@render about(t("layout.tableWidth"), t("layout.tableWidthHint"), chips?.width, false)}
       <div class="control">
@@ -269,6 +348,55 @@
       </div>
     </div>
 
+    <!-- A table rule: the table style's padding is a hint, never "no effect" (LAY-15). -->
+    <div class="rule">
+      {@render about(t("layout.cellPadding"), t("layout.cellPaddingHint"), more?.padding, false)}
+      <div class="control">
+        <SegmentedControl
+          options={PADDING}
+          value={paddingSet ? "custom" : "template"}
+          label={t("layout.cellPadding")}
+          onchange={(choice) => setPadding(choice === "custom")}
+        />
+      </div>
+      {#if paddingSet}
+        {#each SIDES as [side, name] (side)}
+          <div class="extra sub">
+            <span class="title">{t(name)}</span>
+            <div class="control length">
+              <NumberField
+                value={cm(rows.cellPadding[side])}
+                min={0}
+                max={2}
+                step={0.05}
+                unit="cm"
+                optional
+                placeholder={t("layout.asTemplate")}
+                label={t(name)}
+                onchange={(value) => setPaddingSide(side, value)}
+              />
+            </div>
+          </div>
+        {/each}
+      {/if}
+    </div>
+
+    <div class="rule">
+      {@render about(t("layout.borders"), t("layout.bordersHint"), more?.borders, false)}
+      <div class="control">
+        <SegmentedControl
+          options={BORDERS}
+          value={rows.borders ?? "template"}
+          label={t("layout.borders")}
+          onchange={(choice) => update({ borders: choice === "template" ? null : choice })}
+        />
+      </div>
+      {#if rows.borders !== null && report?.table_borders.state === "on"}
+        <p class="extra note">{t("layout.bordersIgnored")}</p>
+      {/if}
+    </div>
+
+    {@render group(t("layout.groupHeadings"), "")}
     <div class="rule">
       {@render about(t("layout.pageBreaks"), t("layout.pageBreaksHint"), chips?.breaks, noEffect("pageBreaks", rows, report))}
       <div class="control">
@@ -289,7 +417,7 @@
       {@render about(t("layout.pageBreaksAfter"), t("layout.pageBreaksAfterHint"), chips?.after, false)}
       <div class="control">
         <SegmentedControl
-          options={AFTER_CHOICES}
+          options={NO_YES}
           value={rows.breaksAfter ? "on" : "off"}
           label={t("layout.pageBreaksAfter")}
           onchange={setBreaksAfter}
@@ -315,6 +443,86 @@
     </div>
 
     <div class="rule">
+      {@render about(t("layout.numbering"), t("layout.numberingHint"), more?.numbering, noEffect("numbering", rows, report))}
+      <div class="control">
+        <SegmentedControl
+          options={CHOICES}
+          value={rows.numbering}
+          label={t("layout.numbering")}
+          onchange={(choice) => update({ numbering: choice })}
+        />
+      </div>
+      {#if report && rows.numbering === "off" && report.heading_numbering.state === "on"}
+        <p class="extra note">{t("layout.numberingOff")}</p>
+      {:else if report && rows.numbering === "on" && report.heading_numbering.state !== "on"}
+        <p class="extra note">{t("layout.numberingAdded")}</p>
+      {/if}
+    </div>
+
+    {@render group(t("layout.groupBody"), t("layout.groupBodyHint"))}
+    <div class="rule">
+      {@render about(t("layout.indent"), t("layout.indentHint"), more?.indent, noEffect("indent", rows, report))}
+      <div class="control">
+        <SegmentedControl
+          options={CUSTOM}
+          value={rows.indent === null ? "template" : "custom"}
+          label={t("layout.indent")}
+          onchange={(choice) => setIndent(choice === "custom")}
+        />
+      </div>
+      {#if rows.indent !== null}
+        <div class="extra sub">
+          <span class="title">{t("layout.indentLength")}</span>
+          <div class="control length">
+            <NumberField
+              value={cm(rows.indent)}
+              min={0}
+              max={5}
+              step={0.05}
+              unit="cm"
+              label={t("layout.indentLength")}
+              onchange={(value) => value !== null && update({ indent: cmLength(value) })}
+            />
+          </div>
+        </div>
+      {/if}
+    </div>
+
+    <div class="rule">
+      {@render about(t("layout.justify"), t("layout.justifyHint"), more?.justify, noEffect("justify", rows, report))}
+      <div class="control">
+        <SegmentedControl
+          options={CHOICES}
+          value={rows.justify}
+          label={t("layout.justify")}
+          onchange={(choice) => update({ justify: choice })}
+        />
+      </div>
+    </div>
+
+    <div class="rule">
+      {@render about(t("layout.lineSpacing"), t("layout.lineSpacingHint"), more?.lineSpacing, noEffect("lineSpacing", rows, report))}
+      <div class="control">
+        <SegmentedControl options={SPACINGS} value={spacingChoice} label={t("layout.lineSpacing")} onchange={setSpacing} />
+      </div>
+      {#if spacingChoice === "other"}
+        <div class="extra sub">
+          <span class="title">{t("layout.spacingValue")}</span>
+          <div class="control length">
+            <NumberField
+              value={rows.lineSpacing}
+              min={1}
+              max={3}
+              step={0.05}
+              label={t("layout.spacingValue")}
+              onchange={(value) => value !== null && update({ lineSpacing: value })}
+            />
+          </div>
+        </div>
+      {/if}
+    </div>
+
+    <div class="rule">
       {@render about(t("layout.widowControl"), t("layout.widowControlHint"), chips?.widows, noEffect("widowControl", rows, report))}
       <div class="control">
         <SegmentedControl
@@ -326,6 +534,49 @@
       </div>
     </div>
 
+    {@render group(t("layout.groupImages"), t("layout.groupImagesHint"))}
+    <div class="rule">
+      {@render about(t("layout.imageWidth"), t("layout.imageWidthHint"), more?.imageWidth, noEffect("imageWidth", rows, report))}
+      <div class="control select">
+        <Select
+          options={WIDTHS_PERCENT}
+          value={rows.imageWidth === null ? "template" : String(rows.imageWidth)}
+          labelledby="layout-image-width"
+          onchange={(next) => update({ imageWidth: next === "template" ? null : Number(next) })}
+        />
+        <span class="sr-only" id="layout-image-width">{t("layout.imageWidth")}</span>
+      </div>
+    </div>
+
+    <div class="rule">
+      {@render about(t("layout.imageAlign"), t("layout.imageAlignHint"), more?.imageAlign, noEffect("imageAlign", rows, report))}
+      <div class="control">
+        <SegmentedControl
+          options={ALIGNS}
+          value={rows.imageAlign ?? "template"}
+          label={t("layout.imageAlign")}
+          onchange={(choice) => update({ imageAlign: choice === "template" ? null : choice })}
+        />
+      </div>
+    </div>
+
+    <div class="rule">
+      {@render about(t("layout.captions"), t("layout.captionsHint"), more?.captions, false)}
+      <div class="control">
+        <SegmentedControl
+          options={NO_YES}
+          value={rows.captions ? "on" : "off"}
+          label={t("layout.captions")}
+          onchange={(choice) => update({ captions: choice === "on" })}
+        />
+      </div>
+      {#if rows.captions}
+        <p class="extra note">{t("layout.captionsSample", { text: captionSample(editor.lang) })}</p>
+        {#if report && !report.caption_style}<p class="extra note">{t("layout.captionStyle")}</p>{/if}
+      {/if}
+    </div>
+
+    {@render group(t("layout.groupDocument"), "")}
     <div class="rule">
       {@render about(t("layout.tocLevels"), t("layout.tocLevelsHint"), chips?.toc, noEffect("tocLevels", rows, report))}
       <div class="control select">
@@ -545,6 +796,37 @@
 
   .extra {
     flex-basis: 100%;
+  }
+
+  /* A group of rules: its name in small capitals, and a line on what its rules share. */
+  .group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 18px 0 4px;
+    border-bottom: 1px solid var(--rule);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .group .hint {
+    font-size: 12px;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .sub > .title {
+    flex: 1 1 auto;
+  }
+
+  .control.length {
+    width: 130px;
   }
 
   /* A setting of a group: its text and control on a line of their own, indented. */
