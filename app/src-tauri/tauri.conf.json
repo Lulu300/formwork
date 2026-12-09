@@ -67,6 +67,11 @@
         "files": {
           "/usr/bin/formwork": "../../target/release/formwork"
         }
+      },
+      "appimage": {
+        "files": {
+          "/usr/bin/formwork": "../../target/release/formwork"
+        }
       }
     },
     "macOS": {

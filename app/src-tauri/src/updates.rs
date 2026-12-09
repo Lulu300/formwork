@@ -1,8 +1,9 @@
 //! Automatic updates (SPEC §14, Settings › Advanced › Formwork): the one network call of
 //! Formwork, which the user can turn off. The app asks GitHub Releases for `latest.json`;
 //! a newer version shows a banner, and nothing installs before the user clicks "Install and
-//! restart". On Linux the banner links to the release page instead (the `.deb` stays the
-//! user's to install).
+//! restart". On Linux the app installs a `.deb` (with an administrator prompt) or replaces
+//! its AppImage; any other Linux build (a development build, a copied binary) only links to
+//! the release page.
 //!
 //! Each request builds its own HTTP client and drops it when done: no connection, thread
 //! or cache outlives a check.
@@ -11,15 +12,25 @@ use std::sync::{Mutex, PoisonError};
 
 use semver::Version;
 use serde::Serialize;
+use tauri::utils::config::BundleType;
+use tauri::utils::platform::bundle_type;
 use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// The release pages of Formwork, one per tag `v<version>`.
 const RELEASES: &str = "https://github.com/Lulu300/formwork/releases";
 
-/// Whether this platform installs an update itself: not Linux, where the banner links to
-/// the release page.
-pub const INSTALLS: bool = !cfg!(target_os = "linux");
+/// Whether this app installs an update itself, else the banner links to the release page.
+pub fn installs() -> bool {
+    installs_as(cfg!(target_os = "linux"), bundle_type())
+}
+
+/// Whether an app of `bundle` installs its updates: always on macOS and Windows; on Linux
+/// only a `.deb` or an AppImage, the bundler's mark of a package the updater can replace
+/// with the same format (`latest.json` names one file per format).
+fn installs_as(linux: bool, bundle: Option<BundleType>) -> bool {
+    !linux || matches!(bundle, Some(BundleType::Deb | BundleType::AppImage))
+}
 
 /// The update found by the last check, kept for "Install and restart".
 #[derive(Default)]
@@ -37,7 +48,7 @@ pub struct UpdateOffer {
     pub installs: bool,
 }
 
-/// The offer of `version`; `installs` is [`INSTALLS`] outside tests.
+/// The offer of `version`; `installs` is [`installs`] outside tests.
 pub fn offer(version: &str, installs: bool) -> UpdateOffer {
     UpdateOffer {
         version: version.to_owned(),
@@ -103,7 +114,7 @@ pub async fn check_update<R: Runtime>(
     let update = builder.build()?.check().await?;
     let found = update
         .as_ref()
-        .map(|update| offer(&update.version, INSTALLS));
+        .map(|update| offer(&update.version, installs()));
     *pending.0.lock().unwrap_or_else(PoisonError::into_inner) = update;
     Ok(found)
 }
@@ -121,7 +132,7 @@ pub async fn install_update<R: Runtime>(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone()
-        .filter(|_| INSTALLS)
+        .filter(|_| installs())
         .ok_or_else(|| UpdateFailure {
             kind: "other",
             message: "no update to install".into(),
@@ -145,8 +156,8 @@ fn open_bundle_to_all() {
     }
 }
 
-/// Opens the release page of `version` in the browser: what is new, and on Linux the
-/// `.deb` to download.
+/// Opens the release page of `version` in the browser: what is new, and for a Linux build
+/// that does not install, the packages to download.
 #[tauri::command]
 pub fn open_release_page(version: String) -> Result<(), UpdateFailure> {
     let version = Version::parse(&version).map_err(|error| UpdateFailure {
@@ -181,14 +192,25 @@ mod tests {
     }
 
     #[test]
-    fn the_offer_links_to_the_release_page_and_linux_only_links() {
+    fn the_offer_links_to_the_release_page() {
         let page = "https://github.com/Lulu300/formwork/releases/tag/v4.6.1";
-        let mac_or_windows = offer("4.6.1", true);
-        assert_eq!(mac_or_windows.notes_url, page);
-        assert!(mac_or_windows.installs);
-        let linux = offer("4.6.1", false);
-        assert_eq!(linux.notes_url, page);
-        assert!(!linux.installs);
-        assert_eq!(INSTALLS, !cfg!(target_os = "linux"));
+        let installs = offer("4.6.1", true);
+        assert_eq!(installs.notes_url, page);
+        assert!(installs.installs);
+        let links = offer("4.6.1", false);
+        assert_eq!(links.notes_url, page);
+        assert!(!links.installs);
+    }
+
+    #[test]
+    fn linux_installs_only_a_deb_or_an_appimage() {
+        for bundle in [None, Some(BundleType::App), Some(BundleType::Nsis)] {
+            assert!(installs_as(false, bundle));
+        }
+        assert!(installs_as(true, Some(BundleType::Deb)));
+        assert!(installs_as(true, Some(BundleType::AppImage)));
+        // A development build, or a package the updater would replace with the wrong format.
+        assert!(!installs_as(true, None));
+        assert!(!installs_as(true, Some(BundleType::Rpm)));
     }
 }

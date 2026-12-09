@@ -1,5 +1,6 @@
 //! The `formwork` CLI installed with the app, as Settings › Command line and AI shows it,
 //! so that an app user can run it in a terminal and connect an AI agent to its MCP server.
+//! In an AppImage the CLI is the AppImage file itself (`run_appimage_cli`).
 
 use std::fs;
 use std::io::Read;
@@ -11,6 +12,8 @@ use std::time::{Duration, Instant};
 use formwork_ops::diagram::cli_command;
 use serde::Serialize;
 use tauri::State;
+use tauri::utils::config::BundleType;
+use tauri::utils::platform::bundle_type;
 
 use crate::commands::DiagramCli;
 
@@ -24,8 +27,8 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CommandLine {
     /// The CLI to name in commands and agent settings: on macOS the link of the installer
-    /// when it leads to the app's CLI, else the app's CLI itself. `None` when the OS cannot
-    /// say where the app is.
+    /// when it leads to the app's CLI, in an AppImage the AppImage file, else the app's CLI
+    /// itself. `None` when the OS cannot say where the app is.
     pub path: Option<PathBuf>,
     /// What `<path> --version` printed, e.g. `formwork 4.1.0`; `None` when the CLI is
     /// missing or does not answer.
@@ -43,7 +46,50 @@ pub struct CommandLine {
 #[tauri::command(async)]
 pub fn command_line(cli: State<'_, DiagramCli>) -> CommandLine {
     let link = cfg!(target_os = "macos").then(|| Path::new(MACOS_LINK));
-    find(cli.0.as_deref(), link)
+    let appimage = is_appimage()
+        .then(|| std::env::var_os("APPIMAGE"))
+        .flatten()
+        .map(PathBuf::from);
+    find(appimage.as_deref().or(cli.0.as_deref()), link)
+}
+
+/// Runs the CLI instead of the app when the AppImage is started from a terminal: with
+/// arguments, or through a link named `formwork`. The AppImage holds both programs but
+/// starts only the app, at a new mount path each time, so its own file, which an update
+/// replaces in place, is the CLI's stable path. Returns only when the app should start.
+#[cfg(target_os = "linux")]
+pub fn run_appimage_cli() {
+    use std::os::unix::process::CommandExt;
+
+    let has_args = std::env::args_os().len() > 1;
+    // The AppImage runtime sets `ARGV0` to the name it was started as.
+    let argv0 = std::env::var_os("ARGV0");
+    if !starts_cli(is_appimage(), has_args, argv0.as_deref()) {
+        return;
+    }
+    let Some(cli) = formwork_ops::diagram::installed_cli() else {
+        eprintln!("formwork: the command line is missing from this AppImage");
+        std::process::exit(1);
+    };
+    let error = std::process::Command::new(&cli)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    eprintln!("formwork: cannot start {}: {error}", cli.display());
+    std::process::exit(1);
+}
+
+/// Whether the bundler built this program into an AppImage.
+fn is_appimage() -> bool {
+    matches!(bundle_type(), Some(BundleType::AppImage))
+}
+
+/// Whether the program starts the CLI: only an AppImage, started with arguments or as
+/// `formwork`. The app itself takes no arguments.
+#[cfg(any(target_os = "linux", test))]
+fn starts_cli(appimage: bool, has_args: bool, argv0: Option<&std::ffi::OsStr>) -> bool {
+    let as_formwork =
+        argv0.is_some_and(|name| Path::new(name).file_name() == Some("formwork".as_ref()));
+    appimage && (has_args || as_formwork)
 }
 
 /// The CLI to show for the app's CLI `cli`, preferring `link` when it leads there.
@@ -89,8 +135,27 @@ fn version(cli: &Path) -> Option<String> {
     (status.success() && !printed.is_empty()).then(|| printed.to_owned())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+
+    use super::*;
+
+    #[test]
+    fn only_an_appimage_started_from_a_terminal_runs_the_cli() {
+        let link = Some(OsStr::new("/home/me/.local/bin/formwork"));
+        let file = Some(OsStr::new("/home/me/Applications/Formwork.AppImage"));
+        assert!(starts_cli(true, true, file));
+        assert!(starts_cli(true, false, link));
+        assert!(!starts_cli(true, false, file));
+        assert!(!starts_cli(true, false, None));
+        // The `.deb` app, or a development build, never does.
+        assert!(!starts_cli(false, true, link));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod unix_tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;

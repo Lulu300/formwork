@@ -636,7 +636,7 @@
   "updates.install": "Installer et redémarrer",
   "updates.installing": "Installation…",
   "updates.download": "Télécharger",
-  "updates.linux": "Téléchargez le nouveau paquet .deb depuis la page de la version et installez-le.",
+  "updates.linux": "Cette copie de Formwork ne peut pas se mettre à jour seule : téléchargez la nouvelle version depuis la page de la version.",
   "updates.later": "Plus tard",
   "updates.failed": "La mise à jour n’a pas pu être installée : {message}",
   "updates.permission": "Formwork n’a pas pu se remplacer sans le mot de passe administrateur. Réessayez, ou installez la nouvelle version depuis la page de la version.",

@@ -1,5 +1,5 @@
-# Linux: app checks on pull requests and manual runs, and the .deb and .tar.gz installers
-# on manual runs. The engine checks stay in ci.yml. A separate file from ci.yml, so a
+# Linux: app checks on pull requests and manual runs, and the .deb, AppImage and .tar.gz
+# installers on manual runs. The engine checks stay in ci.yml. A separate file from ci.yml, so a
 # manual run starts only these jobs. The jobs run in the CI image (ci/Dockerfile). A manual run with
 # `release: true` builds the installers with the `dist` profile (full LTO), for the final
 # release run only.
@@ -95,6 +95,12 @@ jobs:
           test ! -e /usr/bin/formwork
           test ! -e /usr/bin/formwork-app
           echo "removed: /usr/bin/formwork is gone"
+          # The AppImage runs its CLI when given arguments; without FUSE, by extracting itself.
+          appimage=target/package/Formwork-${version}-linux-x86_64.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 FORMWORK_HOME="$home/home" "$appimage" convert "$home/in.md" \
+            --to docx -o "$home/appimage.docx" || [ $? -eq 2 ]
+          test -s "$home/appimage.docx"
+          echo "AppImage converted: $(wc -c <"$home/appimage.docx") bytes"
       # v3, because Forgejo does not support the artifact protocol of v4.
       - name: Keep the packages
         uses: actions/upload-artifact@v3
@@ -102,9 +108,10 @@ jobs:
           name: formwork-linux-package
           path: |
             target/package/*.deb
+            target/package/*.AppImage
             target/package/*.tar.gz
             target/package/*.sha256
-            target/package/*.deb.sig
+            target/package/*.sig
           if-no-files-found: error
           # Kept only long enough to test it: releases carry their own files (AGENTS.md, disk hygiene).
           retention-days: 14
