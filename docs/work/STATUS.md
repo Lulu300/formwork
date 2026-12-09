@@ -2,24 +2,31 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **none approved.** Last release: **4.6.0 on 2026-12-09**, the first public release (tag `v4.6.0`, published on GitHub Releases, `https://github.com/Lulu300/formwork/releases`). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.7.0, layout settings and template texts**, approved by the user on 2026-12-09. Last release: **4.6.0 on 2026-12-09**, the first public release (tag `v4.6.0`, published on GitHub Releases, `https://github.com/Lulu300/formwork/releases`). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-## Next phase, chosen by the user, plan not yet approved
+## User decisions on the phase
 
-User decision (2026-12-09), word for word:
+2026-12-09, word for word:
 
 > "pour la première version 4.6.1, pour en même temps essayer que les mises à jour fonctionnent, pourquoi ne pas faire le réglage des mises en page qui n'ont jamais été faits pour l'instant, et regarder comment on pourrait faire la copie du modèle d'une langue à un autre et de d'une langue à l'autre et de tout faire directement depuis l'application."
 
-What this means for the next coordinator session:
+On the coordinator's plan (version 4.7.0 rather than 4.6.1; all seven layout settings, captions included; "texts" means the fixed texts of the Word template: cover, headers, footers, version table and TOC titles, edited line by line in an app window with the original text alongside), 2026-12-09: "Je valide, tu peux lancer".
 
-1. **Layout settings never built** (CHECK-105, "Later" below): image width and alignment, cell padding, table borders, body indent, justification or line spacing, heading numbering on or off, captions. Each needs its own pitfall. They are set from the app.
-2. **Copy a language's Word template to another language** and edit its texts, all from the app.
-3. **The release is also the first real update** from 4.6.0, through the updater: the Mac (including an app owned by root after a `.pkg` install), the Windows VM, and the Linux notice.
-4. **Version.** These are new features, so the coordinator suggests **4.7.0** rather than 4.6.1, as 4.4.2 became 4.5.0. Confirm with the user.
+## Phase packages
 
-The new session proposes the packages (contract first, then one package per setting group, the template copy, the app screens, and validation with the real update). It writes no brief before the user approves the plan.
+Order: WP-117, then WP-118, WP-119 and WP-121 in parallel, then WP-120, then WP-122 and WP-123, then the real update from 4.6.0 with the user (Mac including an app owned by root after a `.pkg` install, Windows VM, Linux notice). Each package gets a verifier.
 
-Also open, not chosen: app idle memory is 100.0–100.4 MB at 4.6.0, just over the 100 MB target (the same at 4.4, so the updater did not cause it). The user may run `../formwork-update-check.sh` with `sudo` (root-owned macOS update; its inputs are in `../formwork-update-check/`, 161 MB, removed after).
+| WP | Status | Model | Content |
+|---|---|---|---|
+| WP-117 | in progress | Opus | Contract: SPEC, pitfalls and `core` records for the new layout settings and the template texts |
+| WP-118 | todo | Sonnet | Image width and alignment, table cell padding, default table borders |
+| WP-119 | todo | Opus | Body paragraphs (indent, justification, line spacing) on a body style of their own; heading numbering on or off |
+| WP-120 | todo | Opus | Figure captions, dropped on the way back |
+| WP-121 | todo | Opus | Template texts: list and edit, copy a language's Word template onto another; CLI and MCP |
+| WP-122 | todo | Opus | App: new Layout rows, "copy the template from…", the template texts window |
+| WP-123 | todo | Sonnet | Word and LibreOffice checks of the new settings, docs, version 4.7.0 |
+
+Also open, not in the phase: app idle memory is 100.0–100.4 MB at 4.6.0, just over the 100 MB target (the same at 4.4, so the updater did not cause it). The user may run `../formwork-update-check.sh` with `sudo` (root-owned macOS update; its inputs are in `../formwork-update-check/`, 161 MB, removed after).
 
 ## Accepted, not fixed
 
@@ -27,11 +34,6 @@ Also open, not chosen: app idle memory is 100.0–100.4 MB at 4.6.0, just over t
 - In a plain Word file without the `_Formwork*` bookmarks, a bold paragraph whose whole text is an alert type, right after code in an alert, is read as a new alert's label. This is the QUO-05 rule.
 - An empty bullet typed in Word before a sub-item reads back as an item that starts with a sublist (`-` then the nested item): Word shows the two the same, and FIX-40 keeps the latter (LST-04, coordinator decision 2026-12-08).
 - 4.0.x reading a 4.1 profile can leave `originals/<lang>.docx` stale or orphaned (`docs/spec/profile.md`).
-
-## Later, with the user's go-ahead
-
-- Layout settings never built (CHECK-105): image width and alignment, cell padding, table borders, body indent, justification or line spacing, heading numbering on or off, captions. Each needs its own pitfall.
-- Copy another language's Word template and edit its texts from the app.
 
 ## Notes
 
