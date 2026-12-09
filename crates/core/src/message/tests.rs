@@ -1109,6 +1109,18 @@ fn english_texts_are_unchanged() {
             "a level 2 heading inside a quote, an alert or a list gets no page break after it (layout.headings.page_break_after): a break there would split its container",
         ),
         (
+            lay_19_label("ja"),
+            "captions have no label in `ja`; they use `Figure`",
+        ),
+        (
+            lay_19_moved("Figure 1: Sales"),
+            "the caption `Figure 1: Sales` is no longer right after its picture: it is read as a paragraph",
+        ),
+        (
+            lay_19_shape("Figure : Report 2024"),
+            "the caption `Figure : Report 2024` no longer reads as label, number and title: its whole text is the picture's title",
+        ),
+        (
             lay_08_custom_replaced("Pg. 3 – Acme", "Page 3 of 12"),
             "the template's page number `Pg. 3 – Acme` is replaced by `Page 3 of 12`, as page_numbers.format asks; its other text is dropped",
         ),

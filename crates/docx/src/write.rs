@@ -9,8 +9,8 @@ mod styles;
 
 pub(crate) use self::numbering::ensure_numbering_part;
 pub(crate) use self::styles::{
-    StyleKey, TableStyleFacts, body_style_or_base, default_borders, ensure_styles_part, style_id,
-    table_style_facts,
+    CAPTION_STYLE, StyleKey, TableStyleFacts, body_style_or_base, default_borders,
+    ensure_styles_part, style_id, table_style_facts,
 };
 pub use self::styles::{default_heading_list, default_styles};
 #[cfg(test)]
@@ -78,6 +78,9 @@ pub(crate) const ALERT_BOOKMARK: &str = "_FormworkAlert";
 /// Name prefix of the hidden bookmark around each quote or alert inside a list item,
 /// which the reader does not restore and reports (QUO-02, QUO-05).
 pub(crate) const LIST_QUOTE_BOOKMARK: &str = "_FormworkListQuote";
+/// Name prefix of the hidden bookmark around each figure caption, followed by its number:
+/// the reader drops the caption and gives its text back as the picture's title (LAY-19).
+pub(crate) const CAPTION_BOOKMARK: &str = "_FormworkCaption";
 /// Heading levels listed by a `<!-- toc -->` field when the layout sets no depth.
 const TOC_DEPTH: u8 = 3;
 /// Code blocks with at most this many lines are kept on one page (COD-09).
@@ -161,7 +164,9 @@ pub fn write_body(
         typed
     });
     let written = typed.as_deref().unwrap_or(blocks);
-    let mut writer = Writer::new(package, profile, base_dir, lang, written, blocks)?;
+    let mut writer = Writer::new(
+        package, profile, base_dir, lang, typography, written, blocks,
+    )?;
     writer.draw_diagrams(written, diagrams)?;
     let mut xml = String::new();
     writer.blocks(&mut xml, written, Ctx::BODY)?;
@@ -573,8 +578,13 @@ struct Writer<'a> {
     math_parts: HashSet<Part>,
     /// Each formula written so far, in document order (MTH-02).
     equations: Vec<Equation>,
-    /// The variant's language, for the default alt text of diagrams (MER-01).
+    /// The variant's language, for the default alt text of diagrams (MER-01) and the
+    /// caption label (LAY-19).
     lang: &'a str,
+    /// The typography rules of the body, for the caption titles (TYP-01).
+    typography: Option<&'a Typographer>,
+    /// Figure captions written so far, to number them (LAY-19).
+    captions: u32,
     /// The result of each Mermaid source, drawn up front (MER-01).
     diagrams: HashMap<String, DiagramResult>,
     /// Mermaid fences written so far, to number them in warnings (MER-02).
@@ -589,6 +599,7 @@ impl<'a> Writer<'a> {
         profile: &'a Profile,
         base_dir: &'a Path,
         lang: &'a str,
+        typography: Option<&'a Typographer>,
         blocks: &[Block],
         source: &[Block],
     ) -> Result<Self, Error> {
@@ -633,6 +644,8 @@ impl<'a> Writer<'a> {
             math_parts: HashSet::new(),
             equations: Vec::new(),
             lang,
+            typography,
+            captions: 0,
             diagrams: HashMap::new(),
             diagrams_seen: 0,
             mermaid: Vec::new(),
@@ -793,7 +806,7 @@ impl<'a> Writer<'a> {
                 // A picture paragraph keeps the body style, so that an indent never shifts
                 // it (LAY-17).
                 if is_picture_paragraph(content, &runs) {
-                    self.picture_paragraph(out, ctx, &runs)
+                    self.picture_paragraph(out, ctx, &runs, picture_title(content))
                 } else if let Some(style) = self.body_paragraph_style(ctx) {
                     self.paragraph(out, &ParaProps::styled(&style), &runs);
                     Ok(())
@@ -1655,30 +1668,89 @@ impl<'a> Writer<'a> {
             hash: placed.hash,
         });
         let runs = run(&RunProps::default(), &placed.xml);
-        self.picture_paragraph(out, ctx, &runs)
+        self.picture_paragraph(out, ctx, &runs, title.as_deref())
     }
 
     /// A paragraph that holds a picture and nothing else, in the style of `ctx`, with the
     /// alignment `images.align` asks for unless its style already gives it (LAY-14, LAY-05).
-    fn picture_paragraph(&mut self, out: &mut String, ctx: Ctx, runs: &str) -> Result<(), Error> {
+    /// With `images.captions`, a picture of the main part with a `title` keeps with the
+    /// caption written under it (LAY-19).
+    fn picture_paragraph(
+        &mut self,
+        out: &mut String,
+        ctx: Ctx,
+        runs: &str,
+        title: Option<&str>,
+    ) -> Result<(), Error> {
+        let caption = title
+            .map(str::trim)
+            .filter(|title| self.layout.captions && ctx.part == Part::Main && !title.is_empty());
         let style = self.role(ctx.role)?;
-        let align = match self.layout.image_align {
-            Some(wanted) => {
-                let wanted = jc_value(wanted);
-                let styles = crate::read::Styles::read(self.package, self.profile)?;
-                let given = styles
-                    .paragraph_property(Some(&style), "w:jc")
-                    .and_then(|(jc, _)| jc.attr("w:val"));
-                (jc_name(given) != wanted).then_some(wanted)
-            }
-            None => None,
-        };
         let props = ParaProps {
             indent: ctx.indent_for(ctx.role),
-            align,
+            align: self.image_alignment(&style)?,
+            keep_next: caption.is_some(),
             ..ParaProps::styled(&style)
         };
         self.paragraph(out, &props, runs);
+        match caption {
+            Some(title) => self.caption(out, ctx, title),
+            None => Ok(()),
+        }
+    }
+
+    /// The `w:jc` a paragraph in the style `style` needs for `images.align`: none when the
+    /// rule is unset or the style already gives it (LAY-14, LAY-05).
+    fn image_alignment(&mut self, style: &str) -> Result<Option<&'static str>, Error> {
+        let Some(wanted) = self.layout.image_align else {
+            return Ok(None);
+        };
+        let wanted = jc_value(wanted);
+        let styles = crate::read::Styles::read(self.package, self.profile)?;
+        let given = styles
+            .paragraph_property(Some(style), "w:jc")
+            .and_then(|(jc, _)| jc.attr("w:val"));
+        Ok((jc_name(given) != wanted).then_some(wanted))
+    }
+
+    /// The caption under a picture whose title is `title` (LAY-19): `Label n: title` in
+    /// the caption style, added when the template lacks it (TPL-15), with `n` a `SEQ`
+    /// field, the title typeset (TYP-01), in a hidden bookmark named after `n`. The label
+    /// is the variant language's, else `Figure` with one warning per document.
+    fn caption(&mut self, out: &mut String, ctx: Ctx, title: &str) -> Result<(), Error> {
+        self.captions += 1;
+        let number = self.captions.to_string();
+        let label = caption_label(self.lang).unwrap_or_else(|| {
+            if self.captions == 1 {
+                self.warn(message::lay_19_label(self.lang));
+            }
+            "Figure"
+        });
+        // The colon is typeset with the title, as in `1 : Titre` in French.
+        let plain = format!("{number}: {title}");
+        let typeset = self.typography.map(|t| t.text(&plain, true));
+        let rest = typeset
+            .as_deref()
+            .unwrap_or(&plain)
+            .strip_prefix(number.as_str())
+            .map_or_else(|| format!(": {title}"), str::to_owned);
+        let (open, close) = field_runs(&format!("SEQ {label} \\* ARABIC"), "");
+        let text = |text: &str| text_run(&RunProps::default(), text);
+        let runs = format!(
+            "{}{open}{}{close}{}",
+            text(&format!("{label} ")),
+            text(&number),
+            text(&rest)
+        );
+        let style = self.style(StyleKey::Caption)?;
+        let props = ParaProps {
+            indent: ctx.indent_for(ctx.role),
+            align: self.image_alignment(&style)?,
+            ..ParaProps::styled(&style)
+        };
+        let start = out.len();
+        self.paragraph(out, &props, &runs);
+        self.wrap_in_bookmark(out, start, &format!("{CAPTION_BOOKMARK}{number}"));
         Ok(())
     }
 
@@ -1958,6 +2030,26 @@ fn is_picture_paragraph(content: &[Inline], runs: &str) -> bool {
         }
     }
     pictures == 1 && runs.contains("<w:drawing>")
+}
+
+/// The title of the picture of a picture paragraph's `content` (IMG-05).
+fn picture_title(content: &[Inline]) -> Option<&str> {
+    content.iter().find_map(|inline| match inline {
+        Inline::Image { title, .. } => title.as_deref(),
+        _ => None,
+    })
+}
+
+/// The caption label of the language `lang` (LAY-19); `None` for a language without one.
+fn caption_label(lang: &str) -> Option<&'static str> {
+    let primary = lang.split(['-', '_']).next().unwrap_or_default();
+    match primary.to_ascii_lowercase().as_str() {
+        "en" | "fr" => Some("Figure"),
+        "de" => Some("Abbildung"),
+        "es" | "it" | "pt" => Some("Figura"),
+        "nl" => Some("Figuur"),
+        _ => None,
+    }
 }
 
 /// The bottom border a header cell needs, so that LibreOffice draws the header rule

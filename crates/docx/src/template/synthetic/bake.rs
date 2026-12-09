@@ -505,7 +505,7 @@ fn lay_16_the_default_borders_go_into_the_table_style_and_the_rest_stays() {
     let profile = with_rules(
         serde_json::json!({
             "tables": { "borders": "horizontal", "cell_padding": { "horizontal": "0.4cm" } },
-            "images": { "max_width": 50, "align": "center" }
+            "images": { "max_width": 50, "align": "center", "captions": true }
         }),
         serde_json::json!({}),
     );
@@ -524,9 +524,12 @@ fn lay_16_the_default_borders_go_into_the_table_style_and_the_rest_stays() {
             kept(LayoutKey::CellPadding, KeptReason::Tables),
             kept(LayoutKey::ImageMaxWidth, KeptReason::Images),
             kept(LayoutKey::ImageAlign, KeptReason::Images),
+            // No template part carries the captions either (LAY-19).
+            kept(LayoutKey::Captions, KeptReason::Images),
         ]
     );
     assert_eq!(report.layout.tables.borders, None);
+    assert_eq!(report.layout.images.captions, Some(true));
     // The borders sit between the indent and the look, in schema order.
     let styles = part_of(&template, STYLES);
     assert!(

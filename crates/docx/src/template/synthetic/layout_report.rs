@@ -589,6 +589,15 @@ fn lay_14_a_picture_paragraph_without_the_rule_follows_the_body_style_alignment(
 }
 
 #[test]
+fn lay_19_the_report_says_whether_the_template_has_the_caption_style() {
+    assert!(!report(&p("x"), &styles("", "", &[])).caption_style);
+    // Found by name, whatever the case and the id (TPL-15).
+    let caption =
+        r#"<w:style w:type="paragraph" w:styleId="Legende"><w:name w:val="Caption"/></w:style>"#;
+    assert!(report(&p("x"), &styles("", "", &[caption.to_owned()])).caption_style);
+}
+
+#[test]
 fn lay_15_the_cell_padding_comes_from_the_table_style_chain_then_the_default_table_style() {
     let mar = |sides: &str| format!("<w:tblCellMar>{sides}</w:tblCellMar>");
     let base = r#"<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblCellMar><w:top w:w="57" w:type="dxa"/><w:left w:w="200" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#;

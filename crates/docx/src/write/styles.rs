@@ -39,7 +39,12 @@ pub(crate) enum StyleKey {
     FootnoteReference,
     /// `TOC 1` to `TOC 9`.
     Toc(u8),
+    /// [`CAPTION_STYLE`], the style of figure captions (LAY-19).
+    Caption,
 }
+
+/// The name of Word's built-in caption style, which figure captions take (LAY-19).
+pub(crate) const CAPTION_STYLE: &str = "caption";
 
 impl StyleKey {
     fn name(self, profile: &Profile) -> String {
@@ -47,6 +52,7 @@ impl StyleKey {
             Self::Role(role) => profile.style(role).to_owned(),
             Self::FootnoteReference => "footnote reference".to_owned(),
             Self::Toc(level) => format!("TOC {level}"),
+            Self::Caption => CAPTION_STYLE.to_owned(),
         }
     }
 }
@@ -96,8 +102,9 @@ pub(crate) fn style_id(
 
 /// The Formwork definition of every style the converter uses, as `w:style` elements named
 /// by `profile`, so a template can ship them natively instead of getting them added with a
-/// TPL-15 warning. `Normal` is left out: the template defines it. Style ids are the names
-/// without spaces.
+/// TPL-15 warning. `Normal` is left out: the template defines it. So is [`CAPTION_STYLE`],
+/// which only the opt-in figure captions take (LAY-19), so that the built-in template and
+/// its output stay as they are. Style ids are the names without spaces.
 pub fn default_styles(profile: &Profile) -> Vec<String> {
     use StyleRole::*;
     let roles = [
@@ -361,6 +368,12 @@ fn definition(key: StyleKey, name: &str, id: &str, normal: Option<&str>) -> Stri
             "",
         )
         .priority(39),
+        // As Word's own: small italic text in a muted blue.
+        StyleKey::Caption => Definition::paragraph(
+            r#"<w:spacing w:after="200" w:line="240" w:lineRule="auto"/>"#,
+            r#"<w:i/><w:iCs/><w:color w:val="44546A"/><w:sz w:val="18"/><w:szCs w:val="18"/>"#,
+        )
+        .priority(35),
     };
     let custom = if def.custom {
         r#" w:customStyle="1""#
