@@ -23,7 +23,7 @@
 #   SCREEN   the screens of `tour.ts` (default: all of them): home folder picker work
 #            work-theme profiles preview words editor-<section>[-theme] editor-layout
 #            editor-layout-body editor-layout-end layout-bake template-texts copy-template
-#            copy-check settings-<section>, the sections as the app names them
+#            copy-check update update-progress updated settings-<section>, the sections as the app names them
 # Default bundle: as `app-memory.sh`. It needs the CLI inside (`Contents/MacOS/formwork`)
 # for the theme pictures, as the packaged app has.
 set -euo pipefail
@@ -35,7 +35,7 @@ settings_sections=(appearance home conversion advanced cli fields)
 all_screens=(home folder picker work work-theme profiles preview words)
 # A theme-only profile has no Layout section.
 for section in general fields typography appearance; do all_screens+=("editor-$section" "editor-$section-theme"); done
-all_screens+=(editor-layout editor-layout-body editor-layout-end layout-bake template-texts copy-template copy-check)
+all_screens+=(editor-layout editor-layout-body editor-layout-end layout-bake template-texts copy-template copy-check update update-progress updated)
 for section in "${settings_sections[@]}"; do all_screens+=("settings-$section"); done
 
 out=

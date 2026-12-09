@@ -16,4 +16,8 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
 
 ## 4.8.0
 
-- TODO
+- Une barre de progression montre maintenant le téléchargement et l'installation d'une mise à jour : on voit enfin que quelque chose se passe.
+- Après une mise à jour, Formwork revient au premier plan et vous dit ce qui a changé, dans une petite fenêtre comme celle-ci.
+- Le bandeau de mise à jour est plus net : son texte et ses boutons sont enfin alignés.
+- Sous Linux, l'application installe maintenant ses mises à jour toute seule.
+- Sous Linux, un nouveau format AppImage : un seul fichier, à lancer sans rien installer.

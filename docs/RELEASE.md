@@ -1,13 +1,14 @@
 # Release checklist
 
-Steps for the maintainer, in order. One release ships four files, each with its `.sha256` file, published on GitHub Releases, with the update files and `latest.json` (step 6):
+Steps for the maintainer, in order. One release ships five files, each with its `.sha256` file, published on GitHub Releases, with the update files and `latest.json` (step 6):
 
 - `Formwork-<version>-macos-universal.pkg`;
 - `Formwork-<version>-windows-x64-setup.exe`;
 - `formwork_<version>_amd64.deb`;
+- `Formwork-<version>-linux-x86_64.AppImage`;
 - `formwork-<version>-linux-x64.tar.gz`.
 
-For 4.7.0: `Formwork-4.7.0-macos-universal.pkg`, `Formwork-4.7.0-windows-x64-setup.exe`, `formwork_4.7.0_amd64.deb` and `formwork-4.7.0-linux-x64.tar.gz`.
+For 4.8.0: `Formwork-4.8.0-macos-universal.pkg`, `Formwork-4.8.0-windows-x64-setup.exe`, `formwork_4.8.0_amd64.deb`, `Formwork-4.8.0-linux-x86_64.AppImage` and `formwork-4.8.0-linux-x64.tar.gz`.
 
 ## 1. Bump the version
 
@@ -146,6 +147,8 @@ Then check the upgrade from 3.0.x, where `/usr/local/bin/formwork` was a regular
 Also check, after that upgrade, that the profiles made with 3.0.4 are still listed (`formwork profile list`) and convert, and that a DOCX made with 3.0.4 converts back to the same Markdown. The other way: a DOCX made by the new version, with a formula and a diagram, converts back in Formwork 3.0.4 without an error, the equation as text and the diagram as an image.
 
 Then check the upgrade from 4.0.4 the same way: with 4.0.4 installed, install the new package over it, then check that `formwork --version` prints `formwork <version>`, that the 4.0.4 profiles are still listed and convert unchanged (they are marked only when you ask: `profile template mark`), and that a profile made or marked by the new version is still listed by 4.0.4, which keeps its new keys and files (`originals/`, `theme/`) and shows a stale original after an edit.
+
+For 4.8.0, run the same check from 4.7.0 (`Formwork-4.7.0-macos-universal.pkg`); 4.8 adds no profile key, so the profiles are the same files. The "updated" window must show once, at the first start of the new app on a folder last run by the old one, and never again.
 
 Then check the upgrade from 4.6.0 to 4.7 the same way: a profile made by 4.6.0 is used by the new version and, untouched, written back byte for byte (`profile show` identical, and the profile folder's file hashes unchanged after `profile save` of it; the same input gives a byte-identical DOCX); a profile with the 4.7 `layout` keys is listed and converts in 4.6.0, which drops the keys when it saves it; a DOCX made by the new version with every 4.7 rule converts back in 4.6.0 without an error, to the same Markdown as the new version reads except for the caption paragraphs. Take the 4.6.0 CLI from `Formwork-4.6.0-macos-universal.pkg` of the GitHub release (`pkgutil --expand-full`), in a `formwork-` temporary folder removed afterwards.
 

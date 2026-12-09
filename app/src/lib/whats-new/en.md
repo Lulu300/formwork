@@ -16,4 +16,8 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
 
 ## 4.8.0
 
-- TODO
+- A progress bar now shows the download and the installation of an update, so you can see that something is happening.
+- After an update, Formwork comes back to the front and tells you what has changed, in a short window like this one.
+- The update banner is tidier: its text and its buttons are now on the same line.
+- Linux: the app can now install its updates itself.
+- Linux: new AppImage, a single file that runs without installing anything.
