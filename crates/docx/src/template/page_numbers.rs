@@ -842,7 +842,7 @@ fn rewrite(
 }
 
 /// The `w:jc` value of a position.
-fn jc_value(position: PageNumberPosition) -> &'static str {
+pub(crate) fn jc_value(position: PageNumberPosition) -> &'static str {
     match position {
         PageNumberPosition::Left => "left",
         PageNumberPosition::Center => "center",

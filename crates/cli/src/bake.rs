@@ -141,6 +141,7 @@ fn change_text(change: &BakeChange) -> String {
         BakeChange::TocLevels { levels } => format!("TOC: lists {levels} heading levels"),
         BakeChange::TocStyle { style } => format!("style {style:?} added for the TOC"),
         BakeChange::PageNumbers => "footer: page numbers".to_owned(),
+        BakeChange::TableBorders { style } => format!("style {style:?}: default table borders"),
         BakeChange::Language { style, from, to } => {
             format!("style {style:?}: language {from} → {to}")
         }
@@ -161,6 +162,10 @@ fn key(rule: LayoutKey) -> &'static str {
         LayoutKey::WidowControl => "widow_control",
         LayoutKey::TocLevels => "toc_levels",
         LayoutKey::PageNumbers => "page_numbers",
+        LayoutKey::CellPadding => "tables.cell_padding",
+        LayoutKey::TableBorders => "tables.borders",
+        LayoutKey::ImageMaxWidth => "images.max_width",
+        LayoutKey::ImageAlign => "images.align",
     }
 }
 
@@ -169,6 +174,10 @@ fn reason(reason: KeptReason) -> &'static str {
     match reason {
         KeptReason::Tables => {
             "Formwork writes it on each table it makes; no template part carries it (LAY-09)"
+        }
+        KeptReason::Images => {
+            "a template has no pictures in its body, so no part of it carries a picture rule \
+             (LAY-13, LAY-14)"
         }
         KeptReason::BreakAfter => {
             "Formwork writes a page break after each such heading; no style carries it (LAY-12)"

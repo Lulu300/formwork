@@ -436,3 +436,62 @@ fn in_any_order(xml: &str) -> Vec<String> {
     pieces[1..].sort();
     pieces
 }
+
+#[test]
+fn lay_16_the_default_borders_go_into_the_table_style_and_the_rest_stays() {
+    let style = r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblLook w:val="04A0"/></w:tblPr></w:style>"#;
+    let profile = with_rules(
+        serde_json::json!({
+            "tables": { "borders": "horizontal", "cell_padding": { "horizontal": "0.4cm" } },
+            "images": { "max_width": 50, "align": "center" }
+        }),
+        serde_json::json!({}),
+    );
+    let Baked { template, report } = baked(&acme(true, style), &profile);
+    assert_eq!(
+        report.changes,
+        [BakeChange::TableBorders {
+            style: "Table Grid".into()
+        }]
+    );
+    assert_eq!(report.removed, [LayoutKey::TableBorders]);
+    assert_eq!(
+        report.kept,
+        [
+            kept(LayoutKey::TableWidth, KeptReason::Tables),
+            kept(LayoutKey::CellPadding, KeptReason::Tables),
+            kept(LayoutKey::ImageMaxWidth, KeptReason::Images),
+            kept(LayoutKey::ImageAlign, KeptReason::Images),
+        ]
+    );
+    assert_eq!(report.layout.tables.borders, None);
+    // The borders sit between the indent and the look, in schema order.
+    let styles = part_of(&template, STYLES);
+    assert!(
+        styles.contains(r#"<w:tblInd w:w="0" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="nil"/>"#),
+        "{styles}"
+    );
+    assert!(styles.contains(r#"</w:tblBorders><w:tblLook"#), "{styles}");
+    // A second bake finds a style that draws borders: nothing to change, the rule is gone.
+    let again = baked(&template, &profile).report;
+    assert_eq!(again.changes, []);
+    assert_eq!(again.removed, [LayoutKey::TableBorders]);
+}
+
+#[test]
+fn lay_16_a_template_without_the_table_style_keeps_the_default_borders() {
+    let profile = with_rules(
+        serde_json::json!({ "tables": { "borders": "grid" } }),
+        serde_json::json!({}),
+    );
+    let report = baked(&acme(true, ""), &profile).report;
+    assert_eq!(report.changes, []);
+    assert_eq!(
+        report.kept,
+        [
+            kept(LayoutKey::TableWidth, KeptReason::Tables),
+            kept(LayoutKey::TableBorders, KeptReason::StillNeeded),
+        ]
+    );
+    assert_eq!(report.layout, profile.layout);
+}
