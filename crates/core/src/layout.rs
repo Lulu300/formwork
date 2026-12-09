@@ -1,8 +1,10 @@
 //! Layout rules of a profile variant (SPEC §6.1, V4-D3): table width, rows split across
 //! pages, page breaks before and after headings, keep with next, widow control and TOC depth, and the page
-//! numbers in the footer (`page_numbers:`, next to `layout:`). This module holds the
-//! records, the resolved view and the report of what a template already does; the output
-//! format's crate applies the rules and fills the report.
+//! numbers in the footer (`page_numbers:`, next to `layout:`). Since 4.7 also the pictures
+//! (width, alignment, captions), the table cell padding and default borders, the body
+//! paragraphs and the heading numbering. This module holds the records, the resolved view
+//! and the report of what a template already does; the output format's crate applies the
+//! rules and fills the report.
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -13,6 +15,14 @@ pub const HEADING_LEVELS: usize = 6;
 
 /// Deepest level a TOC can list.
 pub const MAX_TOC_LEVELS: u8 = 9;
+
+/// The paragraph style the body paragraphs take when a `layout.body` rule is set, or when
+/// the template has it (a baked one), so that the rules never reach `Normal`, which the
+/// cover and the tables inherit (SPEC §7, LAY-17; applied by WP-119).
+pub const BODY_STYLE: &str = "Formwork Body";
+
+/// Twips in a centimetre, as Word rounds them.
+const TWIPS_PER_CM: f64 = 1440.0 / 2.54;
 
 /// The `layout` record of a variant, as in `profile.yaml`. A rule left unset leaves the
 /// template as it is, except the table width ([`Layout::rules`]).
@@ -26,6 +36,12 @@ pub struct Layout {
     /// Rules for the tables Formwork writes in the body.
     #[serde(skip_serializing_if = "TableLayout::is_unset")]
     pub tables: TableLayout,
+    /// Rules for the pictures Formwork writes in the body (4.7).
+    #[serde(skip_serializing_if = "ImageLayout::is_unset")]
+    pub images: ImageLayout,
+    /// Rules for the body paragraphs (4.7).
+    #[serde(skip_serializing_if = "BodyLayout::is_unset")]
+    pub body: BodyLayout,
     /// Rules for the heading styles.
     #[serde(skip_serializing_if = "HeadingLayout::is_unset")]
     pub headings: HeadingLayout,
@@ -47,6 +63,108 @@ pub struct TableLayout {
     /// `false`: a row never splits across two pages.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub split_rows: Option<bool>,
+    /// The space between a cell's border and its text (4.7, LAY-15).
+    #[serde(skip_serializing_if = "CellPadding::is_unset")]
+    pub cell_padding: CellPadding,
+    /// The borders of a table whose table style has none (4.7, LAY-16).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub borders: Option<TableBorders>,
+}
+
+/// The `cell_padding` of a [`TableLayout`]: each side pair left unset follows the table
+/// style.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CellPadding {
+    /// Left and right padding, 0 to 2 cm.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "cell_padding_horizontal"
+    )]
+    pub horizontal: Option<Length>,
+    /// Top and bottom padding, 0 to 2 cm.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "cell_padding_vertical"
+    )]
+    pub vertical: Option<Length>,
+}
+
+/// The borders a table gets when its table style draws none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TableBorders {
+    /// Every border: around the table and between its rows and columns.
+    Grid,
+    /// Lines only: above and below the table and between its rows.
+    Horizontal,
+}
+
+/// The `images` rules of a [`Layout`] (4.7): the pictures alone in their paragraph, a
+/// Mermaid diagram included.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImageLayout {
+    /// The widest a picture may be, in percent of the text width (LAY-13).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<ImageWidth>,
+    /// Where a picture goes on its line (LAY-14).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<ImageAlign>,
+    /// `true`: a picture with a title gets a numbered caption under it (LAY-19).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub captions: Option<bool>,
+}
+
+/// The widest a picture may be, in percent of the text width, from 10 to 100.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct ImageWidth(u8);
+
+/// Where a picture goes on its line: the same three places as a page number.
+pub type ImageAlign = PageNumberPosition;
+
+/// The `body` rules of a [`Layout`] (4.7, LAY-17): they go on [`BODY_STYLE`], never on the
+/// template's own styles.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BodyLayout {
+    /// The indent of a paragraph's first line, 0 to 5 cm; `0cm` removes the template's.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "first_line_indent"
+    )]
+    pub first_line_indent: Option<Length>,
+    /// `true` justifies the body paragraphs, `false` aligns them left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub justify: Option<bool>,
+    /// The line spacing, as a multiple of single spacing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_spacing: Option<LineSpacing>,
+}
+
+/// A line spacing from 1 to 3 times single spacing, with at most two decimals (`1.15`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "f64", into = "f64")]
+pub struct LineSpacing(u16);
+
+/// A length in a profile: a number with at most two decimals and a unit, `cm`, `mm`, `pt`
+/// or `in` (`1.25cm`, `6pt`). It is written back as read, without trailing zeros.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Length {
+    /// The number, in hundredths of `unit`.
+    hundredths: u32,
+    /// The unit it was written in.
+    unit: LengthUnit,
+}
+
+/// The unit of a [`Length`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LengthUnit {
+    Cm,
+    Mm,
+    Pt,
+    In,
 }
 
 /// The `headings` rules of a [`Layout`].
@@ -70,6 +188,9 @@ pub struct HeadingLayout {
     /// A heading stays on the same page as the paragraph after it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep_with_next: Option<bool>,
+    /// Whether the heading styles are numbered (4.7, LAY-18).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub numbering: Option<bool>,
 }
 
 /// How wide a table Formwork writes is.
@@ -143,9 +264,10 @@ impl PageNumbers {
 }
 
 /// What a conversion does about one rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Toggle {
     /// Nothing: the template's own setting stays.
+    #[default]
     Template,
     /// The rule is turned on, whatever the template says.
     On,
@@ -172,6 +294,50 @@ pub struct LayoutRules {
     /// How many heading levels the TOC lists; `None` keeps the template's depth, and
     /// Formwork's own for a TOC it writes.
     pub toc_levels: Option<u8>,
+    /// The widest a picture may be, in percent of the text width; 100 as before 4.7.
+    pub image_max_width: u8,
+    /// Where a picture alone in its paragraph goes; `None` keeps the body style's alignment.
+    pub image_align: Option<ImageAlign>,
+    /// Whether a picture with a title gets a caption. A template never does it, so it has
+    /// no "as the template" state.
+    pub captions: bool,
+    /// The cell padding of the body tables, in twips; `None` keeps the table style's.
+    pub cell_padding: Padding,
+    /// The borders of a body table whose table style has none; `None` writes none.
+    pub table_borders: Option<TableBorders>,
+    /// The rules of the body paragraphs.
+    pub body: BodyRules,
+    /// Whether the heading styles are numbered.
+    pub heading_numbering: Toggle,
+}
+
+/// Cell padding in twips, each pair of sides `None` when it follows the table style.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Padding {
+    /// Left and right.
+    pub horizontal: Option<u32>,
+    /// Top and bottom.
+    pub vertical: Option<u32>,
+}
+
+/// The body paragraph rules of one conversion, resolved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BodyRules {
+    /// The first-line indent in twips; `None` keeps the template's.
+    pub first_line_indent: Option<u32>,
+    /// [`Toggle::On`] justifies, [`Toggle::Off`] aligns left.
+    pub justify: Toggle,
+    /// The line spacing as `w:line` with `w:lineRule="auto"`, in 240ths of a line;
+    /// `None` keeps the template's.
+    pub line_spacing: Option<u32>,
+}
+
+impl BodyRules {
+    /// Whether no body rule is set, so the body paragraphs take [`BODY_STYLE`] only when the
+    /// template has it.
+    pub fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl Default for Layout {
@@ -179,6 +345,8 @@ impl Default for Layout {
         Self {
             enabled: true,
             tables: TableLayout::default(),
+            images: ImageLayout::default(),
+            body: BodyLayout::default(),
             headings: HeadingLayout::default(),
             widow_control: None,
             toc_levels: None,
@@ -213,6 +381,20 @@ impl Layout {
             keep_with_next: self.headings.keep_with_next.into(),
             widow_control: self.widow_control.into(),
             toc_levels: self.toc_levels.map(u8::from),
+            image_max_width: self.images.max_width.map_or(100, u8::from),
+            image_align: self.images.align,
+            captions: self.images.captions == Some(true),
+            cell_padding: Padding {
+                horizontal: self.tables.cell_padding.horizontal.map(Length::twips),
+                vertical: self.tables.cell_padding.vertical.map(Length::twips),
+            },
+            table_borders: self.tables.borders,
+            body: BodyRules {
+                first_line_indent: self.body.first_line_indent.map(Length::twips),
+                justify: self.body.justify.into(),
+                line_spacing: self.body.line_spacing.map(LineSpacing::line),
+            },
+            heading_numbering: self.headings.numbering.into(),
         }
     }
 }
@@ -231,6 +413,27 @@ impl HeadingLayout {
     }
 }
 
+impl CellPadding {
+    /// Whether neither pair of sides is set.
+    pub fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl ImageLayout {
+    /// Whether no picture rule is set.
+    pub fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl BodyLayout {
+    /// Whether no body rule is set.
+    pub fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 impl LayoutRules {
     /// The rules that change nothing: the template stays as it is and tables span the
     /// page, as in Formwork 3.0.
@@ -242,6 +445,20 @@ impl LayoutRules {
         keep_with_next: Toggle::Template,
         widow_control: Toggle::Template,
         toc_levels: None,
+        image_max_width: 100,
+        image_align: None,
+        captions: false,
+        cell_padding: Padding {
+            horizontal: None,
+            vertical: None,
+        },
+        table_borders: None,
+        body: BodyRules {
+            first_line_indent: None,
+            justify: Toggle::Template,
+            line_spacing: None,
+        },
+        heading_numbering: Toggle::Template,
     };
 }
 
@@ -323,6 +540,179 @@ impl From<TocLevels> for u8 {
     fn from(levels: TocLevels) -> Self {
         levels.0
     }
+}
+
+impl TryFrom<u32> for ImageWidth {
+    type Error = String;
+
+    fn try_from(percent: u32) -> Result<Self, Self::Error> {
+        match u8::try_from(percent) {
+            Ok(percent @ 10..=100) => Ok(Self(percent)),
+            _ => Err(format!("max_width: {percent} is not between 10 and 100")),
+        }
+    }
+}
+
+impl From<ImageWidth> for u8 {
+    fn from(width: ImageWidth) -> Self {
+        width.0
+    }
+}
+
+impl From<ImageWidth> for u32 {
+    fn from(width: ImageWidth) -> Self {
+        width.0.into()
+    }
+}
+
+impl LineSpacing {
+    /// The spacing as `w:line` with `w:lineRule="auto"`: 240 is single spacing.
+    pub fn line(self) -> u32 {
+        (u32::from(self.0) * 240).div_ceil(100)
+    }
+}
+
+impl TryFrom<f64> for LineSpacing {
+    type Error = String;
+
+    fn try_from(spacing: f64) -> Result<Self, Self::Error> {
+        let hundredths = (spacing * 100.0).round();
+        if !(1.0..=3.0).contains(&spacing) {
+            Err(format!("line_spacing: {spacing} is not between 1 and 3"))
+        } else if (spacing * 100.0 - hundredths).abs() > 1e-6 {
+            Err(format!(
+                "line_spacing: {spacing} has more than two decimals"
+            ))
+        } else {
+            Ok(Self(hundredths as u16))
+        }
+    }
+}
+
+impl From<LineSpacing> for f64 {
+    fn from(spacing: LineSpacing) -> Self {
+        f64::from(spacing.0) / 100.0
+    }
+}
+
+impl Length {
+    /// The length in twips, rounded.
+    pub fn twips(self) -> u32 {
+        let per_unit = match self.unit {
+            LengthUnit::Cm => TWIPS_PER_CM,
+            LengthUnit::Mm => TWIPS_PER_CM / 10.0,
+            LengthUnit::Pt => 20.0,
+            LengthUnit::In => 1440.0,
+        };
+        (f64::from(self.hundredths) * per_unit / 100.0).round() as u32
+    }
+
+    /// Reads `text` as a length of at most `max`; an error names `key`, the rule it belongs
+    /// to.
+    fn parse(key: &str, text: &str, max: Length) -> Result<Self, String> {
+        let invalid = || format!("{key}: `{text}` is not a length such as 1.25cm, 12pt or 0.5in");
+        let trimmed = text.trim();
+        let split = trimmed
+            .find(|c: char| c.is_ascii_alphabetic())
+            .ok_or_else(invalid)?;
+        let (number, unit) = trimmed.split_at(split);
+        let unit = match unit {
+            "cm" => LengthUnit::Cm,
+            "mm" => LengthUnit::Mm,
+            "pt" => LengthUnit::Pt,
+            "in" => LengthUnit::In,
+            _ => return Err(invalid()),
+        };
+        let (whole, decimals) = number
+            .trim_end()
+            .split_once('.')
+            .unwrap_or((number.trim_end(), ""));
+        let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+        if whole.is_empty() || !digits(whole) || !digits(decimals) || decimals.len() > 2 {
+            return Err(invalid());
+        }
+        let whole: u32 = whole.parse().map_err(|_| invalid())?;
+        let decimals: u32 = format!("{decimals:0<2}").parse().map_err(|_| invalid())?;
+        let length = Self {
+            hundredths: whole
+                .checked_mul(100)
+                .and_then(|value| value.checked_add(decimals))
+                .ok_or_else(invalid)?,
+            unit,
+        };
+        if length.twips() > max.twips() {
+            return Err(format!("{key}: {length} is not between 0 and {max}"));
+        }
+        Ok(length)
+    }
+
+    /// `whole` centimetres.
+    const fn cm(whole: u32) -> Self {
+        Self {
+            hundredths: whole * 100,
+            unit: LengthUnit::Cm,
+        }
+    }
+}
+
+impl std::fmt::Display for Length {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let unit = match self.unit {
+            LengthUnit::Cm => "cm",
+            LengthUnit::Mm => "mm",
+            LengthUnit::Pt => "pt",
+            LengthUnit::In => "in",
+        };
+        let (whole, decimals) = (self.hundredths / 100, self.hundredths % 100);
+        match decimals {
+            0 => write!(f, "{whole}{unit}"),
+            _ if decimals % 10 == 0 => write!(f, "{whole}.{}{unit}", decimals / 10),
+            _ => write!(f, "{whole}.{decimals:02}{unit}"),
+        }
+    }
+}
+
+impl Serialize for Length {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// Reads `body.first_line_indent`.
+fn first_line_indent<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Length>, D::Error> {
+    length(deserializer, "first_line_indent", Length::cm(5))
+}
+
+/// Reads `tables.cell_padding.horizontal`.
+fn cell_padding_horizontal<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Length>, D::Error> {
+    length(deserializer, "cell_padding.horizontal", Length::cm(2))
+}
+
+/// Reads `tables.cell_padding.vertical`.
+fn cell_padding_vertical<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Length>, D::Error> {
+    length(deserializer, "cell_padding.vertical", Length::cm(2))
+}
+
+/// Reads the length of the rule `key`, at most `max`, failing with an error that names it.
+/// A bare `0` needs no unit.
+fn length<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    key: &str,
+    max: Length,
+) -> Result<Option<Length>, D::Error> {
+    Option::<String>::deserialize(deserializer)?
+        .map(|text| match text.trim() {
+            "0" => Ok(Length::cm(0)),
+            _ => Length::parse(key, &text, max),
+        })
+        .transpose()
+        .map_err(serde::de::Error::custom)
 }
 
 /// What a template already does for each layout rule, as a conversion sees it (after
@@ -615,6 +1005,182 @@ mod tests {
                 .to_string();
             assert!(message.contains(error), "{yaml}: {message}");
         }
+    }
+
+    /// Every 4.7 rule set, as Formwork writes it.
+    const FULL_4_7: &str = "tables:\n  cell_padding:\n    horizontal: 0.25cm\n    vertical: 2pt\n  \
+                            borders: horizontal\nimages:\n  max_width: 80\n  align: center\n  \
+                            captions: true\nbody:\n  first_line_indent: 1.5cm\n  justify: true\n  \
+                            line_spacing: 1.15\nheadings:\n  numbering: false\n";
+
+    #[test]
+    fn the_4_7_rules_read_write_and_resolve() {
+        let record: Layout = serde_saphyr::from_str(FULL_4_7).unwrap();
+        assert_eq!(serde_saphyr::to_string(&record).unwrap(), FULL_4_7);
+        let rules = record.rules();
+        assert_eq!(rules.image_max_width, 80);
+        assert_eq!(rules.image_align, Some(ImageAlign::Center));
+        assert!(rules.captions);
+        // 0.25 cm is 141.7 twips, 2 pt is 40.
+        assert_eq!(
+            rules.cell_padding,
+            Padding {
+                horizontal: Some(142),
+                vertical: Some(40)
+            }
+        );
+        assert_eq!(rules.table_borders, Some(TableBorders::Horizontal));
+        assert_eq!(
+            rules.body,
+            BodyRules {
+                first_line_indent: Some(850),
+                justify: Toggle::On,
+                line_spacing: Some(276),
+            }
+        );
+        assert!(!rules.body.is_unset());
+        assert_eq!(rules.heading_numbering, Toggle::Off);
+
+        // Lengths come back as written, in their unit, without trailing zeros; a bare 0
+        // needs none.
+        for (written, read) in [
+            ("1.50cm", "1.5cm"),
+            ("12 pt", "12pt"),
+            ("0.5in", "0.5in"),
+            ("5mm", "5mm"),
+            ("0", "0cm"),
+            ("0.05cm", "0.05cm"),
+        ] {
+            let yaml = format!("body: {{first_line_indent: {written}}}\n");
+            let record: Layout = serde_saphyr::from_str(&yaml).unwrap();
+            let indent = record.body.first_line_indent.unwrap();
+            assert_eq!(indent.to_string(), read, "{written}");
+        }
+        let single: Layout = serde_saphyr::from_str("body: {line_spacing: 1}\n").unwrap();
+        assert_eq!(single.rules().body.line_spacing, Some(240));
+        assert_eq!(
+            serde_saphyr::from_str::<Layout>(&serde_saphyr::to_string(&single).unwrap()).unwrap(),
+            single
+        );
+
+        // `captions: false` is the same as unset: a template never captions (LAY-19).
+        let no_captions: Layout = serde_saphyr::from_str("images: {captions: false}\n").unwrap();
+        assert!(!no_captions.is_unset());
+        assert!(!no_captions.rules().captions);
+        // Turned off, none applies.
+        let off = Layout {
+            enabled: false,
+            ..record
+        };
+        assert_eq!(off.rules(), LayoutRules::OFF);
+    }
+
+    #[test]
+    fn a_4_6_record_resolves_as_in_4_6() {
+        let record: Layout = serde_saphyr::from_str(FULL).unwrap();
+        assert!(record.images.is_unset() && record.body.is_unset());
+        assert!(record.tables.cell_padding.is_unset());
+        assert_eq!(serde_saphyr::to_string(&record).unwrap(), FULL);
+        let rules = record.rules();
+        assert_eq!(
+            (
+                rules.image_max_width,
+                rules.image_align,
+                rules.captions,
+                rules.cell_padding,
+                rules.table_borders,
+                rules.body,
+                rules.heading_numbering,
+            ),
+            (
+                LayoutRules::OFF.image_max_width,
+                LayoutRules::OFF.image_align,
+                LayoutRules::OFF.captions,
+                LayoutRules::OFF.cell_padding,
+                LayoutRules::OFF.table_borders,
+                LayoutRules::OFF.body,
+                LayoutRules::OFF.heading_numbering,
+            )
+        );
+    }
+
+    #[test]
+    fn invalid_4_7_rules_name_their_key() {
+        for (yaml, error) in [
+            (
+                "images: {max_width: 5}\n",
+                "max_width: 5 is not between 10 and 100",
+            ),
+            (
+                "images: {max_width: 101}\n",
+                "max_width: 101 is not between 10 and 100",
+            ),
+            (
+                "images: {max_width: 1000}\n",
+                "max_width: 1000 is not between 10 and 100",
+            ),
+            ("images: {align: justify}\n", "justify"),
+            (
+                "body: {first_line_indent: 6cm}\n",
+                "first_line_indent: 6cm is not between 0 and 5cm",
+            ),
+            (
+                "body: {first_line_indent: \"1,5cm\"}\n",
+                "first_line_indent: `1,5cm` is not a length",
+            ),
+            (
+                "body: {first_line_indent: 2}\n",
+                "first_line_indent: `2` is not a length",
+            ),
+            (
+                "body: {first_line_indent: 1.255cm}\n",
+                "first_line_indent: `1.255cm` is not a length",
+            ),
+            (
+                "body: {first_line_indent: -1cm}\n",
+                "first_line_indent: `-1cm` is not a length",
+            ),
+            (
+                "body: {line_spacing: 0.5}\n",
+                "line_spacing: 0.5 is not between 1 and 3",
+            ),
+            (
+                "body: {line_spacing: 1.125}\n",
+                "line_spacing: 1.125 has more than two decimals",
+            ),
+            (
+                "tables: {cell_padding: {horizontal: 3cm}}\n",
+                "cell_padding.horizontal: 3cm is not between 0 and 2cm",
+            ),
+            (
+                "tables: {cell_padding: {vertical: 1em}}\n",
+                "cell_padding.vertical: `1em` is not a length",
+            ),
+            ("tables: {borders: double}\n", "double"),
+        ] {
+            let message = serde_saphyr::from_str::<Layout>(yaml)
+                .unwrap_err()
+                .to_string();
+            assert!(message.contains(error), "{yaml}: {message}");
+        }
+    }
+
+    #[test]
+    fn each_4_7_rule_counts_in_the_profile_hash() {
+        let package = crate::family::built_in_default().unwrap();
+        let hash = package.hash().unwrap();
+        let mut changed = package.clone();
+        let variant = changed.family.variants.values_mut().next().unwrap();
+        variant.layout = serde_saphyr::from_str("images: {captions: true}\n").unwrap();
+        let captions = changed.hash().unwrap();
+        assert_ne!(captions, hash);
+        let variant = changed.family.variants.values_mut().next().unwrap();
+        variant.layout = serde_saphyr::from_str("body: {first_line_indent: 1cm}\n").unwrap();
+        assert_ne!(changed.hash().unwrap(), captions);
+        assert_ne!(changed.hash().unwrap(), hash);
+        let variant = changed.family.variants.values_mut().next().unwrap();
+        variant.layout = Layout::default();
+        assert_eq!(changed.hash().unwrap(), hash);
     }
 
     #[test]
