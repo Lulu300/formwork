@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type * as api from "$lib/api";
 import { type Language, type MessageKey, translate } from "$lib/i18n";
-import { bakePlan, bakeRows, changeLines, changeRule, warningsOf, windowDraft, NO_RULES, type Rules, withRules } from "./bake";
+import { bakePlan, bakeRows, changeLines, changeRules, warningsOf, windowDraft, NO_RULES, type Rules, withRules } from "./bake";
 
 const tr = (lang: Language) => (key: MessageKey, params?: Record<string, string | number>) =>
   translate(lang, key, params);
@@ -51,8 +51,53 @@ describe("bake rows", () => {
       ["widow_control", 1, false],
       ["toc_levels", 0, true],
     ]);
-    expect(changeRule({ kind: "toc_style", style: "TOC 4" })).toBe("toc_levels");
-    expect(changeRule({ kind: "language", style: "Quote", from: "en-US", to: "fr-FR" })).toBeNull();
+    expect(changeRules({ kind: "toc_style", style: "TOC 4" }, baked)).toEqual(["toc_levels"]);
+    expect(changeRules({ kind: "language", style: "Quote", from: "en-US", to: "fr-FR" }, baked)).toEqual([]);
+  });
+
+  it("puts the 4.7 rules in the tab's order, the body style with each body rule baked", () => {
+    const baked = outcome({
+      changes: [
+        { kind: "body_style" },
+        { kind: "heading_numbering", on: false },
+        { kind: "table_borders", style: "Table Grid" },
+      ],
+      removed: ["justify", "line_spacing", "heading_numbering", "table_borders"],
+      kept: [
+        { rule: "cell_padding", reason: "tables" },
+        { rule: "image_align", reason: "images" },
+      ],
+    });
+    expect(bakeRows(baked).map((row) => [row.rule, row.changes.map((change) => change.kind)])).toEqual([
+      ["table_borders", ["table_borders"]],
+      ["heading_numbering", ["heading_numbering"]],
+      ["justify", ["body_style"]],
+      ["line_spacing", ["body_style"]],
+    ]);
+    const lines = (rule: api.LayoutKey) =>
+      changeLines(bakeRows(baked).find((row) => row.rule === rule)?.changes ?? [], "fr", tr("fr"));
+    expect(lines("table_borders")).toEqual(["Table Grid : bordures par défaut"]);
+    expect(lines("heading_numbering")).toEqual(["Styles de titre : plus numérotés"]);
+    expect(lines("line_spacing")).toEqual(["Style Formwork Body"]);
+  });
+
+  // The 4.7 rules move between records by their nested keys, a padding pair as one rule.
+  it("lay_15 lay_17 moves a 4.7 rule as one value, the padding pair included", () => {
+    const rules: Rules = {
+      layout: {
+        tables: { cell_padding: { horizontal: "0.2cm" }, borders: "grid" },
+        body: { first_line_indent: "1cm", justify: true },
+        images: { captions: true },
+      },
+      pageNumbers: {},
+    };
+    expect(withRules(NO_RULES, rules, ["cell_padding", "justify", "captions"])).toEqual({
+      layout: { tables: { cell_padding: { horizontal: "0.2cm" } }, body: { justify: true }, images: { captions: true } },
+      pageNumbers: {},
+    });
+    expect(withRules(rules, NO_RULES, ["cell_padding", "table_borders", "first_line_indent", "justify"]).layout).toEqual({
+      images: { captions: true },
+    });
   });
 });
 

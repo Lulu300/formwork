@@ -1752,6 +1752,55 @@ fn languages_are_added_given_a_template_and_removed() {
 }
 
 #[test]
+fn template_texts_are_edited_and_templates_copied_between_languages() {
+    let app = TestApp::new();
+    let args = |lang: &str| json!({ "id": CORP, "lang": lang });
+    app.invoke(
+        "add_variant",
+        json!({ "id": CORP, "lang": "fr", "copyFrom": "en" }),
+    )
+    .expect("add");
+    let texts = app.invoke("template_texts", args("fr")).expect("texts");
+    let id = texts[0]["id"].clone();
+    assert_eq!(texts[0]["text"], "Version {version}");
+
+    // An edit that loses a token saves nothing (TPL-32); a valid one is saved at once.
+    let edit = |text: &str| {
+        let edits = json!([{ "id": id, "text": text }]);
+        app.invoke(
+            "edit_template_texts",
+            json!({ "id": CORP, "lang": "fr", "edits": edits }),
+        )
+    };
+    let error = edit("Version").expect_err("lost token");
+    assert!(message(&error).contains("{version}"), "{error}");
+    let edited = edit("Révision {version}").expect("edit");
+    assert_eq!(edited["value"]["changed"], json!([id]));
+    let texts = app.invoke("template_texts", args("fr")).expect("texts");
+    assert_eq!(texts[0]["text"], "Révision {version}");
+    assert_eq!(texts[0]["original"], "Version {version}");
+
+    // Copying the en template onto fr: a dry run changes nothing, the copy is pending
+    // and warns about the texts left as in en (TPL-36).
+    let copy = |dry_run: bool| {
+        let request = json!({ "id": CORP, "lang": "fr", "from": "en", "dryRun": dry_run });
+        app.invoke("copy_template", request).expect("copy")
+    };
+    copy(true);
+    let pending = app.invoke("pending_templates", json!({ "id": CORP }));
+    assert_eq!(pending.expect("pending"), json!([]));
+    let copied = copy(false);
+    assert!(
+        copied["value"]["check"]["pending"]
+            .as_bool()
+            .expect("pending")
+    );
+    assert_eq!(warning_ids(&copied["warnings"]).last(), Some(&"TPL-36"));
+    let texts = app.invoke("template_texts", args("fr")).expect("texts");
+    assert_eq!(texts[0]["text"], "Version {version}");
+}
+
+#[test]
 fn profiles_are_exported_and_templates_copied_to_open_them() {
     let app = TestApp::new();
     let out = app.home.work().join("corp.formwork-profile");

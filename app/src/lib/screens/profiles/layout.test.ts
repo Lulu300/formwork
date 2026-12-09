@@ -3,8 +3,15 @@ import { describe, expect, it } from "vitest";
 import type * as api from "$lib/api";
 import { type Language, type MessageKey, translate } from "$lib/i18n";
 import {
+  captionSample,
+  chips47,
+  cmLength,
   coverReached,
   formatSample,
+  imageWidths,
+  lengthCm,
+  prefilledPadding,
+  shownCm,
   pageNoEffect,
   pageNumberChips,
   pageShared,
@@ -47,6 +54,13 @@ function report(changes: Partial<api.LayoutReport> = {}): api.LayoutReport {
     page_break_after_toc: unset,
     outside_body: [],
     page_numbers: null,
+    image_align: { value: null, sources: [] },
+    cell_padding: { value: null, sources: [] },
+    table_borders: unset,
+    first_line_indent: { value: null, sources: [] },
+    line_spacing: { value: null, sources: [] },
+    justify: unset,
+    heading_numbering: unset,
     ...changes,
   };
 }
@@ -70,6 +84,15 @@ describe("layout rows", () => {
       keepWithNext: "template",
       widowControl: "template",
       tocLevels: null,
+      cellPadding: { horizontal: null, vertical: null },
+      borders: null,
+      imageWidth: null,
+      imageAlign: null,
+      captions: false,
+      indent: null,
+      justify: "template",
+      lineSpacing: null,
+      numbering: "template",
     });
     expect(toLayout(toRows(undefined))).toBeUndefined();
     // "Fit to content" is the default, so it is never written.
@@ -348,5 +371,100 @@ describe("page numbers", () => {
     expect(pageShared(report({ page_numbers: { ...custom, alone: false } }))).toBe(true);
     expect(pageShared(report({ page_numbers: custom }))).toBe(false);
     expect(pageShared(report())).toBe(false);
+  });
+});
+
+describe("4.7 rules", () => {
+  it("read back what they write, a padding pair and a length in another unit as stored", () => {
+    const full: api.Layout = {
+      tables: { cell_padding: { horizontal: "6pt" }, borders: "horizontal" },
+      images: { max_width: 80, align: "center", captions: true },
+      body: { first_line_indent: "0.5in", justify: false, line_spacing: 1.15 },
+      headings: { numbering: true },
+    };
+    expect(toLayout(toRows(full))).toEqual(full);
+    expect(toRows(full)).toMatchObject({ cellPadding: { horizontal: "6pt", vertical: null }, justify: "off" });
+    // Captions have two states: off writes nothing (LAY-19).
+    expect(toLayout(rows({ captions: false }))).toBeUndefined();
+    expect(toLayout(toRows({ images: { captions: false } }))).toBeUndefined();
+    expect(toLayout(rows({ numbering: "off" }))).toEqual({ headings: { numbering: false } });
+  });
+
+  it("show lengths in centimetres with the decimal sign of the UI, stored in cm once changed", () => {
+    expect(lengthCm("1.25cm")).toBe(1.25);
+    expect(lengthCm("6pt")).toBe(0.21);
+    expect(lengthCm("0.5in")).toBe(1.27);
+    expect(lengthCm("12mm")).toBe(1.2);
+    expect(lengthCm("0")).toBe(0);
+    expect(lengthCm("-0.63cm")).toBe(-0.63);
+    expect(lengthCm("2")).toBeNull();
+    expect(lengthCm("1,5cm")).toBeNull();
+    expect(cmLength(1.5)).toBe("1.5cm");
+    expect(cmLength(0.2 + 0.1)).toBe("0.3cm");
+    expect(shownCm(1.25, "fr")).toBe("1,25 cm");
+    expect(shownCm(1.25, "en")).toBe("1.25 cm");
+  });
+
+  it("say what the template does for each, the table rules as hints", () => {
+    const template = report({
+      cell_padding: { value: { horizontal: "0.19cm", vertical: "0cm" }, sources: [style("Table Grid")] },
+      table_borders: on("Table Grid"),
+      image_align: { value: "both", sources: [style("Normal")] },
+      first_line_indent: { value: "-0.63cm", sources: [style("Normal")] },
+      line_spacing: { value: "exact 12pt", sources: [] },
+      heading_numbering: on("heading 1"),
+    });
+    const chips = chips47(template, "fr", fr);
+    expect(chips.padding).toEqual({ text: "Modèle : côtés 0,19 cm, haut et bas 0 cm · style Table Grid", on: false });
+    expect(chips.borders).toEqual({ text: "Le style de tableau dessine déjà des bordures · style Table Grid", on: true });
+    expect(chips.imageAlign.text).toBe("Modèle : justifiée · style Normal");
+    expect(chips.imageWidth.text).toBe("Modèle : 100 % de la largeur du texte");
+    expect(chips.indent.text).toBe("Modèle : retrait négatif de 0,63 cm · style Normal");
+    expect(chips.lineSpacing.text).toBe("Modèle : exactement 12 pt");
+    expect(chips.numbering.text).toBe("Le modèle numérote ses titres · style Titre 1");
+    const plain = chips47(report(), "en", en);
+    expect(plain.indent.text).toBe("The template does not say");
+    expect(plain.borders).toEqual({ text: "The table style draws no border", on: false });
+    expect(plain.numbering.text).toBe("The template does not number its headings");
+    expect(chips47(report({ line_spacing: { value: "1.15", sources: [] } }), "fr", fr).lineSpacing.text).toBe("Modèle : 1,15");
+  });
+
+  it("mark the choices the template already follows", () => {
+    const template = report({
+      image_align: { value: "center", sources: [] },
+      first_line_indent: { value: "1.25cm", sources: [] },
+      line_spacing: { value: "1.15", sources: [] },
+      justify: on("Normal"),
+    });
+    expect(noEffect("imageWidth", rows({ imageWidth: 100 }), template)).toBe(true);
+    expect(noEffect("imageWidth", rows({ imageWidth: 80 }), template)).toBe(false);
+    expect(noEffect("imageAlign", rows({ imageAlign: "center" }), template)).toBe(true);
+    expect(noEffect("indent", rows({ indent: "12.5mm" }), template)).toBe(true);
+    expect(noEffect("indent", rows({ indent: "1cm" }), template)).toBe(false);
+    expect(noEffect("lineSpacing", rows({ lineSpacing: 1.15 }), template)).toBe(true);
+    expect(noEffect("justify", rows({ justify: "on" }), template)).toBe(true);
+    // Without numbered headings, "No" removes nothing (LAY-18); "Yes" adds numbers.
+    expect(noEffect("numbering", rows({ numbering: "off" }), report())).toBe(true);
+    expect(noEffect("numbering", rows({ numbering: "on" }), report())).toBe(false);
+    expect(noEffect("numbering", rows({ numbering: "on" }), report({ heading_numbering: on("heading 1") }))).toBe(true);
+    expect(noEffect("imageWidth", rows({ enabled: false, imageWidth: 100 }), template)).toBe(false);
+  });
+
+  it("start Custom from the table style's padding, else Word's", () => {
+    const template = report({ cell_padding: { value: { horizontal: "0.1cm", vertical: "0.05cm" }, sources: [] } });
+    expect(prefilledPadding(template)).toEqual({ horizontal: "0.1cm", vertical: "0.05cm" });
+    expect(prefilledPadding(null)).toEqual({ horizontal: "0.19cm", vertical: "0cm" });
+  });
+
+  it("offer the picture widths from the widest, with a stored one not listed", () => {
+    expect(imageWidths(null)[0]).toBe(100);
+    expect(imageWidths(85)).toContain(85);
+    expect(imageWidths(85).indexOf(85)).toBe(imageWidths(85).indexOf(90) + 1);
+  });
+
+  it("lay_19 shows a caption in the variant language", () => {
+    expect(captionSample("fr")).toBe("Figure 1\u00a0: Titre de l’image");
+    expect(captionSample("de-DE")).toBe("Abbildung 1: Bildtitel");
+    expect(captionSample("ja")).toBe("Figure 1: Image title");
   });
 });

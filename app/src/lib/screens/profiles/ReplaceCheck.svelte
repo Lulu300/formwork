@@ -3,7 +3,9 @@
      same position, with Undo while the rows of before are known (TPL-22), each problem
      with its fix (place a field again, change where the body starts, check every style in
      the variant's language), then "Keep the new template" and "Go back to the previous
-     template". A link opens the help on how fields are found in a new template. -->
+     template". After a copy from another language, its texts still in that language are
+     one more problem, whose button opens "Template texts" (TPL-36). A link opens the help
+     on how fields are found in a new template. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
@@ -28,6 +30,8 @@
 
   const pending = $derived(editor.checked);
   const problems = $derived(pending?.check.problems ?? []);
+  /** The problems the panel counts: the check's, and the texts a copy left untranslated. */
+  const count = $derived(problems.length + (pending?.untranslated ? 1 : 0));
   let busy = $state(false);
 
   /** The label of the field a fix leads to, else its key. */
@@ -76,15 +80,13 @@
 
 {#if pending}
   {@const lang = pending.lang.toUpperCase()}
-  <section class="check" class:problems={problems.length > 0} aria-labelledby="check-title">
+  <section class="check" class:problems={count > 0} aria-labelledby="check-title">
     <header>
-      <span class="icon"><Icon name={problems.length > 0 ? "warn" : "check"} size={16} /></span>
+      <span class="icon"><Icon name={count > 0 ? "warn" : "check"} size={16} /></span>
       <div class="head">
         <h3 id="check-title">{t("check.title", { lang })}</h3>
         <p>
-          {problems.length === 0
-            ? t("check.clean")
-            : plural(problems.length, "check.problemsOne", "check.problemsOther")}
+          {count === 0 ? t("check.clean") : plural(count, "check.problemsOne", "check.problemsOther")}
         </p>
         {#if !pending.check.preview}<p>{t("check.noPreview")}</p>{/if}
         <FieldsHelp links={[{ anchor: "auto", label: t("check.help") }]} />
@@ -93,7 +95,7 @@
         <IconButton icon="close" size="small" label={t("dialog.close")} onclick={() => (editor.checked = null)} />
       {/if}
     </header>
-    {#if problems.length > 0}
+    {#if count > 0}
       <ul class="list">
         {#each problems as problem, index (index)}
           <li>
@@ -106,6 +108,13 @@
             {/if}
           </li>
         {/each}
+        {#if pending.untranslated}
+          <li>
+            <span class="id">{pending.untranslated.id}</span>
+            <span class="message">{pending.untranslated.message}</span>
+            <Button size="small" variant="outline" onclick={() => (editor.textsFor = pending.lang)}>{t("check.texts")}</Button>
+          </li>
+        {/if}
       </ul>
     {/if}
     {#if pending.matched.length > 0}

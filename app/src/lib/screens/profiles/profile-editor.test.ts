@@ -35,6 +35,8 @@ vi.mock("$lib/api", async (original) => ({
   restoreTemplate: vi.fn(),
   saveProfile: vi.fn(),
   replaceTemplate: vi.fn(),
+  copyTemplate: vi.fn(),
+  editTemplateTexts: vi.fn(),
   markTemplate: vi.fn(),
   removeVariant: vi.fn(),
   addThemeVariant: vi.fn(),
@@ -374,6 +376,39 @@ describe("the check of a replaced template", () => {
     expect(editor.rows.fr.map((row) => row.key)).toEqual(["title"]);
     expect(editor.checked).toBeNull();
     expect(toasts.current?.message).toContain("FR");
+  });
+
+  it("tpl_36 shows the check of a copy, its untranslated texts apart from the other warnings", async () => {
+    const editor = new ProfileEditor("acme");
+    const copied: api.Replaced = { found: [], matched: [], lost: [], new: {}, check: check(true) };
+    const untranslated: api.Warning = { id: "TPL-36", message: "3 fixed texts are the same as in EN", location: null };
+    const other: api.Warning = { id: "TPL-14", message: "styles in another language", location: null };
+    vi.mocked(api.copyTemplate).mockResolvedValue({ value: copied, warnings: [other, untranslated] });
+    await editor.copyTemplate("fr", "en");
+    expect(api.copyTemplate).toHaveBeenCalledWith("acme", "fr", "en", false);
+    expect(editor.checked?.untranslated).toEqual(untranslated);
+    expect(editor.warnings).toEqual([other]);
+    expect(editor.copiedFrom).toEqual({ fr: "en" });
+  });
+
+  it("tpl_35 takes the places a text edit renamed, and keeps the other edits of the draft", async () => {
+    installed.variants.fr.fields = { access: { target: "choice:Accès", options: ["Libre", "Limitée"] }, version: { target: "text:VERSION" } };
+    const editor = new ProfileEditor("acme");
+    editor.family.name = "Edited";
+    editor.rows.fr[1].label = "Révision";
+    const stored = structuredClone(installed);
+    stored.variants.fr.fields.access = { target: "choice:Access", options: ["Libre", "Restricted"] };
+    stored.variants.fr.option_aliases = { access: { Limitée: "Restricted" } };
+    stored.variants.fr.version_table = { header: ["Version", "Date"] };
+    const edited: api.EditedTexts = { changed: ["document:1"], texts: [], profile: stored };
+    vi.mocked(api.editTemplateTexts).mockResolvedValue({ value: edited, warnings: [] });
+    await editor.editTemplateTexts("fr", [{ id: "document:1", text: "Access: {checkbox} Libre {checkbox} Restricted" }]);
+    const access = editor.rows.fr[0];
+    expect([access.target, access.options]).toEqual(["choice:Access", ["Libre", "Restricted"]]);
+    expect(editor.rows.fr[1].label).toBe("Révision");
+    expect(editor.family.name).toBe("Edited");
+    expect(editor.family.variants.fr.option_aliases).toEqual({ access: { Limitée: "Restricted" } });
+    expect(editor.family.variants.fr.version_table).toEqual({ header: ["Version", "Date"] });
   });
 
   describe("marking the fields (TPL-28)", () => {

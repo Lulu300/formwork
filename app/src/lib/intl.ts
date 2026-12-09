@@ -19,3 +19,8 @@ export const listFormat = perLocale((locale) => new Intl.ListFormat(locale, { ty
 
 /** "5 min ago", "yesterday" in `locale`. */
 export const relativeTime = perLocale((locale) => new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" }));
+
+/** A decimal number with at most two decimals and no grouping, `1,25` in `locale`. */
+export const decimalFormat = perLocale(
+  (locale) => new Intl.NumberFormat(locale, { maximumFractionDigits: 2, useGrouping: false }),
+);

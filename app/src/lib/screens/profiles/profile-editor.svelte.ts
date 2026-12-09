@@ -110,6 +110,10 @@ export class ProfileEditor {
   remarked = $state<string[]>([]);
   /** The language whose theme words window is open, from a card or Apparence; `null` when closed. */
   wordsFor = $state<string | null>(null);
+  /** The language whose "Template texts" window is open, from a card or the check; `null` when closed. */
+  textsFor = $state<string | null>(null);
+  /** The languages whose Word template was copied from another one in this session, by language (TPL-36). */
+  copiedFrom = $state<Record<string, string>>({});
   /** The rows of the variant before its last new template, by key: what undoing a match brings back. */
   private beforeTemplate: Record<string, FieldRow> = {};
   /** The option aliases of the variant before its last new template. */
@@ -580,14 +584,38 @@ export class ProfileEditor {
       await this.chooseTemplate(file);
       return undefined;
     }
+    const id = this.id;
+    return this.newTemplate(lang, labels, () => api.replaceTemplate(id, lang, file));
+  }
+
+  /**
+   * Gives the variant `lang` a copy of the Word template of the language `from` (TPL-36),
+   * as `replaceTemplate` gives it a file: the check then also names the texts still in
+   * `from`, with the way to translate them.
+   */
+  async copyTemplate(lang: string, from: string, labels: Record<string, string> = {}): Promise<void> {
+    if (this.id === null) return;
+    const id = this.id;
+    await this.newTemplate(lang, labels, () => api.copyTemplate(id, lang, from, false));
+    this.copiedFrom[lang] = from;
+  }
+
+  /** What `replaceTemplate` and `copyTemplate` share: `install` gives the variant its new template. */
+  private async newTemplate(
+    lang: string,
+    labels: Record<string, string>,
+    install: () => Promise<api.Output<api.Replaced>>,
+  ): Promise<api.TemplateReport | undefined> {
+    if (this.id === null) return undefined;
     const before = this.rows[lang] ?? [];
     this.remember(before, this.family.variants[lang]?.option_aliases);
-    const replaced = await api.replaceTemplate(this.id, lang, file);
-    this.warnings = replaced.warnings;
+    const replaced = await install();
+    const untranslated = replaced.warnings.find((warning) => warning.id === "TPL-36") ?? null;
+    this.warnings = replaced.warnings.filter((warning) => warning !== untranslated);
     // It was made for the old template.
     this.dropBake(lang, "bake.dropped");
     this.replaced = null;
-    this.checked = pendingCheck(lang, replaced.value.check, labels, true, replaced.value.marked);
+    this.checked = pendingCheck(lang, replaced.value.check, labels, true, replaced.value.marked, untranslated);
     const report = replaced.value;
     await reloadProfiles();
     const stored = findProfile(this.id);
@@ -631,6 +659,27 @@ export class ProfileEditor {
     }
     if (marked.value.previews === "stale") renderInBackground(this.id, lang);
     return marked.value;
+  }
+
+  /**
+   * Writes the fixed texts `edits` into the Word template of the variant `lang`, saved at
+   * once like a replace (TPL-31 to TPL-35). A text that names a place of the profile
+   * renames it in the same save: the draft takes the fields, option aliases and version
+   * table the save changed, and keeps its other edits. Returns what the edit did.
+   */
+  async editTemplateTexts(lang: string, edits: api.TextEdit[]): Promise<api.Output<api.EditedTexts> | undefined> {
+    if (this.id === null) return undefined;
+    const edited = await api.editTemplateTexts(this.id, lang, edits);
+    const stored = edited.value.profile;
+    const before = this.saved.variants[lang]?.fields ?? {};
+    const fields = stored.variants[lang]?.fields ?? {};
+    const renamed = (key: string | null) =>
+      key !== null && fields[key] !== undefined && JSON.stringify(fields[key]) !== JSON.stringify(before[key]);
+    const rows = (this.rows[lang] ?? []).map((row) => (renamed(row.origKey) ? this.matchedRow(row, fields[row.origKey ?? ""]) : row));
+    this.sync(stored, { [lang]: rows });
+    this.takeFollowed(stored, lang);
+    await reloadProfiles();
+    return edited;
   }
 
   // The check of a replaced template (TPL-23)
@@ -682,6 +731,7 @@ export class ProfileEditor {
     const variant = restored.value.variants[lang];
     this.sync(restored.value, variant ? { [lang]: toRows(variant.fields) } : {});
     if (variant) this.family.variants[lang] = clone(variant);
+    delete this.copiedFrom[lang];
     this.checked = null;
     await reloadProfiles();
     showToast({ message: t("check.restored", { lang: lang.toUpperCase() }) });

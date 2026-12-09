@@ -12,6 +12,10 @@
     /** Writes the template as marked, or as the user gave it (`original`). */
     exportTemplate: (lang: string, original: boolean) => void;
     bodyStart: (lang: string) => void;
+    /** Opens the fixed texts of the language's Word template (4.7). */
+    templateTexts: (lang: string) => void;
+    /** Gives the language a copy of the Word template of `from` (4.7, TPL-36). */
+    copyTemplate: (lang: string, from: string) => void;
     remove: (lang: string) => void;
     /** Opens Apparence on the texts of the language. */
     texts: (lang: string) => void;
@@ -59,9 +63,19 @@
       ? [{ label: t("language.removeShort"), onselect: () => editor.removeDraftLanguage(lang), disabled: editor.languages.length === 1 }]
       : [{ label: t("language.removeShort"), onselect: () => actions.remove(lang), disabled: editor.languages.length === 1, tone: "danger" }],
   );
-  /** The template's actions: marking and exporting need an installed one. */
+  /**
+   * The template's actions: its texts, a copy of each other language's template, marking
+   * and exporting, which need an installed one.
+   */
   const wordItems = $derived.by<MenuItem[]>(() => {
     const ready = installed && !editor.blank;
+    const copies: MenuItem[] = editor.wordLanguages
+      .filter((other) => other !== lang)
+      .map((other) => ({
+        label: t("card.copyTemplate", { lang: other.toUpperCase() }),
+        onselect: () => actions.copyTemplate(lang, other),
+        disabled: !ready,
+      }));
     const original = !!family.variants[lang]?.original;
     const exports: MenuItem[] = original
       ? [
@@ -70,6 +84,8 @@
         ]
       : [{ label: t("export.button"), onselect: () => actions.exportTemplate(lang, false), disabled: !ready }];
     return [
+      { label: t("card.templateTexts"), onselect: () => actions.templateTexts(lang), disabled: !ready },
+      ...copies,
       ...(original ? [] : [{ label: t("mark.button"), onselect: () => actions.mark(lang), disabled: !ready }]),
       ...exports,
       { label: t("body.menu"), onselect: () => actions.bodyStart(lang) },

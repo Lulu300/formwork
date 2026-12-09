@@ -85,8 +85,9 @@ async function editor(id: string, section: string): Promise<void> {
  * The screens a screenshot shows, by name: the Convert home page, a pinned folder, the
  * profile picker, the work screen of a profile or of a built-in theme, the Profiles list
  * and a preview window, each section of the editor (`editor-<section>`, `-theme` for the
- * theme-only profile, `editor-layout-end` for the end of Layout), the theme words window,
- * and each Settings section (`settings-<section>`).
+ * theme-only profile, `editor-layout-end` for the end of Layout, `editor-layout-body` for
+ * its body text and images), the bake window, the theme words window, the template texts
+ * window, a template copy and its check, and each Settings section (`settings-<section>`).
  */
 const SCREENS: Record<string, () => Promise<void>> = {
   home: async () => nav.showTab("convert"),
@@ -126,6 +127,43 @@ SCREENS["editor-layout-end"] = async () => {
   await editor(word().id, "layout");
   await pause(1);
   document.querySelector(".rule.bake")?.scrollIntoView({ block: "end" });
+};
+// The middle of Layout (4.7): the body text and images groups.
+SCREENS["editor-layout-body"] = async () => {
+  await editor(word().id, "layout");
+  await pause(1);
+  // Scrolls the editor's content pane only, so the window header stays in place.
+  const group = document.querySelectorAll<HTMLElement>(".rules .group")[2];
+  const pane = group?.closest<HTMLElement>("main.content");
+  if (group && pane) pane.scrollTop += group.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12;
+};
+SCREENS["layout-bake"] = async () => {
+  await editor(word().id, "layout");
+  await pause(2);
+  click(".rule.bake button");
+};
+
+/** Chooses the item of the first language card's WORD "⋯" whose text is `label`. */
+async function wordMenu(label: string): Promise<void> {
+  await editor(word().id, "general");
+  await pause(2);
+  // The first card's menus: its language, then its Word template.
+  click(".card .more button", 1);
+  await pause(1);
+  [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((item) => item.textContent?.trim() === label)?.click();
+}
+SCREENS["template-texts"] = () => wordMenu(t("card.templateTexts"));
+// Copies the template of another language into the first card's (the default language).
+const copyLabel = () => {
+  const other = Object.keys(word().variants).find((lang) => lang !== word().default_lang) ?? "";
+  return t("card.copyTemplate", { lang: other.toUpperCase() });
+};
+SCREENS["copy-template"] = () => wordMenu(copyLabel());
+// The check after the copy, with its texts left untranslated (TPL-36).
+SCREENS["copy-check"] = async () => {
+  await wordMenu(copyLabel());
+  await pause(2);
+  click("dialog[open] footer button:last-child");
 };
 for (const section of SECTIONS) {
   SCREENS[`settings-${section}`] = async () => openSettingsAt(section);
