@@ -128,6 +128,9 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
 /// Starts the app with the user's profile store and settings.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // An AppImage started from a terminal runs the CLI and never returns.
+    #[cfg(target_os = "linux")]
+    command_line::run_appimage_cli();
     let home = formwork_core::home::formwork_home();
     let store = formwork_ops::profile_store();
     // Previews of profiles removed while the app was closed; off the start-up path.

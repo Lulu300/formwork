@@ -4,9 +4,9 @@
 #
 # Usage: scripts/publish-github-release.sh <version> <folder>
 #   <version>  the release version, e.g. 4.6.0 (tag v4.6.0)
-#   <folder>   holds only the files to upload: the packages (.pkg, .exe, .deb, .tar.gz),
-#              their .sha256 files, and the update files: the macOS .app.tar.gz, the .sig
-#              files and latest.json (scripts/write-latest-json.sh)
+#   <folder>   holds only the files to upload: the packages (.pkg, .exe, .deb, .AppImage,
+#              .tar.gz), their .sha256 files, and the update files: the macOS .app.tar.gz,
+#              the .sig files and latest.json (scripts/write-latest-json.sh)
 set -euo pipefail
 
 fail() { echo "publish-github-release: $*" >&2; exit 1; }
@@ -36,7 +36,7 @@ while IFS= read -r -d '' f; do
     name=$(basename "$f")
     [ -f "$f" ] || fail "'$name' is not a regular file"
     case "$name" in
-        *.pkg | *.exe | *.deb | *.tar.gz | *.sha256 | latest.json | *.sig) files+=("$f") ;;
+        *.pkg | *.exe | *.deb | *.AppImage | *.tar.gz | *.sha256 | latest.json | *.sig) files+=("$f") ;;
         *) fail "unexpected file '$name' in $folder" ;;
     esac
 done < <(find "$folder" -mindepth 1 -maxdepth 1 -print0 | sort -z)

@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
-# Builds the Linux installers, both unsigned, x86_64: a .deb with the app and the CLI at
-# /usr/bin/formwork, beside the app, which runs it to draw diagrams (V4-D9), and a .tar.gz
-# with the CLI alone. Both ship THIRD_PARTY_NOTICES.txt, the licences of the third-party
-# code inside: in /usr/share/doc/formwork/, and beside the CLI. The binaries name no folder
-# of the build machine (package-paths.sh). The script then checks what it wrote. The .deb
-# is also signed for the app's updater (sign-update.sh): on Linux the app only links to the
-# release page, but the update file lists each platform with its signature.
-# Build on the oldest release to support (CI uses Ubuntu 22.04): the binaries need its glibc
-# or newer.
+# Builds the Linux installers, all unsigned, x86_64: a .deb and an AppImage, each with the
+# app and the CLI at /usr/bin/formwork, beside the app, which runs it to draw diagrams
+# (V4-D9), and a .tar.gz with the CLI alone. All three ship THIRD_PARTY_NOTICES.txt, the
+# licences of the third-party code inside: in /usr/share/doc/formwork/, and beside the CLI.
+# The binaries name no folder of the build machine (package-paths.sh). The script then
+# checks what it wrote. The .deb and the AppImage are also signed for the app's updater
+# (sign-update.sh): each install updates from its own format (write-latest-json.sh).
+# One app build makes both: the bundler marks the app binary of each with its format,
+# which the updater reads. Build on the oldest release to support (CI uses Ubuntu 22.04):
+# the binaries need its glibc or newer.
 #
 # Usage: scripts/package-linux.sh
 # Builds the `release` profile; FORMWORK_DIST=1 builds `dist` (full LTO), for a final release.
 # Needs: Rust, Node and npm, the Tauri build dependencies (WebKitGTK 4.1, GTK 3, librsvg,
-# patchelf), dpkg-deb and tar. Installs nothing but the app's npm packages.
-# Writes: target/package/formwork_<version>_amd64.deb, formwork-<version>-linux-x64.tar.gz
-# and their .sha256 files, and the .deb's .sig file.
+# patchelf, file), dpkg-deb and tar. Installs nothing but the app's npm packages; the
+# bundler downloads its AppImage tools (linuxdeploy) on its first AppImage build. No FUSE
+# needed: the AppImages run with APPIMAGE_EXTRACT_AND_RUN.
+# Writes: target/package/formwork_<version>_amd64.deb, Formwork-<version>-linux-x86_64.AppImage,
+# formwork-<version>-linux-x64.tar.gz and their .sha256 files, and the .sig files of the
+# .deb and the AppImage.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -34,6 +38,7 @@ done
 version=$(cargo pkgid -p formwork | sed 's/.*@//')
 out="$root/target/package"
 deb="$out/formwork_${version}_amd64.deb"
+appimage="$out/Formwork-$version-linux-x86_64.AppImage"
 archive_name="formwork-$version-linux-x64"
 archive="$out/$archive_name.tar.gz"
 notices="$root/THIRD_PARTY_NOTICES.txt"
@@ -47,22 +52,47 @@ source "$root/scripts/package-paths.sh"
 # The host target: neither build names another.
 remap_build_paths x86_64-unknown-linux-gnu
 
+# Fails unless the CLI at $1 answers as the diagram helper of this version, where the app
+# looks for it: its header only, for a request with no diagram.
+check_diagram_helper() {
+    local header
+    header=$(printf '{"protocol":1,"version":"%s","diagrams":[]}' "$version" | "$1" render-diagrams | head -n 1)
+    [[ $header == "{\"protocol\":1,\"version\":\"$version\"}" ]] ||
+        fail "the diagram helper $1 answers '$header'"
+}
+
+# Fails unless the bundler marked the app binary $1 with the format $2 (DEB or APP, for
+# AppImage), by which the updater picks the file of that format.
+check_bundle_type() {
+    grep -q "__TAURI_BUNDLE_TYPE_VAR_$2" "$1" || fail "$1 is not marked as $2 for the updater"
+}
+
 echo "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares. The deb
 # bundle takes this binary from the profile's folder (`deb_files` below).
 cargo build --profile "$profile" --locked -p formwork
 
 echo "==> Building the app $version"
-# The notices go into the .deb beside the files tauri.conf.json names.
-deb_files=$(printf '{"bundle":{"linux":{"deb":{"files":{"/%s":"../../THIRD_PARTY_NOTICES.txt","/usr/bin/formwork":"../../target/%s/formwork"}}}}}' \
+# The same files in both packages: the notices and this profile's CLI.
+files=$(printf '{"/%s":"../../THIRD_PARTY_NOTICES.txt","/usr/bin/formwork":"../../target/%s/formwork"}' \
     "$installed_notices" "$profile")
-(cd app && npm ci && npm run tauri build -- --bundles deb --config "$deb_files" -- --profile "$profile")
+config="{\"bundle\":{\"linux\":{\"deb\":{\"files\":$files},\"appimage\":{\"files\":$files}}}}"
+# linuxdeploy is an AppImage itself, and CI containers have no FUSE.
+export APPIMAGE_EXTRACT_AND_RUN=1
+(cd app && npm ci && npm run tauri build -- --bundles deb,appimage --config "$config" -- --profile "$profile")
 
-built=("$root/target/$profile"/bundle/deb/*.deb)
-[[ ${#built[@]} -eq 1 && -f ${built[0]} ]] || fail "expected one .deb in target/$profile/bundle/deb"
+# The one .$2 file the bundler wrote in target/<profile>/bundle/$1.
+built() {
+    local found=("$root/target/$profile/bundle/$1"/*."$2")
+    [[ ${#found[@]} -eq 1 && -f ${found[0]} ]] || fail "expected one .$2 in target/$profile/bundle/$1"
+    echo "${found[0]}"
+}
+built_deb=$(built deb deb)
+built_appimage=$(built appimage AppImage)
 rm -rf "$out"
 mkdir -p "$out"
-cp "${built[0]}" "$deb"
+cp "$built_deb" "$deb"
+cp "$built_appimage" "$appimage"
 
 echo "==> Building the archive"
 stage="$work/$archive_name"
@@ -116,12 +146,27 @@ grep -q merman "$extracted/usr/bin/formwork" || fail "the CLI does not contain t
 ! grep -q merman "$extracted/usr/bin/formwork-app" || fail "the app binary contains the diagram renderer"
 check_build_paths "$extracted/usr/bin/formwork"
 check_build_paths "$extracted/usr/bin/formwork-app"
-# The CLI beside the app, where the app looks for it, answers as the diagram helper of
-# this version: its header only, for a request with no diagram.
-header=$(printf '{"protocol":1,"version":"%s","diagrams":[]}' "$version" |
-    "$extracted/usr/bin/formwork" render-diagrams | head -n 1)
-[[ $header == "{\"protocol\":1,\"version\":\"$version\"}" ]] ||
-    fail "the app's diagram helper answers '$header'"
+check_diagram_helper "$extracted/usr/bin/formwork"
+check_bundle_type "$extracted/usr/bin/formwork-app" DEB
+
+echo "==> Checking the AppImage"
+chmod 755 "$appimage"
+# The AppImage runs the CLI when given arguments (command_line.rs).
+cli_version=$("$appimage" --version)
+[[ $cli_version == "formwork $version" ]] || fail "the AppImage's --version prints '$cli_version'"
+(cd "$work" && "$appimage" --appimage-extract >/dev/null)
+squashfs="$work/squashfs-root"
+for path in usr/bin/formwork usr/bin/formwork-app "$installed_notices"; do
+    [[ -f $squashfs/$path ]] || fail "$path is missing from the AppImage"
+done
+cmp -s "$notices" "$squashfs/$installed_notices" ||
+    fail "the AppImage's $installed_notices differs from THIRD_PARTY_NOTICES.txt"
+# linuxdeploy gives the CLI a library search path, so it differs from the .deb's: check it
+# the same way.
+check_build_paths "$squashfs/usr/bin/formwork"
+check_build_paths "$squashfs/usr/bin/formwork-app"
+check_diagram_helper "$squashfs/usr/bin/formwork"
+check_bundle_type "$squashfs/usr/bin/formwork-app" APP
 
 echo "==> Checking the archive"
 listing=$(tar -tzf "$archive" | sort | xargs)
@@ -131,12 +176,13 @@ tar -xzf "$archive" -C "$work"
 cli_version=$("$work/$archive_name/formwork" --version)
 [[ $cli_version == "formwork $version" ]] || fail "the archive's formwork --version prints '$cli_version'"
 
-for file in "$deb" "$archive"; do
+for file in "$deb" "$appimage" "$archive"; do
     (cd "$out" && sha256sum "$(basename "$file")" >"$(basename "$file").sha256")
 done
 scripts/sign-update.sh "$deb" "$version"
+scripts/sign-update.sh "$appimage" "$version"
 echo "==> Done"
-for file in "$deb" "$archive"; do
+for file in "$deb" "$appimage" "$archive"; do
     echo "package: $file ($(du -h "$file" | cut -f1))"
     echo "sha256:  $(cut -d' ' -f1 "$file.sha256")"
 done

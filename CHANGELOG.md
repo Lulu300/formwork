@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Linux: an AppImage, `Formwork-<version>-linux-x86_64.AppImage`, the app and the CLI in one file that runs without installing; started with arguments or through a link named `formwork`, it runs the CLI. The app now installs its updates on Linux: the `.deb` after an administrator password prompt, the AppImage by replacing its own file; each updates from its own format (`latest.json` names one file per format).
+
 ## [4.7.0] - 2026-12-09
 
 ### Added
