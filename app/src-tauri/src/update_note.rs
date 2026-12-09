@@ -11,7 +11,7 @@ use std::sync::{Mutex, PoisonError};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use tauri::{Runtime, State, WebviewWindow};
+use tauri::{Runtime, State, UserAttentionType, WebviewWindow};
 
 use crate::json_file;
 
@@ -80,7 +80,9 @@ fn state_file(home: &Path) -> PathBuf {
 }
 
 /// The note of an update, once: the window asks at start and shows it. With a note, the
-/// window comes to the front, on macOS with the app.
+/// window comes to the front, on macOS with the app. A system that keeps the user in another
+/// app (macOS may refuse to switch) shows that Formwork asks for attention: the Dock icon
+/// bounces, the Windows taskbar button flashes.
 #[tauri::command]
 pub fn update_note<R: Runtime>(
     window: WebviewWindow<R>,
@@ -96,6 +98,7 @@ pub fn update_note<R: Runtime>(
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+        let _ = window.request_user_attention(Some(UserAttentionType::Informational));
     }
     note
 }

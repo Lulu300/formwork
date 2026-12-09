@@ -113,7 +113,6 @@
     inset: 0 auto 0 0;
     border-radius: inherit;
     background: var(--jade);
-    transition: width 0.2s ease-out;
   }
 
   /* The size is not known yet, or the installer runs: a segment going across. */
