@@ -50,6 +50,7 @@ pub use formwork_core::layout::{LayoutReport, OutsideBody, RuleReport, RuleSourc
 pub use formwork_core::message::{self, Language};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
 pub use formwork_core::slug::slug;
+pub use formwork_core::template_text::{TemplateText, TextEdit, TextPart};
 pub use formwork_core::theme::{BUILT_IN_THEMES, BuiltInTheme, Part, Parts, Theme, ThemeId};
 pub use formwork_core::typography::Typography;
 pub use formwork_core::warning::Location;
@@ -85,10 +86,11 @@ pub use template_check::{
     restore_template,
 };
 pub use templates::{
-    BakeOutcome, BakeRequest, InspectedTemplate, ProfilePlace, Replaced, ReplacedField,
-    TemplateReport, bake_template, inspect_template_file, package_suggestions, places_used_by,
-    profile_places, profile_suggestions, replace_template, suggested_fields, template_file_layout,
-    template_layout, template_places, variant_layout,
+    BakeOutcome, BakeRequest, EditedTexts, InspectedTemplate, ProfilePlace, Replaced,
+    ReplacedField, TemplateReport, bake_template, copy_template, edit_template_texts,
+    inspect_template_file, package_suggestions, places_used_by, profile_places,
+    profile_suggestions, replace_template, suggested_fields, template_file_layout, template_layout,
+    template_places, template_texts, variant_layout,
 };
 pub use themes::{
     ProfileSummary, THEME_RECORD, ThemeEdit, ThemeLook, ThemeSlot, add_theme_variant, export_theme,

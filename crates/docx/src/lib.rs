@@ -12,6 +12,7 @@ use formwork_core::diagram::DiagramRenderer;
 use formwork_core::layout::LayoutReport;
 use formwork_core::metadata::TitleFrom;
 use formwork_core::profile::{BodyStart, Options, Target};
+use formwork_core::template_text::{TemplateText, TextEdit};
 use formwork_core::typography::TypographyRules;
 use formwork_core::{
     EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning,
@@ -26,6 +27,7 @@ pub use crate::template::bake::{
 pub use crate::template::convert::PreparedMarkdown;
 pub use crate::template::mark::{Marked, mark, remark, unmark};
 pub use crate::template::places::{MatchedTarget, Place, PlaceKind, PlacePart};
+pub use crate::template::texts::{EditedTemplate, RenamedPlace};
 // Public for the default profile generator test, which compares the generated styles and
 // numbering.
 pub use crate::write::{default_heading_list, default_styles};
@@ -450,6 +452,35 @@ pub fn bake_template(
 /// and footers, with their label and whether `inspect` proposes them (SPEC §10, D10).
 pub fn template_places(template: &[u8]) -> Result<Vec<Place>, Error> {
     template::places::template_places(template)
+}
+
+/// The fixed texts of `template`, the Word template of the variant `profile`: the lines of
+/// its cover, TOC title, version table header, headers and footers that no field fills,
+/// with every field place, Word field, control, checkbox, picture and note as a `{…}`
+/// token (SPEC §10, TPL-31 to TPL-34). Each has its text in `original`, the file as the
+/// user gave it (§6.1), or in `template` when there is none.
+pub fn template_texts(
+    template: &[u8],
+    original: Option<&[u8]>,
+    profile: &Profile,
+) -> Result<Vec<TemplateText>, Error> {
+    template::texts::list(template, original, profile)
+}
+
+/// `template`, the Word template of the variant `profile`, with the fixed texts `edits`
+/// gives by id (SPEC §10): between two tokens, the new text replaces the runs of the old
+/// one in the look of the first (TPL-31); fields, controls, marks, bookmarks and pictures
+/// stay, and so does the copy of a text box that older readers show when it holds the
+/// same text (TPL-33). An edited paragraph's tracked changes are accepted (TPL-34). An
+/// unknown id, a text that does not keep the tokens of its line in order (TPL-32), or one
+/// that holds the text of a `text:` target, fails with [`Error::Usage`] and writes
+/// nothing. The result names the places of the profile the new texts rename (TPL-35).
+pub fn edit_template_texts(
+    template: &[u8],
+    profile: &Profile,
+    edits: &[TextEdit],
+) -> Result<Output<EditedTemplate>, Error> {
+    template::texts::edit(template, profile, edits)
 }
 
 /// A paragraph of body text as the typography `rules` of a variant in the language `lang`

@@ -521,6 +521,39 @@ enum TemplateCommand {
     /// page breaks, keep with next, widow control, TOC depth, page numbers); they then leave
     /// the profile. The table rules stay. Lists the styles in another proofing language.
     Bake(bake::BakeArgs),
+    /// List the fixed texts of a variant's template (cover, TOC title, version table
+    /// header, headers and footers) as YAML that `--apply` reads back, each field, Word
+    /// field, checkbox or picture as a `{…}` token; or write edited texts (TPL-31 to TPL-35).
+    Texts {
+        /// Profile id.
+        id: String,
+        /// Language of the variant. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+        /// A YAML map of text ids to texts, as this command prints it, whole or the lines
+        /// to change: the texts that differ are written into the template.
+        #[arg(long, value_name = "FILE")]
+        apply: Option<PathBuf>,
+        /// With --apply: check the texts without saving.
+        #[arg(long, requires = "apply")]
+        dry_run: bool,
+    },
+    /// Give a variant the Word template of another language of the profile: its fields
+    /// are matched as by a replace, its other settings stay (TPL-36). The previous
+    /// template is kept until `accept` or `restore`.
+    Copy {
+        /// Profile id.
+        id: String,
+        /// Language whose template is copied.
+        #[arg(long)]
+        from: String,
+        /// Language of the variant that takes it. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+        /// Report and check without saving.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 /// A variant of an installed profile.
@@ -828,6 +861,65 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 report(json, replaced, |replaced| {
                     yaml(&replaced.report) + &check_text(&replaced.check, &variant)
                 })
+            }
+            ProfileCommand::Template {
+                command:
+                    TemplateCommand::Copy {
+                        id,
+                        from,
+                        lang,
+                        dry_run,
+                    },
+            } => {
+                let copied =
+                    formwork_ops::copy_template(&store, &id, &from, lang.as_deref(), dry_run)?;
+                let variant = VariantArgs { id, lang };
+                report(json, copied, |copied| {
+                    yaml(&copied.report) + &check_text(&copied.check, &variant)
+                })
+            }
+            ProfileCommand::Template {
+                command:
+                    TemplateCommand::Texts {
+                        id,
+                        lang,
+                        apply: None,
+                        ..
+                    },
+            } => {
+                let texts = formwork_ops::template_texts(&store, &id, lang.as_deref())?;
+                let list = TextList {
+                    changed: None,
+                    texts,
+                };
+                report(json, plain(list), |list| texts_yaml(&list.texts))
+            }
+            ProfileCommand::Template {
+                command:
+                    TemplateCommand::Texts {
+                        id,
+                        lang,
+                        apply: Some(file),
+                        dry_run,
+                    },
+            } => {
+                let edits = text_edits(&file)?;
+                let edited = formwork_ops::edit_template_texts(
+                    &store,
+                    &id,
+                    lang.as_deref(),
+                    &edits,
+                    dry_run,
+                )?;
+                let list = TextList {
+                    changed: Some(edited.value.changed),
+                    texts: edited.value.texts,
+                };
+                let output = Output {
+                    value: list,
+                    warnings: edited.warnings,
+                };
+                report(json, output, |list| written_text(list, dry_run))
             }
             ProfileCommand::Template {
                 command: TemplateCommand::Mark { id, lang, dry_run },
@@ -1498,6 +1590,74 @@ fn rule_text(rule: &RuleReport, on: &str, off: &str) -> String {
 /// A profile, or a profile family, as YAML.
 fn yaml(profile: &impl Serialize) -> String {
     serde_saphyr::to_string(profile).expect("profiles serialize to YAML")
+}
+
+/// The fixed texts of a template, and with `--apply` the ids written.
+#[derive(Serialize)]
+struct TextList {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changed: Option<Vec<String>>,
+    texts: Vec<formwork_ops::TemplateText>,
+}
+
+/// The fixed texts as YAML that `--apply` reads back: one `<id>: <text>` per line, under
+/// a comment per part, each after a comment with its original when it differs.
+fn texts_yaml(texts: &[formwork_ops::TemplateText]) -> String {
+    let mut text = String::new();
+    let mut part = None;
+    for fixed in texts {
+        let heading = part_heading(fixed);
+        if part.as_ref() != Some(&heading) {
+            text += &format!("# {heading}\n");
+            part = Some(heading);
+        }
+        if let Some(original) = fixed.original.as_ref().filter(|o| **o != fixed.text) {
+            text += &format!("# original: {original}\n");
+        }
+        text += &yaml(&IndexMap::from([(&fixed.id, &fixed.text)]));
+    }
+    text
+}
+
+/// The comment over the texts of `fixed`'s part: `Cover`, `Header 1`…
+fn part_heading(fixed: &formwork_ops::TemplateText) -> String {
+    let number = || {
+        fixed
+            .id
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .trim_start_matches(char::is_alphabetic)
+            .to_owned()
+    };
+    match fixed.part {
+        formwork_ops::TextPart::Cover => "Cover".into(),
+        formwork_ops::TextPart::Toc => "Table of contents".into(),
+        formwork_ops::TextPart::VersionTable => "Version table".into(),
+        formwork_ops::TextPart::Header => format!("Header {}", number()),
+        formwork_ops::TextPart::Footer => format!("Footer {}", number()),
+    }
+}
+
+/// The text edits of a YAML map of text ids to texts.
+fn text_edits(file: &Path) -> Result<Vec<formwork_ops::TextEdit>, Error> {
+    let yaml = std::fs::read_to_string(file)?;
+    let texts: IndexMap<String, String> = serde_saphyr::from_str(&yaml)
+        .map_err(|e| Error::Profile(format!("{}: {e}", file.display())))?;
+    let edits = texts.into_iter();
+    Ok(edits
+        .map(|(id, text)| formwork_ops::TextEdit { id, text })
+        .collect())
+}
+
+/// The ids of the texts an `--apply` wrote, or would write with `dry_run`.
+fn written_text(list: &TextList, dry_run: bool) -> String {
+    let changed = list.changed.as_deref().unwrap_or_default();
+    match (changed.is_empty(), dry_run) {
+        (true, _) => "no text changed\n".into(),
+        (false, false) => format!("written: {}\n", changed.join(", ")),
+        (false, true) => format!("would write: {}\n", changed.join(", ")),
+    }
 }
 
 /// What marking a variant did, or would do with `dry_run`.
