@@ -8,7 +8,10 @@ pub(crate) mod slug;
 mod styles;
 
 pub(crate) use self::numbering::ensure_numbering_part;
-pub(crate) use self::styles::{StyleKey, body_style_or_base, ensure_styles_part, style_id};
+pub(crate) use self::styles::{
+    StyleKey, TableStyleFacts, body_style_or_base, default_borders, ensure_styles_part, style_id,
+    table_style_facts,
+};
 pub use self::styles::{default_heading_list, default_styles};
 #[cfg(test)]
 mod tests;
@@ -18,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use formwork_core::diagram::{DiagramRenderer, DiagramResult};
-use formwork_core::layout::{BODY_STYLE, LayoutRules, TableWidth, Toggle};
+use formwork_core::layout::{BODY_STYLE, LayoutRules, Padding, TableWidth, Toggle};
 use formwork_core::message::{self, Language, Text};
 use formwork_core::metadata::{Bookmark, Equation, ImageEntry, MermaidEntry};
 use formwork_core::profile::{StyleRole, ThematicBreak};
@@ -42,6 +45,7 @@ use crate::markdown::is_relative_md_link;
 use crate::math::{self, Display};
 use crate::model::{AlertKind, Block, Inline, List, ListKind};
 use crate::package::{Package, REL_BASE, REL_STYLES, max_attr_value, sha256_hex};
+use crate::template::page_numbers::jc_value;
 use crate::typography::Typographer;
 
 const REL_HYPERLINK: &str =
@@ -786,11 +790,16 @@ impl<'a> Writer<'a> {
             Block::Heading { level, content } => self.heading(out, block, *level, content, ctx),
             Block::Paragraph(content) => {
                 let runs = self.inlines(content, &RunProps::default(), ctx)?;
-                if let Some(style) = self.body_paragraph_style(ctx, content) {
+                // A picture paragraph keeps the body style, so that an indent never shifts
+                // it (LAY-17).
+                if is_picture_paragraph(content, &runs) {
+                    self.picture_paragraph(out, ctx, &runs)
+                } else if let Some(style) = self.body_paragraph_style(ctx) {
                     self.paragraph(out, &ParaProps::styled(&style), &runs);
-                    return Ok(());
+                    Ok(())
+                } else {
+                    self.styled_paragraph(out, ctx.role, ctx, &runs)
                 }
-                self.styled_paragraph(out, ctx.role, ctx, &runs)
             }
             Block::CodeBlock { language, code } => {
                 // Diagrams are drawn up front, unless `mermaid: false` (MER-01).
@@ -870,12 +879,11 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// The style of a body paragraph with `content` here: `Formwork Body` when the output
-    /// has it and the paragraph is a top-level one of the main part, not one that holds a
-    /// picture alone, which keeps the body style so that an indent never shifts it (LAY-17).
-    fn body_paragraph_style(&self, ctx: Ctx, content: &[Inline]) -> Option<String> {
+    /// The style of a text paragraph here: `Formwork Body` when the output has it and the
+    /// paragraph is a top-level one of the main part (LAY-17).
+    fn body_paragraph_style(&self, ctx: Ctx) -> Option<String> {
         let top_level = ctx.part == Part::Main && ctx.role == StyleRole::Body && ctx.list.is_none();
-        if top_level && !is_picture_alone(content) {
+        if top_level {
             self.body_paragraph.clone()
         } else {
             None
@@ -1312,8 +1320,10 @@ impl<'a> Writer<'a> {
         } else {
             String::new()
         };
+        let borders = self.default_borders(&table_style)?;
+        let cell_margins = cell_margins(self.layout.cell_padding);
         *out += &format!(
-            r#"<w:tbl><w:tblPr><w:tblStyle w:val="{}"/>{table_width}{table_indent}<w:tblLayout w:type="autofit"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>"#,
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="{}"/>{table_width}{table_indent}{borders}<w:tblLayout w:type="autofit"/>{cell_margins}<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>"#,
             esc(&table_style)
         );
         for column_width in &columns_width {
@@ -1323,6 +1333,22 @@ impl<'a> Writer<'a> {
         *out += &rows;
         *out += "</w:tbl>";
         Ok(())
+    }
+
+    /// The `w:tblBorders` of `layout.tables.borders`, when the table style `style` draws no
+    /// border; empty otherwise (LAY-16).
+    fn default_borders(&self, style: &str) -> Result<String, Error> {
+        let Some(borders) = self.layout.table_borders else {
+            return Ok(String::new());
+        };
+        let drawn = table_style_facts(self.package, Some(style))?
+            .borders
+            .is_some();
+        Ok(if drawn {
+            String::new()
+        } else {
+            default_borders(borders)
+        })
     }
 
     /// A TOC field listing the document headings down to the layout's depth, else
@@ -1629,7 +1655,31 @@ impl<'a> Writer<'a> {
             hash: placed.hash,
         });
         let runs = run(&RunProps::default(), &placed.xml);
-        self.styled_paragraph(out, ctx.role, ctx, &runs)
+        self.picture_paragraph(out, ctx, &runs)
+    }
+
+    /// A paragraph that holds a picture and nothing else, in the style of `ctx`, with the
+    /// alignment `images.align` asks for unless its style already gives it (LAY-14, LAY-05).
+    fn picture_paragraph(&mut self, out: &mut String, ctx: Ctx, runs: &str) -> Result<(), Error> {
+        let style = self.role(ctx.role)?;
+        let align = match self.layout.image_align {
+            Some(wanted) => {
+                let wanted = jc_value(wanted);
+                let styles = crate::read::Styles::read(self.package, self.profile)?;
+                let given = styles
+                    .paragraph_property(Some(&style), "w:jc")
+                    .and_then(|(jc, _)| jc.attr("w:val"));
+                (jc_name(given) != wanted).then_some(wanted)
+            }
+            None => None,
+        };
+        let props = ParaProps {
+            indent: ctx.indent_for(ctx.role),
+            align,
+            ..ParaProps::styled(&style)
+        };
+        self.paragraph(out, &props, runs);
+        Ok(())
     }
 
     /// Embeds the picture of `media` once per part (IMG-07) and gives its drawing, at its
@@ -1662,7 +1712,9 @@ impl<'a> Writer<'a> {
                 (raster_rid, svg_rid)
             }
         };
-        let max_width = u64::from(self.text_width.saturating_sub(ctx.indent())) * EMU_PER_TWIP;
+        let room = u64::from(self.text_width.saturating_sub(ctx.indent())) * EMU_PER_TWIP;
+        // The share of the room `images.max_width` allows (LAY-13); all of it by default.
+        let max_width = room * u64::from(self.layout.image_max_width) / 100;
         let id = self.next_drawing_id;
         self.next_drawing_id += 1;
         let (extent, scale) = image::extent(&media.picture, max_width, max_height);
@@ -1770,19 +1822,6 @@ impl<'a> Writer<'a> {
     }
 }
 
-/// Whether `content` is one picture and nothing else but spaces.
-fn is_picture_alone(content: &[Inline]) -> bool {
-    let mut pictures = 0;
-    for inline in content {
-        match inline {
-            Inline::Image { .. } => pictures += 1,
-            Inline::Text(text) if text.trim().is_empty() => {}
-            _ => return false,
-        }
-    }
-    pictures == 1
-}
-
 /// Whether `role` is the style of an alert's paragraphs (QUO-03).
 fn is_callout(role: StyleRole) -> bool {
     matches!(
@@ -1875,6 +1914,50 @@ fn without_trailing_bookmarks(xml: &str) -> &str {
         rest = &rest[..at];
     }
     rest
+}
+
+/// The `w:tblCellMar` of `layout.tables.cell_padding`: the sides of each pair that is set,
+/// in twips (LAY-15).
+fn cell_margins(padding: Padding) -> String {
+    let side = |name: &str, twips: Option<u32>| {
+        twips.map_or_else(String::new, |twips| {
+            format!(r#"<w:{name} w:w="{twips}" w:type="dxa"/>"#)
+        })
+    };
+    let (h, v) = (padding.horizontal, padding.vertical);
+    if h.is_none() && v.is_none() {
+        return String::new();
+    }
+    let sides = [("top", v), ("left", h), ("bottom", v), ("right", h)];
+    let sides: String = sides
+        .iter()
+        .map(|(name, twips)| side(name, *twips))
+        .collect();
+    format!("<w:tblCellMar>{sides}</w:tblCellMar>")
+}
+
+/// The alignment a `w:jc` value gives, as `left`, `center`, `right` or `both`; `left`
+/// without one (the default of a paragraph) and for the `start` and `end` spellings.
+pub(crate) fn jc_name(value: Option<&str>) -> &str {
+    match value {
+        None | Some("start") => "left",
+        Some("end") => "right",
+        Some(other) => other,
+    }
+}
+
+/// Whether `content` is a picture and nothing else but spaces, and the picture is
+/// embedded in `runs` (not left as its alt text): a *picture paragraph* (LAY-14).
+fn is_picture_paragraph(content: &[Inline], runs: &str) -> bool {
+    let mut pictures = 0;
+    for inline in content {
+        match inline {
+            Inline::Image { .. } => pictures += 1,
+            Inline::Text(text) if text.trim().is_empty() => {}
+            _ => return false,
+        }
+    }
+    pictures == 1 && runs.contains("<w:drawing>")
 }
 
 /// The bottom border a header cell needs, so that LibreOffice draws the header rule

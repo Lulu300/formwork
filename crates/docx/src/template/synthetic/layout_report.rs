@@ -3,7 +3,7 @@
 
 use formwork_core::Profile;
 use formwork_core::layout::{
-    LayoutReport, OutsideBody, RuleReport, RuleSource, TemplateState, ValueReport,
+    LayoutReport, OutsideBody, PaddingReport, RuleReport, RuleSource, TemplateState, ValueReport,
 };
 use formwork_core::profile::{Body, BodyStart, StyleRole};
 
@@ -126,7 +126,13 @@ fn a_template_that_says_nothing_leaves_every_rule_unset() {
         None,
         &profile_for(BodyStart::ReplaceAll),
     );
-    assert_eq!(report, LayoutReport::default());
+    assert_eq!(
+        report,
+        LayoutReport {
+            cell_padding: word_padding(),
+            ..LayoutReport::default()
+        }
+    );
     assert_eq!(report.toc_levels, None);
 }
 
@@ -529,7 +535,102 @@ fn the_synthetic_template_reports_its_toc_and_nothing_else() {
         report,
         LayoutReport {
             toc_levels: Some(2),
+            cell_padding: word_padding(),
             ..LayoutReport::default()
         }
     );
+}
+
+/// Word's own cell padding, which a template that sets none gives (LAY-15).
+fn word_padding() -> ValueReport<PaddingReport> {
+    padding("0.19cm", "0cm", vec![])
+}
+
+fn padding(
+    horizontal: &str,
+    vertical: &str,
+    sources: Vec<RuleSource>,
+) -> ValueReport<PaddingReport> {
+    ValueReport {
+        value: Some(PaddingReport {
+            horizontal: horizontal.into(),
+            vertical: vertical.into(),
+        }),
+        sources,
+    }
+}
+
+/// A table style named `Table Grid`, the profile's, with `tbl_pr` and `extra`.
+fn table_style(based_on: Option<&str>, tbl_pr: &str, extra: &str) -> String {
+    let based_on = based_on.map_or_else(String::new, |base| {
+        format!(r#"<w:basedOn w:val="{base}"/>"#)
+    });
+    format!(
+        r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/>{based_on}<w:tblPr>{tbl_pr}</w:tblPr>{extra}</w:style>"#
+    )
+}
+
+#[test]
+fn lay_14_a_picture_paragraph_without_the_rule_follows_the_body_style_alignment() {
+    let none = report(&p("x"), &styles("", "", &[]));
+    assert_eq!(none.image_align, ValueReport::default());
+    let centred = report(&p("x"), &styles("", r#"<w:jc w:val="center"/>"#, &[]));
+    assert_eq!(
+        centred.image_align,
+        ValueReport {
+            value: Some("center".into()),
+            sources: vec![named("Normal")]
+        }
+    );
+    // `end` is right; the document defaults count too.
+    let defaults = report(&p("x"), &styles(r#"<w:jc w:val="end"/>"#, "", &[]));
+    assert_eq!(defaults.image_align.value.as_deref(), Some("right"));
+    assert_eq!(defaults.image_align.sources, [RuleSource::DocDefaults]);
+}
+
+#[test]
+fn lay_15_the_cell_padding_comes_from_the_table_style_chain_then_the_default_table_style() {
+    let mar = |sides: &str| format!("<w:tblCellMar>{sides}</w:tblCellMar>");
+    let base = r#"<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblCellMar><w:top w:w="57" w:type="dxa"/><w:left w:w="200" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#;
+    let with = |own: String| report(&p("x"), &styles("", "", &[base.to_owned(), own]));
+    // The style sets the sides pair by pair; the other pair comes from the default style.
+    let own = table_style(None, &mar(r#"<w:left w:w="283" w:type="dxa"/>"#), "");
+    assert_eq!(
+        with(own).cell_padding,
+        padding(
+            "0.5cm",
+            "0.1cm",
+            vec![named("Table Grid"), named("Normal Table")]
+        )
+    );
+    // Along `basedOn`.
+    let chained = table_style(Some("TableNormal"), "", "");
+    assert_eq!(
+        with(chained).cell_padding,
+        padding("0.35cm", "0.1cm", vec![named("Normal Table")])
+    );
+}
+
+#[test]
+fn lay_16_a_table_style_that_draws_a_border_makes_the_default_borders_a_no_op() {
+    let drawn = |tbl_pr: &str, extra: &str| {
+        report(
+            &p("x"),
+            &styles("", "", &[table_style(None, tbl_pr, extra)]),
+        )
+        .table_borders
+    };
+    let single = r#"<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders>"#;
+    let on = rule(TemplateState::On, vec![named("Table Grid")]);
+    assert_eq!(drawn(single, ""), on);
+    // A conditional format counts too, in its table or cell borders.
+    let first_row =
+        |inner: &str| format!(r#"<w:tblStylePr w:type="firstRow">{inner}</w:tblStylePr>"#);
+    let cell =
+        first_row(r#"<w:tcPr><w:tcBorders><w:bottom w:val="single"/></w:tcBorders></w:tcPr>"#);
+    assert_eq!(drawn("", &cell), on);
+    // Borders set to `nil` draw nothing, and so does a style without any.
+    let nil = r#"<w:tblBorders><w:top w:val="nil"/></w:tblBorders>"#;
+    assert_eq!(drawn(nil, ""), RuleReport::default());
+    assert_eq!(drawn("", ""), RuleReport::default());
 }

@@ -596,6 +596,14 @@ impl From<LineSpacing> for f64 {
 }
 
 impl Length {
+    /// A length of `twips`, in centimetres rounded to hundredths, as a report shows it.
+    pub fn from_twips(twips: u32) -> Self {
+        Self {
+            hundredths: (f64::from(twips) * 100.0 / TWIPS_PER_CM).round() as u32,
+            unit: LengthUnit::Cm,
+        }
+    }
+
     /// The length in twips, rounded.
     pub fn twips(self) -> u32 {
         let per_unit = match self.unit {
@@ -744,6 +752,16 @@ pub struct LayoutReport {
     pub toc_levels: Option<u8>,
     /// Whether the body already starts on a new page after the template's TOC (TPL-18).
     pub page_break_after_toc: RuleReport,
+    /// The alignment a picture paragraph gets without the rule (4.7, LAY-14).
+    #[serde(default)]
+    pub image_align: ValueReport<String>,
+    /// The cell padding of the profile's table style, a hint only (4.7, LAY-15).
+    #[serde(default)]
+    pub cell_padding: ValueReport<PaddingReport>,
+    /// [`TemplateState::On`] when the profile's table style draws borders, so the rule
+    /// does nothing (4.7, LAY-16).
+    #[serde(default)]
+    pub table_borders: RuleReport,
     /// The template paragraphs outside the body in a heading style, which a heading rule
     /// reaches too (LAY-02).
     pub outside_body: Vec<OutsideBody>,
@@ -754,11 +772,11 @@ pub struct LayoutReport {
     /// The first-line indent the body paragraphs get without the rule (4.7, LAY-17), in
     /// centimetres; a hanging indent is negative (`-0.63cm`).
     #[serde(default)]
-    pub first_line_indent: ValueReport,
+    pub first_line_indent: ValueReport<String>,
     /// The line spacing the body paragraphs get without the rule (4.7, LAY-17): a multiple
     /// of single spacing (`1.15`), else `exact 12pt` or `at least 12pt`.
     #[serde(default)]
-    pub line_spacing: ValueReport,
+    pub line_spacing: ValueReport<String>,
     /// Whether the body paragraphs are justified without the rule (4.7, LAY-17):
     /// [`TemplateState::On`] for `both` or `distribute`, [`TemplateState::Off`] for another
     /// alignment.
@@ -770,24 +788,15 @@ pub struct LayoutReport {
     pub heading_numbering: RuleReport,
 }
 
-/// What the template gives for a rule that takes a value, and where it says so.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ValueReport {
-    /// The value, in the profile's form; `None` when the template does not say.
-    pub value: Option<String>,
-    /// Where the template sets it; empty when it is unset.
-    pub sources: Vec<RuleSource>,
-}
-
 /// A length in twips as a report gives it: centimetres with at most two decimals, in the
-/// profile's form (`0.19cm`, `-0.63cm`).
+/// profile's form (`0.19cm`), negative for a hanging indent (`-0.63cm`).
 pub fn report_length(twips: i64) -> String {
-    let hundredths = (twips.unsigned_abs() as f64 / TWIPS_PER_CM * 100.0).round() as u32;
-    let length = Length {
-        hundredths,
-        unit: LengthUnit::Cm,
+    let length = Length::from_twips(u32::try_from(twips.unsigned_abs()).unwrap_or(u32::MAX));
+    let sign = if twips < 0 && length.hundredths > 0 {
+        "-"
+    } else {
+        ""
     };
-    let sign = if twips < 0 && hundredths > 0 { "-" } else { "" };
     format!("{sign}{length}")
 }
 
@@ -844,6 +853,34 @@ impl TemplatePageFormat {
             Self::Custom => None,
         }
     }
+}
+
+/// What the template gives a rule that takes a value, and where it says so (4.7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValueReport<T> {
+    /// The value; `None` when the template does not say.
+    pub value: Option<T>,
+    /// Where the template sets it; empty when it is unset or Word's default.
+    pub sources: Vec<RuleSource>,
+}
+
+impl<T> Default for ValueReport<T> {
+    fn default() -> Self {
+        Self {
+            value: None,
+            sources: Vec::new(),
+        }
+    }
+}
+
+/// The cell padding a table style gives, each side pair as a length in centimetres
+/// (`0.19cm`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaddingReport {
+    /// Left and right.
+    pub horizontal: String,
+    /// Top and bottom.
+    pub vertical: String,
 }
 
 /// What the template does for one rule, and where it says so.

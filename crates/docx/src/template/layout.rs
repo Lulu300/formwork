@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use formwork_core::layout::{HEADING_LEVELS, Toggle};
+use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning};
 
 use super::body_style;
@@ -17,7 +18,10 @@ use super::xml::{Edit, Element, parse, splice};
 use crate::model::Block;
 use crate::package::{Package, REL_STYLES};
 use crate::read::{Styles, on_off};
-use crate::write::{HEADINGS, StyleKey, body_style_or_base, style_id, visit_blocks};
+use crate::write::{
+    HEADINGS, StyleKey, body_style_or_base, default_borders, style_id, table_style_facts,
+    visit_blocks,
+};
 
 pub(crate) const PAGE_BREAK: &str = "w:pageBreakBefore";
 pub(crate) const KEEP_NEXT: &str = "w:keepNext";
@@ -203,6 +207,74 @@ pub(super) fn set_paragraph_properties(
         package.set_part(&part, splice(&xml, edits).into_bytes());
     }
     Ok(())
+}
+
+/// Children of `w:tblPr`, in schema order.
+const TBL_PR_ORDER: &[&str] = &[
+    "w:tblStyle",
+    "w:tblpPr",
+    "w:tblOverlap",
+    "w:bidiVisual",
+    "w:tblStyleRowBandSize",
+    "w:tblStyleColBandSize",
+    "w:tblW",
+    "w:jc",
+    "w:tblCellSpacing",
+    "w:tblInd",
+    "w:tblBorders",
+    "w:shd",
+    "w:tblLayout",
+    "w:tblCellMar",
+    "w:tblLook",
+];
+
+/// Gives the profile's table style the default borders of `profile`'s layout (LAY-16), when
+/// the template has that style and it draws none. Returns the style's name as the template
+/// stores it when it changed.
+pub(crate) fn bake_table_borders(
+    package: &mut Package,
+    profile: &Profile,
+) -> Result<Option<String>, Error> {
+    let Some(borders) = profile.layout.rules().table_borders else {
+        return Ok(None);
+    };
+    let Some(id) = package.find_style_id(profile.style(StyleRole::Table))? else {
+        return Ok(None);
+    };
+    if table_style_facts(package, Some(&id))?.borders.is_some() {
+        return Ok(None);
+    }
+    let Some((part, xml)) = related_part(package, REL_STYLES)? else {
+        return Ok(None);
+    };
+    let root = parse(&xml)?;
+    let Some(style) = root
+        .child("w:styles")
+        .into_iter()
+        .flat_map(|styles| styles.children_named("w:style"))
+        .find(|style| style.attr(&xml, "w:styleId").as_deref() == Some(id.as_str()))
+    else {
+        return Ok(None);
+    };
+    let current = style
+        .child("w:tblPr")
+        .map_or_else(Vec::new, |pr| children(pr, &xml));
+    let direct = ("w:tblBorders".to_owned(), default_borders(borders));
+    let table_pr = format!(
+        "<w:tblPr>{}</w:tblPr>",
+        merge(current, &[direct], TBL_PR_ORDER)
+    );
+    let inner = merge(
+        children(style, &xml),
+        &[("w:tblPr".to_owned(), table_pr)],
+        STYLE_ORDER,
+    );
+    let name = style.child_val(&xml, "w:name").unwrap_or(id);
+    package.set_part(
+        &part,
+        splice(&xml, vec![set_inner(style, &xml, inner)]).into_bytes(),
+    );
+    Ok(Some(name))
 }
 
 /// The value a rule asks for; `None` leaves the template as it is.

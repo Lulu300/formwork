@@ -174,7 +174,7 @@ fn line_spacing<'a>(styles: &'a Styles, id: &str) -> Option<(Spacing, PropertySo
 pub(crate) fn report(
     package: &Package,
     profile: &Profile,
-) -> Result<(ValueReport, ValueReport, RuleReport), Error> {
+) -> Result<(ValueReport<String>, ValueReport<String>, RuleReport), Error> {
     let styles = Styles::read(package, profile)?;
     let Some(id) = package
         .find_style_id(BODY_STYLE)?

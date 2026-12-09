@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use formwork_core::layout::MAX_TOC_LEVELS;
+use formwork_core::layout::{MAX_TOC_LEVELS, TableBorders};
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning, message};
 use quick_xml::Reader;
@@ -13,7 +13,10 @@ use quick_xml::events::Event;
 use super::HEADINGS;
 use super::xml::{element, esc, first_element};
 use crate::package::{Package, REL_STYLES};
+use crate::read::on_off;
 use crate::template::headings::new_style_id;
+use crate::template::props::related_part;
+use crate::template::xml::{Element, parse};
 
 /// Monospace font of the default code styles (COD-10).
 const CODE_FONT: &str = "Consolas";
@@ -470,6 +473,138 @@ pub(super) fn header_rule(package: &Package, style_id: &str) -> Result<Option<He
             inner: bottom_border(inner)?,
         })
     })())
+}
+
+/// What a table style says about its borders and cell margins, along `w:basedOn`
+/// (LAY-15, LAY-16).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct TableStyleFacts {
+    /// The name (`w:name`) of the nearest style that draws a border: in its `w:tblBorders`
+    /// or in those or the `w:tcBorders` of its conditional formats. A border set to `nil`
+    /// or `none` draws nothing.
+    pub borders: Option<String>,
+    /// The left and right cell margin in twips, with the style that sets it.
+    pub horizontal: Option<(u32, String)>,
+    /// The top and bottom cell margin in twips, with the style that sets it.
+    pub vertical: Option<(u32, String)>,
+}
+
+/// What the table style `style_id` says about borders (its own chain only) and cell
+/// margins (its chain, else the chain of the template's default table style). `None`
+/// reads the default table style alone.
+pub(crate) fn table_style_facts(
+    package: &Package,
+    style_id: Option<&str>,
+) -> Result<TableStyleFacts, Error> {
+    let Some((_, xml)) = related_part(package, REL_STYLES)? else {
+        return Ok(TableStyleFacts::default());
+    };
+    let root = parse(&xml)?;
+    let styles: Vec<&Element> = root
+        .child("w:styles")
+        .into_iter()
+        .flat_map(|styles| styles.children_named("w:style"))
+        .collect();
+    let by_id = |id: &str| {
+        styles
+            .iter()
+            .find(|style| style.attr(&xml, "w:styleId").as_deref() == Some(id))
+    };
+    // The style and the styles it is based on, nearest first; a loop ends.
+    let chain = |first: Option<String>| {
+        let mut chain: Vec<&Element> = Vec::new();
+        let mut next = first;
+        while let Some(style) = next.as_deref().and_then(by_id)
+            && chain.len() < 12
+        {
+            chain.push(style);
+            next = style.child_val(&xml, "w:basedOn");
+        }
+        chain
+    };
+    let own = chain(style_id.map(str::to_owned));
+    let default = chain(styles.iter().find_map(|style| {
+        let is_default = style.attr(&xml, "w:type").as_deref() == Some("table")
+            && style
+                .attr(&xml, "w:default")
+                .is_some_and(|v| on_off(Some(&v)));
+        is_default.then(|| style.attr(&xml, "w:styleId")).flatten()
+    }));
+    let named = |style: &Element| {
+        style
+            .child_val(&xml, "w:name")
+            .or_else(|| style.attr(&xml, "w:styleId"))
+            .unwrap_or_default()
+    };
+    let margin = |sides: &[&str]| {
+        own.iter().chain(&default).find_map(|style| {
+            let mar = style.child("w:tblPr")?.child("w:tblCellMar")?;
+            let twips = sides.iter().find_map(|side| {
+                let side = mar.child(side)?;
+                let dxa = side.attr(&xml, "w:type").is_none_or(|kind| kind == "dxa");
+                side.attr(&xml, "w:w")?.parse().ok().filter(|_| dxa)
+            })?;
+            Some((twips, named(style)))
+        })
+    };
+    Ok(TableStyleFacts {
+        borders: own
+            .iter()
+            .find(|style| draws_border(style, &xml))
+            .map(|style| named(style)),
+        horizontal: margin(&["w:left", "w:start", "w:right", "w:end"]),
+        vertical: margin(&["w:top", "w:bottom"]),
+    })
+}
+
+/// Whether a table style draws a border: any side of a `w:tblBorders` or `w:tcBorders` of
+/// its own or of its conditional formats that is not `nil` or `none`.
+fn draws_border(style: &Element, xml: &str) -> bool {
+    fn table_borders(place: &Element) -> impl Iterator<Item = &Element> {
+        place.children_named("w:tblBorders")
+    }
+    let mut found: Vec<&Element> = style
+        .children_named("w:tblPr")
+        .flat_map(table_borders)
+        .collect();
+    for format in style.children_named("w:tblStylePr") {
+        found.extend(format.children_named("w:tblPr").flat_map(table_borders));
+        found.extend(
+            format
+                .children_named("w:tcPr")
+                .flat_map(|cell| cell.children_named("w:tcBorders")),
+        );
+    }
+    found
+        .into_iter()
+        .flat_map(|borders| &borders.children)
+        .any(|side| !matches!(side.attr(xml, "w:val").as_deref(), Some("nil" | "none")))
+}
+
+/// The `w:tblBorders` a table gets from `layout.tables.borders` (LAY-16): `grid` draws all
+/// six, `horizontal` the lines above, below and between rows.
+pub(crate) fn default_borders(borders: TableBorders) -> String {
+    let line = |side: &str, drawn: bool| {
+        if drawn {
+            format!(r#"<w:{side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#)
+        } else {
+            format!(r#"<w:{side} w:val="nil"/>"#)
+        }
+    };
+    let grid = borders == TableBorders::Grid;
+    let sides = [
+        ("top", true),
+        ("left", grid),
+        ("bottom", true),
+        ("right", grid),
+        ("insideH", true),
+        ("insideV", grid),
+    ];
+    let lines: String = sides
+        .iter()
+        .map(|(side, drawn)| line(side, *drawn))
+        .collect();
+    format!("<w:tblBorders>{lines}</w:tblBorders>")
 }
 
 /// A border element of the styles part as a `w:bottom` cell border: the styles part may

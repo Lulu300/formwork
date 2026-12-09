@@ -11,6 +11,7 @@ use std::ops::Range;
 
 use formwork_core::family::{UNDETERMINED, primary_subtag};
 use formwork_core::layout::{BODY_STYLE, HEADING_LEVELS, Layout, PageNumbers, Toggle};
+use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Output, Profile, Warning, message};
 use serde::Serialize;
 
@@ -25,7 +26,7 @@ use super::{body_style, headings, locate_body, page_numbers, start_heading_ids, 
 use crate::model::Block;
 use crate::package::{Package, REL_STYLES};
 use crate::read::{Role, Styles, on_off};
-use crate::write::{HEADINGS, StyleKey, style_id};
+use crate::write::{HEADINGS, StyleKey, style_id, table_style_facts};
 
 /// A template with the layout rules of a variant baked in.
 #[derive(Debug, Clone, PartialEq)]
@@ -85,6 +86,11 @@ pub enum BakeChange {
     },
     /// The footers of the body section show the variant's page numbers (LAY-06 to LAY-08).
     PageNumbers,
+    /// The profile's table style gets the default borders of `tables.borders` (LAY-16).
+    TableBorders {
+        /// The style name as the template stores it.
+        style: String,
+    },
     /// The current language written on a code or no-proof style, so that it keeps it when
     /// the style it is based on is aligned (LAY-10).
     LanguageKept {
@@ -145,6 +151,14 @@ pub enum LayoutKey {
     TocLevels,
     /// `page_numbers`.
     PageNumbers,
+    /// `layout.tables.cell_padding`.
+    CellPadding,
+    /// `layout.tables.borders`.
+    TableBorders,
+    /// `layout.images.max_width`.
+    ImageMaxWidth,
+    /// `layout.images.align`.
+    ImageAlign,
     /// `layout.body.first_line_indent`.
     FirstLineIndent,
     /// `layout.body.justify`.
@@ -174,6 +188,9 @@ pub enum KeptReason {
     /// A page break after a heading is a block Formwork writes after it: no style
     /// property carries it (LAY-12).
     BreakAfter,
+    /// A picture rule: no template part carries it, since a template has no pictures in
+    /// its body (LAY-13, LAY-14).
+    Images,
     /// The TOC depth of a template without a TOC: it shapes the TOC Formwork writes.
     NoTemplateToc,
     /// The layout rules of the variant are turned off (`layout.enabled: false`).
@@ -210,7 +227,7 @@ pub struct StyleLanguage {
 }
 
 /// Every rule, in the order the report lists them.
-const RULES: [LayoutKey; 12] = [
+const RULES: [LayoutKey; 16] = [
     LayoutKey::TableWidth,
     LayoutKey::SplitRows,
     LayoutKey::PageBreakBefore,
@@ -219,6 +236,10 @@ const RULES: [LayoutKey; 12] = [
     LayoutKey::WidowControl,
     LayoutKey::TocLevels,
     LayoutKey::PageNumbers,
+    LayoutKey::CellPadding,
+    LayoutKey::TableBorders,
+    LayoutKey::ImageMaxWidth,
+    LayoutKey::ImageAlign,
     LayoutKey::FirstLineIndent,
     LayoutKey::Justify,
     LayoutKey::LineSpacing,
@@ -245,6 +266,12 @@ impl LayoutKey {
             Self::WidowControl => only.widow_control = layout.widow_control.take(),
             Self::TocLevels => only.toc_levels = layout.toc_levels.take(),
             Self::PageNumbers => only_numbers = std::mem::take(numbers),
+            Self::CellPadding => {
+                only.tables.cell_padding = std::mem::take(&mut layout.tables.cell_padding);
+            }
+            Self::TableBorders => only.tables.borders = layout.tables.borders.take(),
+            Self::ImageMaxWidth => only.images.max_width = layout.images.max_width.take(),
+            Self::ImageAlign => only.images.align = layout.images.align.take(),
             Self::FirstLineIndent => {
                 only.body.first_line_indent = layout.body.first_line_indent.take();
             }
@@ -350,7 +377,13 @@ pub(crate) fn bake(
         (LayoutKey::TableWidth, KeptReason::Tables),
         (LayoutKey::SplitRows, KeptReason::Tables),
         (LayoutKey::PageBreakAfter, KeptReason::BreakAfter),
+        (LayoutKey::CellPadding, KeptReason::Tables),
+        (LayoutKey::ImageMaxWidth, KeptReason::Images),
+        (LayoutKey::ImageAlign, KeptReason::Images),
     ]);
+    if let Some(style) = layout::bake_table_borders(&mut docx, profile)? {
+        report.changes.push(BakeChange::TableBorders { style });
+    }
     if !profile.page_numbers.is_unset() {
         match bake_page_numbers(&mut docx, profile, lang)? {
             None => {
@@ -497,7 +530,19 @@ fn redundant(baked: &[u8], profile: &Profile, lang: &str, rule: LayoutKey) -> Re
     let mut docx = prepared.docx.clone();
     let rules = alone.layout.rules();
     match rule {
-        LayoutKey::TableWidth | LayoutKey::SplitRows | LayoutKey::PageBreakAfter => Ok(false),
+        LayoutKey::TableWidth
+        | LayoutKey::SplitRows
+        | LayoutKey::PageBreakAfter
+        | LayoutKey::CellPadding
+        | LayoutKey::ImageMaxWidth
+        | LayoutKey::ImageAlign => Ok(false),
+        // The profile's table style, when the template has it, now draws borders.
+        LayoutKey::TableBorders => {
+            let style = docx.find_style_id(alone.style(StyleRole::Table))?;
+            Ok(style.is_some_and(|id| {
+                table_style_facts(&docx, Some(&id)).is_ok_and(|facts| facts.borders.is_some())
+            }))
+        }
         LayoutKey::PageBreakBefore | LayoutKey::KeepWithNext | LayoutKey::WidowControl => {
             // The heading styles the template lacks are added first, so that only the
             // rule's own changes count.
