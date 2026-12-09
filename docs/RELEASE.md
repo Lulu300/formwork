@@ -108,7 +108,7 @@ target/package/formwork_<version>_amd64.deb
 target/package/formwork-<version>-linux-x64.tar.gz
 ```
 
-Each file has a `.sha256` file next to it, and the `.deb` a `.sig` file. The `package` job of `.forgejo/workflows/linux.yml` runs the script in an Ubuntu 22.04 container, installs the `.deb` there, checks the diagram helper of `/usr/bin/formwork`, converts a fixture and removes the package again. Start it by hand (workflow dispatch); it keeps the files as the artifact `formwork-linux-package`.
+Each file has a `.sha256` file next to it, and the `.deb` a `.sig` file. The `package` job of `.forgejo/workflows/linux.yml` runs the script in an Ubuntu 22.04 container, installs the `.deb` there, checks the diagram helper of `/usr/bin/formwork`, converts a fixture and removes the package again. Start it by hand (workflow dispatch); it keeps the files as the artifact `formwork-linux-package`. The update check uses the system's TLS (OpenSSL on Linux), so the `Depends` line that `dpkg-deb --info` prints for the `.deb` should list `libssl3` (`libssl1.1` is not on Ubuntu 22.04); check it once on the first 4.6.0 package.
 
 ### Check the update files
 

@@ -6,7 +6,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Added
 
-- App: updates. A few seconds after start, and on Settings › Advanced › Formwork › "Check", the app looks for a newer version on GitHub Releases; a banner offers "What's new" and "Install and restart", and nothing installs without that click. On macOS an app installed by the `.pkg` asks for the administrator password; on Linux the banner links to the release page. "Check for updates at start" turns the check off; it is the only network call Formwork makes.
+- App: updates. A few seconds after start, and on Settings › Advanced › Formwork › "Check", the app looks for a newer version on GitHub Releases; a banner offers "What's new" and "Install and restart", and nothing installs without that click. On macOS an app installed by the `.pkg` asks for the administrator password; on Linux the banner links to the release page. "Check for updates at start" turns the check off; it is the only network call Formwork makes, and it uses the system's certificate store, so a company proxy that inspects TLS with its own certificate works.
 - Releases: each release carries signed update files (a macOS `.app.tar.gz`, beside the `.pkg`, and a `.sig` for each update file) and `latest.json`, which the app reads; the app installs only files signed with Formwork's update key.
 
 ### Changed
