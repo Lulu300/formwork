@@ -1,7 +1,8 @@
 //! The style and settings layout rules, written into the output's styles part (V4-D3), or
 //! into the template by a bake (`bake.rs`): heading page breaks, keep with next and widow
-//! control; the body rules go into a style of their own (`body_style.rs`). The table rules and the TOC depth go into the body and the TOC Formwork writes
-//! (`write.rs`, `toc.rs`).
+//! control; the body rules go into a style of their own (`body_style.rs`). The table
+//! rules and the TOC depth go into the body and the TOC Formwork writes (`write.rs`,
+//! `toc.rs`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

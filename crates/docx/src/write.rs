@@ -1770,7 +1770,6 @@ impl<'a> Writer<'a> {
     }
 }
 
-/// Whether `role` is the style of an alert's paragraphs (QUO-03).
 /// Whether `content` is one picture and nothing else but spaces.
 fn is_picture_alone(content: &[Inline]) -> bool {
     let mut pictures = 0;
@@ -1784,6 +1783,7 @@ fn is_picture_alone(content: &[Inline]) -> bool {
     pictures == 1
 }
 
+/// Whether `role` is the style of an alert's paragraphs (QUO-03).
 fn is_callout(role: StyleRole) -> bool {
     matches!(
         role,
