@@ -4,13 +4,22 @@ Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
 Current phase: **none approved.** Last release: **4.6.0 on 2026-12-09**, the first public release (tag `v4.6.0`, published on GitHub Releases, `https://github.com/Lulu300/formwork/releases`). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-## Next phase, proposed, not approved
+## Next phase, chosen by the user, plan not yet approved
 
-A new coordinator session asks the user which of these to start, and writes no brief before the user approves:
+User decision (2026-12-09), word for word:
 
-- **First real update, 4.6.0 → 4.6.1.** No installed app has updated itself from GitHub yet. Run a small patch release and update real installs to it: the Mac (also when the app belongs to root, after a `.pkg` install), the Windows VM, and the Linux notice. The root-owned macOS case was never run. The user may run `../formwork-update-check.sh` with `sudo` before this phase (inputs in `../formwork-update-check/`, 161 MB, removed after).
-- **App idle memory**: 100.0–100.4 MB at 4.6.0 (WP-116, load 4.3), just over the 100 MB target. It was the same at 4.4, so the updater did not cause it.
-- Items under "Later, with the user's go-ahead" below.
+> "pour la première version 4.6.1, pour en même temps essayer que les mises à jour fonctionnent, pourquoi ne pas faire le réglage des mises en page qui n'ont jamais été faits pour l'instant, et regarder comment on pourrait faire la copie du modèle d'une langue à un autre et de d'une langue à l'autre et de tout faire directement depuis l'application."
+
+What this means for the next coordinator session:
+
+1. **Layout settings never built** (CHECK-105, "Later" below): image width and alignment, cell padding, table borders, body indent, justification or line spacing, heading numbering on or off, captions. Each needs its own pitfall. They are set from the app.
+2. **Copy a language's Word template to another language** and edit its texts, all from the app.
+3. **The release is also the first real update** from 4.6.0, through the updater: the Mac (including an app owned by root after a `.pkg` install), the Windows VM, and the Linux notice.
+4. **Version.** These are new features, so the coordinator suggests **4.7.0** rather than 4.6.1, as 4.4.2 became 4.5.0. Confirm with the user.
+
+The new session proposes the packages (contract first, then one package per setting group, the template copy, the app screens, and validation with the real update). It writes no brief before the user approves the plan.
+
+Also open, not chosen: app idle memory is 100.0–100.4 MB at 4.6.0, just over the 100 MB target (the same at 4.4, so the updater did not cause it). The user may run `../formwork-update-check.sh` with `sudo` (root-owned macOS update; its inputs are in `../formwork-update-check/`, 161 MB, removed after).
 
 ## Accepted, not fixed
 
@@ -30,7 +39,7 @@ A new coordinator session asks the user which of these to start, and writes no b
 - **Update signing key**: the private half and its password are only in the Forgejo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and backed up in the user's keychain (`formwork-updater-key`, `formwork-updater-key-password`). If the key is lost, installed apps can never update again.
 - **Push mirror token**: a fine-grained GitHub token with Contents read and write on `Lulu300/formwork`, made on 2026-12-08 for one year. It is in the keychain (`formwork-github-mirror`) and in the Forgejo push mirror. Renew it before 2027-12-08.
 - **Private rewrite material**: `../formwork-rewrite/` (23 MB) holds the replacement lists and the two backups taken before the history rewrite. They contain the original values, so they are kept outside the repository. Delete the folder when the user agrees.
-- SSH pushes to Forgejo have failed on the Mac since 2026-12-09, because the SSH agent refuses to sign with the user's key. Agents push over HTTPS with the API token in an `Authorization` header, and never print the token.
+- The user's SSH key is held by the Bitwarden SSH agent, which asks the user to approve its first use after Bitwarden or the Mac restarts. Until the user approves, SSH to Forgejo fails with "agent refused operation". This happened overnight on 2026-12-09, and the user then approved it. If it happens again, ask the user to approve the key in Bitwarden, or push over HTTPS with the API token in an `Authorization` header (never printed).
 - The Mac runner caps jobs at 30 minutes (`~/.local/share/netrelay-runner/config.yml`, shared with NetRelay). Under heavy load a dist build can hit the cap (WP-116 run 1040): run it again when the machine is quieter.
 - The Windows VM rebooted on its own during release run 1045 (2026-12-09). After a reboot, PDF through Word needs the user to log on once over RDP and then disconnect (see below).
 
