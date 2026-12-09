@@ -2,9 +2,9 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **none approved.** Last release: **4.7.0 on 2026-12-09** (tag `v4.7.0`, GitHub Releases), the first one installed through the app's updater. Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.8.0, update experience and Linux updates** (approved 2026-12-09). Last release: **4.7.0 on 2026-12-09** (tag `v4.7.0`, GitHub Releases), the first one installed through the app's updater. Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-## Next phase: update experience and Linux auto-update, plan not yet approved
+## Phase 4.8.0: update experience and Linux updates
 
 The user ran the update from 4.6.0 to 4.7.0 on 2026-12-09: it works on the Mac (the `.pkg` install owned by root asked for the administrator password) and on the Windows VM. Their feedback, word for word:
 
@@ -14,7 +14,21 @@ Their follow-up on 2026-12-09, word for word:
 
 > "Parfait, merci. J'aime bien que tu précises aussi pour la prochaine phase, que pour le petit changelog. Il faut vraiment que ce soit un changelog qui définisse d'un point de vue utilisateur, ce qui a changé, donc les trucs ultra techniques, pas besoin de les afficher, c'est plutôt ce que lui va percevoir en utilisant l'application s'il y a des changements, des choses comme ça, ou des améliorations. Et je veux bien qu'on fasse aussi la version pour que sur Linux ça puisse installer automatiquement depuis l'application, s'il te plaît. Et peut-être aussi fournir, si on ne l'a pas déjà fait, un package App Image qui lui aussi peut se mettre à jour automatiquement si possible."
 
-What this means for the next coordinator session (propose packages, write no brief before the user approves; quote both messages under "User decisions" in the briefs):
+Their answer to the plan on 2026-12-09, word for word:
+
+> "Oui, il faut qu'on ait le changelog qui s'affiche. Alors sur le serveur Git, ça ne peut toujours être qu'en anglais, le changelog complet. Par contre, il faut forcément qu'on ait un changelog qui soit stocké dans l'application ou quelque part sur Git. Peut-être qu'on maintient à jour un fichier changelog dans toutes les langues que l'application gère, pour avoir ce qui sera affiché par l'application dans la langue de l'utilisateur. Enfin, je te laisse voir comment le faire, mais en tout cas il faut baler bien une langue par utilisateur pour ce résumé qui s'affiche sur l'application. Le change log complet sur le GitHub, qui est dans la partie release, peut être uniquement en anglais. Et ce plan de la version 4.8.0 me convient, comme ça on a tout ce que j'ai listé pour cette nouvelle version?"
+
+The plan they approved: version 4.8.0; WP-124 and WP-125 in parallel, then WP-126; a what's-new file per app language embedded in the app; the full CHANGELOG stays English. App idle memory is measured, not fixed, in this phase. Publishing 4.8.0 is **not** pre-approved.
+
+| WP | Status | Model | Content |
+|---|---|---|---|
+| WP-124 | ready | Opus | Update experience in the app: banner alignment, progress, "updated" dialog with the window in front, what's-new files per language, RELEASE.md step |
+| WP-125 | ready | Opus | Linux updates from the app (`.deb`, AppImage), AppImage package and `latest.json` per-installer entries, proof on a Linux VM |
+| WP-126 | todo | Sonnet | 4.8.0 validation, what's-new texts, docs, version |
+
+Note: the "updated" dialog shows from 4.7.0 → 4.8.0 (the new version shows it); the progress bar and Linux installs only from 4.8.0 onwards (the installed version runs the update).
+
+The requests, as analysed before the plan:
 
 1. **Banner:** the text and the buttons are not centred on the same line (screenshot of 2026-12-09: the text sits higher than the buttons).
 2. **Progress:** a progress bar from "Install and restart" until the installer takes over (download, then install).
