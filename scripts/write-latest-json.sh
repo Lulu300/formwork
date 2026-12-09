@@ -3,8 +3,10 @@
 # (https://github.com/Lulu300/formwork/releases/latest/download/latest.json): the version,
 # the CHANGELOG entry as notes, the date, and for each platform the download URL of its
 # update file and the signature from its .sig file. macOS (both architectures) gets the
-# universal app archive, Windows the setup file, Linux the .deb (the app on Linux only
-# links to the release page, but the updater needs an entry for its platform).
+# universal app archive, Windows the setup file. Linux gets one entry per format, which the
+# updater picks by the format of the running app: `linux-x86_64-deb` the .deb and
+# `linux-x86_64-appimage` the AppImage; `linux-x86_64`, the entry a 4.7.0 app needs to
+# read the file at all, names the .deb.
 #
 # Usage: scripts/write-latest-json.sh <version> <folder>
 #   <folder>  the release folder of scripts/publish-github-release.sh, with the update files
@@ -24,8 +26,9 @@ command -v jq > /dev/null || fail "jq is not installed"
 
 mac="Formwork-$version-macos-universal.app.tar.gz"
 windows="Formwork-$version-windows-x64-setup.exe"
-linux="formwork_${version}_amd64.deb"
-for file in "$mac" "$windows" "$linux"; do
+deb="formwork_${version}_amd64.deb"
+appimage="Formwork-$version-linux-x86_64.AppImage"
+for file in "$mac" "$windows" "$deb" "$appimage"; do
     [ -f "$folder/$file" ] || fail "$file is missing from $folder"
     [ -s "$folder/$file.sig" ] || fail "$file.sig is missing from $folder"
 done
@@ -41,8 +44,9 @@ platform() {
 jq -n --arg version "$version" --arg notes "$notes" \
     --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --argjson mac "$(platform "$mac")" --argjson windows "$(platform "$windows")" \
-    --argjson linux "$(platform "$linux")" \
+    --argjson deb "$(platform "$deb")" --argjson appimage "$(platform "$appimage")" \
     '{version: $version, notes: $notes, pub_date: $date, platforms: {
-        "darwin-aarch64": $mac, "darwin-x86_64": $mac,
-        "windows-x86_64": $windows, "linux-x86_64": $linux}}' > "$folder/latest.json"
+        "darwin-aarch64": $mac, "darwin-x86_64": $mac, "windows-x86_64": $windows,
+        "linux-x86_64": $deb, "linux-x86_64-deb": $deb, "linux-x86_64-appimage": $appimage}}' \
+    > "$folder/latest.json"
 echo "Wrote $folder/latest.json for Formwork $version."

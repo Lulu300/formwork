@@ -61,6 +61,20 @@ formwork --version
 
 The `.deb` is not signed: `apt` installs a local file without a signature check, and nothing else warns you. Check the download against its `.sha256` file if you want to be sure.
 
+**Linux, AppImage (app and CLI, from 4.8.0).** The same app in one file, without administrator rights, for any distribution as recent as those above.
+
+1. Download `Formwork-4.8.0-linux-x86_64.AppImage` from the [releases page](https://github.com/Lulu300/formwork/releases/latest).
+2. Move it to a folder of your own under a name that will not change, and make it executable:
+   ```sh
+   mkdir -p ~/Applications
+   mv Formwork-4.8.0-linux-x86_64.AppImage ~/Applications/Formwork.AppImage
+   chmod +x ~/Applications/Formwork.AppImage
+   ```
+3. Open it from your file manager, or run `~/Applications/Formwork.AppImage`. It needs FUSE, which current desktops have (the `fuse3` package); if it says FUSE is missing, install `fuse3` or run it with `--appimage-extract-and-run`.
+4. For the `formwork` command, link it under that name in a folder on your `PATH`: `ln -s ~/Applications/Formwork.AppImage ~/.local/bin/formwork`. The AppImage runs the CLI when it is started as `formwork` or with arguments (`~/Applications/Formwork.AppImage --version`), and the app otherwise.
+
+Updates replace the AppImage file in place, so the link and the name stay valid. The AppImage adds no entry to the application menu.
+
 For the CLI alone, download `formwork-4.7.0-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
 
 Each file comes with a `.sha256` file on the releases page. To check a download, run `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum -c <file>.sha256` (Linux) or `Get-FileHash <file>` (Windows PowerShell) and compare.
@@ -164,7 +178,7 @@ You can then ask: "Write a specification of the billing module and give it to me
 
 ## Updates
 
-From 4.6, the app checks GitHub for a newer version a few seconds after it starts. When there is one, a banner offers "What's new", "Later" and "Install and restart"; nothing installs without your click. On macOS, an app installed by the `.pkg` asks for the administrator password; on Linux the banner links to the release page. Update files are signed, and the app installs only files signed with Formwork's key.
+From 4.6, the app checks GitHub for a newer version a few seconds after it starts. When there is one, a banner offers "What's new", "Later" and "Install and restart"; nothing installs without your click. On macOS, an app installed by the `.pkg` asks for the administrator password. On Linux (from 4.8), the `.deb` asks for the administrator password and the AppImage replaces itself; 4.7 and earlier on Linux link to the release page. Update files are signed, and the app installs only files signed with Formwork's key.
 
 This check is the only network call Formwork makes. To turn it off, clear Settings → Advanced → Formwork → "Check for updates at start". The CLI and the MCP server never check. Details: [guide](docs/GUIDE.md#updates).
 
@@ -254,7 +268,7 @@ The `formwork` command is a link to the CLI inside the app, so dragging the app 
 
 **Windows.** Open Settings → Apps → Installed apps (Windows 11) or Apps & features (Windows 10), find Formwork, then choose "Uninstall". This removes the app, the CLI and its entry in your user `PATH`.
 
-**Linux.** Run `sudo apt remove formwork` (or delete the `formwork` you copied from the `.tar.gz`).
+**Linux.** Run `sudo apt remove formwork` (or delete the `formwork` you copied from the `.tar.gz`). For the AppImage, delete the file and the `formwork` link you made to it.
 
 Your profiles and settings stay. They live in the Formwork folder: `~/Library/Application Support/Formwork` on macOS, `%APPDATA%\Formwork\config` on Windows and `~/.config/formwork` on Linux (or `$FORMWORK_HOME` when that variable is set). The profiles are in its `profiles` folder, unless you chose another one: `formwork profile dir` prints it. Delete those folders too if you want them gone.
 

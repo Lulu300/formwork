@@ -161,8 +161,9 @@ for path in usr/bin/formwork usr/bin/formwork-app "$installed_notices"; do
 done
 cmp -s "$notices" "$squashfs/$installed_notices" ||
     fail "the AppImage's $installed_notices differs from THIRD_PARTY_NOTICES.txt"
-cmp -s "$extracted/usr/bin/formwork" "$squashfs/usr/bin/formwork" ||
-    fail "the AppImage's CLI differs from the .deb's"
+# linuxdeploy gives the CLI a library search path, so it differs from the .deb's: check it
+# the same way.
+check_build_paths "$squashfs/usr/bin/formwork"
 check_build_paths "$squashfs/usr/bin/formwork-app"
 check_diagram_helper "$squashfs/usr/bin/formwork"
 check_bundle_type "$squashfs/usr/bin/formwork-app" APP

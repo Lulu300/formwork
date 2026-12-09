@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.7. For installation and a first conversion, start with the [README](../README.md#install); the 4.7.0 installers are `Formwork-4.7.0-macos-universal.pkg` (macOS), `Formwork-4.7.0-windows-x64-setup.exe` (Windows), `formwork_4.7.0_amd64.deb` and `formwork-4.7.0-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.7. For installation and a first conversion, start with the [README](../README.md#install); the 4.7.0 installers are `Formwork-4.7.0-macos-universal.pkg` (macOS), `Formwork-4.7.0-windows-x64-setup.exe` (Windows), `formwork_4.7.0_amd64.deb` and `formwork-4.7.0-linux-x64.tar.gz` (Linux), and from 4.8.0 `Formwork-<version>-linux-x86_64.AppImage` (Linux, see the [README](../README.md#install) for its CLI). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -623,7 +623,7 @@ When a new version is out, a banner shows it with "What's new" (the release note
 
 - **macOS:** the new app replaces `/Applications/Formwork.app`, with the `formwork` command inside it, so the command keeps working. When the app was installed by the `.pkg`, macOS asks for an administrator password; without it nothing changes, and the banner says so.
 - **Windows:** the setup file runs on its own, with a progress window, and the app opens again.
-- **Linux:** the banner links to the release page; download the new `.deb` and install it as before.
+- **Linux** (from 4.8): the app updates from the format you installed. The `.deb` app installs the new `.deb` after an administrator password prompt; without the password nothing changes, and the banner says the update failed. The AppImage downloads the new AppImage, replaces its own file (same path and name, so a `formwork` link to it keeps working) and opens again, without a password; it needs write access to the folder it is in. Any other Linux build says to download the new version and links to the release page, as 4.7 and earlier do.
 
 Offline, the check at start says nothing; "Check" says it could not reach GitHub.
 
