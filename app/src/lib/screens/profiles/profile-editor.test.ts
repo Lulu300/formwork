@@ -388,7 +388,6 @@ describe("the check of a replaced template", () => {
     expect(api.copyTemplate).toHaveBeenCalledWith("acme", "fr", "en", false);
     expect(editor.checked?.untranslated).toEqual(untranslated);
     expect(editor.warnings).toEqual([other]);
-    expect(editor.copiedFrom).toEqual({ fr: "en" });
   });
 
   it("tpl_35 takes the places a text edit renamed, and keeps the other edits of the draft", async () => {

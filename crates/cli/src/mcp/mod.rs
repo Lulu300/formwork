@@ -798,7 +798,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "List the fixed texts of a variant's Word template: the cover, the table of contents title, the version table header, the headers and the footers, never the body. Returns `texts`, each with `id` (document:3, header1:0), `part` (cover, toc, version_table, header, footer), `text`, `original` (the same paragraph in the file the user gave) and `style`. In `text`, each field, mark, Word field, content control, checkbox or picture is a `{…}` token, such as {title} or {PAGE}."
+        description = "List the fixed texts of a variant's Word template: the cover, the table of contents title, the version table header, the headers and the footers, never the body. Returns `texts`, each with `id` (document:3, header1:0), `part` (cover, toc, version_table, header, footer), `text`, `original` (the same paragraph in the file the user gave) `style`, and `renames` when editing the text also renames a place of the profile (`version_table.header`, or `choice:<field key>`, TPL-35). In `text`, each field, mark, Word field, content control, checkbox or picture is a `{…}` token, such as {title} or {PAGE}."
     )]
     fn template_texts(
         &self,

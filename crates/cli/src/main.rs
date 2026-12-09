@@ -1551,6 +1551,14 @@ fn layout_text(report: &LayoutReport, lang: Option<&str>) -> String {
         },
     );
     line("page_numbers", numbers);
+    line(
+        "images.caption_style",
+        if report.caption_style {
+            "the template has the caption style".to_owned()
+        } else {
+            "no caption style in the template: Formwork adds its own (LAY-19)".to_owned()
+        },
+    );
     for outside in &report.outside_body {
         lines.push(format!(
             "#   outside the body, a level {} heading rule also reaches {:?} (style {:?})",
@@ -1797,6 +1805,7 @@ mod tests {
             "\n#   toc_levels: 2\n",
             "\n#   options.page_break_after_toc: on (page break)\n",
             "\n#   page_numbers: none on the body's pages\n",
+            "\n#   images.caption_style: no caption style in the template: Formwork adds its own (LAY-19)\n",
         ] {
             assert!(text.contains(line), "{line}\n{text}");
         }

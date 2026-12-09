@@ -25,6 +25,9 @@ pub(crate) struct Group<'a> {
     pub options: Vec<Choice<'a>>,
     /// The field key the group is marked with, and the control that carries the mark.
     pub mark: Option<(String, &'a Element)>,
+    /// The indices, among the paragraphs the groups were found in, of the paragraphs of the
+    /// table row or the single paragraph that holds the group.
+    pub paragraphs: Range<usize>,
 }
 
 /// One box of a [`Group`] and the text after it.
@@ -115,15 +118,17 @@ pub(crate) fn groups<'a>(paragraphs: &[Paragraph<'a>], xml: &str) -> Vec<Group<'
     let mut groups = Vec::new();
     let mut tokens = Vec::new();
     let mut row = None;
+    let mut start = 0;
     for (index, paragraph) in paragraphs.iter().enumerate() {
         if paragraph.scope.row.is_none() || paragraph.scope.row != row {
-            groups.extend(group_of(std::mem::take(&mut tokens)));
+            groups.extend(group_of(std::mem::take(&mut tokens), start..index));
+            start = index;
         }
         row = paragraph.scope.row;
         tokenize(index, paragraph, xml, &mut tokens);
         tokens.push(Token::Text("\n".into()));
     }
-    groups.extend(group_of(tokens));
+    groups.extend(group_of(tokens, start..paragraphs.len()));
     groups
 }
 
@@ -163,7 +168,7 @@ fn tokenize<'a>(index: usize, paragraph: &Paragraph<'a>, xml: &str, tokens: &mut
 
 /// Builds a group from a row's tokens: the label is the last line before the first box,
 /// each option label the first line after its box.
-fn group_of(tokens: Vec<Token<'_>>) -> Option<Group<'_>> {
+fn group_of(tokens: Vec<Token<'_>>, paragraphs: Range<usize>) -> Option<Group<'_>> {
     let mut label = String::new();
     let mut options: Vec<Choice> = Vec::new();
     let mut after = String::new();
@@ -192,6 +197,7 @@ fn group_of(tokens: Vec<Token<'_>>) -> Option<Group<'_>> {
         label,
         options,
         mark,
+        paragraphs,
     })
 }
 
