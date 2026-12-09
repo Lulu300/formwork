@@ -4,11 +4,10 @@ import type * as api from "$lib/api";
 import { type MessageKey, translate } from "$lib/i18n";
 import {
   canRevert,
-  copiedFrom,
   editsOf,
   joined,
   lostTokens,
-  renames,
+  renamed,
   segments,
   textGroups,
   tokenName,
@@ -78,23 +77,11 @@ describe("template text list", () => {
     ]);
   });
 
-  it("tpl_35 says which lines also rename a place of the profile", () => {
-    const variant: api.Variant = {
-      fields: {
-        access: { target: "choice:Accessibilité", options: ["Libre", "Limitée"] },
-        title: { target: "text:TITRE" },
-      },
-      options: {},
-      version_table: { header: ["Version"] },
-    };
-    expect(renames(text("document:1", "Accessibilité : {checkbox} Libre {checkbox} Limitée"), variant)).toEqual([
-      { kind: "group", field: "access" },
-      { kind: "option", field: "access" },
-    ]);
-    expect(renames(text("document:2", "Accessibilité"), variant)).toEqual([{ kind: "group", field: "access" }]);
-    expect(renames(text("document:3", "Version", "Version", "version_table"), variant)).toEqual([{ kind: "column" }]);
-    expect(renames(text("document:3", "Version", "Version", "version_table"), { ...variant, version_table: undefined })).toEqual([]);
-    expect(renames(text("document:4", "Diffusion {title}"), variant)).toEqual([]);
+  it("tpl_35 reads the place a line also renames from the listing's flag", () => {
+    const flagged = (renames?: string): api.TemplateText => ({ ...text("document:1", "x"), renames });
+    expect(renamed(flagged("version_table.header"))).toEqual({ kind: "column" });
+    expect(renamed(flagged("choice:access"))).toEqual({ kind: "choice", field: "access" });
+    expect(renamed(flagged())).toBeNull();
   });
 
   it("goes back to an original only with the same tokens, and edits only changed lines", () => {
@@ -116,19 +103,5 @@ describe("template text list", () => {
       "document:31": 1,
       "": 1,
     });
-  });
-
-  it("tpl_36 names the language a copied template's original is in", () => {
-    const french = [text("document:0", "Rapport"), text("footer1:0", "Page {PAGE}", "Page {PAGE}", "footer")];
-    const copy = french.map((line) => ({ ...line }));
-    // Just copied: both read the same, so the default language is the source.
-    expect(copiedFrom("en", copy, { fr: french }, "fr")).toBe("fr");
-    expect(copiedFrom("fr", french, { en: copy }, "fr")).toBeNull();
-    // Once translated, the copy reads less as the original than the source does.
-    const translated = [{ ...copy[0], text: "Report" }, copy[1]];
-    expect(copiedFrom("en", translated, { fr: french }, "en")).toBe("fr");
-    expect(copiedFrom("fr", french, { en: translated }, "en")).toBeNull();
-    // Another original: no copy.
-    expect(copiedFrom("en", [text("document:0", "Report")], { fr: french }, "fr")).toBeNull();
   });
 });

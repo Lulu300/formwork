@@ -8,6 +8,7 @@ use crate::common;
 use common::controls::{docx, p, r};
 use common::marks::{MARKDOWN, marks_profile, template};
 use common::{ACME_FR, acme, convert, part};
+use formwork_core::profile::{Field, Target};
 use formwork_core::template_text::{TemplateText, TextEdit, TextPart};
 use formwork_core::{Error, Profile};
 use formwork_docx::{
@@ -330,6 +331,86 @@ fn tpl_35_a_header_cell_and_a_checkbox_label_rename_their_places() {
                 old: "Libre".into(),
                 new: "Public".into()
             },
+        ]
+    );
+}
+
+#[test]
+fn tpl_35_the_listing_flags_the_texts_that_rename_a_place() {
+    let template = acme(&ACME_FR);
+    let profile = proposed(&template);
+    let renames = |profile: &Profile| -> Vec<(String, String)> {
+        template_texts(&template, None, profile)
+            .unwrap()
+            .into_iter()
+            .filter_map(|t| Some((t.text.split(' ').next()?.to_owned(), t.renames?)))
+            .collect()
+    };
+    let flagged = renames(&profile);
+    assert!(
+        flagged.contains(&("Accessibilité".into(), "choice:accessibilite".into())),
+        "{flagged:?}"
+    );
+    let header = flagged
+        .iter()
+        .find(|(_, what)| what == "version_table.header");
+    assert!(header.is_some(), "{flagged:?}");
+    assert_eq!(flagged.len(), 4, "plain texts stay unflagged: {flagged:?}");
+
+    // An edit finds a group's field by its label (an unmarked group), so a label that is not
+    // the target's is no rename, whatever the options.
+    let mut other_label = profile.clone();
+    other_label.fields.get_mut("accessibilite").unwrap().target =
+        Some(Target::Choice("Autre".into()));
+    assert!(
+        renames(&other_label)
+            .iter()
+            .all(|(_, what)| what == "version_table.header")
+    );
+}
+
+#[test]
+fn tpl_35_a_marked_group_is_flagged_whatever_its_label() {
+    use common::controls::checkbox;
+    // Two marked groups in the header: one whose label is not its target's, one with none.
+    let header = [
+        p(&format!(
+            "{}{}{}",
+            r("Niveau : "),
+            checkbox("formwork:level", false),
+            r(" Haut")
+        )),
+        p(&format!(
+            "{}{}",
+            checkbox("formwork:solo", false),
+            r(" Seul")
+        )),
+        p(&r("Texte simple")),
+    ]
+    .concat();
+    let template = docx(&p(&r("{{body}}")), &header, "");
+    let mut profile = proposed(&template);
+    for (key, target) in [("level", "Autre"), ("solo", "Absent")] {
+        profile.fields.insert(
+            key.into(),
+            Field {
+                target: Some(Target::Choice(target.into())),
+                ..Field::default()
+            },
+        );
+    }
+    let flags: Vec<Option<String>> = template_texts(&template, None, &profile)
+        .unwrap()
+        .into_iter()
+        .filter(|t| t.part == TextPart::Header)
+        .map(|t| t.renames)
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            Some("choice:level".into()),
+            Some("choice:solo".into()),
+            None
         ]
     );
 }

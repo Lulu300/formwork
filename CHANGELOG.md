@@ -24,7 +24,7 @@ The profile format stays 2. Formwork 4.6 reads and converts a profile with the n
 ### Library API
 
 - `formwork-core`:
-  - New public fields, which code that builds these structs must set: `Layout::images` and `Layout::body`, `TableLayout` (`cell_padding`, `borders`), `HeadingLayout::numbering`, and in `LayoutRules` the resolved picture, table cell, border, body and heading numbering rules.
+  - New public fields, which code that builds these structs must set: `TemplateText::renames` (what editing the text also renames in the profile, TPL-35), `Layout::images` and `Layout::body`, `TableLayout` (`cell_padding`, `borders`), `HeadingLayout::numbering`, and in `LayoutRules` the resolved picture, table cell, border, body and heading numbering rules.
   - Added: in `layout`, `BODY_STYLE`, `CellPadding`, `TableBorders`, `ImageLayout`, `ImageWidth`, `ImageAlign`, `BodyLayout`, `LineSpacing`, `Length`, `Padding` and `BodyRules`; the module `template_text` (`TemplateText`, `TextPart`, `TextEdit`, `Piece`, `pieces`, `literal`, `check_edit`).
 - `formwork-docx`: no breaking change. Added: `template_texts`, `edit_template_texts`, `EditedTemplate`, `RenamedPlace` and `default_heading_list`.
 - `formwork-ops`: no breaking change. Added: `template_texts`, `edit_template_texts`, `copy_template`, `EditedTexts`, and the re-exported `TemplateText`, `TextEdit` and `TextPart`.

@@ -22,6 +22,11 @@ pub struct TemplateText {
     pub original: Option<String>,
     /// The paragraph style, as the template stores its name (`w:name`).
     pub style: String,
+    /// What editing the text also renames in the profile (TPL-35): `version_table.header`
+    /// for a cell of the version table's header row, `choice:<key>` for the group label or
+    /// an option label of the `choice:` field `key`. Absent when it renames nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renames: Option<String>,
 }
 
 /// What a fixed text belongs to.
@@ -186,9 +191,11 @@ mod tests {
             text: "Page {PAGE} sur {NUMPAGES}".into(),
             original: None,
             style: "footer".into(),
+            renames: None,
         };
         let json = serde_json::to_value(&text).unwrap();
         assert_eq!(json["part"], "footer");
+        assert!(json.get("renames").is_none());
         assert_eq!(json["original"], serde_json::Value::Null);
         assert_eq!(serde_json::from_value::<TemplateText>(json).unwrap(), text);
         assert_eq!(

@@ -884,6 +884,8 @@ export interface TemplateText {
   original: string | null;
   /** The paragraph style as the template stores its name. */
   style: string;
+  /** What editing it also renames in the profile (TPL-35): `version_table.header` or `choice:<field key>`; absent when nothing. */
+  renames?: string;
 }
 
 /** A new text for one fixed text, by id (`formwork_core::template_text::TextEdit`). */

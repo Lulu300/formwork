@@ -1,10 +1,9 @@
 <!-- "Textes du modèle" (4.7, SPEC §14, §10): the fixed texts of one language's Word
      template, opened from its card or the check after a copy. A search and "Changed only",
-     then the texts in groups by part, one row per line: the original on the left, muted
-     and named by its language when the template was copied ("Original (FR)"), the text on
-     the right with its tokens as chips that cannot be removed or moved (TPL-32), a button
-     back to the original when it has the same tokens, and what else the line renames
-     (TPL-35). "Apply" saves the template at once, like Replace, then shows the warnings
+     then the texts in groups by part, one row per line: the original on the left, muted,
+     the text on the right with its tokens as chips that cannot be removed or moved (TPL-32), a button
+     back to the original when it has the same tokens, and what else the line renames, from the
+     listing's flag (TPL-35). "Apply" saves the template at once, like Replace, then shows the warnings
      under their rows (TPL-31, TPL-33, TPL-34); the previews go out of date. -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -23,14 +22,12 @@
   import { plural } from "./shared";
   import {
     canRevert,
-    copiedFrom,
     editsOf,
     joined,
     lineNamed,
     lostTokens,
     plainText,
-    type Rename,
-    renames,
+    renamed,
     segments,
     textGroups,
     tokenName,
@@ -51,8 +48,6 @@
   let open = $state(true);
   let texts = $state<api.TemplateText[] | null>(null);
   let failure = $state<string | null>(null);
-  /** The language the original is in, when the template was copied from another one. */
-  let source = $state<string | null>(null);
   /** The new texts typed, by id, until applied. */
   let drafts = $state<Record<string, string>>({});
   let query = $state("");
@@ -63,7 +58,6 @@
   /** Why the last apply failed, by the id of the line it names; `""` when it names none. */
   let refused = $state<Record<string, string>>({});
 
-  const variant = $derived(editor.family.variants[lang]);
   /** The label of each field, by key: a field token shows it. */
   const labels = $derived(
     Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, row.label.trim() || fieldLabel(row.key)])),
@@ -75,16 +69,10 @@
 
   onMount(() => void load());
 
-  /** Reads the texts and, unless this session made the copy, which language their original is in. */
+  /** Reads the texts. */
   async function load() {
     try {
-      const own = await api.templateTexts(id, lang);
-      texts = own;
-      source = editor.copiedFrom[lang] ?? null;
-      if (source !== null) return;
-      const others = editor.wordLanguages.filter((other) => other !== lang);
-      const lists = await Promise.all(others.map((other) => api.templateTexts(id, other).catch(() => [])));
-      source = copiedFrom(lang, own, Object.fromEntries(others.map((other, at) => [other, lists[at]])), editor.family.default_lang);
+      texts = await api.templateTexts(id, lang);
     } catch (e) {
       failure = api.commandError(e).message;
     }
@@ -105,10 +93,11 @@
   const name = (token: string) => tokenName(token, labels, t);
 
   /** What else editing the line renames, as it reads under the row. */
-  function renameText(rename: Rename): string {
+  function renameText(text: api.TemplateText): string | null {
+    const rename = renamed(text);
+    if (!rename) return null;
     if (rename.kind === "column") return t("texts.renamesColumn");
-    const field = labels[rename.field] ?? rename.field;
-    return t(rename.kind === "group" ? "texts.renamesGroup" : "texts.renamesOption", { name: field });
+    return t("texts.renamesChoice", { name: labels[rename.field] ?? rename.field });
   }
 
   /** The new text of a line; equal to the template's, it is no edit. */
@@ -173,7 +162,7 @@
 
     <div class="list">
       <div class="columns" aria-hidden="true">
-        <span>{source ? t("texts.originalOf", { lang: source.toUpperCase() }) : t("texts.original")}</span>
+        <span>{t("texts.original")}</span>
         <span>{t("texts.current")}</span>
       </div>
       {#each groups as group (group.key)}
@@ -199,9 +188,9 @@
             {#if differs(text) && canRevert(text)}
               <IconButton icon="refresh" size="small" label={t("texts.reset")} onclick={() => edit(text, text.original ?? "")} />
             {/if}
-            {#each renames(text, variant ?? { fields: {}, options: {} }) as rename (rename.kind)}
-              <p class="note"><Icon name="info" size={13} /><span>{renameText(rename)}</span></p>
-            {/each}
+            {#if renameText(text)}
+              <p class="note"><Icon name="info" size={13} /><span>{renameText(text)}</span></p>
+            {/if}
             {#if refused[text.id]}
               <p class="warning"><Icon name="warn" size={14} /><span>{refused[text.id]}</span></p>
             {/if}

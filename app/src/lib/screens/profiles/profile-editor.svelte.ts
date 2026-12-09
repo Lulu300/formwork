@@ -112,8 +112,6 @@ export class ProfileEditor {
   wordsFor = $state<string | null>(null);
   /** The language whose "Template texts" window is open, from a card or the check; `null` when closed. */
   textsFor = $state<string | null>(null);
-  /** The languages whose Word template was copied from another one in this session, by language (TPL-36). */
-  copiedFrom = $state<Record<string, string>>({});
   /** The rows of the variant before its last new template, by key: what undoing a match brings back. */
   private beforeTemplate: Record<string, FieldRow> = {};
   /** The option aliases of the variant before its last new template. */
@@ -597,7 +595,6 @@ export class ProfileEditor {
     if (this.id === null) return;
     const id = this.id;
     await this.newTemplate(lang, labels, () => api.copyTemplate(id, lang, from, false));
-    this.copiedFrom[lang] = from;
   }
 
   /** What `replaceTemplate` and `copyTemplate` share: `install` gives the variant its new template. */
@@ -731,7 +728,6 @@ export class ProfileEditor {
     const variant = restored.value.variants[lang];
     this.sync(restored.value, variant ? { [lang]: toRows(variant.fields) } : {});
     if (variant) this.family.variants[lang] = clone(variant);
-    delete this.copiedFrom[lang];
     this.checked = null;
     await reloadProfiles();
     showToast({ message: t("check.restored", { lang: lang.toUpperCase() }) });
