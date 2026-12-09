@@ -372,7 +372,35 @@ struct ReplaceTemplateArgs {
     dry_run: Option<bool>,
 }
 
-/// Arguments of `check_template`, `accept_template` and `restore_template`.
+/// Arguments of `edit_template_texts`.
+#[derive(Deserialize, JsonSchema)]
+struct EditTemplateTextsArgs {
+    /// Profile id.
+    id: String,
+    /// The new texts by id, as template_texts lists them: each keeps its `{…}` tokens in
+    /// the same order. Texts that do not differ are left as they are.
+    texts: BTreeMap<String, String>,
+    /// Language of the variant. Default: the default variant.
+    lang: Option<String>,
+    /// Check the texts without saving.
+    dry_run: Option<bool>,
+}
+
+/// Arguments of `copy_template`.
+#[derive(Deserialize, JsonSchema)]
+struct CopyTemplateArgs {
+    /// Profile id.
+    id: String,
+    /// Language whose Word template is copied.
+    from: String,
+    /// Language of the variant that takes it. Default: the default variant.
+    lang: Option<String>,
+    /// Report without saving.
+    dry_run: Option<bool>,
+}
+
+/// Arguments of `check_template`, `accept_template`, `restore_template` and
+/// `template_texts`.
 #[derive(Deserialize, JsonSchema)]
 struct TemplateVariantArgs {
     /// Profile id.
@@ -749,6 +777,59 @@ impl Formwork {
         )
         .map_err(message)?;
         Ok(reply(None, replaced))
+    }
+
+    #[tool(
+        description = "Give a variant of an installed profile the Word template of another language of the profile (`from`), as replace_template does with that language's marked template (TPL-36): fields marked in the source are found by their tags, the others matched at the same position (TPL-22) or lost (TPL-20); the variant keeps its other settings and its marks take its labels, date formats and lists. Returns what replace_template returns + warnings, among them TPL-36 with how many fixed texts are still the same as in the source (edit them with edit_template_texts). Pending until accept_template or restore_template. With dry_run, only reports and checks."
+    )]
+    fn copy_template(
+        &self,
+        Parameters(args): Parameters<CopyTemplateArgs>,
+    ) -> Result<CallToolResult, String> {
+        let copied = formwork_ops::copy_template(
+            &profile_store(),
+            &args.id,
+            &args.from,
+            args.lang.as_deref(),
+            args.dry_run.unwrap_or(false),
+        )
+        .map_err(message)?;
+        Ok(reply(None, copied))
+    }
+
+    #[tool(
+        description = "List the fixed texts of a variant's Word template: the cover, the table of contents title, the version table header, the headers and the footers, never the body. Returns `texts`, each with `id` (document:3, header1:0), `part` (cover, toc, version_table, header, footer), `text`, `original` (the same paragraph in the file the user gave) and `style`. In `text`, each field, mark, Word field, content control, checkbox or picture is a `{…}` token, such as {title} or {PAGE}."
+    )]
+    fn template_texts(
+        &self,
+        Parameters(args): Parameters<TemplateVariantArgs>,
+    ) -> Result<CallToolResult, String> {
+        let texts = formwork_ops::template_texts(&profile_store(), &args.id, args.lang.as_deref())
+            .map_err(message)?;
+        Ok(reply(Some("texts"), plain(texts)))
+    }
+
+    #[tool(
+        description = "Write new fixed texts into a variant's Word template, by the ids template_texts gives (TPL-31 to TPL-35). Each text keeps its `{…}` tokens in the same order; only the words between them change, in the look of the text they replace. An unknown id, a lost token or a text that would add a place to a field is a tool error naming the id, and nothing is saved. A changed version table header cell or checkbox label renames the place in the profile. Returns `changed` (the ids written), `texts` (all of them after the edit) and `profile` (the family) + warnings. With dry_run, only checks."
+    )]
+    fn edit_template_texts(
+        &self,
+        Parameters(args): Parameters<EditTemplateTextsArgs>,
+    ) -> Result<CallToolResult, String> {
+        let edits: Vec<formwork_ops::TextEdit> = args
+            .texts
+            .into_iter()
+            .map(|(id, text)| formwork_ops::TextEdit { id, text })
+            .collect();
+        let edited = formwork_ops::edit_template_texts(
+            &profile_store(),
+            &args.id,
+            args.lang.as_deref(),
+            &edits,
+            args.dry_run.unwrap_or(false),
+        )
+        .map_err(message)?;
+        Ok(reply(None, edited))
     }
 
     #[tool(
