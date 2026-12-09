@@ -16,7 +16,7 @@ Current phase: **public GitHub mirror and automatic updates**, approved by the u
 | WP-114 | done | Sonnet | 113 | GitHub repository, Forgejo push mirror, `repository` fields and public links, release CI uploads to GitHub Releases |
 | WP-115 | done | Opus | 114 | Updater: signing key (public half in the repo, private half only in CI secrets), update check and "Install and restart", Linux notice only |
 | WP-116 | done | Sonnet | 115 | Validation on three OSes with a real update from one build to the next, docs, version 4.6.0 |
-| FIX-46 | ready | Sonnet | 116 | `dependencies` job red since WP-115: updater TLS through the system (native-tls, company proxies), licences, `zip` advisories, notices; packages rebuilt after it |
+| FIX-46 | done | Sonnet | 116 | `dependencies` job red since WP-115: updater TLS through the system (native-tls, company proxies), licences, `zip` advisories, notices; packages rebuilt after it |
 
 Wave 1: WP-110, WP-111 and CHECK-112 in parallel (separate paths). While WP-110 runs, the coordinator edits only `STATUS.md` and the briefs of this phase in `docs/work/`.
 
@@ -55,6 +55,9 @@ Maybe later: copying another language's Word template and editing its texts from
 - REWRITE-113 (2026-12-08): history rewritten in two rounds (round 1 stopped before pushing; FIX-45 fixed the cause), force-pushed, server cleaned, verifier PASS. Backups `backup-pre-rewrite.git` and `backup-pre-rewrite-2.git` (11 MB each) and the private rule files stay in `../formwork-rewrite/` until the user lets them go.
 - The tag force-push started `ci.yml` on old tags (their workflows still ran on tags): v1.0.0 to v3.0.4 failed, v4.0.0 to v4.1.1 were cancelled by the coordinator. Check the home server's CI Docker for leftover job containers and volumes at phase end.
 - The GitHub repository `Lulu300/formwork` was created private by the coordinator on 2026-12-08; WP-114 set up the Forgejo push mirror (user token in the keychain, `formwork-github-mirror`). It stays private until the user says to make it public.
+
+- Release candidate 4.6.0: the merge of FIX-46 (54a15f64). Runs on it: ci.yml 1044, windows.yml 1045 (all, dist), linux.yml 1046 (dist), macos.yml 1047 (all, dist). Publishing 4.6.0 and making the GitHub repository public wait for the user's go.
+- SSH pushes to Forgejo fail on the Mac since 2026-12-09 (the SSH agent refuses to sign with the user's key); agents push over HTTPS with the API token header.
 
 ## Accepted, not fixed
 
