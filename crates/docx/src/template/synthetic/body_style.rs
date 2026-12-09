@@ -121,9 +121,17 @@ fn lay_05_lay_17_a_rule_the_body_style_gives_writes_nothing_but_the_style_is_add
     let layout = serde_json::json!({ "body": { "first_line_indent": "0" } });
     let (_, styles) = output(hanging, layout, MARKDOWN);
     assert!(
-        style_xml(&styles, "FormworkBody")
-            .contains(r#"<w:pPr><w:ind w:firstLine="0" w:hanging="0"/></w:pPr>"#)
+        style_xml(&styles, "FormworkBody").contains(r#"<w:pPr><w:ind w:firstLine="0"/></w:pPr>"#)
     );
+    // The same for a first-line indent, which Word would not read beside `w:hanging="0"`.
+    let layout = serde_json::json!({ "body": { "first_line_indent": "1cm" } });
+    let (_, styles) = output(
+        normal_with(r#"<w:ind w:left="567" w:hanging="567"/>"#),
+        layout,
+        MARKDOWN,
+    );
+    let body = style_xml(&styles, "FormworkBody");
+    assert!(body.contains(r#"<w:ind w:firstLine="567"/>"#) && !body.contains("w:hanging"));
     // The other way round: no indent to remove.
     let layout = serde_json::json!({ "body": { "first_line_indent": "0cm" } });
     let (_, styles) = output(|s| s, layout, MARKDOWN);
