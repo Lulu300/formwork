@@ -76,6 +76,8 @@ jobs:
           apt-get install -y -q ./target/package/formwork_${version}_amd64.deb
           formwork --version
           test -x /usr/bin/formwork-app
+          # The update check links the system's OpenSSL; the .deb has no Depends line for it.
+          ldd /usr/bin/formwork-app | grep -q libssl
           # The app runs the CLI beside it to draw diagrams: its helper answers this version.
           header=$(printf '{"protocol":1,"version":"%s","diagrams":[]}' "$version" \
             | /usr/bin/formwork render-diagrams | head -n 1)
