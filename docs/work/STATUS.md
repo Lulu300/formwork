@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.7.0, layout settings and template texts**, approved by the user on 2026-12-09. Last release: **4.6.0 on 2026-12-09**, the first public release (tag `v4.6.0`, published on GitHub Releases, `https://github.com/Lulu300/formwork/releases`). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.7.0, layout settings and template texts**, approved by the user on 2026-12-09. **4.7.0 published on GitHub Releases on 2026-12-09** (tag `v4.7.0` on 7dc96c12, packages from runs 1059–1061 on ee6e8f83, the three update signatures checked, PDF through Word checked on the VM in the user's RDP session: same page count as LibreOffice). Left in the phase: the real update from 4.6.0 with the user. Last release before it: 4.6.0 on 2026-12-09, the first public release. Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
 ## User decisions on the phase
 
