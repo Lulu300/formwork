@@ -29,6 +29,7 @@ The coordinator proposed the packages above; the user chose, word for word (opti
 - The stray `--help/` folder: "Oui, le retirer (Recommended)", in the same rewrite.
 - Old binary versions of the default template and its previews (they keep colours near the company's): "Remplacer partout (Recommended)": every past version becomes today's.
 - Server cleanup after the force-push, as on 2026-11-19, without asking again: "Oui, comme en novembre (Recommended)".
+- Publishing 4.6.0 (2026-12-09), asked once every check was green: "Oui, tout publier (Recommended)": the GitHub repository becomes public and 4.6.0 is published on GitHub Releases.
 - Updates: "Avis + bouton (Recommended)": check at start, on by default and can be turned off; a banner offers "Install and restart"; nothing installs without a click. On Linux (`.deb`), a notice with a link only.
 
 ## User decisions (2026-12-08)
