@@ -12,6 +12,8 @@ Current phase: **4.7.0, layout settings and template texts**, approved by the us
 
 On the coordinator's plan (version 4.7.0 rather than 4.6.1; all seven layout settings, captions included; "texts" means the fixed texts of the Word template: cover, headers, footers, version table and TOC titles, edited line by line in an app window with the original text alongside), 2026-12-09: "Je valide, tu peux lancer".
 
+On publishing, 2026-12-09, word for word: "Pour les décisions à prendre, oui, on publie la version 4.7.0 sur GitHub. Juste avant, tu vas pouvoir faire ton test d'export PDF par Word sur la VM Windows, car je viens de lancer une session en RDP dessus."
+
 ## Phase packages
 
 Order: WP-117, then WP-118, WP-119 and WP-121 in parallel, then WP-120 and WP-122 in parallel (WP-122 owns only `app/`), then WP-123, then the real update from 4.6.0 with the user (Mac including an app owned by root after a `.pkg` install, Windows VM, Linux notice). Each package gets a verifier.
