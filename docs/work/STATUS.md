@@ -15,7 +15,8 @@ Current phase: **public GitHub mirror and automatic updates**, approved by the u
 | REWRITE-113 | done | Opus | 110, 111, 112, FIX-45 | Mirror backup, `git filter-repo` replace-text and replace-message on all history, drop `--help/`, force-push branches and tags to Forgejo, server-side cleanup, AUDIT-108 searches again |
 | WP-114 | done | Sonnet | 113 | GitHub repository, Forgejo push mirror, `repository` fields and public links, release CI uploads to GitHub Releases |
 | WP-115 | done | Opus | 114 | Updater: signing key (public half in the repo, private half only in CI secrets), update check and "Install and restart", Linux notice only |
-| WP-116 | ready | Sonnet | 115 | Validation on three OSes with a real update from one build to the next, docs, version 4.6.0 |
+| WP-116 | review | Sonnet | 115 | Validation on three OSes with a real update from one build to the next, docs, version 4.6.0 |
+| FIX-46 | ready | Sonnet | 116 | `dependencies` job red since WP-115: updater TLS through the system (native-tls, company proxies), licences, `zip` advisories, notices; packages rebuilt after it |
 
 Wave 1: WP-110, WP-111 and CHECK-112 in parallel (separate paths). While WP-110 runs, the coordinator edits only `STATUS.md` and the briefs of this phase in `docs/work/`.
 
