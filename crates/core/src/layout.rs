@@ -786,6 +786,11 @@ pub struct LayoutReport {
     /// numbered heading chain, HDG-08), with the style of level 1 as source (4.7, LAY-18).
     #[serde(default)]
     pub heading_numbering: RuleReport,
+    /// Whether the template has the `caption` style that captions take; without it,
+    /// Formwork adds its own (4.7, LAY-19, TPL-15). Captions themselves have no report: no
+    /// template captions the pictures Formwork writes.
+    #[serde(default)]
+    pub caption_style: bool,
 }
 
 /// A length in twips as a report gives it: centimetres with at most two decimals, in the
@@ -1328,7 +1333,7 @@ mod tests {
     }
 
     #[test]
-    fn lay_17_lay_18_reports_read_without_their_fields_and_give_lengths_in_cm() {
+    fn lay_17_lay_18_lay_19_reports_read_without_their_fields_and_give_lengths_in_cm() {
         let mut report = LayoutReport {
             first_line_indent: ValueReport {
                 value: Some(report_length(-357)),
@@ -1337,6 +1342,7 @@ mod tests {
             ..LayoutReport::default()
         };
         report.heading_numbering.state = TemplateState::On;
+        report.caption_style = true;
         let json = serde_json::to_value(&report).unwrap();
         assert_eq!(
             json["first_line_indent"],
@@ -1351,11 +1357,13 @@ mod tests {
             "line_spacing",
             "justify",
             "heading_numbering",
+            "caption_style",
         ] {
             older.as_object_mut().unwrap().remove(key);
         }
         let older: LayoutReport = serde_json::from_value(older).unwrap();
         assert_eq!(older.heading_numbering, RuleReport::default());
+        assert!(!older.caption_style);
         assert_eq!(report_length(567), "1cm");
         assert_eq!(report_length(108), "0.19cm");
         assert_eq!(report_length(0), "0cm");

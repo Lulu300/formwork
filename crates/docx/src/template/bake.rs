@@ -159,6 +159,8 @@ pub enum LayoutKey {
     ImageMaxWidth,
     /// `layout.images.align`.
     ImageAlign,
+    /// `layout.images.captions`.
+    Captions,
     /// `layout.body.first_line_indent`.
     FirstLineIndent,
     /// `layout.body.justify`.
@@ -189,7 +191,7 @@ pub enum KeptReason {
     /// property carries it (LAY-12).
     BreakAfter,
     /// A picture rule: no template part carries it, since a template has no pictures in
-    /// its body (LAY-13, LAY-14).
+    /// its body (LAY-13, LAY-14, LAY-19).
     Images,
     /// The TOC depth of a template without a TOC: it shapes the TOC Formwork writes.
     NoTemplateToc,
@@ -227,7 +229,7 @@ pub struct StyleLanguage {
 }
 
 /// Every rule, in the order the report lists them.
-const RULES: [LayoutKey; 16] = [
+const RULES: [LayoutKey; 17] = [
     LayoutKey::TableWidth,
     LayoutKey::SplitRows,
     LayoutKey::PageBreakBefore,
@@ -240,6 +242,7 @@ const RULES: [LayoutKey; 16] = [
     LayoutKey::TableBorders,
     LayoutKey::ImageMaxWidth,
     LayoutKey::ImageAlign,
+    LayoutKey::Captions,
     LayoutKey::FirstLineIndent,
     LayoutKey::Justify,
     LayoutKey::LineSpacing,
@@ -272,6 +275,7 @@ impl LayoutKey {
             Self::TableBorders => only.tables.borders = layout.tables.borders.take(),
             Self::ImageMaxWidth => only.images.max_width = layout.images.max_width.take(),
             Self::ImageAlign => only.images.align = layout.images.align.take(),
+            Self::Captions => only.images.captions = layout.images.captions.take(),
             Self::FirstLineIndent => {
                 only.body.first_line_indent = layout.body.first_line_indent.take();
             }
@@ -317,10 +321,10 @@ impl LayoutKey {
 /// - the body rules, into a `Formwork Body` style, and the heading numbering, into the
 ///   heading styles and the numbering part, as a conversion writes them (LAY-17, LAY-18).
 ///
-/// The table rules (LAY-09) and the page breaks after headings (LAY-12) stay in the
-/// profile. A rule leaves the profile only when the
-/// baked template, prepared as a conversion prepares it, already does all it asks; else it
-/// stays, so the output never changes. The styles in another proofing language than
+/// The table rules (LAY-09), the page breaks after headings (LAY-12) and the picture
+/// rules (LAY-13, LAY-14, LAY-19) stay in the profile. A rule leaves the profile only when
+/// the baked template, prepared as a conversion prepares it, already does all it asks;
+/// else it stays, so the output never changes. The styles in another proofing language than
 /// `lang` are listed, and those named in `align` (by name or id) take it (V4-D4). The
 /// warnings are those of the page numbers (LAY-06 to LAY-08).
 pub(crate) fn bake(
@@ -380,6 +384,7 @@ pub(crate) fn bake(
         (LayoutKey::CellPadding, KeptReason::Tables),
         (LayoutKey::ImageMaxWidth, KeptReason::Images),
         (LayoutKey::ImageAlign, KeptReason::Images),
+        (LayoutKey::Captions, KeptReason::Images),
     ]);
     if let Some(style) = layout::bake_table_borders(&mut docx, profile)? {
         report.changes.push(BakeChange::TableBorders { style });
@@ -535,7 +540,8 @@ fn redundant(baked: &[u8], profile: &Profile, lang: &str, rule: LayoutKey) -> Re
         | LayoutKey::PageBreakAfter
         | LayoutKey::CellPadding
         | LayoutKey::ImageMaxWidth
-        | LayoutKey::ImageAlign => Ok(false),
+        | LayoutKey::ImageAlign
+        | LayoutKey::Captions => Ok(false),
         // The profile's table style, when the template has it, now draws borders.
         LayoutKey::TableBorders => {
             let style = docx.find_style_id(alone.style(StyleRole::Table))?;

@@ -18,7 +18,9 @@ use super::toc;
 use super::toc_break::{TocGap, follows_toc};
 use super::xml::{Element, collapse, paragraphs, parse};
 use crate::read::{Styles, on_off};
-use crate::write::{TableStyleFacts, body_style_or_base, jc_name, table_style_facts};
+use crate::write::{
+    CAPTION_STYLE, TableStyleFacts, body_style_or_base, jc_name, table_style_facts,
+};
 
 /// What the template of `profile` already does for each layout rule, on the template as a
 /// conversion sees it: after style learning (TPL-16) and with every heading level past the
@@ -78,6 +80,7 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
         line_spacing,
         justify,
         heading_numbering: heading_numbering(&prepared, &styles, &headings),
+        caption_style: prepared.docx.find_style_id(CAPTION_STYLE)?.is_some(),
     })
 }
 
