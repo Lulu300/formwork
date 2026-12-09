@@ -23,8 +23,8 @@ Order: WP-117, then WP-118, WP-119 and WP-121 in parallel, then WP-120 and WP-12
 | WP-119 | done | Opus | Body paragraphs (indent, justification, line spacing) on a body style of their own; heading numbering on or off. Verifier PASS after one FIX round (doc comments), merged 2026-12-09. For WP-123: check in Word that `w:firstLine` with `w:hanging="0"` indents |
 | WP-120 | done | Opus | Figure captions, dropped on the way back. Verifier PASS, one extra round (a caption without its number keeps its text, LAY-19), merged 2026-12-09. For WP-123: add a captioned document to the Word check |
 | WP-121 | done | Opus | Template texts: list and edit, copy a language's Word template onto another; CLI and MCP. Verifier PASS, merged 2026-12-09. Open for WP-122: the text list has no flag for the texts that also rename a profile place (TPL-35) |
-| WP-122 | in progress | Opus | App: new Layout rows, "copy the template from…", the template texts window |
-| FIX-47 | ready | Sonnet | The text listing flags TPL-35 renames, the app uses it and stops guessing the original's language, the TPL-36 warning names no CLI command. After WP-122 |
+| WP-122 | done | Opus | App: new Layout rows, "copy the template from…", the template texts window. Verifier PASS, merged 2026-12-09. Idle memory 94.3–94.4 MB (load 7.7–8.1) |
+| FIX-47 | in progress | Sonnet | The text listing flags TPL-35 renames, the app uses it and stops guessing the original's language, the TPL-36 warning names no CLI command. After WP-122 |
 | WP-123 | ready | Sonnet | Word and LibreOffice checks of the new settings, docs, version 4.7.0 |
 
 Also open, not in the phase: app idle memory is 100.0–100.4 MB at 4.6.0, just over the 100 MB target (the same at 4.4, so the updater did not cause it). The user may run `../formwork-update-check.sh` with `sudo` (root-owned macOS update; its inputs are in `../formwork-update-check/`, 161 MB, removed after).
