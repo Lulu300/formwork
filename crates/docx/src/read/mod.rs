@@ -15,7 +15,9 @@ use crate::package::{Package, Relationship};
 use crate::template::{body_range, heading_break, start_heading_ids, toc_break};
 use crate::write::slug::Slugger;
 use crate::write::xml::INDENT_STEP;
-use crate::write::{ALERT_BOOKMARK, CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOOKMARK};
+use crate::write::{
+    ALERT_BOOKMARK, CAPTION_BOOKMARK, CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOOKMARK,
+};
 
 mod images;
 mod inline;
@@ -381,7 +383,11 @@ impl<'a> Reader<'a> {
             match node.name.as_str() {
                 "w:p" => {
                     let following = Following::of(nodes[index + 1..].iter().copied());
-                    self.paragraph(node, following, out);
+                    if is_caption(node) {
+                        self.caption(node, following, out);
+                    } else {
+                        self.paragraph(node, following, out);
+                    }
                 }
                 "w:tbl" => {
                     // Word moves the bound of a quote that starts or ends with a table
@@ -417,6 +423,26 @@ impl<'a> Reader<'a> {
                 _ => {}
             }
         }
+    }
+
+    /// A caption Formwork wrote, `p` (LAY-19). Right after a picture paragraph it is no
+    /// block: its text after the label, the number and the colon is the picture's title,
+    /// so an edit in Word changes the title. Elsewhere, its picture deleted or moved in
+    /// Word, it reads as a paragraph, with a warning. Its quote and alert bounds stay.
+    fn caption(&mut self, p: &Node, following: Option<Following>, out: &mut Vec<Item>) {
+        let mut items = Vec::new();
+        self.paragraph(p, following, &mut items);
+        let text = items.iter().find_map(|item| match item {
+            Item::Para(para) => Some(flat_text(&para.content)),
+            _ => None,
+        });
+        let title = text.as_deref().and_then(caption_title);
+        if out.last_mut().is_some_and(|last| retitle(last, title)) {
+            items.retain(|item| !matches!(item, Item::Para(_)));
+        } else if let Some(text) = text {
+            self.warn(message::lay_19_moved(text.trim()));
+        }
+        out.extend(items);
     }
 
     /// The quote bound a bookmark element marks, if it bounds a Formwork quote (QUO-02)
@@ -814,6 +840,95 @@ fn has_code_bookmark(node: &Node) -> bool {
         b.attr("w:name")
             .is_some_and(|n| n.starts_with(CODE_BOOKMARK))
     })
+}
+
+/// True when the paragraph `p` is a caption Formwork wrote: it starts a caption bookmark
+/// (LAY-19).
+fn is_caption(p: &Node) -> bool {
+    p.elements().any(|node| {
+        node.name == "w:bookmarkStart"
+            && node
+                .attr("w:name")
+                .is_some_and(|name| name.starts_with(CAPTION_BOOKMARK))
+    })
+}
+
+/// The title a caption's text gives: what follows its label, its number and the colon
+/// (`Figure 1: Title`, `Figure 1 : Titre`); without a number, what follows the first
+/// colon, else the whole text. `None` when that is empty.
+fn caption_title(text: &str) -> Option<String> {
+    let rest = match text.find(|c: char| c.is_ascii_digit()) {
+        Some(at) => text[at..].trim_start_matches(|c: char| c.is_ascii_digit()),
+        None => text.split_once(':').map_or(text, |(_, rest)| rest),
+    };
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix(':').unwrap_or(rest).trim();
+    (!rest.is_empty()).then(|| rest.to_owned())
+}
+
+/// Gives the picture of `item` the caption title `title`, when `item` is a picture
+/// paragraph: a picture alone in its paragraph, or a diagram, whose title is the
+/// `accTitle` of its source (MER-01). A title whose letters and digits are those of the
+/// picture's stays as stored, so that typography alone is no edit (TYP-01). False when
+/// `item` is no picture paragraph.
+fn retitle(item: &mut Item, title: Option<String>) -> bool {
+    let Item::Para(para) = item else {
+        return false;
+    };
+    let new = letters(title.as_deref().unwrap_or_default());
+    let edited = |old: Option<&str>| letters(old.unwrap_or_default()) != new;
+    if let [Block::CodeBlock { language, code }] = para.display.as_mut_slice() {
+        if language.as_deref() != Some(crate::diagram::LANGUAGE) {
+            return false;
+        }
+        if edited(crate::diagram::alt_and_title(code, "en").1.as_deref()) {
+            *code = with_acc_title(code, title.as_deref());
+        }
+        return true;
+    }
+    if !para.display.is_empty() {
+        return false;
+    }
+    let mut shown = para
+        .content
+        .iter_mut()
+        .filter(|inline| !matches!(inline, Inline::Text(text) if text.trim().is_empty()));
+    match (shown.next(), shown.next()) {
+        (Some(Inline::Image { title: old, .. }), None) => {
+            if edited(old.as_deref()) {
+                *old = title;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The letters and digits of `text`, in order: what typography never changes (TYP-01).
+fn letters(text: &str) -> String {
+    text.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// The Mermaid `source` with its `accTitle` line set to `title`, or removed for `None`.
+fn with_acc_title(source: &str, title: Option<&str>) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        let is_title = trimmed
+            .strip_prefix("accTitle")
+            .is_some_and(|rest| rest.trim_start().starts_with(':'));
+        if !is_title {
+            lines.push(line.to_owned());
+        } else if let Some(title) = title {
+            let indent = &line[..line.len() - trimmed.len()];
+            lines.push(format!("{indent}accTitle: {title}"));
+        }
+    }
+    let mut out = lines.join("\n");
+    if source.ends_with('\n') {
+        out.push('\n');
+    }
+    out
 }
 
 /// Folds the items between the bounds of each Formwork quote or alert into one item

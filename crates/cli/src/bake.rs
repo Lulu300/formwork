@@ -172,6 +172,7 @@ fn key(rule: LayoutKey) -> &'static str {
         LayoutKey::TableBorders => "tables.borders",
         LayoutKey::ImageMaxWidth => "images.max_width",
         LayoutKey::ImageAlign => "images.align",
+        LayoutKey::Captions => "images.captions",
     }
 }
 
@@ -183,7 +184,7 @@ fn reason(reason: KeptReason) -> &'static str {
         }
         KeptReason::Images => {
             "a template has no pictures in its body, so no part of it carries a picture rule \
-             (LAY-13, LAY-14)"
+             (LAY-13, LAY-14, LAY-19)"
         }
         KeptReason::BreakAfter => {
             "Formwork writes a page break after each such heading; no style carries it (LAY-12)"
