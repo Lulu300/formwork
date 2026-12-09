@@ -708,6 +708,14 @@ catalog! {
         en: "a level {level} heading inside a quote, an alert or a list gets no page break after it (layout.headings.page_break_after): a break there would split its container",
         fr: "Un titre de niveau {level} dans une citation, une alerte ou une liste n’est pas suivi d’un saut de page (layout.headings.page_break_after) : le saut couperait son conteneur",
     }
+    lay_19_label(lang) "LAY-19.label" {
+        en: "captions have no label in `{lang}`; they use `Figure`",
+        fr: "Les légendes n’ont pas d’étiquette en `{lang}` ; elles utilisent `Figure`",
+    }
+    lay_19_moved(text) "LAY-19.moved" {
+        en: "the caption `{text}` is no longer right after its picture: it is read as a paragraph",
+        fr: "La légende `{text}` ne suit plus son image : elle est lue comme un paragraphe",
+    }
     lnk_01_no_heading(url) "LNK-01.no-heading" {
         en: "Link `{url}` matches no heading; the link is kept but leads nowhere",
         fr: "Le lien `{url}` ne correspond à aucun titre ; il est gardé mais ne mène nulle part",
