@@ -1,5 +1,5 @@
-//! The app's own JSON files in the Formwork folder (settings, history, pinned folders),
-//! written atomically.
+//! The app's own JSON files in the Formwork folder (settings, history, pinned folders,
+//! app state), written atomically.
 
 use std::fs;
 use std::io;

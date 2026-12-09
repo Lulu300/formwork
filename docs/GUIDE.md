@@ -625,6 +625,8 @@ When a new version is out, a banner shows it with "What's new" (the release note
 - **Windows:** the setup file runs on its own, with a progress window, and the app opens again.
 - **Linux:** the banner links to the release page; download the new `.deb` and install it as before.
 
+From 4.8, a progress bar in the banner follows the download, then the install. Once the new version opens, it comes to the front and a short window says "Formwork has been updated to <version>", with what changed for you in the app's language; "Full changelog" opens the release notes on GitHub, in English.
+
 Offline, the check at start says nothing; "Check" says it could not reach GitHub.
 
 ## Version history

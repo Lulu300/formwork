@@ -1,6 +1,6 @@
 // Typed calls to the app commands (src-tauri/src/commands.rs), which wrap `formwork-ops`.
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 import type { DarkVariant, Theme } from "./appearance";
 import type { Format } from "./convert";
@@ -1222,8 +1222,32 @@ export interface UpdateFailure {
 /** Asks GitHub for the latest release: the newer version, or `null` when this one is the latest. */
 export const checkUpdate = () => invoke<UpdateOffer | null>("check_update");
 
-/** Installs the version the last check found and restarts the app. */
-export const installUpdate = () => invoke<void>("install_update");
+/**
+ * A step of "Install and restart" (`updates::InstallStep`): the download, with its bytes
+ * out of `total` when the server gives the size, then the install.
+ */
+export type InstallStep = { step: "download"; received: number; total: number | null } | { step: "install" };
+
+/** Installs the version the last check found and restarts the app; `onStep` follows it. */
+export function installUpdate(onStep: (step: InstallStep) => void): Promise<void> {
+  const channel = new Channel<InstallStep>();
+  channel.onmessage = onStep;
+  return invoke<void>("install_update", { onStep: channel });
+}
+
+/** This start follows an update (`update_note::UpdateNote`). */
+export interface UpdateNote {
+  /** The version now running. */
+  version: string;
+  /** The version that ran before; `null` after 4.7.0, which did not record it. */
+  previous: string | null;
+}
+
+/**
+ * The note of an update, once per start, or `null`: with a note, the window comes to the
+ * front. Never during a tour.
+ */
+export const updateNote = () => invoke<UpdateNote | null>("update_note");
 
 /** Opens the release page of `version` in the browser. */
 export const openReleasePage = (version: string) => invoke<void>("open_release_page", { version });

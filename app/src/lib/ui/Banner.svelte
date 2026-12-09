@@ -11,12 +11,17 @@
     children: Snippet;
     /** A button on the right, e.g. "Retry". */
     action?: Snippet;
+    /**
+     * The icon, the text and the action centred on one line, for a short text beside its
+     * buttons, e.g. the update banner. Otherwise they sit at the top of a long text.
+     */
+    centred?: boolean;
   }
 
-  let { tone = "info", children, action }: Props = $props();
+  let { tone = "info", children, action, centred = false }: Props = $props();
 </script>
 
-<div class="banner {tone}" role={tone === "error" ? "alert" : "status"}>
+<div class="banner {tone}" class:centred role={tone === "error" ? "alert" : "status"}>
   <span class="icon"><Icon name={tone === "info" ? "info" : "warn"} size={15} /></span>
   <div class="text">{@render children()}</div>
   {#if action}{@render action()}{/if}
@@ -35,6 +40,10 @@
     font-size: 13px;
   }
 
+  .centred {
+    align-items: center;
+  }
+
   .warn,
   .error {
     background: var(--warn-soft);
@@ -45,6 +54,10 @@
     display: grid;
     padding-top: 1px;
     color: var(--jade);
+  }
+
+  .centred .icon {
+    padding-top: 0;
   }
 
   .warn .icon,

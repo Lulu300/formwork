@@ -13,10 +13,15 @@ import { profileList } from "./profiles.svelte";
 import { homeView } from "./screens/home/view.svelte";
 import { openSettingsAt } from "./screens/settings/help.svelte";
 import { SECTIONS } from "./screens/settings/sections";
+import { updates } from "./updates.svelte";
+import { loadReleases } from "./whats-new";
 import { closeFile, openFile, useProfile, work } from "./work.svelte";
 
 const pause = (seconds = 3) => new Promise((done) => setTimeout(done, seconds * 1000));
 const click = (selector: string, index = 0) => document.querySelectorAll<HTMLElement>(selector)[index]?.click();
+
+/** The newest version of the what's-new file, for the update screens. */
+const newestRelease = async () => (await loadReleases("en"))[0]?.version ?? "0.0.0";
 
 const hasTemplate = (profile: api.ProfileFamily) =>
   Object.values(profile.variants).some((variant) => variant.template);
@@ -87,7 +92,9 @@ async function editor(id: string, section: string): Promise<void> {
  * and a preview window, each section of the editor (`editor-<section>`, `-theme` for the
  * theme-only profile, `editor-layout-end` for the end of Layout, `editor-layout-body` for
  * its body text and images), the bake window, the theme words window, the template texts
- * window, a template copy and its check, and each Settings section (`settings-<section>`).
+ * window, a template copy and its check, each Settings section (`settings-<section>`), and
+ * the update banner at rest (`update`) and installing (`update-progress`) and the window after
+ * an update (`updated`), for the newest version of the what's-new file, with no request.
  */
 const SCREENS: Record<string, () => Promise<void>> = {
   home: async () => nav.showTab("convert"),
@@ -168,6 +175,18 @@ SCREENS["copy-check"] = async () => {
 for (const section of SECTIONS) {
   SCREENS[`settings-${section}`] = async () => openSettingsAt(section);
 }
+SCREENS.update = async () => {
+  const version = await newestRelease();
+  updates.offer = { version, notes_url: "", installs: true };
+};
+SCREENS["update-progress"] = async () => {
+  await SCREENS.update();
+  updates.installing = true;
+  updates.step = { step: "download", received: 45, total: 100 };
+};
+SCREENS.updated = async () => {
+  updates.note = { version: await newestRelease(), previous: null };
+};
 
 /**
  * With `show:<screen>`, goes to that screen once the lists are read and stays there.

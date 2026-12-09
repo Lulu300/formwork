@@ -1,0 +1,19 @@
+# What's new
+
+<!--
+The short "what's new" the app shows after an update, in English (SPEC §14, Updates). The
+full CHANGELOG.md stays the reference, in English only, on the GitHub release page.
+
+- One section per release, newest first: `## <version>`, then at most five short lines,
+  each starting with `- `. Other lines are left out.
+- Write for the people who use the app: what they see, what they can now do, what works
+  better. Never crates, CI, APIs, file formats or warning IDs.
+- Every app language has its own file in this folder, with the same versions.
+- The release package writes the section of its version in every file (docs/RELEASE.md
+  §1). Until then the section holds the line `- TODO`, which `npx vitest run` refuses once
+  the app has that version.
+-->
+
+## 4.8.0
+
+- TODO

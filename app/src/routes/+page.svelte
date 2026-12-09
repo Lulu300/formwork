@@ -1,7 +1,7 @@
 <!-- The app shell (SPEC §14): the top bar with the logo, the tagline, the organization
      filter and the Convert, Profiles and Settings tabs; the update banner and the screens
-     below; the overlay slot, the confirmations, the window of a failed PDF and the messages
-     above them. A screen mounts when its tab is first shown, then stays mounted, so
+     below; the overlay slot, the confirmations, the window of a failed PDF, the window after
+     an update and the messages above them. A screen mounts when its tab is first shown, then stays mounted, so
      switching tabs keeps what each one shows. On macOS the top bar is the title bar: the window buttons sit in it and it moves
      the window. -->
 <script lang="ts">
@@ -12,6 +12,7 @@
   import OrganizationMenu from "$lib/components/OrganizationMenu.svelte";
   import PdfFailureHost from "$lib/components/PdfFailureHost.svelte";
   import UpdateBanner from "$lib/components/UpdateBanner.svelte";
+  import UpdatedDialog from "$lib/components/UpdatedDialog.svelte";
   import { onMac, startAppearance } from "$lib/appearance.svelte";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -27,7 +28,7 @@
   import Banner from "$lib/ui/Banner.svelte";
   import Logo from "$lib/ui/Logo.svelte";
   import ToastHost from "$lib/ui/ToastHost.svelte";
-  import { checkAtStart } from "$lib/updates.svelte";
+  import { checkAtStart, noteAtStart, updates } from "$lib/updates.svelte";
 
   const LABELS: Record<Tab, MessageKey> = {
     convert: "tabs.convert",
@@ -50,6 +51,8 @@
       } finally {
         await getCurrentWindow().show().catch(() => undefined);
       }
+      // After an update the window comes to the front and says so; never during a tour.
+      void noteAtStart();
       await reloadProfiles().catch(show);
       const steps = await api.tour().catch(() => null);
       // A tour shows the screens as they are: no update banner over them.
@@ -158,6 +161,9 @@
   </div>
   <ImportHost />
   <PdfFailureHost />
+  {#if updates.note}
+    <UpdatedDialog note={updates.note} onclose={() => (updates.note = null)} />
+  {/if}
   <AlertHost />
   <ToastHost />
 </div>

@@ -3,7 +3,8 @@
 //!
 //! The commands only forward to `formwork-ops`, so the app picks profiles, names
 //! outputs and refuses overwrites exactly like the CLI and the MCP server. Only the
-//! settings, the conversion history and the pinned folders are the app's own.
+//! settings, the conversion history, the pinned folders and the version that ran last are
+//! the app's own.
 
 mod command_line;
 mod commands;
@@ -13,6 +14,7 @@ mod pinned;
 mod profiles;
 mod settings;
 mod themes;
+mod update_note;
 mod updates;
 mod webview;
 
@@ -122,6 +124,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         updates::check_update,
         updates::install_update,
         updates::open_release_page,
+        update_note::update_note,
     ]
 }
 
@@ -129,6 +132,9 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let home = formwork_core::home::formwork_home();
+    // Read before anything writes there: a folder already there means Formwork ran before,
+    // so a start with no version recorded follows an update from 4.7.0 (`update_note`).
+    let had_home = home.is_dir();
     let store = formwork_ops::profile_store();
     // Previews of profiles removed while the app was closed; off the start-up path.
     {
@@ -147,7 +153,18 @@ pub fn run() {
         .setup({
             let previews = home.join("cache").join("previews");
             let theme_files = themes::theme_files(&home);
+            let home = home.clone();
             move |app| {
+                // A tour shows the screens as they are, with no note of an update, and
+                // leaves the version that ran last alone.
+                app.manage(match commands::tour() {
+                    Some(_) => update_note::PendingNote::default(),
+                    None => update_note::PendingNote::at_start(
+                        &home,
+                        &app.package_info().version,
+                        had_home,
+                    ),
+                });
                 if let Some(window) = app.get_webview_window("main") {
                     webview::save_memory(&window);
                     // Before the window shows: WebKit reads the setting on a change of

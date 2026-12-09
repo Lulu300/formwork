@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- App: a progress bar follows the download and the install of an update; after the update, the app comes to the front and a short window says "Formwork has been updated to <version>", with what changed for users in the interface language (`app/src/lib/whats-new/`, one file per language) and "Full changelog", which opens the release page. The update banner's text and buttons now sit on one line.
+
 ## [4.7.0] - 2026-12-09
 
 ### Added

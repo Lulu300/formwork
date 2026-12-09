@@ -11,6 +11,7 @@ use std::sync::{Mutex, PoisonError};
 
 use semver::Version;
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -78,6 +79,48 @@ impl From<tauri_plugin_updater::Error> for UpdateFailure {
     }
 }
 
+/// A step of "Install and restart", as the banner's progress bar shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "step", rename_all = "lowercase")]
+pub enum InstallStep {
+    /// The update file is downloading: the bytes received, out of `total` when the server
+    /// gives the size.
+    Download { received: u64, total: Option<u64> },
+    /// The file is downloaded: its signature is checked and the installer runs.
+    Install,
+}
+
+/// Counts the bytes of a download and tells when the progress bar moves: at the first
+/// bytes, then at each new whole percent, so the window gets about a hundred messages
+/// whatever the size. A download of unknown size only shows that it started.
+#[derive(Debug, Default)]
+pub struct DownloadProgress {
+    received: u64,
+    /// The percent last sent, once the first bytes are.
+    sent: Option<Option<u64>>,
+}
+
+impl DownloadProgress {
+    /// Adds a chunk of `chunk` bytes, out of `total`; the step to send, if the bar moves.
+    pub fn add(&mut self, chunk: usize, total: Option<u64>) -> Option<InstallStep> {
+        self.received += chunk as u64;
+        let percent = total
+            .filter(|total| *total > 0)
+            .map(|total| self.received.min(total) * 100 / total);
+        if self
+            .sent
+            .is_some_and(|sent| percent.is_none() || sent == percent)
+        {
+            return None;
+        }
+        self.sent = Some(percent);
+        Some(InstallStep::Download {
+            received: self.received,
+            total,
+        })
+    }
+}
+
 /// Asks for the latest release. `None` when this version is the latest; an error when
 /// offline or when the answer cannot be read. The window stays silent about errors at
 /// start and shows them after "Check".
@@ -110,11 +153,13 @@ pub async fn check_update<R: Runtime>(
 
 /// Downloads the update the last check found, checks its signature, installs it and
 /// restarts the app. On macOS, an app the user cannot replace (the package installs it as
-/// root) asks for the administrator password; refused, it fails as `permission`.
+/// root) asks for the administrator password; refused, it fails as `permission`. The
+/// window follows the download and the install through `on_step`.
 #[tauri::command]
 pub async fn install_update<R: Runtime>(
     app: AppHandle<R>,
     pending: State<'_, PendingUpdate>,
+    on_step: Channel<InstallStep>,
 ) -> Result<(), UpdateFailure> {
     let update = pending
         .0
@@ -126,7 +171,20 @@ pub async fn install_update<R: Runtime>(
             kind: "other",
             message: "no update to install".into(),
         })?;
-    update.download_and_install(|_, _| {}, || {}).await?;
+    let mut progress = DownloadProgress::default();
+    // A window that stopped listening only misses the bar.
+    update
+        .download_and_install(
+            |chunk, total| {
+                if let Some(step) = progress.add(chunk, total) {
+                    let _ = on_step.send(step);
+                }
+            },
+            || {
+                let _ = on_step.send(InstallStep::Install);
+            },
+        )
+        .await?;
     #[cfg(target_os = "macos")]
     open_bundle_to_all();
     app.restart()
@@ -178,6 +236,23 @@ mod tests {
         assert!(!is_newer(&version("4.6.0"), &version("4.6.0")));
         assert!(!is_newer(&version("4.6.1"), &version("4.6.0")));
         assert!(!is_newer(&version("4.6.0"), &version("4.6.0-dev.2")));
+    }
+
+    #[test]
+    fn the_progress_moves_at_each_percent_or_once_when_the_size_is_unknown() {
+        let download = |received, total| Some(InstallStep::Download { received, total });
+        let mut known = DownloadProgress::default();
+        assert_eq!(known.add(5, Some(1000)), download(5, Some(1000)));
+        assert_eq!(known.add(4, Some(1000)), None, "still 0 %");
+        assert_eq!(known.add(1, Some(1000)), download(10, Some(1000)));
+        assert_eq!(known.add(990, Some(1000)), download(1000, Some(1000)));
+        let mut unknown = DownloadProgress::default();
+        assert_eq!(unknown.add(5, None), download(5, None));
+        assert_eq!(unknown.add(5, None), None);
+        assert_eq!(
+            serde_json::to_value(InstallStep::Install).expect("json"),
+            serde_json::json!({ "step": "install" })
+        );
     }
 
     #[test]
