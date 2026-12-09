@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::front_matter::{self, ResolvedField};
+use formwork_core::layout::Toggle;
 use formwork_core::metadata::{ProfileRef, TitleFrom};
 use formwork_core::profile::{FirstH1, Options, Target};
 use formwork_core::version::shown_version;
@@ -223,7 +224,8 @@ pub(crate) fn markdown_to_docx(
             levels.push(*level);
         }
     });
-    let prepared = prepare(package.word_template()?, profile, levels)?;
+    let numbering = profile.layout.rules().heading_numbering;
+    let prepared = prepare(package.word_template()?, profile, numbering, levels)?;
     warnings.extend(prepared.warnings);
     let kept = prepared.value.kept();
     let Prepared {
@@ -580,14 +582,17 @@ impl Prepared {
     }
 }
 
-/// Prepares `template` for a conversion with `profile`, as [`Prepared`] says. `levels`
-/// are the heading levels the document uses: those deeper than the numbered chain take
-/// its look (HDG-08). The warnings are those of TPL-15, BRK-03, TPL-09 and HDG-08.
+/// Prepares `template` for a conversion with `profile`, as [`Prepared`] says, with the
+/// heading `numbering` rule applied after style learning (LAY-18). `levels` are the heading
+/// levels the document uses: those deeper than the numbered chain take its look (HDG-08).
+/// The warnings are those of TPL-15, BRK-03, TPL-09 and HDG-08.
 pub(crate) fn prepare(
     template: &[u8],
     profile: &Profile,
+    numbering: Toggle,
     levels: impl IntoIterator<Item = u8>,
 ) -> Result<Output<Prepared>, Error> {
+    let levels: Vec<u8> = levels.into_iter().collect();
     let mut docx = Package::open(template)?;
     let mut warnings: Vec<Warning> = ensure_styles_part(&mut docx, profile)?
         .into_iter()
@@ -602,6 +607,7 @@ pub(crate) fn prepare(
         // Conversion stays silent: `inspect` reports what learning changes (TPL-16).
         learn_styles(&mut docx, &template, &body)?;
     }
+    headings::number(&mut docx, profile, numbering, &levels, &mut warnings)?;
     // The template numbers its headings when they form a chain (HDG-04, HDG-08).
     let chain = headings::chain(&docx, profile)?;
     if let Some(chain) = &chain {

@@ -7,11 +7,12 @@ mod numbering;
 pub(crate) mod slug;
 mod styles;
 
-pub use self::styles::default_styles;
+pub(crate) use self::numbering::ensure_numbering_part;
 pub(crate) use self::styles::{
     StyleKey, TableStyleFacts, body_style_or_base, default_borders, ensure_styles_part, style_id,
     table_style_facts,
 };
+pub use self::styles::{default_heading_list, default_styles};
 #[cfg(test)]
 mod tests;
 pub(crate) mod xml;
@@ -20,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use formwork_core::diagram::{DiagramRenderer, DiagramResult};
-use formwork_core::layout::{LayoutRules, Padding, TableWidth, Toggle};
+use formwork_core::layout::{BODY_STYLE, LayoutRules, Padding, TableWidth, Toggle};
 use formwork_core::message::{self, Language, Text};
 use formwork_core::metadata::{Bookmark, Equation, ImageEntry, MermaidEntry};
 use formwork_core::profile::{StyleRole, ThematicBreak};
@@ -523,6 +524,9 @@ struct Writer<'a> {
     text_height: u32,
     /// The layout rules of the conversion, for the tables and the TOC it writes.
     layout: LayoutRules,
+    /// The id of `Formwork Body`, which the body paragraphs take when the output has it
+    /// (LAY-17).
+    body_paragraph: Option<String>,
     /// In a table cell being written, the width in twips of its widest picture, so that
     /// the grid of a table that fits its content leaves it room (LAY-04).
     cell_picture: Option<u32>,
@@ -595,6 +599,7 @@ impl<'a> Writer<'a> {
             text_width: text_width(package)?,
             text_height: text_height(package)?,
             layout: profile.layout.rules(),
+            body_paragraph: package.find_style_id(BODY_STYLE)?,
             cell_picture: None,
             package,
             profile,
@@ -785,8 +790,13 @@ impl<'a> Writer<'a> {
             Block::Heading { level, content } => self.heading(out, block, *level, content, ctx),
             Block::Paragraph(content) => {
                 let runs = self.inlines(content, &RunProps::default(), ctx)?;
+                // A picture paragraph keeps the body style, so that an indent never shifts
+                // it (LAY-17).
                 if is_picture_paragraph(content, &runs) {
                     self.picture_paragraph(out, ctx, &runs)
+                } else if let Some(style) = self.body_paragraph_style(ctx) {
+                    self.paragraph(out, &ParaProps::styled(&style), &runs);
+                    Ok(())
                 } else {
                     self.styled_paragraph(out, ctx.role, ctx, &runs)
                 }
@@ -866,6 +876,17 @@ impl<'a> Writer<'a> {
                     self.code_block(out, Some("latex"), false, latex, ctx)
                 }
             },
+        }
+    }
+
+    /// The style of a text paragraph here: `Formwork Body` when the output has it and the
+    /// paragraph is a top-level one of the main part (LAY-17).
+    fn body_paragraph_style(&self, ctx: Ctx) -> Option<String> {
+        let top_level = ctx.part == Part::Main && ctx.role == StyleRole::Body && ctx.list.is_none();
+        if top_level {
+            self.body_paragraph.clone()
+        } else {
+            None
         }
     }
 

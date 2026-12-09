@@ -10,7 +10,7 @@ use formwork_core::{Profile, ProfilePackage, Warning};
 use super::{NAMESPACES, build, part, style_xml, texts};
 use crate::package::Package;
 use crate::template::toc::heading_numbers;
-use crate::write::{HEADINGS, TocEntry};
+use crate::write::{HEADINGS, TocEntry, default_heading_list};
 use crate::{docx_to_markdown, inspect, markdown_to_docx};
 use formwork_core::diagram::NoRenderer;
 
@@ -421,4 +421,122 @@ fn tpl_16_a_toc_style_with_a_hanging_indent_places_the_title_itself() {
         };
         assert!(paragraph.contains(&tabs), "{tabs} missing in {paragraph}");
     }
+}
+
+/// `package` with `layout.headings.numbering` set to `on`.
+fn numbering_rule(mut package: ProfilePackage, on: bool) -> ProfilePackage {
+    package.profile.layout =
+        serde_json::from_value(serde_json::json!({ "headings": { "numbering": on } })).unwrap();
+    package
+}
+
+/// The TOC numbers of one heading of each level 1 to 6 in `output`.
+fn toc_numbers(output: &Package) -> Vec<Option<String>> {
+    let entries: Vec<TocEntry> = (1..=6)
+        .map(|level| TocEntry {
+            level,
+            content: Vec::new(),
+            bookmark: String::new(),
+        })
+        .collect();
+    heading_numbers(output, &profile_package(Vec::new()).profile, &entries).unwrap()
+}
+
+#[test]
+fn lay_18_numbering_off_leaves_no_chain() {
+    let package = numbering_rule(profile_package(template(Some(9))), false);
+    let markdown = "# One\n\n## 1.2 Scope\n\n##### Five\n";
+    let (output, warnings) = convert(&package, markdown);
+    // No chain: no deep heading is numbered (HDG-08), and nothing warns.
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let styles = part(&output, "word/styles.xml");
+    for ilvl in 0..4 {
+        let style = style_xml(&styles, &format!("Heading{}", ilvl + 1));
+        assert_eq!(
+            child(&style, "w:pPr"),
+            format!("<w:pPr>{}</w:pPr>", heading_ppr(ilvl, None)).replace(
+                "<w:keepNext/>",
+                r#"<w:keepNext/><w:numPr><w:numId w:val="0"/></w:numPr>"#
+            )
+        );
+    }
+    // `heading 5` was not numbered (LAY-05).
+    let template_styles = part(
+        &Package::open(package.word_template().unwrap()).unwrap(),
+        "word/styles.xml",
+    );
+    assert_eq!(
+        style_xml(&styles, "Heading5"),
+        style_xml(&template_styles, "Heading5")
+    );
+    // Manual numbers stay (HDG-04) and the TOC shows none (TPL-16).
+    assert!(texts(&output, "word/document.xml").contains(&"1.2 Scope".to_owned()));
+    assert!(toc_numbers(&output).iter().all(Option::is_none));
+    let back = docx_to_markdown(
+        &markdown_to_docx(
+            markdown,
+            Path::new("."),
+            &package,
+            &[],
+            true,
+            None,
+            &NoRenderer,
+        )
+        .unwrap()
+        .value,
+        &package.profile,
+        Path::new("back.md"),
+    )
+    .unwrap();
+    assert!(back.value.markdown.contains("## 1.2 Scope\n"));
+}
+
+#[test]
+fn lay_18_numbering_on_numbers_a_template_without_a_chain() {
+    let package = numbering_rule(profile_package(template(None)), true);
+    let (output, warnings) = convert(&package, &format!("{MARKDOWN}\n## 1.2 Scope\n"));
+    // `heading 6`, used and missing, is added (TPL-15); the chain has six levels, so
+    // HDG-08 has nothing to extend, and the manual number is stripped (HDG-04).
+    let ids: Vec<&str> = warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["TPL-15", "HDG-04"], "{warnings:?}");
+    let numbering = part(&output, "word/numbering.xml");
+    assert!(numbering.contains(&default_heading_list(&[
+        Some("Heading1"),
+        Some("Heading2"),
+        Some("Heading3"),
+        Some("Heading4"),
+        Some("Heading5"),
+        Some("Heading6"),
+    ])));
+    let styles = part(&output, "word/styles.xml");
+    for ilvl in 0..6 {
+        let style = style_xml(&styles, &format!("Heading{}", ilvl + 1));
+        assert!(
+            style.contains(&format!(
+                r#"<w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="1"/></w:numPr>"#
+            )),
+            "{style}"
+        );
+    }
+    assert!(!texts(&output, "word/document.xml").contains(&"1.2 Scope".to_owned()));
+    assert_eq!(toc_numbers(&output)[2].as_deref(), Some("1.1.1."));
+    // Used by no heading, `heading 6` is added without a warning.
+    let (_, warnings) = convert(&package, "# One\n");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn lay_05_lay_18_numbering_on_keeps_a_numbered_chain() {
+    let numbered = profile_package(template(Some(9)));
+    let (plain, plain_warnings) = convert(&numbered, MARKDOWN);
+    let (output, warnings) = convert(&numbering_rule(numbered, true), MARKDOWN);
+    assert_eq!(
+        part(&output, "word/styles.xml"),
+        part(&plain, "word/styles.xml")
+    );
+    assert_eq!(
+        part(&output, "word/numbering.xml"),
+        part(&plain, "word/numbering.xml")
+    );
+    assert_eq!(warnings, plain_warnings);
 }

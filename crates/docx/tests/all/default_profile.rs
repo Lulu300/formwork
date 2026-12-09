@@ -19,7 +19,7 @@ use formwork_core::layout::{MAX_TOC_LEVELS, TocLevels};
 use formwork_core::profile::{
     Body, BodyStart, FirstH1, HistoryColumn, Profile, ProfileStore, Target,
 };
-use formwork_docx::default_styles;
+use formwork_docx::{default_heading_list, default_styles};
 use formwork_docx::{inspect, markdown_to_docx, parse_markdown};
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -338,20 +338,9 @@ fn styles() -> String {
 
 /// Three lists: numbered headings (`1.`, `1.1.`…), bullets and numbers.
 fn numbering() -> String {
-    let heading_levels: String = (0..9)
-        .map(|i| {
-            let text: String = (1..=i + 1).map(|n| format!("%{n}.")).collect();
-            let style = if i < 6 {
-                format!(r#"<w:pStyle w:val="Heading{}"/>"#, i + 1)
-            } else {
-                String::new()
-            };
-            let indent = 432 + 144 * i.min(5);
-            format!(
-                r#"<w:lvl w:ilvl="{i}"><w:start w:val="1"/><w:numFmt w:val="decimal"/>{style}<w:lvlText w:val="{text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="{indent}" w:hanging="{indent}"/></w:pPr></w:lvl>"#
-            )
-        })
-        .collect();
+    let heading_styles: Vec<String> = (1..=6).map(|level| format!("Heading{level}")).collect();
+    let heading_styles: Vec<Option<&str>> =
+        heading_styles.iter().map(|id| Some(id.as_str())).collect();
     let list_levels = |ordered: bool, style: &str| -> String {
         (0..9)
             .map(|i| {
@@ -378,8 +367,8 @@ fn numbering() -> String {
         )
     };
     format!(
-        r#"{DECLARATION}<w:numbering xmlns:w="{W}">{}{}{}<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#,
-        abstract_num(0, "multilevel", &heading_levels),
+        r#"{DECLARATION}<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0">{}</w:abstractNum>{}{}<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#,
+        default_heading_list(&heading_styles),
         abstract_num(1, "hybridMultilevel", &list_levels(false, "ListBullet")),
         abstract_num(2, "hybridMultilevel", &list_levels(true, "ListNumber")),
     )

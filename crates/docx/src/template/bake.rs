@@ -1,7 +1,8 @@
 //! Bake (L5, SPEC §10): the layout rules of a variant that a template can carry, written
 //! into the template itself, so that every Word user of the template gets them. The style
-//! and settings rules, the TOC depth and the page numbers go in with the code a
-//! conversion uses (`layout.rs`, `toc.rs`, `page_numbers.rs`); the table rules stay in the
+//! and settings rules, the TOC depth, the page numbers, the body rules and the heading
+//! numbering go in with the code a conversion uses (`layout.rs`, `toc.rs`,
+//! `page_numbers.rs`, `body_style.rs`, `headings.rs`); the table rules stay in the
 //! profile (LAY-09). The styles whose proofing language differs from the variant's are
 //! listed, and aligned one by one on request (V4-D4, LAY-10).
 
@@ -9,7 +10,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use formwork_core::family::{UNDETERMINED, primary_subtag};
-use formwork_core::layout::{HEADING_LEVELS, Layout, PageNumbers};
+use formwork_core::layout::{BODY_STYLE, HEADING_LEVELS, Layout, PageNumbers, Toggle};
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Output, Profile, Warning, message};
 use serde::Serialize;
@@ -21,7 +22,7 @@ use super::layout::{
 use super::learn::{RPR_ORDER, STYLE_ORDER, children, merge};
 use super::props::{full_tag, lang_element, proofing_tags, related_part, text_part};
 use super::xml::{Edit, Element, parse, splice};
-use super::{locate_body, page_numbers, start_heading_ids, toc};
+use super::{body_style, headings, locate_body, page_numbers, start_heading_ids, toc};
 use crate::model::Block;
 use crate::package::{Package, REL_STYLES};
 use crate::read::{Role, Styles, on_off};
@@ -98,6 +99,13 @@ pub enum BakeChange {
         /// Its language, e.g. `en-US`.
         lang: String,
     },
+    /// The style `Formwork Body`, added or changed to hold the body rules (LAY-17).
+    BodyStyle,
+    /// The heading styles are numbered, or no longer numbered (LAY-18).
+    HeadingNumbering {
+        /// Whether they are numbered.
+        on: bool,
+    },
     /// The proofing language of a style, aligned with the variant's (V4-D4).
     Language {
         /// The style name as the template stores it.
@@ -151,6 +159,14 @@ pub enum LayoutKey {
     ImageMaxWidth,
     /// `layout.images.align`.
     ImageAlign,
+    /// `layout.body.first_line_indent`.
+    FirstLineIndent,
+    /// `layout.body.justify`.
+    Justify,
+    /// `layout.body.line_spacing`.
+    LineSpacing,
+    /// `layout.headings.numbering`.
+    HeadingNumbering,
 }
 
 /// A rule that stays in the profile after a bake.
@@ -211,7 +227,7 @@ pub struct StyleLanguage {
 }
 
 /// Every rule, in the order the report lists them.
-const RULES: [LayoutKey; 12] = [
+const RULES: [LayoutKey; 16] = [
     LayoutKey::TableWidth,
     LayoutKey::SplitRows,
     LayoutKey::PageBreakBefore,
@@ -224,6 +240,10 @@ const RULES: [LayoutKey; 12] = [
     LayoutKey::TableBorders,
     LayoutKey::ImageMaxWidth,
     LayoutKey::ImageAlign,
+    LayoutKey::FirstLineIndent,
+    LayoutKey::Justify,
+    LayoutKey::LineSpacing,
+    LayoutKey::HeadingNumbering,
 ];
 
 impl LayoutKey {
@@ -252,6 +272,14 @@ impl LayoutKey {
             Self::TableBorders => only.tables.borders = layout.tables.borders.take(),
             Self::ImageMaxWidth => only.images.max_width = layout.images.max_width.take(),
             Self::ImageAlign => only.images.align = layout.images.align.take(),
+            Self::FirstLineIndent => {
+                only.body.first_line_indent = layout.body.first_line_indent.take();
+            }
+            Self::Justify => only.body.justify = layout.body.justify.take(),
+            Self::LineSpacing => only.body.line_spacing = layout.body.line_spacing.take(),
+            Self::HeadingNumbering => {
+                only.headings.numbering = layout.headings.numbering.take();
+            }
         }
         (only, only_numbers)
     }
@@ -285,7 +313,9 @@ impl LayoutKey {
 ///   and the document defaults, as a conversion writes them into its output;
 /// - the TOC depth, into the template's TOC field, with the `TOC n` styles it needs;
 /// - the page numbers, into the footers of the body section, unless where they go depends
-///   on the document (LAY-07).
+///   on the document (LAY-07);
+/// - the body rules, into a `Formwork Body` style, and the heading numbering, into the
+///   heading styles and the numbering part, as a conversion writes them (LAY-17, LAY-18).
 ///
 /// The table rules (LAY-09) and the page breaks after headings (LAY-12) stay in the
 /// profile. A rule leaves the profile only when the
@@ -334,6 +364,15 @@ pub(crate) fn bake(
     let changes = layout::plan(&mut docx, profile, &[], &mut Vec::new())?;
     layout::write(&mut docx, &changes)?;
     report.changes = style_changes(&docx, profile, &changes)?;
+    let rules = profile.layout.rules();
+    if body_style::apply(&mut docx, profile, &rules.body, &mut Vec::new())? {
+        report.changes.push(BakeChange::BodyStyle);
+    }
+    let numbering = rules.heading_numbering;
+    if headings::number(&mut docx, profile, numbering, &[], &mut Vec::new())? {
+        let on = numbering == Toggle::On;
+        report.changes.push(BakeChange::HeadingNumbering { on });
+    }
     let mut reasons = HashMap::from([
         (LayoutKey::TableWidth, KeptReason::Tables),
         (LayoutKey::SplitRows, KeptReason::Tables),
@@ -487,8 +526,9 @@ fn bake_page_numbers(
 fn redundant(baked: &[u8], profile: &Profile, lang: &str, rule: LayoutKey) -> Result<bool, Error> {
     let alone = rule.alone(profile);
     let levels = (1..=HEADING_LEVELS).map(|level| u8::try_from(level).expect("six levels"));
-    let prepared = prepare(baked, &alone, levels.clone())?.value;
+    let prepared = prepare(baked, &alone, Toggle::Template, levels.clone())?.value;
     let mut docx = prepared.docx.clone();
+    let rules = alone.layout.rules();
     match rule {
         LayoutKey::TableWidth
         | LayoutKey::SplitRows
@@ -529,6 +569,18 @@ fn redundant(baked: &[u8], profile: &Profile, lang: &str, rule: LayoutKey) -> Re
             }
             Ok(same && added.is_empty())
         }
+        // The template's `Formwork Body` already gives what the rule asks.
+        LayoutKey::FirstLineIndent | LayoutKey::Justify | LayoutKey::LineSpacing => {
+            Ok(docx.find_style_id(BODY_STYLE)?.is_some()
+                && !body_style::apply(&mut docx, &alone, &rules.body, &mut Vec::new())?)
+        }
+        LayoutKey::HeadingNumbering => Ok(!headings::number(
+            &mut docx,
+            &alone,
+            rules.heading_numbering,
+            &[],
+            &mut Vec::new(),
+        )?),
         LayoutKey::PageNumbers => {
             for body_break in [false, true] {
                 let mut numbered = prepared.docx.clone();

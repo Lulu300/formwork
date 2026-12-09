@@ -129,6 +129,30 @@ pub fn default_styles(profile: &Profile) -> Vec<String> {
     .collect()
 }
 
+/// The content of the heading list of the built-in default template (decimal, `1.`,
+/// `1.1.`…, a hanging indent per level): nine levels, the first six linked to the paragraph
+/// styles of `style_ids` (`w:pStyle`), by level, when given. A template that numbers no
+/// heading gets it when `layout.headings.numbering` is on (LAY-18).
+pub fn default_heading_list(style_ids: &[Option<&str>]) -> String {
+    let levels: String = (0..9)
+        .map(|i| {
+            let text: String = (1..=i + 1).map(|n| format!("%{n}.")).collect();
+            let style = style_ids
+                .get(i)
+                .copied()
+                .flatten()
+                .map_or_else(String::new, |id| {
+                    format!(r#"<w:pStyle w:val="{}"/>"#, esc(id))
+                });
+            let indent = 432 + 144 * i.min(5);
+            format!(
+                r#"<w:lvl w:ilvl="{i}"><w:start w:val="1"/><w:numFmt w:val="decimal"/>{style}<w:lvlText w:val="{text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="{indent}" w:hanging="{indent}"/></w:pPr></w:lvl>"#
+            )
+        })
+        .collect();
+    format!(r#"<w:multiLevelType w:val="multilevel"/>{levels}"#)
+}
+
 /// Gives a package without a styles part one made of the Formwork defaults named by
 /// `profile`, with a TPL-15 warning. A package that has a styles part is left as it is.
 pub(crate) fn ensure_styles_part(

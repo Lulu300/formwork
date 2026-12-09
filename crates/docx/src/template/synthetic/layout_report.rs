@@ -396,6 +396,60 @@ fn hdg_08_deeper_headings_take_the_rules_of_the_last_numbered_one() {
     // Every heading, extended ones included, keeps with next.
     assert_eq!(report.keep_with_next.state, TemplateState::On);
     assert_eq!(report.keep_with_next.sources.len(), 6);
+    let numbered = rule(TemplateState::On, vec![named("heading 1")]);
+    assert_eq!(report.heading_numbering, numbered);
+    // The report is on the template without the numbering rule (LAY-18).
+    let mut off = profile_for(BodyStart::ReplaceAll);
+    off.layout.headings.numbering = Some(false);
+    let report = report_with(
+        &p("Text"),
+        &styles("", "", &headings),
+        Some(&numbering),
+        &off,
+    );
+    assert_eq!(report.heading_numbering, numbered);
+}
+
+#[test]
+fn lay_17_body_values_come_from_formwork_body_else_the_body_style_else_the_defaults() {
+    let defaults = r#"<w:spacing w:after="120" w:line="276" w:lineRule="auto"/>"#;
+    let normal = r#"<w:ind w:left="720" w:hanging="357"/><w:jc w:val="center"/>"#;
+    let without = report_with(
+        &p("Text"),
+        &styles(defaults, normal, &plain_headings()),
+        None,
+        &profile_for(BodyStart::ReplaceAll),
+    );
+    let value = |value: &str, source: RuleSource| ValueReport {
+        value: Some(value.into()),
+        sources: vec![source],
+    };
+    assert_eq!(without.first_line_indent, value("-0.63cm", named("Normal")));
+    assert_eq!(without.line_spacing, value("1.15", RuleSource::DocDefaults));
+    assert_eq!(
+        without.justify,
+        rule(TemplateState::Off, vec![named("Normal")])
+    );
+    assert_eq!(without.heading_numbering, RuleReport::default());
+
+    // A template baked with the body rules: its `Formwork Body` comes first.
+    let mut all = plain_headings();
+    all.push(style(
+        "CorpsFormwork",
+        "Formwork Body",
+        Some("Normal"),
+        r#"<w:spacing w:line="240" w:lineRule="exact"/><w:jc w:val="both"/>"#,
+    ));
+    let baked = report_with(
+        &p("Text"),
+        &styles(defaults, normal, &all),
+        None,
+        &profile_for(BodyStart::ReplaceAll),
+    );
+    let body = || named("Formwork Body");
+    assert_eq!(baked.first_line_indent, without.first_line_indent);
+    assert_eq!(baked.line_spacing, value("exact 12pt", body()));
+    assert_eq!(baked.justify, rule(TemplateState::On, vec![body()]));
 }
 
 #[test]

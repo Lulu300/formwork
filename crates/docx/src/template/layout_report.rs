@@ -4,27 +4,29 @@
 //! reads as a warning.
 
 use formwork_core::layout::{
-    HEADING_LEVELS, LayoutReport, Length, OutsideBody, PaddingReport, RuleReport, RuleSource,
-    TemplateState, ValueReport,
+    HEADING_LEVELS, LayoutReport, OutsideBody, PaddingReport, RuleReport, RuleSource,
+    TemplateState, Toggle, ValueReport, report_length,
 };
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile};
 
+use super::body_style::{self, rule_source};
 use super::convert::{Prepared, prepare};
 use super::headings::heading_name;
 use super::page_numbers;
 use super::toc;
 use super::toc_break::{TocGap, follows_toc};
 use super::xml::{Element, collapse, paragraphs, parse};
-use crate::read::{PropertySource, Styles, on_off};
+use crate::read::{Styles, on_off};
 use crate::write::{TableStyleFacts, body_style_or_base, jc_name, table_style_facts};
 
 /// What the template of `profile` already does for each layout rule, on the template as a
 /// conversion sees it: after style learning (TPL-16) and with every heading level past the
-/// numbered chain extended (HDG-08).
+/// numbered chain extended (HDG-08), without the heading numbering rule (LAY-18).
 pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<LayoutReport, Error> {
     let levels = (1..=HEADING_LEVELS).map(|level| u8::try_from(level).expect("six levels"));
-    let prepared = prepare(template, profile, levels)?.value;
+    // What the template does without the heading numbering rule (LAY-18).
+    let prepared = prepare(template, profile, Toggle::Template, levels)?.value;
     let styles = Styles::read(&prepared.docx, profile)?;
     let mut headings = Vec::new();
     for level in 1..=HEADING_LEVELS {
@@ -41,6 +43,7 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
     let table_facts = table_style_facts(&prepared.docx, table_style.as_deref())?;
     let kept = prepared.kept();
     let toc_levels = toc::find(&parse(&kept)?, &kept).map(|field| toc::depth(&field.instr));
+    let (first_line_indent, line_spacing, justify) = body_style::report(&prepared.docx, profile)?;
     Ok(LayoutReport {
         table_width: combine(
             tables
@@ -71,7 +74,30 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
             &prepared.body,
             profile,
         )?,
+        first_line_indent,
+        line_spacing,
+        justify,
+        heading_numbering: heading_numbering(&prepared, &styles, &headings),
     })
+}
+
+/// Whether the template numbers its headings from one list (HDG-08), with the style of
+/// level 1 as source (LAY-18).
+fn heading_numbering(
+    prepared: &Prepared,
+    styles: &Styles,
+    headings: &[Option<String>],
+) -> RuleReport {
+    let first = headings.first().and_then(Option::as_deref);
+    match first.and_then(|id| styles.stored_name(id)) {
+        Some(name) if prepared.numbered_headings => RuleReport {
+            state: TemplateState::On,
+            sources: vec![RuleSource::Style {
+                name: name.to_owned(),
+            }],
+        },
+        _ => RuleReport::default(),
+    }
 }
 
 /// What a paragraph in the style `id` gets for the on/off paragraph property `name`, and
@@ -86,17 +112,7 @@ fn style_rule(styles: &Styles, id: Option<&str>, name: &str) -> RuleReport {
         } else {
             TemplateState::Off
         },
-        sources: vec![style_source(source)],
-    }
-}
-
-/// The report source of a paragraph property's [`PropertySource`].
-fn style_source(source: PropertySource) -> RuleSource {
-    match source {
-        PropertySource::Style { name } => RuleSource::Style {
-            name: name.to_owned(),
-        },
-        PropertySource::DocDefaults => RuleSource::DocDefaults,
+        sources: vec![rule_source(source)],
     }
 }
 
@@ -108,7 +124,7 @@ fn image_align(styles: &Styles, body_style: Option<&str>) -> ValueReport<String>
     };
     ValueReport {
         value: Some(jc_name(jc.attr("w:val")).to_owned()),
-        sources: vec![style_source(source)],
+        sources: vec![rule_source(source)],
     }
 }
 
@@ -116,7 +132,7 @@ fn image_align(styles: &Styles, body_style: Option<&str>) -> ValueReport<String>
 /// style, else Word's: 0.19 cm on the left and right, none above and below (LAY-15).
 fn cell_padding(facts: &TableStyleFacts) -> ValueReport<PaddingReport> {
     const WORD_HORIZONTAL: u32 = 108;
-    let length = |twips: u32| Length::from_twips(twips).to_string();
+    let length = |twips: u32| report_length(i64::from(twips));
     let mut sources = Vec::new();
     for (_, style) in [&facts.horizontal, &facts.vertical].into_iter().flatten() {
         let source = RuleSource::Style {

@@ -1,7 +1,8 @@
 //! The style and settings layout rules, written into the output's styles part (V4-D3), or
 //! into the template by a bake (`bake.rs`): heading page breaks, keep with next and widow
-//! control. The table rules and the TOC depth go into the body and the TOC Formwork writes
-//! (`write.rs`, `toc.rs`).
+//! control; the body rules go into a style of their own (`body_style.rs`). The table
+//! rules and the TOC depth go into the body and the TOC Formwork writes (`write.rs`,
+//! `toc.rs`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -9,6 +10,7 @@ use formwork_core::layout::{HEADING_LEVELS, Toggle};
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning};
 
+use super::body_style;
 use super::headings::heading_name;
 use super::learn::{PPR_ORDER, Property, STYLE_ORDER, children, merge};
 use super::props::related_part;
@@ -30,8 +32,8 @@ const DEFAULTS_ORDER: &[&str] = &["w:rPrDefault", "w:pPrDefault"];
 
 /// Writes the heading and widow rules of `profile`'s layout into the styles of `package`,
 /// after style learning and the deep headings (TPL-16, HDG-08), so the page break after
-/// the TOC sees them (TPL-18). The rules go on styles, never on paragraphs (LAY-01). See
-/// [`plan`] for what changes.
+/// the TOC sees them (TPL-18), then the body rules into `Formwork Body` (LAY-17). The
+/// rules go on styles, never on paragraphs (LAY-01). See [`plan`] for what changes.
 pub(crate) fn apply(
     package: &mut Package,
     profile: &Profile,
@@ -40,6 +42,13 @@ pub(crate) fn apply(
     let mut warnings = Vec::new();
     let changes = plan(package, profile, blocks, &mut warnings)?;
     write(package, &changes)?;
+    // After widow control, which stays on the body style that `Formwork Body` inherits.
+    body_style::apply(
+        package,
+        profile,
+        &profile.layout.rules().body,
+        &mut warnings,
+    )?;
     Ok(warnings)
 }
 
@@ -156,27 +165,43 @@ pub(crate) fn write(package: &mut Package, changes: &StyleChanges) -> Result<(),
     if changes.is_empty() {
         return Ok(());
     }
+    let styles = changes
+        .styles
+        .iter()
+        .map(|(id, values)| {
+            let properties = values.iter().map(|(name, on)| property(name, *on));
+            (id.clone(), properties.collect())
+        })
+        .collect();
+    let defaults = changes.widow_control.map(|on| property(WIDOW_CONTROL, on));
+    set_paragraph_properties(package, &styles, defaults)
+}
+
+/// Sets paragraph properties in the styles part of `package`: those of `styles` in the
+/// style of each id, replacing an element of the same name, and `defaults` in the
+/// document defaults.
+pub(super) fn set_paragraph_properties(
+    package: &mut Package,
+    styles: &BTreeMap<String, Vec<Property>>,
+    defaults: Option<Property>,
+) -> Result<(), Error> {
     let Some((part, xml)) = related_part(package, REL_STYLES)? else {
         return Ok(());
     };
     let root = parse(&xml)?;
-    let Some(styles) = root.child("w:styles") else {
+    let Some(element) = root.child("w:styles") else {
         return Ok(());
     };
     let mut edits: Vec<Edit> = Vec::new();
-    for style in styles.children_named("w:style") {
+    for style in element.children_named("w:style") {
         let id = style.attr(&xml, "w:styleId").unwrap_or_default();
-        if let Some(values) = changes.styles.get(&id) {
-            let properties: Vec<Property> = values
-                .iter()
-                .map(|(name, on)| property(name, *on))
-                .collect();
-            let inner = with_properties(style, &xml, STYLE_ORDER, &properties);
+        if let Some(properties) = styles.get(&id) {
+            let inner = with_properties(style, &xml, STYLE_ORDER, properties);
             edits.push(set_inner(style, &xml, inner));
         }
     }
-    if let Some(on) = changes.widow_control {
-        edits.push(defaults_edit(styles, &xml, property(WIDOW_CONTROL, on)));
+    if let Some(property) = defaults {
+        edits.push(defaults_edit(element, &xml, property));
     }
     if !edits.is_empty() {
         package.set_part(&part, splice(&xml, edits).into_bytes());

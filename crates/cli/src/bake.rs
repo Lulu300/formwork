@@ -141,6 +141,8 @@ fn change_text(change: &BakeChange) -> String {
         BakeChange::TocLevels { levels } => format!("TOC: lists {levels} heading levels"),
         BakeChange::TocStyle { style } => format!("style {style:?} added for the TOC"),
         BakeChange::PageNumbers => "footer: page numbers".to_owned(),
+        BakeChange::BodyStyle => "style \"Formwork Body\": body paragraph rules".to_owned(),
+        BakeChange::HeadingNumbering { on } => format!("heading styles: numbering {}", state(*on)),
         BakeChange::TableBorders { style } => format!("style {style:?}: default table borders"),
         BakeChange::Language { style, from, to } => {
             format!("style {style:?}: language {from} → {to}")
@@ -162,6 +164,10 @@ fn key(rule: LayoutKey) -> &'static str {
         LayoutKey::WidowControl => "widow_control",
         LayoutKey::TocLevels => "toc_levels",
         LayoutKey::PageNumbers => "page_numbers",
+        LayoutKey::FirstLineIndent => "body.first_line_indent",
+        LayoutKey::Justify => "body.justify",
+        LayoutKey::LineSpacing => "body.line_spacing",
+        LayoutKey::HeadingNumbering => "headings.numbering",
         LayoutKey::CellPadding => "tables.cell_padding",
         LayoutKey::TableBorders => "tables.borders",
         LayoutKey::ImageMaxWidth => "images.max_width",

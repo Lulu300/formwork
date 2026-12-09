@@ -426,6 +426,68 @@ fn lay_11_a_conversion_with_the_baked_template_gives_the_same_document() {
     }
 }
 
+#[test]
+fn lay_11_lay_17_lay_18_the_body_rules_and_the_numbering_leave_the_profile() {
+    let profile = with_rules(
+        serde_json::json!({
+            "body": { "first_line_indent": "1cm", "justify": true, "line_spacing": 1.5 },
+            "headings": { "numbering": true }
+        }),
+        serde_json::json!({}),
+    );
+    let template = acme(true, "");
+    let Baked {
+        template: baked_template,
+        report,
+    } = baked(&template, &profile);
+    assert_eq!(
+        report.changes,
+        [
+            BakeChange::BodyStyle,
+            BakeChange::HeadingNumbering { on: true }
+        ]
+    );
+    let styles = part_of(&baked_template, STYLES);
+    assert!(style_xml(&styles, "FormworkBody").contains(
+        r#"<w:pPr><w:spacing w:line="360" w:lineRule="auto"/><w:ind w:firstLine="567"/><w:jc w:val="both"/></w:pPr>"#
+    ));
+    assert!(style_xml(&styles, "Titre1").contains(r#"<w:ilvl w:val="0"/>"#));
+    assert!(
+        part_of(&baked_template, "word/numbering.xml").contains(r#"<w:pStyle w:val="Titre2"/>"#)
+    );
+    assert_eq!(
+        report.removed,
+        [
+            LayoutKey::FirstLineIndent,
+            LayoutKey::Justify,
+            LayoutKey::LineSpacing,
+            LayoutKey::HeadingNumbering
+        ]
+    );
+    assert!(report.layout.is_unset());
+    // The same document from the baked template without the rules (LAY-11).
+    let after = Profile {
+        layout: report.layout.clone(),
+        ..profile.clone()
+    };
+    let (before, _) = convert_markdown(template, profile, "fr", MARKDOWN);
+    let (now, _) = convert_markdown(baked_template, after, "fr", MARKDOWN);
+    for name in ["word/document.xml", STYLES, "word/numbering.xml"] {
+        let [now, before] = [&now, &before].map(|output| in_any_order(&part(output, name)));
+        assert_eq!(now, before, "{name} differs");
+    }
+
+    // Turned off, the numbering of a template without numbers is no change, and leaves.
+    let off = with_rules(
+        serde_json::json!({ "headings": { "numbering": false } }),
+        serde_json::json!({}),
+    );
+    let Baked { template, report } = baked(&acme(true, ""), &off);
+    assert_eq!(report.changes, []);
+    assert_eq!(report.removed, [LayoutKey::HeadingNumbering]);
+    assert_eq!(template, acme(true, ""));
+}
+
 /// The text of a part, its style definitions in name order: the bake adds the TOC styles
 /// to the template, before the styles a conversion adds.
 fn in_any_order(xml: &str) -> Vec<String> {
