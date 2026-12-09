@@ -164,6 +164,7 @@ Then check that:
 - Settings → Apps → Installed apps (Windows 11) or Apps & features (Windows 10) lists Formwork with the new version;
 - installing the same file again leaves one `Formwork\bin` entry in the user `PATH` (`[Environment]::GetEnvironmentVariable('Path', 'User')`);
 - uninstalling from there removes `%LOCALAPPDATA%\Formwork` and the `PATH` entry, and keeps `%APPDATA%\Formwork\config\profiles`;
+- the update path: with the previous release installed (its setup file run with `/S`), run the new setup file with the arguments the updater passes for a passive install, `/P /UPDATE` (`installMode: passive` in `tauri.conf.json`; the updater adds `/R /ARGS …` only to restart the app). `formwork --version` then prints the new version, the user `PATH` still holds one `Formwork\bin` entry, the profile folder's files are unchanged, Installed apps lists the new version and `formwork-app.exe` starts (start it with a temporary `FORMWORK_HOME`, then stop it);
 - installed over Formwork 3.0.4, 4.0.4, 4.1.1, 4.2.0 and 4.3.0, the setup file leaves one `Formwork\bin` entry in the user `PATH`, `formwork --version` prints the new version, and the 3.0.4, 4.0.4, 4.1.1, 4.2.0 or 4.3.0 profiles are still listed and convert.
 
 ### Linux
