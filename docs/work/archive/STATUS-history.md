@@ -1,8 +1,18 @@
 # Status history
 
-Finished work and the phase log up to 2026-12-08 (4.5.0). The current state is in `docs/work/STATUS.md`.
+Finished work and the phase log up to 2026-12-09 (4.6.0). The current state is in `docs/work/STATUS.md`.
 
 ## Phase log
+
+GitHub mirror and automatic updates phase (2026-12-08 to 2026-12-09), approved by the user on 2026-12-08 after AUDIT-108 ("Approuvé (Recommended)"; tags only on GitHub, `--help/` removed, old binary template versions replaced everywhere, server cleanup as on 2026-11-19, "Avis + bouton" updates). The phase had nine packages, each merged after a verifier PASS:
+- **Anonymization and CI** (WP-110, WP-111): the private details left `docs/work/` (anonymized document by document, content kept), AGENTS.md, the README and the docs. The Forgejo host left the CI files; the workflows read the `REGISTRY_HOST` variable.
+- **Default colours** (CHECK-112, FIX-45): any colour of the default template, the themes, the code themes or the accent picker within CIEDE2000 5 of the company template's colours was replaced, and so were three Word-saved test fixtures.
+- **History rewrite** (REWRITE-113): `git filter-repo` ran on the whole history, in two rounds: round 1 stopped before pushing, and FIX-45 fixed the cause. Then came the force-push of `main` and the 19 tags, the commit hashes quoted in the docs were mapped to the new ones, and the server was cleaned (reflogs expired, `gc --prune=now`). The final scan found 0 hits.
+- **GitHub** (WP-114): Forgejo push mirror to `github.com/Lulu300/formwork`, public links, `scripts/publish-github-release.sh`.
+- **Updates** (WP-115): Tauri updater with a signing key held in Forgejo secrets and the keychain, a banner and a switch in the app, and a Linux notice. FIX-46 moved the update check to the system TLS (native-tls, which works behind company proxies) and dropped the updater's `zip` feature, which removed the new licences and the `zip` advisories.
+- **Release** (WP-116): validation and docs for 4.6.0.
+
+The force-push of the tags started CI on old tags: v1.0.0 to v3.0.4 failed, and the coordinator cancelled v4.0.0 to v4.1.1. Release 4.6.0 was published on 2026-12-09 after the user's go ("Oui, tout publier (Recommended)"), which also made the GitHub repository public. The candidate's runs were ci.yml 1044, windows.yml 1045 (tests) and 1048 (package, after the VM rebooted mid-run), linux.yml 1046 and macos.yml 1047. The tag `v4.6.0` is on 302bf094, the dated CHANGELOG on top of 54a15f64. All three update signatures verify, the downloads were checked without a GitHub login, and no installer holds the organization name, the host or a home path. The `.exe` is compressed and was not opened. Phase-end cleanup: the seven package artifacts were deleted, no Formwork container or volume was left in the CI Docker, no worktree or branch was left, and `cargo clean` had nothing to remove. Kept: `../formwork-rewrite/` (23 MB) and `../formwork-update-check/` (161 MB, with its script).
 
 4.5.0 phase (2026-12-08), approved by the user on 2026-12-08 as "4.4.2 checks and fixes" (quotes in the CHECK and FIX briefs): CHECK-105, CHECK-106a and CHECK-106b (every RELEASE.md check never done since 4.3.0, all pass, no FIX-45), FIX-44 and WP-109 merged with verifier PASS, WP-107, release 4.5.0 published on 2026-12-08 after the user's go ("Oui, tu peux publier la version 4.5.0 et ensuite effectivement lancer l'audit complet pour débloquer le miroir GitHub"), then AUDIT-108. The user added the page break after a heading level to the phase ("dans cette version, s'il te plaît"), which made it 4.5.0. The Mac reinstall ran through a script the user started with `sudo`.
 
