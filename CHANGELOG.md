@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - Linux: an AppImage, `Formwork-<version>-linux-x86_64.AppImage`, the app and the CLI in one file that runs without installing; started with arguments or through a link named `formwork`, it runs the CLI. The app now installs its updates on Linux: the `.deb` after an administrator password prompt, the AppImage by replacing its own file; each updates from its own format (`latest.json` names one file per format).
+- App: a progress bar follows the download and the install of an update; after the update, the app comes to the front and a short window says "Formwork has been updated to <version>", with what changed for users in the interface language (`app/src/lib/whats-new/`, one file per language) and "Full changelog", which opens the release page. The update banner's text and buttons now sit on one line.
 
 ## [4.7.0] - 2026-12-09
 

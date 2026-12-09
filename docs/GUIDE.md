@@ -625,6 +625,8 @@ When a new version is out, a banner shows it with "What's new" (the release note
 - **Windows:** the setup file runs on its own, with a progress window, and the app opens again.
 - **Linux** (from 4.8): the app updates from the format you installed. The `.deb` app installs the new `.deb` after an administrator password prompt; without the password nothing changes, and the banner says the update failed. The AppImage downloads the new AppImage, replaces its own file (same path and name, so a `formwork` link to it keeps working) and opens again, without a password; it needs write access to the folder it is in. Any other Linux build says to download the new version and links to the release page, as 4.7 and earlier do.
 
+From 4.8, a progress bar in the banner follows the download, then the install. Once the new version opens, it comes to the front and a short window says "Formwork has been updated to <version>", with what changed for you in the app's language; "Full changelog" opens the release notes on GitHub, in English.
+
 Offline, the check at start says nothing; "Check" says it could not reach GitHub.
 
 ## Version history

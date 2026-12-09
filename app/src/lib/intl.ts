@@ -24,3 +24,6 @@ export const relativeTime = perLocale((locale) => new Intl.RelativeTimeFormat(lo
 export const decimalFormat = perLocale(
   (locale) => new Intl.NumberFormat(locale, { maximumFractionDigits: 2, useGrouping: false }),
 );
+
+/** A share from 0 to 1 as a whole percent, `45 %` in `locale`. */
+export const percentFormat = perLocale((locale) => new Intl.NumberFormat(locale, { style: "percent" }));
