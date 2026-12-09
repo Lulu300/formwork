@@ -62,6 +62,7 @@ pub(crate) fn list(
 ) -> Result<Vec<TemplateText>, Error> {
     let read = Template::read(&Package::open(template)?, profile)?;
     let listed = read.listed();
+    let groups = read.groups();
     let originals = match original {
         Some(bytes) => Some(Template::read(&Package::open(bytes)?, profile)?.all_texts()),
         None => None,
@@ -69,7 +70,7 @@ pub(crate) fn list(
     Ok(listed
         .into_iter()
         .map(|line| TemplateText {
-            renames: read.fields.renames(&line),
+            renames: read.renames(&groups, &line),
             original: match &originals {
                 Some(texts) => texts.get(&line.id).cloned(),
                 None => Some(line.text.clone()),
@@ -220,12 +221,13 @@ struct Listed {
 }
 
 /// A checkbox group as the profile names it: its label, the label after each box and
-/// the field key it is marked with.
+/// the field key it is marked with, and where its paragraphs start in the part.
 #[derive(PartialEq)]
 struct Group {
     label: String,
     options: Vec<String>,
     mark: Option<String>,
+    at: Vec<usize>,
 }
 
 /// A template read for its fixed texts, with the variant that uses it.
@@ -398,10 +400,33 @@ impl<'p> Template<'p> {
                         options: group.options.iter().map(|o| o.label.clone()).collect(),
                         mark: group.mark.map(|(key, _)| key),
                         label: group.label,
+                        at: group
+                            .paragraphs
+                            .map(|i| kept[i].element.span.start)
+                            .collect(),
                     })
                     .collect()
             })
             .collect()
+    }
+
+    /// What editing the fixed text `line` also renames in the profile, as
+    /// [`TemplateText::renames`] says (TPL-35): the version table's header, or the field of
+    /// the checkbox group the line is in, found as an edit finds it ([`Fields::group_field`]).
+    /// `groups` are the template's, as [`Template::groups`] gives them.
+    fn renames(&self, groups: &[Vec<Group>], line: &Listed) -> Option<String> {
+        if line.kind == TextPart::VersionTable {
+            return self
+                .fields
+                .profile
+                .version_table
+                .is_some()
+                .then(|| "version_table.header".to_owned());
+        }
+        let at = numbered(&self.parts[line.part].root)[line.rank].span.start;
+        let group = groups[line.part].iter().find(|g| g.at.contains(&at))?;
+        let (key, _) = self.fields.group_field(group)?;
+        Some(format!("choice:{key}"))
     }
 
     /// The places of the profile that the `edited` texts renamed, from the checkbox groups
@@ -703,55 +728,6 @@ impl<'p> Fields<'p> {
             },
             _ => false,
         })
-    }
-
-    /// What editing the fixed text `line` also renames in the profile, as [`TemplateText::renames`]
-    /// says (TPL-35): from its text, the label before its first box and the label after each
-    /// box, as an edit reads them.
-    fn renames(&self, line: &Listed) -> Option<String> {
-        if line.kind == TextPart::VersionTable {
-            return self
-                .profile
-                .version_table
-                .is_some()
-                .then(|| "version_table.header".to_owned());
-        }
-        let pieces = pieces(&line.text).ok()?;
-        let is_box = |piece: &Piece| matches!(piece, Piece::Token(token) if token == "checkbox");
-        let first_box = pieces.iter().position(is_box);
-        let first_line = |text: &str| {
-            let line = text.lines().map(str::trim).find(|line| !line.is_empty());
-            line.unwrap_or_default().to_owned()
-        };
-        let text_of = |piece: &Piece| match piece {
-            Piece::Text(text) => text.clone(),
-            Piece::Token(_) => String::new(),
-        };
-        let label: String = pieces[..first_box.unwrap_or(pieces.len())]
-            .iter()
-            .map(text_of)
-            .collect();
-        let label = label.trim().trim_end_matches([':', ' ', '\u{a0}']);
-        let options: Vec<String> = pieces
-            .windows(2)
-            .filter(|pair| is_box(&pair[0]))
-            .map(|pair| first_line(&text_of(&pair[1])))
-            .collect();
-        let found = self
-            .profile
-            .fields
-            .iter()
-            .find(|(_, field)| match &field.target {
-                Some(Target::Choice(target)) => {
-                    (!label.is_empty() && same_text(target, label))
-                        || field
-                            .options
-                            .iter()
-                            .any(|o| options.iter().any(|label| same_text(o, label)))
-                }
-                _ => false,
-            });
-        found.map(|(key, _)| format!("choice:{key}"))
     }
 
     /// Fails when the `new` text of the fixed text `id`, whose text is `current`, holds
