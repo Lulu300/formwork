@@ -1,8 +1,16 @@
 # Status history
 
-Finished work and the phase log up to 2026-12-09 (4.7.0). The current state is in `docs/work/STATUS.md`.
+Finished work and the phase log up to 2026-12-09 (4.8.0). The current state is in `docs/work/STATUS.md`.
 
 ## Phase log
+
+4.8.0 phase (2026-12-09), from the user's feedback on the first real update (4.6.0 → 4.7.0) and approved the same day ("Et ce plan de la version 4.8.0 me convient"; the in-app summary in every app language, the full changelog in English only). Seven packages:
+- **Update experience** (WP-124): the banner's text and buttons on one line, a progress bar for the download then "Installing…", and on the first start after an update the window in front with a "Formwork has been updated to <version>" dialog: what's new from `app/src/lib/whats-new/{en,fr}.md` (embedded, in the interface language) and "Full changelog". The last version run lives in `app-state.json`.
+- **Linux updates** (WP-125, FIX-49): the app installs updates from the `.deb` (administrator prompt) and from a new AppImage (in place, no password), each from its own `latest.json` entry; the AppImage runs the CLI when given arguments or started as `formwork`. FIX-49 gives every program the AppImage starts the user's environment (PDF-11). FIX-50 fixed the Windows build after it.
+- **Memory** (CHECK-127): no regression (A/B idle mean 96.8 MB for 4.7.0, 97.2 for 4.8.0).
+- **Release** (WP-126): validation, what's-new texts, docs, version.
+
+Release 4.8.0 was published on GitHub Releases on 2026-12-09 after the user's go ("Oui, on peut publier."). Packages with the dist profile on bf987487: macos.yml 3401, linux.yml 3399, windows.yml 3400; tag `v4.8.0` on 9a96cc1f (the dated CHANGELOG on top of the built tree); 16 assets, `latest.json` with six platforms; checksums checked after download and the `.deb` again from GitHub. Not run: the `.deb` update through `pkexec` by a person (steps in RELEASE.md §5 Linux). Incident: while cleaning up after publishing, the coordinator ran `rm -rf` on the parent of its temp folder, which emptied most of the user's macOS `$TMPDIR` (protected folders survived); the release was not affected.
 
 4.7.0 phase (2026-12-09), chosen by the user on 2026-12-09 ("pour la première version 4.6.1, … faire le réglage des mises en page qui n'ont jamais été faits … la copie du modèle d'une langue à l'autre … directement depuis l'application") and approved as 4.7.0 ("Je valide, tu peux lancer"). Eleven packages, each merged after a verifier PASS:
 - **Contract** (WP-117): SPEC, pitfalls LAY-13 to LAY-19 and TPL-31 to TPL-36, and the `core` records of the seven layout settings and the template texts. The new keys live under `layout:`, so 4.6 converts without them and drops them when it saves.
