@@ -4,8 +4,10 @@
 //! reads as a warning.
 
 use formwork_core::layout::{
-    HEADING_LEVELS, LayoutReport, OutsideBody, RuleReport, RuleSource, TemplateState,
+    HEADING_LEVELS, LayoutReport, Length, OutsideBody, PaddingReport, RuleReport, RuleSource,
+    TemplateState, ValueReport,
 };
+use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile};
 
 use super::convert::{Prepared, prepare};
@@ -15,7 +17,7 @@ use super::toc;
 use super::toc_break::{TocGap, follows_toc};
 use super::xml::{Element, collapse, paragraphs, parse};
 use crate::read::{PropertySource, Styles, on_off};
-use crate::write::body_style_or_base;
+use crate::write::{TableStyleFacts, body_style_or_base, jc_name, table_style_facts};
 
 /// What the template of `profile` already does for each layout rule, on the template as a
 /// conversion sees it: after style learning (TPL-16) and with every heading level past the
@@ -33,6 +35,10 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
 
     let document = parse(&prepared.template)?;
     let tables = sample_tables(&document, &prepared);
+    let table_style = prepared
+        .docx
+        .find_style_id(profile.style(StyleRole::Table))?;
+    let table_facts = table_style_facts(&prepared.docx, table_style.as_deref())?;
     let kept = prepared.kept();
     let toc_levels = toc::find(&parse(&kept)?, &kept).map(|field| toc::depth(&field.instr));
     Ok(LayoutReport {
@@ -55,6 +61,9 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
         widow_control: property(body_style.as_deref(), "w:widowControl"),
         toc_levels,
         page_break_after_toc: page_break_after_toc(&prepared)?,
+        image_align: image_align(&styles, body_style.as_deref()),
+        cell_padding: cell_padding(&table_facts),
+        table_borders: table_borders(&table_facts),
         outside_body: outside_body(&document, &prepared, &styles, &headings),
         page_numbers: page_numbers::detect(
             &prepared.docx,
@@ -77,12 +86,64 @@ fn style_rule(styles: &Styles, id: Option<&str>, name: &str) -> RuleReport {
         } else {
             TemplateState::Off
         },
-        sources: vec![match source {
-            PropertySource::Style { name } => RuleSource::Style {
-                name: name.to_owned(),
-            },
-            PropertySource::DocDefaults => RuleSource::DocDefaults,
-        }],
+        sources: vec![style_source(source)],
+    }
+}
+
+/// The report source of a paragraph property's [`PropertySource`].
+fn style_source(source: PropertySource) -> RuleSource {
+    match source {
+        PropertySource::Style { name } => RuleSource::Style {
+            name: name.to_owned(),
+        },
+        PropertySource::DocDefaults => RuleSource::DocDefaults,
+    }
+}
+
+/// The alignment a picture paragraph gets without the rule: the `w:jc` of the body style
+/// along its chain, else of the document defaults (LAY-14).
+fn image_align(styles: &Styles, body_style: Option<&str>) -> ValueReport<String> {
+    let Some((jc, source)) = styles.paragraph_property(body_style, "w:jc") else {
+        return ValueReport::default();
+    };
+    ValueReport {
+        value: Some(jc_name(jc.attr("w:val")).to_owned()),
+        sources: vec![style_source(source)],
+    }
+}
+
+/// The cell padding of the profile's table style, else of the template's default table
+/// style, else Word's: 0.19 cm on the left and right, none above and below (LAY-15).
+fn cell_padding(facts: &TableStyleFacts) -> ValueReport<PaddingReport> {
+    const WORD_HORIZONTAL: u32 = 108;
+    let length = |twips: u32| Length::from_twips(twips).to_string();
+    let mut sources = Vec::new();
+    for (_, style) in [&facts.horizontal, &facts.vertical].into_iter().flatten() {
+        let source = RuleSource::Style {
+            name: style.clone(),
+        };
+        if !sources.contains(&source) {
+            sources.push(source);
+        }
+    }
+    ValueReport {
+        value: Some(PaddingReport {
+            horizontal: length(facts.horizontal.as_ref().map_or(WORD_HORIZONTAL, |h| h.0)),
+            vertical: length(facts.vertical.as_ref().map_or(0, |v| v.0)),
+        }),
+        sources,
+    }
+}
+
+/// Whether the profile's table style draws borders, so that `tables.borders` does nothing
+/// (LAY-16).
+fn table_borders(facts: &TableStyleFacts) -> RuleReport {
+    match &facts.borders {
+        Some(name) => RuleReport {
+            state: TemplateState::On,
+            sources: vec![RuleSource::Style { name: name.clone() }],
+        },
+        None => RuleReport::default(),
     }
 }
 

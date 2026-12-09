@@ -1023,6 +1023,115 @@ fn tbl_11_one_row_headers_and_unruled_styles_get_no_cell_borders() {
     assert!(!xml_of(&[Block::Html(TWO_ROW_HEADER.into())]).contains("tcBorders"));
 }
 
+/// A table style named `Table Grid`, the profile's, with `tbl_pr` and `extra`.
+fn table_style(tbl_pr: &str, extra: &str) -> String {
+    format!(
+        r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr>{tbl_pr}</w:tblPr>{extra}</w:style>"#
+    )
+}
+
+/// The body of `blocks` in a package whose styles part holds `styles`, with `layout`.
+fn tables_with_layout(blocks: &[Block], layout: serde_json::Value, styles: &str) -> String {
+    let profile = profile_with_layout(layout);
+    write_into(
+        blocks,
+        &mut package_with_styles(styles),
+        &profile,
+        Path::new("."),
+    )
+    .value
+    .xml
+}
+
+#[test]
+fn lay_15_cell_padding_writes_the_sides_that_are_set_on_each_table() {
+    let table = table_of(&["a", "b"], &[&["1", "2"]]);
+    let padding = |value: serde_json::Value| {
+        let layout = serde_json::json!({ "tables": { "cell_padding": value } });
+        tables_with_layout(std::slice::from_ref(&table), layout, "")
+    };
+    // 0.5 cm = 283 twips, 0.1 cm = 57; in the schema order, after the layout.
+    let xml = padding(serde_json::json!({ "horizontal": "0.5cm", "vertical": "0.1cm" }));
+    assert!(xml.contains(concat!(
+        r#"<w:tblLayout w:type="autofit"/><w:tblCellMar><w:top w:w="57" w:type="dxa"/>"#,
+        r#"<w:left w:w="283" w:type="dxa"/><w:bottom w:w="57" w:type="dxa"/>"#,
+        r#"<w:right w:w="283" w:type="dxa"/></w:tblCellMar><w:tblLook"#
+    )));
+    // A pair left unset is not written; `0` is a value.
+    let xml = padding(serde_json::json!({ "vertical": "0" }));
+    assert!(xml.contains(
+        r#"<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar>"#
+    ));
+    // Merged tables take it too, and a record without it writes the 4.6 table.
+    let merged = Block::Html(TWO_ROW_HEADER.into());
+    let layout = serde_json::json!({ "tables": { "cell_padding": { "horizontal": "0.2cm" } } });
+    assert!(tables_with_layout(&[merged], layout, "").contains("<w:tblCellMar><w:left"));
+    assert!(!padding(serde_json::json!({})).contains("tblCellMar"));
+}
+
+#[test]
+fn lay_16_default_borders_go_on_tables_whose_style_draws_none() {
+    let table = table_of(&["a", "b"], &[&["1", "2"]]);
+    let borders = |kind: &str, styles: &str| {
+        let layout = serde_json::json!({ "tables": { "borders": kind } });
+        tables_with_layout(std::slice::from_ref(&table), layout, styles)
+    };
+    let bare = table_style("", "");
+    let grid = borders("grid", &bare);
+    let thin = r#"w:val="single" w:sz="4" w:space="0" w:color="auto""#;
+    assert!(grid.contains(&format!(
+        r#"<w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top {thin}/><w:left {thin}/><w:bottom {thin}/><w:right {thin}/><w:insideH {thin}/><w:insideV {thin}/></w:tblBorders><w:tblLayout"#
+    )));
+    let lines = borders("horizontal", &bare);
+    assert!(lines.contains(&format!(
+        r#"<w:tblBorders><w:top {thin}/><w:left w:val="nil"/><w:bottom {thin}/><w:right w:val="nil"/><w:insideH {thin}/><w:insideV w:val="nil"/></w:tblBorders>"#
+    )));
+    // Borders set to `nil` draw nothing.
+    let nil = table_style(r#"<w:tblBorders><w:top w:val="nil"/></w:tblBorders>"#, "");
+    assert!(borders("grid", &nil).contains("<w:tblBorders><w:top w:val=\"single\""));
+    // A style with borders, in its table or in a conditional format, keeps its own; so
+    // does the style Formwork adds when the template lacks it.
+    assert!(!borders("grid", RULED_TABLE_STYLE).contains("<w:tblBorders>"));
+    let conditional = table_style(
+        "",
+        r#"<w:tblStylePr w:type="firstRow"><w:tcPr><w:tcBorders><w:bottom w:val="single"/></w:tcBorders></w:tcPr></w:tblStylePr>"#,
+    );
+    assert!(!borders("grid", &conditional).contains("<w:tblBorders>"));
+    assert!(!borders("grid", "").contains("<w:tblBorders>"));
+    // Along `w:basedOn`, and without the key nothing changes.
+    let base = table_style(&format!("<w:tblBorders><w:top {thin}/></w:tblBorders>"), "");
+    let child = r#"<w:style w:type="table" w:styleId="Child"><w:name w:val="Child"/><w:basedOn w:val="TableGrid"/></w:style>"#;
+    let layout = serde_json::json!({ "tables": { "borders": "grid" } });
+    let profile = Profile {
+        styles: [(StyleRole::Table, "Child".to_owned())].into(),
+        ..profile_with_layout(layout)
+    };
+    let mut package = package_with_styles(&format!("{base}{child}"));
+    let out = write_into(
+        std::slice::from_ref(&table),
+        &mut package,
+        &profile,
+        Path::new("."),
+    );
+    assert!(!out.value.xml.contains("<w:tblBorders>"));
+    assert_eq!(
+        tables_with_layout(std::slice::from_ref(&table), serde_json::json!({}), &bare),
+        xml_with_layout(std::slice::from_ref(&table), serde_json::json!({}))
+    );
+}
+
+#[test]
+fn tbl_11_default_borders_add_no_cell_borders_to_a_two_row_header() {
+    let layout = serde_json::json!({ "tables": { "borders": "grid" } });
+    let xml = tables_with_layout(
+        &[Block::Html(TWO_ROW_HEADER.into())],
+        layout,
+        &table_style("", ""),
+    );
+    assert!(xml.contains("<w:tblBorders>"));
+    assert!(!xml.contains("tcBorders"));
+}
+
 #[test]
 fn htm_01_html_that_is_not_one_table_stays_text() {
     let (out, _) = write(&[Block::Html(
@@ -1310,6 +1419,95 @@ fn img_02_images_keep_native_size_capped_to_text_width() {
     assert!(xml.contains(r#"<wp:extent cx="95250" cy="190500"/>"#));
     // Text width 9072 twips = 5 760 720 EMU; height scaled by the same ratio.
     assert!(xml.contains(r#"<wp:extent cx="5760720" cy="288036"/>"#));
+}
+
+/// The body of `blocks` written with the `layout` record, pictures read from `dir`.
+fn pictures_with_layout(
+    blocks: &[Block],
+    layout: serde_json::Value,
+    styles: &str,
+    dir: &Path,
+) -> String {
+    let profile = profile_with_layout(layout);
+    write_into(blocks, &mut package_with_styles(styles), &profile, dir)
+        .value
+        .xml
+}
+
+#[test]
+fn lay_13_max_width_caps_pictures_at_a_share_of_the_text_width() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("small.png"), png(10, 20)).unwrap();
+    fs::write(dir.path().join("wide.png"), png(2000, 100)).unwrap();
+    let blocks = [image("small.png"), image("wide.png")];
+    let layout = serde_json::json!({ "images": { "max_width": 50 } });
+    let xml = pictures_with_layout(&blocks, layout, "", dir.path());
+    // A narrower picture keeps its size; the wide one gets half of 5 760 720 EMU, with
+    // its proportions.
+    assert!(xml.contains(r#"<wp:extent cx="95250" cy="190500"/>"#));
+    assert!(xml.contains(r#"<wp:extent cx="2880360" cy="144018"/>"#));
+    // An inline picture in a text paragraph is capped too.
+    let inline = para(vec![
+        text("See "),
+        Inline::Image {
+            src: "wide.png".into(),
+            alt: "Alt".into(),
+            title: None,
+        },
+    ]);
+    let layout = serde_json::json!({ "images": { "max_width": 50 } });
+    let xml = pictures_with_layout(&[inline], layout, "", dir.path());
+    assert!(xml.contains(r#"<wp:extent cx="2880360" cy="144018"/>"#));
+    // 100 % is the IMG-02 cap, and a profile without the key writes the same.
+    let full = serde_json::json!({ "images": { "max_width": 100 } });
+    let plain = serde_json::json!({});
+    assert_eq!(
+        pictures_with_layout(&blocks, full, "", dir.path()),
+        pictures_with_layout(&blocks, plain, "", dir.path())
+    );
+}
+
+#[test]
+fn lay_14_picture_paragraphs_take_the_alignment_unless_their_style_gives_it() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.png"), png(10, 20)).unwrap();
+    let align = |value: &str| serde_json::json!({ "images": { "align": value } });
+    let centred = |blocks: &[Block], value: &str, styles: &str| {
+        pictures_with_layout(blocks, align(value), styles, dir.path())
+    };
+    let xml = centred(&[image("a.png")], "center", "");
+    assert!(xml.contains(r#"<w:pPr><w:pStyle w:val="Normal"/><w:jc w:val="center"/></w:pPr>"#));
+    // A picture among text, or one that could not be read, keeps its paragraph as it was.
+    let among = para(vec![
+        text("See "),
+        Inline::Image {
+            src: "a.png".into(),
+            alt: "Alt".into(),
+            title: None,
+        },
+    ]);
+    assert!(!centred(&[among, image("missing.png")], "center", "").contains("<w:jc "));
+    // In a table cell the column alignment stays (TBL-05).
+    let picture = vec![Inline::Image {
+        src: "a.png".into(),
+        alt: "Alt".into(),
+        title: None,
+    }];
+    let cell = Block::Table(Table {
+        alignments: vec![Alignment::Left],
+        header: vec![vec![text("h")]],
+        rows: vec![vec![picture]],
+    });
+    let xml = centred(&[cell], "center", "");
+    assert_eq!(count(&xml, r#"<w:jc w:val="left"/>"#), 2);
+    assert!(!xml.contains(r#"w:val="center""#));
+    // A style that already gives the alignment writes nothing (LAY-05); another one does.
+    let quote = || vec![Block::Quote(vec![image("a.png")])];
+    let styled = r#"<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:pPr><w:jc w:val="center"/></w:pPr></w:style>"#;
+    assert!(!centred(&quote(), "center", styled).contains("<w:jc "));
+    assert!(centred(&quote(), "right", styled).contains(r#"<w:jc w:val="right"/>"#));
+    // `left` is the default of a style without `w:jc`.
+    assert!(!centred(&[image("a.png")], "left", "").contains("<w:jc "));
 }
 
 #[test]

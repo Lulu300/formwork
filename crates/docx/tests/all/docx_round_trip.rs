@@ -52,6 +52,14 @@ fn layout_rules_leave_the_round_trip_as_it_is() {
             "widow_control": false,
             "toc_levels": 1
         }),
+        // The 4.7 picture and table rules are dropped on the way back (LAY-13 to LAY-16).
+        serde_json::json!({
+            "tables": {
+                "cell_padding": { "horizontal": "0.4cm", "vertical": "0.1cm" },
+                "borders": "horizontal"
+            },
+            "images": { "max_width": 40, "align": "center" }
+        }),
     ]
     .map(layout_package);
     check_fixtures(|fixture| {
