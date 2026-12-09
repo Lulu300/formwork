@@ -1009,7 +1009,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             tpl_36_untranslated(7, "en", "fr"),
-            "7 fixed texts of the en template are the same as in fr, so they read as untranslated; edit them with profile template texts",
+            "7 fixed texts of the en template are the same as in fr, so they read as untranslated; edit them as template texts",
         ),
         (
             tpl_30_undeclared_prefix("Client (ns3)"),

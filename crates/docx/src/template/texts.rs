@@ -69,6 +69,7 @@ pub(crate) fn list(
     Ok(listed
         .into_iter()
         .map(|line| TemplateText {
+            renames: read.fields.renames(&line),
             original: match &originals {
                 Some(texts) => texts.get(&line.id).cloned(),
                 None => Some(line.text.clone()),
@@ -702,6 +703,55 @@ impl<'p> Fields<'p> {
             },
             _ => false,
         })
+    }
+
+    /// What editing the fixed text `line` also renames in the profile, as [`TemplateText::renames`]
+    /// says (TPL-35): from its text, the label before its first box and the label after each
+    /// box, as an edit reads them.
+    fn renames(&self, line: &Listed) -> Option<String> {
+        if line.kind == TextPart::VersionTable {
+            return self
+                .profile
+                .version_table
+                .is_some()
+                .then(|| "version_table.header".to_owned());
+        }
+        let pieces = pieces(&line.text).ok()?;
+        let is_box = |piece: &Piece| matches!(piece, Piece::Token(token) if token == "checkbox");
+        let first_box = pieces.iter().position(is_box);
+        let first_line = |text: &str| {
+            let line = text.lines().map(str::trim).find(|line| !line.is_empty());
+            line.unwrap_or_default().to_owned()
+        };
+        let text_of = |piece: &Piece| match piece {
+            Piece::Text(text) => text.clone(),
+            Piece::Token(_) => String::new(),
+        };
+        let label: String = pieces[..first_box.unwrap_or(pieces.len())]
+            .iter()
+            .map(text_of)
+            .collect();
+        let label = label.trim().trim_end_matches([':', ' ', '\u{a0}']);
+        let options: Vec<String> = pieces
+            .windows(2)
+            .filter(|pair| is_box(&pair[0]))
+            .map(|pair| first_line(&text_of(&pair[1])))
+            .collect();
+        let found = self
+            .profile
+            .fields
+            .iter()
+            .find(|(_, field)| match &field.target {
+                Some(Target::Choice(target)) => {
+                    (!label.is_empty() && same_text(target, label))
+                        || field
+                            .options
+                            .iter()
+                            .any(|o| options.iter().any(|label| same_text(o, label)))
+                }
+                _ => false,
+            });
+        found.map(|(key, _)| format!("choice:{key}"))
     }
 
     /// Fails when the `new` text of the fixed text `id`, whose text is `current`, holds

@@ -1,7 +1,6 @@
 // The logic of the "Textes du modèle" window (4.7, SPEC §14, §10), apart from the UI: a
 // fixed text as pieces of text and tokens that an edit keeps (TPL-32), the groups of the
-// list, the places of the profile a line also renames (TPL-35), the language an original
-// is in, and the edits and warnings of each line.
+// list, the places of the profile a line also renames (TPL-35), and the edits and warnings of each line.
 
 import type * as api from "$lib/api";
 import type { MessageKey } from "$lib/i18n";
@@ -162,36 +161,18 @@ export function textGroups(texts: api.TemplateText[], t: Translate): TextGroup[]
   return [...groups.values()];
 }
 
-/** A place of the profile that a line also renames when edited (TPL-35). */
-export type Rename = { kind: "column" } | { kind: "group"; field: string } | { kind: "option"; field: string };
-
-/** Two labels the engine takes as the same: case and outer spaces aside. */
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
 /**
- * The places of the variant that editing the line `text` also renames, worked out from its
- * fields (TPL-35): a cell of the version table's header row, the label of a checkbox group
- * a `choice:` target names (before the first box, without its colon), and a label after a
- * box that is one of a `choice:` field's options. Fields are named by their key.
+ * What editing the line also renames in the profile (TPL-35), as the listing flags it: the
+ * version table's header (`version_table.header`) or the `choice:` field whose group label or
+ * option label it holds (`choice:<field key>`); `null` when it renames nothing.
  */
-export function renames(text: api.TemplateText, variant: api.Variant): Rename[] {
-  if (text.part === "version_table") return variant.version_table ? [{ kind: "column" }] : [];
-  const parts = segments(text.text) ?? [];
-  const choices = Object.entries(variant.fields).filter(([, field]) => field.target?.startsWith("choice:"));
-  const found: Rename[] = [];
-  // The label of a group: the text before its first box, or a line of its own.
-  const box = parts.findIndex((part) => part.kind === "token" && part.token === "checkbox");
-  const before = plainText(joined(box < 0 ? parts : parts.slice(0, box))).replace(/\s*:$/, "");
-  const group = choices.find(([, field]) => same(field.target?.slice("choice:".length) ?? "", before));
-  if (before && group) found.push({ kind: "group", field: group[0] });
-  // The label after each box.
-  for (const [index, part] of parts.entries()) {
-    const after = parts[index + 1];
-    if (part.kind !== "token" || part.token !== "checkbox" || after?.kind !== "text") continue;
-    const option = choices.find(([, field]) => (field.options ?? []).some((label) => same(label, after.text)));
-    if (option && !found.some((rename) => rename.kind === "option")) found.push({ kind: "option", field: option[0] });
-  }
-  return found;
+export type Rename = { kind: "column" } | { kind: "choice"; field: string };
+
+export function renamed(text: api.TemplateText): Rename | null {
+  if (!text.renames) return null;
+  return text.renames === "version_table.header"
+    ? { kind: "column" }
+    : { kind: "choice", field: text.renames.slice("choice:".length) };
 }
 
 /** Whether the line can go back to its original: there is one, with the same tokens. */
@@ -221,38 +202,4 @@ export function warningsByText(warnings: api.Warning[], ids: string[]): Record<s
   const byText: Record<string, api.Warning[]> = {};
   for (const warning of warnings) (byText[lineNamed(warning.message, ids)] ??= []).push(warning);
   return byText;
-}
-
-/** The plain texts of a list's originals, by id: what tells which languages share an original. */
-const originals = (texts: api.TemplateText[]) =>
-  new Map(texts.flatMap((text) => (text.original === null ? [] : [[text.id, plainText(text.original)] as const])));
-
-/** How many lines of a list read as their original: those still untranslated after a copy. */
-const unchanged = (texts: api.TemplateText[]) =>
-  texts.filter((text) => text.original !== null && plainText(text.original) === plainText(text.text)).length;
-
-/**
- * The language whose template the variant `lang` was copied from (TPL-36), so its original
- * is named by it ("Original (FR)"): the other language, among `others` (texts by
- * language), with the same original. A copy has the source's original, so both share it;
- * the source is then the one more of whose lines still read as it, else the default
- * language. `null` when no other language shares it.
- */
-export function copiedFrom(
-  lang: string,
-  texts: api.TemplateText[],
-  others: Record<string, api.TemplateText[]>,
-  defaultLang: string,
-): string | null {
-  const own = originals(texts);
-  if (own.size === 0) return null;
-  const sharing = Object.entries(others).filter(([other, list]) => {
-    if (other === lang) return false;
-    const theirs = originals(list);
-    return theirs.size === own.size && [...own].every(([id, text]) => theirs.get(id) === text);
-  });
-  const ranked = sharing
-    .map(([other, list]) => ({ other, kept: unchanged(list) }))
-    .filter(({ other, kept }) => kept > unchanged(texts) || (kept === unchanged(texts) && other === defaultLang));
-  return ranked.toSorted((a, b) => b.kept - a.kept)[0]?.other ?? null;
 }

@@ -1193,8 +1193,8 @@ catalog! {
         fr: "Texte {id} : ses modifications suivies sont acceptées",
     }
     tpl_36_untranslated(count, lang, from) "TPL-36.untranslated" {
-        en: "{count} fixed texts of the {lang} template are the same as in {from}, so they read as untranslated; edit them with profile template texts",
-        fr: "{count} textes fixes du modèle {lang} sont les mêmes qu’en {from}, donc ils restent à traduire ; modifiez-les avec profile template texts",
+        en: "{count} fixed texts of the {lang} template are the same as in {from}, so they read as untranslated; edit them as template texts",
+        fr: "{count} textes fixes du modèle {lang} sont les mêmes qu’en {from}, donc ils restent à traduire ; modifiez-les comme textes du modèle",
     }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",

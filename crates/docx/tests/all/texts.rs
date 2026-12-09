@@ -8,6 +8,7 @@ use crate::common;
 use common::controls::{docx, p, r};
 use common::marks::{MARKDOWN, marks_profile, template};
 use common::{ACME_FR, acme, convert, part};
+use formwork_core::profile::Target;
 use formwork_core::template_text::{TemplateText, TextEdit, TextPart};
 use formwork_core::{Error, Profile};
 use formwork_docx::{
@@ -331,5 +332,59 @@ fn tpl_35_a_header_cell_and_a_checkbox_label_rename_their_places() {
                 new: "Public".into()
             },
         ]
+    );
+}
+
+#[test]
+fn tpl_35_the_listing_flags_the_texts_that_rename_a_place() {
+    let template = acme(&ACME_FR);
+    let profile = proposed(&template);
+    let renames = |profile: &Profile| -> Vec<(String, String)> {
+        template_texts(&template, None, profile)
+            .unwrap()
+            .into_iter()
+            .filter_map(|t| Some((t.text.split(' ').next()?.to_owned(), t.renames?)))
+            .collect()
+    };
+    let flagged = renames(&profile);
+    assert!(
+        flagged.contains(&("Accessibilité".into(), "choice:accessibilite".into())),
+        "{flagged:?}"
+    );
+    let header = flagged
+        .iter()
+        .find(|(_, what)| what == "version_table.header");
+    assert!(header.is_some(), "{flagged:?}");
+    assert_eq!(flagged.len(), 4, "plain texts stay unflagged: {flagged:?}");
+
+    // Only the option labels match when the group label is not the target's, and only the
+    // group label when the field has no such option.
+    let mut other_label = profile.clone();
+    let mut no_options = profile.clone();
+    for (field, label_only) in [(&mut other_label, false), (&mut no_options, true)] {
+        let choice = field.fields.get_mut("accessibilite").unwrap();
+        if label_only {
+            choice.options.clear();
+        } else {
+            choice.target = Some(Target::Choice("Autre".into()));
+        }
+    }
+    assert!(
+        renames(&other_label).contains(&("Accessibilité".into(), "choice:accessibilite".into()))
+    );
+    assert!(
+        renames(&no_options).contains(&("Accessibilité".into(), "choice:accessibilite".into()))
+    );
+    let mut neither = other_label.clone();
+    neither
+        .fields
+        .get_mut("accessibilite")
+        .unwrap()
+        .options
+        .clear();
+    assert!(
+        renames(&neither)
+            .iter()
+            .all(|(_, what)| what == "version_table.header")
     );
 }
