@@ -1,13 +1,13 @@
 # Release checklist
 
-Steps for the maintainer, in order. One release ships four files, each with its `.sha256` file, published on the Forgejo repository:
+Steps for the maintainer, in order. One release ships four files, each with its `.sha256` file, published on GitHub Releases, with the update files and `latest.json` (step 6):
 
 - `Formwork-<version>-macos-universal.pkg`;
 - `Formwork-<version>-windows-x64-setup.exe`;
 - `formwork_<version>_amd64.deb`;
 - `formwork-<version>-linux-x64.tar.gz`.
 
-For 4.5.0: `Formwork-4.5.0-macos-universal.pkg`, `Formwork-4.5.0-windows-x64-setup.exe`, `formwork_4.5.0_amd64.deb` and `formwork-4.5.0-linux-x64.tar.gz`.
+For 4.6.0: `Formwork-4.6.0-macos-universal.pkg`, `Formwork-4.6.0-windows-x64-setup.exe`, `formwork_4.6.0_amd64.deb` and `formwork-4.6.0-linux-x64.tar.gz`.
 
 ## 1. Bump the version
 
@@ -110,6 +110,14 @@ target/package/formwork-<version>-linux-x64.tar.gz
 
 Each file has a `.sha256` file next to it, and the `.deb` a `.sig` file. The `package` job of `.forgejo/workflows/linux.yml` runs the script in an Ubuntu 22.04 container, installs the `.deb` there, checks the diagram helper of `/usr/bin/formwork`, converts a fixture and removes the package again. Start it by hand (workflow dispatch); it keeps the files as the artifact `formwork-linux-package`.
 
+### Check the update files
+
+Download the artifacts of the three `package` runs with the Forgejo API (`GET /repos/<owner>/<repo>/actions/runs/<run>/artifacts`, then each artifact's download URL) into one empty `formwork-` temporary folder, and check:
+
+- **Signatures.** The macOS `.app.tar.gz`, the Windows setup file and the `.deb` each have a `.sig` file that verifies against `plugins.updater.pubkey` of `app/src-tauri/tauri.conf.json`. Both are base64 of a minisign file: decode them, and verify with `minisign -V` or any minisign library (`minisign-verify` is in Cargo's cache from the updater, so a throwaway Cargo project in a `formwork-` folder does it offline: `PublicKey::decode`, `Signature::decode`, `verify`). The trusted comment of each signature ends in `version:<version>`: it must name the release.
+- **`latest.json`.** `scripts/write-latest-json.sh <version> <folder>` on that folder gives a file where `jq` finds the version, the CHANGELOG entry as `notes`, one `url` and `signature` for each of `darwin-aarch64`, `darwin-x86_64`, `windows-x86_64` and `linux-x86_64`, and each `signature` equals its `.sig` file.
+- **The macOS update.** Unpack the `.app.tar.gz` in a `formwork-` folder: one `Formwork.app` at the top, with `lipo -archs Contents/MacOS/formwork-app` and `lipo -archs Contents/MacOS/formwork` both printing `x86_64 arm64`, and `Contents/MacOS/formwork --version` printing the release.
+
 ## 5. Install on a clean account
 
 ### macOS
@@ -128,11 +136,15 @@ Also check, after that upgrade, that the profiles made with 3.0.4 are still list
 
 Then check the upgrade from 4.0.4 the same way: with 4.0.4 installed, install the new package over it, then check that `formwork --version` prints `formwork <version>`, that the 4.0.4 profiles are still listed and convert unchanged (they are marked only when you ask: `profile template mark`), and that a profile made or marked by the new version is still listed by 4.0.4, which keeps its new keys and files (`originals/`, `theme/`) and shows a stale original after an edit.
 
+Then check the upgrade from 4.5.0 to 4.6 the same way: a profile made by 4.5.0 is used by the new version and, untouched, written back byte for byte (`profile show` identical, and the profile folder's file hashes unchanged after `profile save` of it); a DOCX made by the new version converts back in 4.5.0 without an error, to the same Markdown as the new version reads. Take the 4.5.0 CLI from `Formwork-4.5.0-macos-universal.pkg` (`pkgutil --expand-full`), in a `formwork-` temporary folder removed afterwards.
+
 Then check the upgrade from 4.4.1 to 4.5 the same way: a profile made by 4.4.1 is used by the new version and, untouched, written back byte for byte; a profile with `page_break_after` saved by the new version is listed by 4.4.1, which drops the key when it saves the profile; a DOCX made by the new version with `page_break_after` converts back in 4.4.1 without an error, the breaks as `<!-- pagebreak -->` lines. Build 4.4.1 from a worktree of the `v4.4.1` tag, in a `formwork-` temporary folder removed afterwards.
 
 Then check the upgrade from 4.3.0 to 4.4 the same way: a profile made by 4.3.0 is used by the new version and, untouched, written back byte for byte (`profile save` of its own `profile show`); a profile with `align_proofing` saved by the new version loads in 4.3.0 and keeps the key; a DOCX made by the new version converts back in 4.3.0 without an error. Build 4.3.0 for that from a worktree of the `v4.3.0` tag, in a `formwork-` temporary folder removed afterwards.
 
 Then check the upgrade from 4.1.1 to 4.2 the same way: a profile made by 4.1.1 is used by the new version and, untouched, written back byte for byte; a 4.2 profile (texts, words, `typography`) read and saved by 4.1.1 keeps every new key (SMP-04 warnings).
+
+Then check the update of an app that belongs to root, as the `.pkg` installs it. Never run it on the Mac that has the real app: use a test copy. Build two native-arch debug apps, `4.6.0-dev.1` and `4.6.0-dev.2` (`FORMWORK_UPDATE_ENDPOINT=http://127.0.0.1:8765/latest.json npm run tauri build -- --debug --bundles app --config '{"version": "…", "plugins": {"updater": {"pubkey": "…"}}}'` in `app/`; only debug builds accept the endpoint override), with the public half of a throwaway key (`npx tauri signer generate`). Archive the dev.2 `Formwork.app` as a `.app.tar.gz`, sign it with the throwaway key (`npx tauri signer sign --app-version 4.6.0-dev.2`) and serve a `latest.json` for it on `127.0.0.1:8765`. Then, as root, copy dev.1 to `/Applications/Formwork Update Test.app` (`chown -R root:wheel`), open it as your user with a temporary `FORMWORK_HOME`, click "Install and restart" and enter the administrator password: the app must be dev.2 and open again. Cancelling the password dialog must leave dev.1 in place, with a banner that names the password. Remove the test app afterwards.
 
 To start again from scratch:
 
@@ -152,6 +164,7 @@ Then check that:
 - Settings → Apps → Installed apps (Windows 11) or Apps & features (Windows 10) lists Formwork with the new version;
 - installing the same file again leaves one `Formwork\bin` entry in the user `PATH` (`[Environment]::GetEnvironmentVariable('Path', 'User')`);
 - uninstalling from there removes `%LOCALAPPDATA%\Formwork` and the `PATH` entry, and keeps `%APPDATA%\Formwork\config\profiles`;
+- the update path: with the previous release installed (its setup file run with `/S`), run the new setup file with the arguments the updater passes for a passive install, `/P /UPDATE` (`installMode: passive` in `tauri.conf.json`; the updater adds `/R /ARGS …` only to restart the app). `formwork --version` then prints the new version, the user `PATH` still holds one `Formwork\bin` entry, the profile folder's files are unchanged, Installed apps lists the new version and `formwork-app.exe` starts (start it with a temporary `FORMWORK_HOME`, then stop it);
 - installed over Formwork 3.0.4, 4.0.4, 4.1.1, 4.2.0 and 4.3.0, the setup file leaves one `Formwork\bin` entry in the user `PATH`, `formwork --version` prints the new version, and the 3.0.4, 4.0.4, 4.1.1, 4.2.0 or 4.3.0 profiles are still listed and convert.
 
 ### Linux
