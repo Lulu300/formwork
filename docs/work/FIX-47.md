@@ -17,7 +17,8 @@ Coordinator decision (2026-12-09), approved contract change: `TemplateText` gain
 1. The flag filled by the listing as TPL-35 says, in `ops`, the CLI output and the MCP result; serialized only when set.
 2. The app shows the TPL-35 explanation from the flag and drops its own detection and its language guess for the original, with no dead code left.
 3. The TPL-36 warning names the way to edit the texts in words that suit every entry point (for example "edit them as template texts"), in English and French; the CLI and MCP guide keep the command name where they explain it.
-4. Tests: the flag on a version table header cell, a group label and an option label, and nothing on a plain text; vitest for the app logic changed.
+4. The CLI layout report text shows `caption_style` (WP-120 report, open point 4), as it shows the other 4.7 report fields.
+5. Tests: the flag on a version table header cell, a group label and an option label, and nothing on a plain text; vitest for the app logic changed.
 
 ## Acceptance
 
