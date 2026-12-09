@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use formwork_core::Error;
 use formwork_core::Profile;
+use formwork_core::layout::BODY_STYLE;
 use formwork_core::profile::StyleRole;
 
 use super::inline::on_off;
@@ -209,8 +210,37 @@ impl Styles {
 
     /// [`Styles::paragraph_property`] without the document defaults.
     fn style_property(&self, id: Option<&str>, name: &str) -> Option<(&Node, PropertySource<'_>)> {
+        self.style_property_with(id, name, &[])
+    }
+
+    /// Like [`Styles::paragraph_property`], for an element whose attributes are set one by
+    /// one along the chain, such as `w:ind` or `w:spacing`: the nearest element `name` that
+    /// has one of `attributes`.
+    pub fn paragraph_attribute(
+        &self,
+        id: Option<&str>,
+        name: &str,
+        attributes: &[&str],
+    ) -> Option<(&Node, PropertySource<'_>)> {
+        self.style_property_with(id, name, attributes).or_else(|| {
+            let element = self.default_ppr.as_ref()?.child(name)?;
+            has_any(element, attributes).then_some((element, PropertySource::DocDefaults))
+        })
+    }
+
+    /// The nearest element `name` along the chain of `id` that has one of `attributes`, or
+    /// any such element when `attributes` is empty.
+    fn style_property_with(
+        &self,
+        id: Option<&str>,
+        name: &str,
+        attributes: &[&str],
+    ) -> Option<(&Node, PropertySource<'_>)> {
         self.chain(id?).find_map(|(_, info)| {
             let element = info.ppr.as_ref()?.child(name)?;
+            if !has_any(element, attributes) {
+                return None;
+            }
             let source = PropertySource::Style {
                 name: &info.stored_name,
             };
@@ -219,10 +249,14 @@ impl Styles {
     }
 
     /// The meaning of a style, from its name or the name of a style it is based on.
+    /// `Formwork Body` is the body style, whatever it is based on (LAY-17).
     pub fn role(&self, id: Option<&str>) -> Role {
         let Some(id) = id else { return Role::Body };
         self.chain(id)
-            .find_map(|(_, info)| self.role_of_name(&info.name))
+            .find_map(|(_, info)| match info.name == BODY_STYLE.to_lowercase() {
+                true => Some(Role::Body),
+                false => self.role_of_name(&info.name),
+            })
             .unwrap_or(Role::Body)
     }
 
@@ -343,6 +377,11 @@ fn theme_font(package: &Package, slot: &str) -> Result<Option<String>, Error> {
         .and_then(|latin| latin.attr("typeface"))
         .filter(|typeface| !typeface.is_empty())
         .map(str::to_owned))
+}
+
+/// Whether `element` has one of `attributes`; any element does when there are none.
+fn has_any(element: &Node, attributes: &[&str]) -> bool {
+    attributes.is_empty() || attributes.iter().any(|key| element.attr(key).is_some())
 }
 
 /// Where the first line of a `w:ind` starts: the left indent (`w:start` stands for it),

@@ -1,17 +1,20 @@
-//! The numbered heading chain of a template, and the headings deeper than it, which take
-//! its look and numbering (HDG-04, HDG-08).
+//! The numbered heading chain of a template, the headings deeper than it, which take its
+//! look and numbering (HDG-04, HDG-08), and the heading numbering rule (LAY-18).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use formwork_core::layout::Toggle;
 use formwork_core::{Error, Profile, Warning, message};
 
+use super::layout::set_paragraph_properties;
 use super::learn::{PPR_ORDER, Property, STYLE_ORDER, children, merge};
 use super::props::related_part;
 use super::toc::{Level, style_list};
 use super::xml::{Element, parse, splice};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
-use crate::write::HEADINGS;
+use crate::read::Styles;
 use crate::write::xml::esc;
+use crate::write::{HEADINGS, StyleKey, default_heading_list, ensure_numbering_part, style_id};
 
 /// Deepest Markdown heading level.
 const MAX_HEADING: usize = 6;
@@ -107,6 +110,75 @@ pub(crate) fn chain(package: &Package, profile: &Profile) -> Result<Option<Chain
         }
     }
     Ok(chain)
+}
+
+/// Turns the numbering of the heading styles of levels 1–6 on or off (4.7, LAY-18), after
+/// style learning and before the deep headings, so that HDG-04, HDG-08 and the TOC numbers
+/// (TPL-16) see the result. A paragraph's own numbering is never changed.
+///
+/// - Off: each heading style numbered, itself or through `w:basedOn`, gets `numId` 0.
+/// - On: nothing when the template has a numbered heading chain (LAY-05). Otherwise the
+///   heading list of the built-in default template is added and the six heading styles are
+///   linked to it, replacing their own numbering; a missing one is added (TPL-15), with a
+///   warning in `warnings` when the document uses its level (`used`).
+///
+/// Returns whether the styles changed.
+pub(crate) fn number(
+    package: &mut Package,
+    profile: &Profile,
+    numbering: Toggle,
+    used: &[u8],
+    warnings: &mut Vec<Warning>,
+) -> Result<bool, Error> {
+    let mut changes: BTreeMap<String, Vec<Property>> = BTreeMap::new();
+    match numbering {
+        Toggle::Template => {}
+        Toggle::Off => {
+            let styles = Styles::read(package, profile)?;
+            for level in 1..=MAX_HEADING {
+                let Some(id) = package.find_style_id(&heading_name(profile, level))? else {
+                    continue;
+                };
+                let numbered = styles
+                    .numbering_of(&id)
+                    .is_some_and(|(num_id, _)| num_id != "0");
+                if numbered {
+                    let off = r#"<w:numPr><w:numId w:val="0"/></w:numPr>"#;
+                    changes.insert(id, vec![("w:numPr".to_owned(), off.to_owned())]);
+                }
+            }
+        }
+        Toggle::On if chain(package, profile)?.is_some() => {}
+        Toggle::On => {
+            let mut ids: Vec<Option<String>> = Vec::new();
+            for (level, role) in (1..).zip(HEADINGS) {
+                let mut added = Vec::new();
+                let id = style_id(package, profile, StyleKey::Role(role), &mut added)?;
+                if used.contains(&level) {
+                    warnings.extend(added);
+                }
+                // A style mapped to two levels follows the first.
+                ids.push((!ids.contains(&Some(id.clone()))).then_some(id));
+            }
+            ensure_numbering_part(package)?;
+            let linked: Vec<Option<&str>> = ids.iter().map(Option::as_deref).collect();
+            let list = package.add_abstract_numbering(&default_heading_list(&linked))?;
+            let num_id = package.add_numbering_instance_at(list, 0, 1)?;
+            for (ilvl, id) in ids.into_iter().enumerate() {
+                if let Some(id) = id {
+                    let linked = format!(
+                        r#"<w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="{num_id}"/></w:numPr>"#
+                    );
+                    changes.insert(id, vec![("w:numPr".to_owned(), linked)]);
+                }
+            }
+        }
+    }
+    if changes.is_empty() {
+        return Ok(false);
+    }
+    set_paragraph_properties(package, &changes, None)?;
+    Ok(true)
 }
 
 /// Gives `heading N`, for each level N of `levels` deeper than the chain, the look of the

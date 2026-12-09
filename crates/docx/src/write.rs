@@ -7,8 +7,9 @@ mod numbering;
 pub(crate) mod slug;
 mod styles;
 
-pub use self::styles::default_styles;
+pub(crate) use self::numbering::ensure_numbering_part;
 pub(crate) use self::styles::{StyleKey, body_style_or_base, ensure_styles_part, style_id};
+pub use self::styles::{default_heading_list, default_styles};
 #[cfg(test)]
 mod tests;
 pub(crate) mod xml;
@@ -17,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use formwork_core::diagram::{DiagramRenderer, DiagramResult};
-use formwork_core::layout::{LayoutRules, TableWidth, Toggle};
+use formwork_core::layout::{BODY_STYLE, LayoutRules, TableWidth, Toggle};
 use formwork_core::message::{self, Language, Text};
 use formwork_core::metadata::{Bookmark, Equation, ImageEntry, MermaidEntry};
 use formwork_core::profile::{StyleRole, ThematicBreak};
@@ -519,6 +520,9 @@ struct Writer<'a> {
     text_height: u32,
     /// The layout rules of the conversion, for the tables and the TOC it writes.
     layout: LayoutRules,
+    /// The id of `Formwork Body`, which the body paragraphs take when the output has it
+    /// (LAY-17).
+    body_paragraph: Option<String>,
     /// In a table cell being written, the width in twips of its widest picture, so that
     /// the grid of a table that fits its content leaves it room (LAY-04).
     cell_picture: Option<u32>,
@@ -591,6 +595,7 @@ impl<'a> Writer<'a> {
             text_width: text_width(package)?,
             text_height: text_height(package)?,
             layout: profile.layout.rules(),
+            body_paragraph: package.find_style_id(BODY_STYLE)?,
             cell_picture: None,
             package,
             profile,
@@ -781,6 +786,10 @@ impl<'a> Writer<'a> {
             Block::Heading { level, content } => self.heading(out, block, *level, content, ctx),
             Block::Paragraph(content) => {
                 let runs = self.inlines(content, &RunProps::default(), ctx)?;
+                if let Some(style) = self.body_paragraph_style(ctx, content) {
+                    self.paragraph(out, &ParaProps::styled(&style), &runs);
+                    return Ok(());
+                }
                 self.styled_paragraph(out, ctx.role, ctx, &runs)
             }
             Block::CodeBlock { language, code } => {
@@ -858,6 +867,18 @@ impl<'a> Writer<'a> {
                     self.code_block(out, Some("latex"), false, latex, ctx)
                 }
             },
+        }
+    }
+
+    /// The style of a body paragraph with `content` here: `Formwork Body` when the output
+    /// has it and the paragraph is a top-level one of the main part, not one that holds a
+    /// picture alone, which keeps the body style so that an indent never shifts it (LAY-17).
+    fn body_paragraph_style(&self, ctx: Ctx, content: &[Inline]) -> Option<String> {
+        let top_level = ctx.part == Part::Main && ctx.role == StyleRole::Body && ctx.list.is_none();
+        if top_level && !is_picture_alone(content) {
+            self.body_paragraph.clone()
+        } else {
+            None
         }
     }
 
@@ -1750,6 +1771,19 @@ impl<'a> Writer<'a> {
 }
 
 /// Whether `role` is the style of an alert's paragraphs (QUO-03).
+/// Whether `content` is one picture and nothing else but spaces.
+fn is_picture_alone(content: &[Inline]) -> bool {
+    let mut pictures = 0;
+    for inline in content {
+        match inline {
+            Inline::Image { .. } => pictures += 1,
+            Inline::Text(text) if text.trim().is_empty() => {}
+            _ => return false,
+        }
+    }
+    pictures == 1
+}
+
 fn is_callout(role: StyleRole) -> bool {
     matches!(
         role,

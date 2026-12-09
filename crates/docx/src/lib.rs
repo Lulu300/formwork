@@ -26,8 +26,9 @@ pub use crate::template::bake::{
 pub use crate::template::convert::PreparedMarkdown;
 pub use crate::template::mark::{Marked, mark, remark, unmark};
 pub use crate::template::places::{MatchedTarget, Place, PlaceKind, PlacePart};
-// Public for the default profile generator test, which compares the generated styles.
-pub use crate::write::default_styles;
+// Public for the default profile generator test, which compares the generated styles and
+// numbering.
+pub use crate::write::{default_heading_list, default_styles};
 
 pub(crate) mod diagram;
 pub(crate) mod emit;

@@ -141,20 +141,27 @@ fn add_default(
     } else {
         message::tpl_15_bulleted_list()
     }));
-    if package.main_related(REL_NUMBERING)?.is_none() {
-        let main = package.main_document()?;
-        let xml = format!(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="{W_NAMESPACE}"></w:numbering>"#
-        );
-        package.add_part(
-            NUMBERING_PART,
-            NUMBERING_CONTENT_TYPE,
-            &main,
-            REL_NUMBERING,
-            xml.into_bytes(),
-        )?;
-    }
+    ensure_numbering_part(package)?;
     package.add_abstract_numbering(&default_levels(ordered))
+}
+
+/// Gives a package without a numbering part an empty one.
+pub(crate) fn ensure_numbering_part(package: &mut Package) -> Result<(), Error> {
+    if package.main_related(REL_NUMBERING)?.is_some() {
+        return Ok(());
+    }
+    let main = package.main_document()?;
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="{W_NAMESPACE}"></w:numbering>"#
+    );
+    package.add_part(
+        NUMBERING_PART,
+        NUMBERING_CONTENT_TYPE,
+        &main,
+        REL_NUMBERING,
+        xml.into_bytes(),
+    )?;
+    Ok(())
 }
 
 /// Nine levels: bullets `•◦▪`, or numbers `1.`, `a.`, `i.`, indented one step per level.

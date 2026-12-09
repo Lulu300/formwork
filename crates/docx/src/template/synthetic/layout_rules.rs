@@ -48,7 +48,10 @@ fn no_widow_control(styles: String) -> String {
 
 /// The synthetic template with `edit` applied to its styles, and its profile with the
 /// `layout` record.
-fn package(edit: impl Fn(String) -> String, layout: serde_json::Value) -> ProfilePackage {
+pub(super) fn package(
+    edit: impl Fn(String) -> String,
+    layout: serde_json::Value,
+) -> ProfilePackage {
     let template = build(&document(), &edit(styles()), None);
     let mut profile: Profile = profile();
     profile.body.start = BodyStart::AfterToc;
@@ -59,7 +62,7 @@ fn package(edit: impl Fn(String) -> String, layout: serde_json::Value) -> Profil
 }
 
 /// The output of `package` for `markdown`.
-fn convert(package: &ProfilePackage, markdown: &str) -> Package {
+pub(super) fn convert(package: &ProfilePackage, markdown: &str) -> Package {
     let output = markdown_to_docx(
         markdown,
         Path::new("."),
@@ -80,8 +83,14 @@ fn output_styles(package: &ProfilePackage) -> String {
 
 /// The Markdown read back from the output, with and without its metadata.
 fn read_back(package: &ProfilePackage) -> [String; 2] {
+    read_back_of(package, MARKDOWN)
+}
+
+/// The Markdown read back from the output of `package` for `markdown`, with and without
+/// its metadata.
+pub(super) fn read_back_of(package: &ProfilePackage, markdown: &str) -> [String; 2] {
     let output = markdown_to_docx(
-        MARKDOWN,
+        markdown,
         Path::new("."),
         package,
         &[],
@@ -120,7 +129,7 @@ fn strip_metadata(docx: &[u8]) -> Vec<u8> {
 
 /// A layout record that sets no rule: the template stays as it is, and only the default
 /// table width applies.
-fn unset() -> serde_json::Value {
+pub(super) fn unset() -> serde_json::Value {
     serde_json::json!({})
 }
 

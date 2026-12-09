@@ -10,6 +10,7 @@ use formwork_core::{Error, Output, Warning, message};
 
 pub(crate) mod bake;
 pub(crate) mod binding;
+mod body_style;
 mod checkbox;
 pub(crate) mod convert;
 mod fill;

@@ -751,6 +751,44 @@ pub struct LayoutReport {
     /// `None` when the template shows none.
     #[serde(default)]
     pub page_numbers: Option<TemplatePageNumber>,
+    /// The first-line indent the body paragraphs get without the rule (4.7, LAY-17), in
+    /// centimetres; a hanging indent is negative (`-0.63cm`).
+    #[serde(default)]
+    pub first_line_indent: ValueReport,
+    /// The line spacing the body paragraphs get without the rule (4.7, LAY-17): a multiple
+    /// of single spacing (`1.15`), else `exact 12pt` or `at least 12pt`.
+    #[serde(default)]
+    pub line_spacing: ValueReport,
+    /// Whether the body paragraphs are justified without the rule (4.7, LAY-17):
+    /// [`TemplateState::On`] for `both` or `distribute`, [`TemplateState::Off`] for another
+    /// alignment.
+    #[serde(default)]
+    pub justify: RuleReport,
+    /// [`TemplateState::On`] when the template numbers its headings from one list (the
+    /// numbered heading chain, HDG-08), with the style of level 1 as source (4.7, LAY-18).
+    #[serde(default)]
+    pub heading_numbering: RuleReport,
+}
+
+/// What the template gives for a rule that takes a value, and where it says so.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValueReport {
+    /// The value, in the profile's form; `None` when the template does not say.
+    pub value: Option<String>,
+    /// Where the template sets it; empty when it is unset.
+    pub sources: Vec<RuleSource>,
+}
+
+/// A length in twips as a report gives it: centimetres with at most two decimals, in the
+/// profile's form (`0.19cm`, `-0.63cm`).
+pub fn report_length(twips: i64) -> String {
+    let hundredths = (twips.unsigned_abs() as f64 / TWIPS_PER_CM * 100.0).round() as u32;
+    let length = Length {
+        hundredths,
+        unit: LengthUnit::Cm,
+    };
+    let sign = if twips < 0 && hundredths > 0 { "-" } else { "" };
+    format!("{sign}{length}")
 }
 
 /// The page number a template shows on the pages of its body section: a `PAGE` field in
@@ -1250,5 +1288,39 @@ mod tests {
         older.as_object_mut().unwrap().remove("page_numbers");
         let older: LayoutReport = serde_json::from_value(older).unwrap();
         assert_eq!(older.page_numbers, None);
+    }
+
+    #[test]
+    fn lay_17_lay_18_reports_read_without_their_fields_and_give_lengths_in_cm() {
+        let mut report = LayoutReport {
+            first_line_indent: ValueReport {
+                value: Some(report_length(-357)),
+                sources: vec![RuleSource::DocDefaults],
+            },
+            ..LayoutReport::default()
+        };
+        report.heading_numbering.state = TemplateState::On;
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(
+            json["first_line_indent"],
+            serde_json::json!({ "value": "-0.63cm", "sources": [{ "kind": "doc_defaults" }] })
+        );
+        assert_eq!(json["line_spacing"]["value"], serde_json::Value::Null);
+        assert_eq!(json["heading_numbering"]["state"], "on");
+        // A report of Formwork 4.6 has none of the 4.7 fields.
+        let mut older = json;
+        for key in [
+            "first_line_indent",
+            "line_spacing",
+            "justify",
+            "heading_numbering",
+        ] {
+            older.as_object_mut().unwrap().remove(key);
+        }
+        let older: LayoutReport = serde_json::from_value(older).unwrap();
+        assert_eq!(older.heading_numbering, RuleReport::default());
+        assert_eq!(report_length(567), "1cm");
+        assert_eq!(report_length(108), "0.19cm");
+        assert_eq!(report_length(0), "0cm");
     }
 }
