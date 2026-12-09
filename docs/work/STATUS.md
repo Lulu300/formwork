@@ -18,11 +18,11 @@ Order: WP-117, then WP-118, WP-119 and WP-121 in parallel, then WP-120, then WP-
 
 | WP | Status | Model | Content |
 |---|---|---|---|
-| WP-117 | in progress | Opus | Contract: SPEC, pitfalls and `core` records for the new layout settings and the template texts |
-| WP-118 | todo | Sonnet | Image width and alignment, table cell padding, default table borders |
-| WP-119 | todo | Opus | Body paragraphs (indent, justification, line spacing) on a body style of their own; heading numbering on or off |
+| WP-117 | done | Opus | Contract: SPEC, pitfalls and `core` records for the new layout settings and the template texts. Verifier PASS, merged 2026-12-09. The layout report fields of the new rules come with WP-118 to WP-120 |
+| WP-118 | in progress | Sonnet | Image width and alignment, table cell padding, default table borders |
+| WP-119 | in progress | Opus | Body paragraphs (indent, justification, line spacing) on a body style of their own; heading numbering on or off |
 | WP-120 | todo | Opus | Figure captions, dropped on the way back |
-| WP-121 | todo | Opus | Template texts: list and edit, copy a language's Word template onto another; CLI and MCP |
+| WP-121 | in progress | Opus | Template texts: list and edit, copy a language's Word template onto another; CLI and MCP |
 | WP-122 | todo | Opus | App: new Layout rows, "copy the template from…", the template texts window |
 | WP-123 | todo | Sonnet | Word and LibreOffice checks of the new settings, docs, version 4.7.0 |
 
