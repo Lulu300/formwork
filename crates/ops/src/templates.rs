@@ -566,13 +566,16 @@ pub fn copy_template(
     if marked {
         // The marks of the copy take the variant's labels, formats and lists (TPL-29).
         warnings.extend(remark_variant(package, &key)?.warnings);
-        let fields = &package.family.variants[&key].fields;
+        let (profile, template) = variant_template(package, &key)?;
         let report = &mut staged.report.value;
         for field in report.found.iter_mut().chain(&mut report.matched) {
-            if let Some(target) = &fields[&field.key].target {
+            if let Some(target) = &profile.fields[&field.key].target {
                 field.target = target.clone();
             }
         }
+        // The marks the fields now use are no new places.
+        let proposal = formwork_docx::inspect(&template)?.value;
+        report.new = suggestions(&template, proposal, &profile)?;
     }
     warnings.extend(package.size_warning());
     let source_texts = variant_texts(package, &source)?;

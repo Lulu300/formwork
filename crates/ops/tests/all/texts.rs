@@ -167,6 +167,10 @@ fn tpl_36_a_copied_template_brings_the_source_texts_and_keeps_the_variant_settin
         "{report:?}"
     );
     assert!(report.lost.is_empty(), "{report:?}");
+    assert!(
+        report.new.is_empty(),
+        "the marks the fields use are no new places"
+    );
     assert!(copied.value.check.pending);
 
     let package = store.load(ACME).unwrap();
