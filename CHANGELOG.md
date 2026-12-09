@@ -2,17 +2,32 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [4.7.0] - unreleased
 
 ### Added
 
+- Layout, seven new settings per profile language (`layout` in the profile; the report shows what the template already does, and `profile template bake` takes what a template can hold):
+  - `tables.cell_padding`: the space between a cell's border and its text, 0 to 2 cm (LAY-15);
+  - `tables.borders`: `grid` or `horizontal` lines for a table style that draws none (LAY-16);
+  - `images.max_width` and `images.align`: the width of pictures, as a share of the text width, and their alignment (LAY-13, LAY-14);
+  - `images.captions`: a numbered caption, `Figure 1: Title`, under each picture that has a title, with a Word `SEQ` field so that Word renumbers it; the label follows the profile language; a caption edited in Word comes back as the picture's title (LAY-19);
+  - `body`: the first-line indent, justification and line spacing of the body paragraphs, on a paragraph style of their own, `Formwork Body`, so that the cover and the tables keep their look (LAY-17);
+  - `headings.numbering`: the headings' numbers off or on, in the document and in the table of contents (LAY-18).
+- Template texts: `formwork profile template texts` lists the fixed texts of a Word template (cover, titles of the table of contents and the version table, headers, footers) as YAML, with the original beside each changed text, and `--apply` writes edited lines back; fields, Word fields and check boxes are `{…}` tokens that must stay (TPL-31 to TPL-35). MCP: `template_texts` and `edit_template_texts`.
+- Copy a template: `formwork profile template copy` gives a language the Word template of another language of the profile, its fields found again and its settings kept, ready to translate; it stays pending until `accept` or `restore`, and warns how many texts are still untranslated (TPL-36). MCP: `copy_template`.
 - App: the Layout tab sets the 4.7 rules, in groups (tables, headings, body text, pictures, document): cell padding, default table borders, heading numbering, first-line indent, justification, line spacing, picture width and alignment, and captions; each shows what the template does, and the bake window takes them. The WORD "⋯" of a language opens "Template texts", which edits the fixed texts of the template line by line beside the original, with fields and page numbers as fixed chips, and "Copy the XX template", which gives the language another language's template and flags the texts left untranslated (TPL-36).
+
+### Compatibility
+
+The profile format stays 2. Formwork 4.6 reads and converts a profile with the new `layout` keys without them, and drops them when it saves the profile; a profile without them is written back byte for byte. A DOCX made with the new rules converts back in 4.6 without an error, the captions as paragraphs of their text.
 
 ### Library API
 
 - `formwork-core`:
   - New public fields, which code that builds these structs must set: `Layout::images` and `Layout::body`, `TableLayout` (`cell_padding`, `borders`), `HeadingLayout::numbering`, and in `LayoutRules` the resolved picture, table cell, border, body and heading numbering rules.
   - Added: in `layout`, `BODY_STYLE`, `CellPadding`, `TableBorders`, `ImageLayout`, `ImageWidth`, `ImageAlign`, `BodyLayout`, `LineSpacing`, `Length`, `Padding` and `BodyRules`; the module `template_text` (`TemplateText`, `TextPart`, `TextEdit`, `Piece`, `pieces`, `literal`, `check_edit`).
+- `formwork-docx`: no breaking change. Added: `template_texts`, `edit_template_texts`, `EditedTemplate`, `RenamedPlace` and `default_heading_list`.
+- `formwork-ops`: no breaking change. Added: `template_texts`, `edit_template_texts`, `copy_template`, `EditedTexts`, and the re-exported `TemplateText`, `TextEdit` and `TextPart`.
 
 ## [4.6.0] - 2026-12-09
 

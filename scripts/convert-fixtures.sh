@@ -8,7 +8,9 @@
 # (crates/docx/examples/controls.rs), the synthetic template of the marking cases, plain
 # and marked, and a document made from it (crates/docx/examples/marks.rs), and the
 # torture corpus (tests/fixtures/torture/) converted with both of its profiles by its test
-# (crates/cli/tests/all/torture.rs), which leaves out the known LibreOffice and schema failures.
+# (crates/cli/tests/all/torture.rs), which leaves out the known LibreOffice and schema failures,
+# and the captions fixture converted with a profile that sets every 4.7 layout rule
+# (`LAY-19-captions-rules.docx`).
 #
 # Usage: scripts/convert-fixtures.sh <folder>
 # Environment: FORMWORK_CARGO_PROFILE (default `release`; CI sets `dev` to reuse the debug
@@ -54,4 +56,24 @@ for input in "$root"/tests/fixtures/*/*/input.md; do
         failures=$((failures + 1))
     fi
 done
+
+# The 4.7 layout rules, all at once: cell padding and borders, picture width, alignment and
+# captions, body text, heading numbering.
+"$formwork" profile template export default -o "$FORMWORK_HOME/default.docx" >/dev/null
+"$formwork" profile new --from "$FORMWORK_HOME/default.docx" --id rules47 --lang en >/dev/null
+cat >"$FORMWORK_HOME/rules47.yaml" <<'YAML'
+layout:
+  tables: {cell_padding: {horizontal: 0.3cm, vertical: 0.1cm}, borders: grid}
+  images: {max_width: 60, align: center, captions: true}
+  body: {first_line_indent: 1cm, justify: true, line_spacing: 1.15}
+  headings: {numbering: false}
+YAML
+"$formwork" profile save rules47 --mapping "$FORMWORK_HOME/rules47.yaml" >/dev/null
+status=0
+"$formwork" convert "$root/tests/fixtures/lay/LAY-19-captions/input.md" --profile rules47 \
+    -o "$folder/LAY-19-captions-rules.docx" --set "title=LAY-19-captions-rules" >/dev/null 2>&1 || status=$?
+if [[ $status -ne 0 && $status -ne 2 ]]; then
+    echo "FAIL LAY-19-captions-rules: formwork convert exited with $status" >&2
+    failures=$((failures + 1))
+fi
 [[ $failures -eq 0 ]]

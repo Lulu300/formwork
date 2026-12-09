@@ -7,14 +7,15 @@
 
 Formwork turns Markdown into Word documents that follow your company template, and turns the Word file back into Markdown. It runs on your computer, offline. People use the app, scripts use the CLI, and AI agents use the MCP server.
 
-Version 4.6 is the first release on GitHub, and the app now offers updates (see [Updates](#updates)). Version 4.5 added a page break after chosen heading levels (`layout.headings.page_break_after`). It covers:
+Version 4.7 adds seven layout settings (picture width, alignment and captions, table cell padding and default borders, body text, heading numbering), lets you edit the fixed texts of a Word template line by line, and copies a template from one language to another, all in the app and the CLI. Version 4.6 is the first release on GitHub, and the app now offers updates (see [Updates](#updates)). Version 4.5 added a page break after chosen heading levels (`layout.headings.page_break_after`). It covers:
 
 - Markdown ⇄ DOCX, with cover page, fields, version table and table of contents filled from the Markdown front matter;
 - the way back: unchanged blocks return as you wrote them, field values edited in Word return to the front matter, and comments and tracked changes go to a review file;
 - PDF, through Microsoft Word or LibreOffice;
 - themes: seven built-in looks (`paper`, `article`, `report`, `memo`, `spec`, `docs`, `handout`) that make a PDF with Typst and a self-contained web page, with no Word or LibreOffice and no Word template; a profile can hold a theme of its own (accent, fonts, logo, custom Typst and CSS), edited in the app's Apparence tab, with per language a header, a footer, a notice, a cover note and a closing text, the theme's words (Contents, Page, alert titles…, built in for English, French, German, Spanish, Italian, Dutch and Portuguese) and, if you want, typography of their own instead of the Word one;
 - profiles: a Word template plus its settings, with one variant per language (`fr`, `en`…), an organization and a kind of document, field labels and default values, and preview images of their pages; shared as a `.formwork-profile` file, or several at once as a `.formwork-profiles` file;
-- layout rules per profile language: tables that fit their content, table rows kept whole, page breaks before or after chosen heading levels, headings kept with the next paragraph, widow control, the depth of the table of contents and the page break after it, each shown against what the template already does;
+- layout rules per profile language: tables that fit their content, table rows kept whole, cell padding and default borders, page breaks before or after chosen heading levels, headings kept with the next paragraph, heading numbers on or off, the first-line indent, justification and line spacing of the body text, the width and alignment of pictures and a numbered caption under each picture with a title, widow control, the depth of the table of contents and the page break after it, each shown against what the template already does;
+- template texts and translation: the fixed texts of a Word template (cover, titles of the table of contents and the version table, headers, footers) are listed and edited line by line next to the original, and a language can take the template of another language, with its fields found again, then be translated;
 - page numbers per language (number, 3 / 12 or Page 3 of 12, and where), and "bake into the template", which writes the layout rules into the Word template itself so that everyone who uses it in Word gets them;
 - replaced templates are checked (the body start, a place for each field, a test conversion) and the previous one comes back with one command;
 - marked fields: your template is kept as given, and the profile works on a copy whose fields are invisible Word content controls, found again in any language or version of the template;
@@ -166,6 +167,15 @@ You can then ask: "Write a specification of the billing module and give it to me
 From 4.6, the app checks GitHub for a newer version a few seconds after it starts. When there is one, a banner offers "What's new", "Later" and "Install and restart"; nothing installs without your click. On macOS, an app installed by the `.pkg` asks for the administrator password; on Linux the banner links to the release page. Update files are signed, and the app installs only files signed with Formwork's key.
 
 This check is the only network call Formwork makes. To turn it off, clear Settings → Advanced → Formwork → "Check for updates at start". The CLI and the MCP server never check. Details: [guide](docs/GUIDE.md#updates).
+
+## Upgrading from 4.6
+
+Install 4.7.0 over 4.6.x with the installer of your system, or, from a 4.6 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.7.0 converts back in 4.6.x. Nothing changes in your documents unless you use a new setting.
+
+- **New in a profile:** optional `layout` keys (`tables.cell_padding`, `tables.borders`, `images`, `body`, `headings.numbering`, see the [guide](docs/GUIDE.md#layout)). A profile that does not set them converts as before.
+- **4.6 drops the keys** when it saves a 4.7 profile, as it drops any `layout` key it does not know. Edit such profiles with 4.7.
+- **A DOCX made with the new rules** converts back in 4.6.x without an error. Captions come back as ordinary paragraphs of their text; 4.7 reads them back as the picture's title.
+- **Template texts and copying a template** change the Word template of a language only when you ask, and the previous template is kept until you accept the change.
 
 ## Upgrading from 4.5
 
