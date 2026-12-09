@@ -68,6 +68,7 @@ The app's visual design comes in V3. It covers the empty window shown for a few 
 | macOS 11+ (Apple Silicon, Intel) | `Formwork-<version>-macos-universal.pkg`: `/Applications/Formwork.app`, with the CLI inside it since V4, and `/usr/local/bin/formwork`, a link to that CLI since V4 | V1 |
 | Windows 10+ (x64) | `Formwork-<version>-windows-x64-setup.exe`, per-user install; puts `formwork` on the user `PATH` | V2 |
 | Linux (x64) | `formwork_<version>_amd64.deb`: the app and `/usr/bin/formwork`. Also `formwork-<version>-linux-x64.tar.gz`, the CLI alone | V2 |
+| Linux (x64), AppImage | `Formwork-<version>-linux-x86_64.AppImage`: the app in one file, which also runs as the CLI when given arguments or started through a link named `formwork`; it updates itself in place | 4.8 |
 
 CI builds and checks each installer on its OS: the Mac, Linux and Windows Forgejo runners.
 

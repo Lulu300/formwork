@@ -23,7 +23,8 @@ The plan they approved: version 4.8.0; WP-124 and WP-125 in parallel, then WP-12
 | WP | Status | Model | Content |
 |---|---|---|---|
 | WP-124 | ready | Opus | Update experience in the app: banner alignment, progress, "updated" dialog with the window in front, what's-new files per language, RELEASE.md step |
-| WP-125 | ready | Opus | Linux updates from the app (`.deb`, AppImage), AppImage package and `latest.json` per-installer entries, proof on a Linux VM |
+| WP-125 | done | Opus | Linux updates from the app (`.deb`, AppImage), AppImage package and `latest.json` per-installer entries, proof on a Linux VM | Verifier PASS (its one item, a technical clause in the full CHANGELOG, overruled: the user-facing rule covers the what's-new files, not the CHANGELOG); merged. CI linux.yml 3386 green, VM proof dev.1 → dev.2 for both formats). Approved outside Owns: 3 lines in `lib.rs` (AppImage CLI) and the SPEC "Command line and AI" clause. Open: the `pkexec` prompt not exercised (needs a person with an admin account on a GNOME desktop); AppImage 128 MiB vs `.deb` 57 MiB; the bundler downloads linuxdeploy tools unpinned at each build. The implementer ran `docker builder prune -f` on vm-agents, which cleared other projects' build cache (no images or containers) |
+| FIX-49 | ready | Opus | AppImage environment (AppRun `LD_LIBRARY_PATH`, `PATH`, GTK vars) leaks into LibreOffice, opener and CLI spawns: one shared helper for every external program; after WP-125 merges |
 | WP-126 | todo | Sonnet | 4.8.0 validation, what's-new texts, docs, version |
 
 Note: the "updated" dialog shows from 4.7.0 → 4.8.0 (the new version shows it); the progress bar and Linux installs only from 4.8.0 onwards (the installed version runs the update).
