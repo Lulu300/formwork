@@ -1,7 +1,8 @@
 //! Format-neutral building blocks shared by every Formwork output format:
 //! profiles and their families, front matter, embedded metadata, versions, warnings and
-//! their messages, typography and layout settings, the Formwork folder, and the previous
-//! templates kept until a replace is accepted, and bounded reads of zip entries.
+//! their messages, typography and layout settings, the fixed texts of a template, the
+//! Formwork folder, and the previous templates kept until a replace is accepted, and
+//! bounded reads of zip entries.
 //! See SPEC §6 and §10 (`docs/spec/`).
 //!
 //! Public library API: `formwork-core`, `formwork-docx`, `formwork-ops` and `formwork-pdf`
@@ -21,6 +22,7 @@ pub mod metadata;
 pub mod pending;
 pub mod profile;
 pub mod slug;
+pub mod template_text;
 pub mod theme;
 pub mod typography;
 pub mod version;
