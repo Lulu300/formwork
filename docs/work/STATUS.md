@@ -20,8 +20,8 @@ Order: WP-117, then WP-118, WP-119 and WP-121 in parallel, then WP-120, then WP-
 |---|---|---|---|
 | WP-117 | done | Opus | Contract: SPEC, pitfalls and `core` records for the new layout settings and the template texts. Verifier PASS, merged 2026-12-09. The layout report fields of the new rules come with WP-118 to WP-120 |
 | WP-118 | done | Sonnet | Image width and alignment, table cell padding, default table borders. Verifier PASS, merged 2026-12-09 |
-| WP-119 | in progress (FIX round 1: two doc comments, merge of main) | Opus | Body paragraphs (indent, justification, line spacing) on a body style of their own; heading numbering on or off |
-| WP-120 | todo | Opus | Figure captions, dropped on the way back |
+| WP-119 | done | Opus | Body paragraphs (indent, justification, line spacing) on a body style of their own; heading numbering on or off. Verifier PASS after one FIX round (doc comments), merged 2026-12-09. For WP-123: check in Word that `w:firstLine` with `w:hanging="0"` indents |
+| WP-120 | in progress | Opus | Figure captions, dropped on the way back |
 | WP-121 | done | Opus | Template texts: list and edit, copy a language's Word template onto another; CLI and MCP. Verifier PASS, merged 2026-12-09. Open for WP-122: the text list has no flag for the texts that also rename a profile place (TPL-35) |
 | WP-122 | todo | Opus | App: new Layout rows, "copy the template from…", the template texts window |
 | WP-123 | todo | Sonnet | Word and LibreOffice checks of the new settings, docs, version 4.7.0 |
