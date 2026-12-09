@@ -16,6 +16,7 @@ mod marks_libreoffice;
 mod mermaid;
 mod nesting;
 mod package;
+mod texts;
 mod title_and_history;
 mod translated;
 mod typography;

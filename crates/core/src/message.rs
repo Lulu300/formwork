@@ -380,6 +380,26 @@ catalog! {
         en: "profile {id} has no Word template for {lang}: its theme makes a PDF or a web page instead; add a Word template to that language to make a Word document",
         fr: "Le profil {id} n’a pas de modèle Word pour {lang} : son thème fait un PDF ou une page web à la place ; ajoutez un modèle Word à cette langue pour faire un document Word",
     }
+    usage_text_unknown(id) "usage.text-unknown" {
+        en: "the template has no fixed text {id}; list them with profile template texts",
+        fr: "Le modèle n’a pas de texte fixe {id} ; listez-les avec profile template texts",
+    }
+    usage_text_edit(id, detail) "usage.text-edit" {
+        en: "text {id}: {detail}",
+        fr: "Texte {id} : {detail}",
+    }
+    usage_text_target(id, text, key) "usage.text-target" {
+        en: "text {id}: the new text holds {text}, which field {key} fills; it would add a place to that field",
+        fr: "Texte {id} : le nouveau texte contient {text}, que le champ {key} remplit ; il ajouterait un emplacement à ce champ",
+    }
+    usage_copy_same(lang) "usage.copy-same" {
+        en: "the {lang} template cannot be copied onto itself; name another language",
+        fr: "Le modèle {lang} ne peut pas être copié sur lui-même ; choisissez une autre langue",
+    }
+    usage_copy_no_template(id, lang) "usage.copy-no-template" {
+        en: "profile {id} has no Word template for {lang}: a template copy goes from a language with a Word template to another one; give {lang} its first template with profile variant add --copy or profile template replace",
+        fr: "Le profil {id} n’a pas de modèle Word pour {lang} : une copie de modèle va d’une langue qui a un modèle Word à une autre qui en a un ; donnez son premier modèle à {lang} avec profile variant add --copy ou profile template replace",
+    }
     usage_no_pending(id, lang) "usage.no-pending" {
         en: "the {lang} template of profile {id} has no replace waiting to be accepted or undone",
         fr: "Le modèle {lang} du profil {id} n’a pas de remplacement en attente d’être gardé ou annulé",
@@ -1147,6 +1167,22 @@ catalog! {
     tpl_30_undeclared_prefix(controls) "TPL-30.undeclared-prefix" {
         en: "content controls of the template are bound to data by a path with a prefix their binding does not declare: {controls}; LibreOffice before 24.2 cannot open the documents made from it. Formwork leaves the bindings as they are: declare the prefix, or remove the binding, in the tool that made it",
         fr: "Des contrôles de contenu du modèle sont liés à des données par un chemin dont le préfixe n’est pas déclaré dans leur liaison : {controls} ; LibreOffice avant 24.2 ne peut pas ouvrir les documents faits avec lui. Formwork laisse les liaisons telles quelles : déclarez le préfixe, ou supprimez la liaison, dans l’outil qui l’a créée",
+    }
+    tpl_31_look(id) "TPL-31.look" {
+        en: "text {id}: the runs the new text replaces looked different (bold, italic, another font); it takes the look of the first one",
+        fr: "Texte {id} : les portions que le nouveau texte remplace avaient des mises en forme différentes (gras, italique, autre police) ; il prend celle de la première",
+    }
+    tpl_33_fallback(id) "TPL-33.fallback" {
+        en: "text {id}: the copy of its text box that older readers show holds another text, so it keeps its old text",
+        fr: "Texte {id} : la copie de sa zone de texte qu’affichent les anciens lecteurs contient un autre texte, donc elle garde son ancien texte",
+    }
+    tpl_34_accepted(id) "TPL-34.accepted" {
+        en: "text {id}: its tracked changes are accepted",
+        fr: "Texte {id} : ses modifications suivies sont acceptées",
+    }
+    tpl_36_untranslated(count, lang, from) "TPL-36.untranslated" {
+        en: "{count} fixed texts of the {lang} template are the same as in {from}, so they read as untranslated; edit them with profile template texts",
+        fr: "{count} textes fixes du modèle {lang} sont les mêmes qu’en {from}, donc ils restent à traduire ; modifiez-les avec profile template texts",
     }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
