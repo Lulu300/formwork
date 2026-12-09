@@ -29,32 +29,35 @@
 {#if offer}
   <div class="update">
     <Banner tone={failure ? "warn" : "info"} centred>
-      {t("updates.available", { version: offer.version })}
-      <LinkButton onclick={openPage}>{t("updates.whatsNew")}</LinkButton>
-      {#if !offer.installs}<span class="more">{t("updates.linux")}</span>{/if}
-      {#if updates.installing}
-        <span class="progress">
-          <span
-            class="track"
-            class:unknown={share === null}
-            role="progressbar"
-            aria-label={stepLabel}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={share === null ? undefined : Math.round(share * 100)}
-          >
-            <span class="fill" style:width={share === null ? null : `${share * 100}%`}></span>
+      <!-- Its own white space: the banner keeps the line breaks of a text, not of this markup. -->
+      <div class="content">
+        {t("updates.available", { version: offer.version })}
+        <LinkButton onclick={openPage}>{t("updates.whatsNew")}</LinkButton>
+        {#if !offer.installs}<span class="more">{t("updates.linux")}</span>{/if}
+        {#if updates.installing}
+          <span class="progress">
+            <span
+              class="track"
+              class:unknown={share === null}
+              role="progressbar"
+              aria-label={stepLabel}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={share === null ? undefined : Math.round(share * 100)}
+            >
+              <span class="fill" style:width={share === null ? null : `${share * 100}%`}></span>
+            </span>
+            <span class="step">{stepLabel}</span>
           </span>
-          <span class="step">{stepLabel}</span>
-        </span>
-      {/if}
-      {#if failure}
-        <span class="more">
-          {failure.kind === "permission"
-            ? t("updates.permission")
-            : t("updates.failed", { message: failure.message })}
-        </span>
-      {/if}
+        {/if}
+        {#if failure}
+          <span class="more">
+            {failure.kind === "permission"
+              ? t("updates.permission")
+              : t("updates.failed", { message: failure.message })}
+          </span>
+        {/if}
+      </div>
       {#snippet action()}
         <span class="actions">
           <Button size="small" onclick={dismissUpdate} disabled={updates.installing}>
@@ -77,6 +80,10 @@
   .update {
     flex: none;
     padding: 12px var(--page-px) 0;
+  }
+
+  .content {
+    white-space: normal;
   }
 
   .more {
