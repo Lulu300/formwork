@@ -12,5 +12,6 @@ mod previews;
 mod profile_ops;
 mod replace_check;
 mod starter;
+mod texts;
 mod themes;
 mod translated;

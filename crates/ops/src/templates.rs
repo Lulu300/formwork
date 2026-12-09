@@ -1,7 +1,8 @@
 //! The template of a variant: its places, the fields it suggests, what it already does
 //! for each layout rule, replacing it with a report of the fields found, matched at the
 //! same position, lost and new and a check of the new template (SPEC §10, V3 D10, TPL-20,
-//! TPL-21, TPL-22, TPL-23), and baking the variant's layout rules into it (L5).
+//! TPL-21, TPL-22, TPL-23), copying it from another language (TPL-36), editing its fixed
+//! texts (TPL-31 to TPL-35), and baking the variant's layout rules into it (L5).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -9,13 +10,16 @@ use std::path::{Path, PathBuf};
 use formwork_core::family::template_lang;
 use formwork_core::layout::{Layout, LayoutReport, PageNumbers};
 use formwork_core::profile::{Field, FieldDefault, OptionAliases, ProfileStore, Target};
-use formwork_core::{Error, FamilyPackage, Output, Profile, Warning, message};
-use formwork_docx::{BakeReport, MatchedTarget, Place};
+use formwork_core::template_text::{TemplateText, TextEdit};
+use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily, Warning, message};
+use formwork_docx::{BakeReport, MatchedTarget, Place, RenamedPlace};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, read, write};
-use crate::marking::{has_marks, mark_variant, marks_as_text, set_original};
+use crate::marking::{
+    has_marks, mark_variant, marks_as_text, original_of, remark_variant, set_original,
+};
 use crate::profiles::{shown_key, template_path, variant_key, variant_template};
 use crate::template_check::{TemplateCheck, check_variant, replace_record};
 
@@ -269,9 +273,22 @@ pub fn replace_template(
             new,
             path,
             given: true,
+            followed: None,
         };
         install_template(package, change, dry_run)?
     };
+    finish_replace(store, id, &key, staged, dry_run)
+}
+
+/// Checks the new template of the variant `key` of `staged` (TPL-23) and, unless
+/// `dry_run`, saves it and keeps the profile as it was until it is accepted or restored.
+fn finish_replace(
+    store: &ProfileStore,
+    id: &str,
+    key: &str,
+    staged: Staged,
+    dry_run: bool,
+) -> Result<Output<Replaced>, Error> {
     let Staged {
         package,
         report: Output {
@@ -279,9 +296,9 @@ pub fn replace_template(
             warnings,
         },
     } = staged;
-    let mut check = check_variant(&package, &key, Some(&report))?;
+    let mut check = check_variant(&package, key, Some(&report))?;
     if !dry_run {
-        store.keep_previous(id, &key, &replace_record(&package, &key, &report)?)?;
+        store.keep_previous(id, key, &replace_record(&package, key, &report)?)?;
         store.save(&package)?;
         check.pending = true;
     }
@@ -306,6 +323,9 @@ struct TemplateChange<'a> {
     /// `new` is a file the user gave, not a template Formwork made: it becomes the
     /// variant's original and its copy is marked (D2, D3). A bake leaves both as they are.
     given: bool,
+    /// What became of the fields when `profile` already follows `new` (a template copy);
+    /// `None`: they follow it here ([`follow_template`]).
+    followed: Option<TemplateReport>,
 }
 
 /// A package with a new template, not saved yet, and what became of the fields.
@@ -330,12 +350,16 @@ fn install_template(
         new,
         path,
         given,
+        followed,
     } = change;
     let Output {
         value: proposal,
         warnings: inspected,
     } = formwork_docx::inspect(&new)?;
-    let mut report = follow_template(&mut profile, old, &new, &proposal)?;
+    let mut report = match followed {
+        Some(report) => report,
+        None => follow_template(&mut profile, old, &new, &proposal)?,
+    };
     let mut warnings = std::mem::take(&mut package.warnings);
     warnings.extend(inspected);
     // The profile keeps its body start: the user decides how to fix it (TPL-21).
@@ -473,6 +497,207 @@ fn add_word_template(
     })
 }
 
+/// Gives the variant `lang` of the installed profile `id` (else the default one) the Word
+/// template of the language `from` (SPEC §10, "Copying a template from another language",
+/// TPL-36): `profile template copy`, MCP `copy_template`. It is a replace with the source's
+/// marked copy: a field whose key the source marks takes that mark's place, the others are
+/// matched at the same position (TPL-22) or lost (TPL-20), and the version table follows
+/// the copy. The variant keeps its other settings, gets the source's original as its own
+/// (the source's template when it has none), and its marks then take its labels, date
+/// formats and list items (TPL-29). The report, the check and the pending state are a
+/// replace's ([`replace_template`]); `dry_run` saves nothing. A TPL-36 warning says how
+/// many fixed texts are the same as in `from`. A source or a variant without a Word
+/// template, or a source that is the variant, fails with [`Error::Usage`].
+pub fn copy_template(
+    store: &ProfileStore,
+    id: &str,
+    from: &str,
+    lang: Option<&str>,
+    dry_run: bool,
+) -> Result<Output<Replaced>, Error> {
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let source = variant_key(&package.family, Some(from))?;
+    if source == key {
+        return Err(Error::Usage(message::usage_copy_same(&key)));
+    }
+    for lang in [&source, &key] {
+        if package.family.variants[lang].template.is_none() {
+            return Err(Error::Usage(message::usage_copy_no_template(id, lang)));
+        }
+    }
+    let (mut profile, old) = variant_template(&package, &key)?;
+    let (mut source_profile, new) = variant_template(&package, &source)?;
+    let original = original_of(&package, &source).unwrap_or(&new).to_vec();
+    let source_path = source_profile.template.clone().expect("checked above");
+    let path = template_path(&key, Path::new(&source_path));
+    // The places are paired in both templates without their marks; a field the source
+    // marks under its key starts from the text of that mark, which is then found.
+    let (unmarked, source_marks) = marks_as_text(&mut source_profile, &new)?;
+    let (old_unmarked, own_marks) = marks_as_text(&mut profile, &old)?;
+    for marked in source_marks.keys() {
+        if let Some(field) = profile.fields.get_mut(marked) {
+            field.target = source_profile.fields[marked].target.clone();
+        }
+    }
+    let proposal = formwork_docx::inspect(&new)?.value;
+    let mut report = follow_template(&mut profile, &old_unmarked, &unmarked, &proposal)?;
+    // A lost field keeps its own mark (TPL-20).
+    for lost in &mut report.lost {
+        if let Some(mark) = own_marks.get(&lost.key) {
+            lost.target = mark.clone();
+            profile.fields[&lost.key].target = Some(mark.clone());
+        }
+    }
+    let marked = !source_marks.is_empty();
+    let change = TemplateChange {
+        key: &key,
+        profile,
+        old: &old,
+        new,
+        path: path.clone(),
+        given: false,
+        followed: Some(report),
+    };
+    let mut staged = install_template(package, change, dry_run)?;
+    let package = &mut staged.package;
+    set_original(package, &key, &path, original);
+    let warnings = &mut staged.report.warnings;
+    if marked {
+        // The marks of the copy take the variant's labels, formats and lists (TPL-29).
+        warnings.extend(remark_variant(package, &key)?.warnings);
+        let fields = &package.family.variants[&key].fields;
+        let report = &mut staged.report.value;
+        for field in report.found.iter_mut().chain(&mut report.matched) {
+            if let Some(target) = &fields[&field.key].target {
+                field.target = target.clone();
+            }
+        }
+    }
+    warnings.extend(package.size_warning());
+    let source_texts = variant_texts(package, &source)?;
+    let same = variant_texts(package, &key)?
+        .into_iter()
+        .filter(|text| {
+            source_texts
+                .iter()
+                .any(|s| s.id == text.id && s.text == text.text)
+        })
+        .count();
+    if same > 0 {
+        warnings.push(Warning::new(message::tpl_36_untranslated(
+            same,
+            shown_key(&key),
+            shown_key(&source),
+        )));
+    }
+    finish_replace(store, id, &key, staged, dry_run)
+}
+
+/// The fixed texts of the Word template of a variant of the installed profile `id`
+/// (`lang`, else the default one): its cover, TOC title, version table header, headers
+/// and footers, each with its text in the variant's original (SPEC §10, "Template
+/// texts"): `profile template texts`, MCP `template_texts`.
+pub fn template_texts(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<Vec<TemplateText>, Error> {
+    let package = store.load(id)?;
+    variant_texts(&package, &variant_key(&package.family, lang)?)
+}
+
+/// The fixed texts of the template of the variant `key` of `package`.
+fn variant_texts(package: &FamilyPackage, key: &str) -> Result<Vec<TemplateText>, Error> {
+    let (profile, template) = variant_template(package, key)?;
+    formwork_docx::template_texts(&template, original_of(package, key), &profile)
+}
+
+/// What [`edit_template_texts`] did.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EditedTexts {
+    /// The ids of the texts written.
+    pub changed: Vec<String>,
+    /// Every fixed text, as it is after the edit.
+    pub texts: Vec<TemplateText>,
+    /// The family, which a version table header or a checkbox label changes (TPL-35).
+    pub profile: ProfileFamily,
+}
+
+/// Writes the fixed texts `edits` gives by id into the Word template of a variant of the
+/// installed profile `id` (`lang`, else the default one): `profile template texts
+/// --apply`, MCP `edit_template_texts` (SPEC §10, TPL-31 to TPL-35). Every edit is checked
+/// first: an unknown id, a text that loses a token, or one that would add a place to a
+/// field fails with [`Error::Usage`] and saves nothing. A text that names a place of the
+/// profile changes it in the same save: the version table header, a checkbox group's
+/// label or an option, whose old label becomes an alias. The first edit of a variant
+/// without an original keeps its template as it is as the original. The edit is not
+/// pending, and the previews become stale. With `dry_run`, nothing is saved and the texts
+/// and the family are as they would be.
+pub fn edit_template_texts(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+    edits: &[TextEdit],
+    dry_run: bool,
+) -> Result<Output<EditedTexts>, Error> {
+    let mut package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let (mut profile, template) = variant_template(&package, &key)?;
+    let Output {
+        value: edited,
+        mut warnings,
+    } = formwork_docx::edit_template_texts(&template, &profile, edits)?;
+    warnings.splice(0..0, std::mem::take(&mut package.warnings));
+    let changed = !edited.changed.is_empty();
+    if changed {
+        follow_renamed(&mut profile, &edited.renamed);
+        let path = profile.template.clone().expect("a variant with a template");
+        if original_of(&package, &key).is_none() {
+            set_original(&mut package, &key, &path, template);
+        }
+        package.templates.insert(path, edited.template);
+        package.family.set_profile(&key, profile);
+    }
+    let texts = variant_texts(&package, &key)?;
+    let family = match changed && !dry_run {
+        true => store.save(&package)?,
+        false => package.family,
+    };
+    Ok(Output {
+        value: EditedTexts {
+            changed: edited.changed,
+            texts,
+            profile: family,
+        },
+        warnings,
+    })
+}
+
+/// Makes `profile` follow the places of its template that new fixed texts renamed
+/// (TPL-35): the version table header, a group label, an option and its aliases.
+fn follow_renamed(profile: &mut Profile, renamed: &[RenamedPlace]) {
+    for place in renamed {
+        match place {
+            RenamedPlace::VersionHeader(cells) => {
+                if let Some(table) = &mut profile.version_table {
+                    table.header = cells.clone();
+                }
+            }
+            RenamedPlace::GroupLabel { key, label } => {
+                profile.fields[key].target = Some(Target::Choice(label.clone()));
+            }
+            RenamedPlace::Option { key, old, new } => {
+                let mut options = profile.fields[key].options.clone();
+                if let Some(at) = options.iter().position(|option| option == old) {
+                    options[at] = new.clone();
+                    rename_options(profile, key, options);
+                }
+            }
+        }
+    }
+}
+
 /// What [`bake_template`] does.
 #[derive(Debug, Clone, Default)]
 pub struct BakeRequest {
@@ -563,6 +788,7 @@ pub fn bake_template(
         new: baked.template,
         path,
         given: false,
+        followed: None,
     };
     let installed = install_template(package, change, false)?;
     store.save(&installed.package)?;
@@ -683,10 +909,17 @@ fn retarget(profile: &mut Profile, key: &str, found: MatchedTarget) {
     if found.format.is_some() && field.format.as_deref() != Some("") {
         field.format = found.format;
     }
-    if found.options.is_empty() {
-        return;
+    if !found.options.is_empty() {
+        rename_options(profile, key, found.options);
     }
-    let old = std::mem::replace(&mut field.options, found.options);
+}
+
+/// Gives the field `key` of `profile` the options `options`, which name the same boxes in
+/// the same order (TPL-22, TPL-35): its default follows its position, and the old options
+/// become aliases of the new ones.
+fn rename_options(profile: &mut Profile, key: &str, options: Vec<String>) {
+    let field = &mut profile.fields[key];
+    let old = std::mem::replace(&mut field.options, options);
     if old.len() != field.options.len() {
         return;
     }
