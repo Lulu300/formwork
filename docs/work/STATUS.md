@@ -26,7 +26,7 @@ Order: WP-117, then WP-118, WP-119 and WP-121 in parallel, then WP-120 and WP-12
 | WP-122 | done | Opus | App: new Layout rows, "copy the template from…", the template texts window. Verifier PASS, merged 2026-12-09. Idle memory 94.3–94.4 MB (load 7.7–8.1) |
 | FIX-47 | done | Sonnet | The text listing flags TPL-35 renames, the app uses it and stops guessing the original's language, the TPL-36 warning names no CLI command, the CLI layout report shows the caption style. Verifier PASS after one FIX round (one group lookup for flag and edit), merged 2026-12-09 |
 | FIX-48 | done | Sonnet | Body first-line indent over a hanging indent: write `w:firstLine` alone (found by WP-123 in Word; LibreOffice also indents). Verifier PASS, merged 2026-12-09 |
-| WP-123 | in progress | Sonnet | Word and LibreOffice checks of the new settings, docs, version 4.7.0 |
+| WP-123 | done | Sonnet | Word and LibreOffice checks of the new settings, docs, version 4.7.0. Verifier PASS, merged 2026-12-09. Word checks pass on the VM except the PDF through Word (blocked: no logged-on session). App idle 101.0–104.5 MB (load 3–4), over the 100 MB target |
 
 Also open, not in the phase: app idle memory is 100.0–100.4 MB at 4.6.0, just over the 100 MB target (the same at 4.4, so the updater did not cause it). The user may run `../formwork-update-check.sh` with `sudo` (root-owned macOS update; its inputs are in `../formwork-update-check/`, 161 MB, removed after).
 
