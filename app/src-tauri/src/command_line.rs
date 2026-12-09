@@ -71,41 +71,11 @@ pub fn run_appimage_cli() {
         eprintln!("formwork: the command line is missing from this AppImage");
         std::process::exit(1);
     };
-    let mut command = std::process::Command::new(&cli);
-    command.args(std::env::args_os().skip(1));
-    // The AppImage starts the app in its own folder; `OWD`, set by the runtime, is the
-    // folder of the terminal, against which the CLI reads relative paths.
-    if let Some(folder) = std::env::var_os("OWD") {
-        command.current_dir(folder);
-    }
-    // The AppImage points the library and GTK variables into itself for the app; the CLI
-    // needs none of them, and LibreOffice, which it starts for a PDF, fails with them.
-    if let Some(appdir) = std::env::var("APPDIR").ok().filter(|dir| !dir.is_empty()) {
-        for (name, value) in std::env::vars_os() {
-            let Some(value) = value.to_str() else {
-                continue;
-            };
-            match without_appdir(value, &appdir) {
-                Some(value) if value.is_empty() => command.env_remove(name),
-                Some(value) => command.env(name, value),
-                None => &mut command,
-            };
-        }
-    }
-    let error = command.exec();
+    // In the terminal's folder and environment, not the AppImage's (PDF-11): the CLI reads
+    // relative paths against that folder.
+    let error = cli_command(&cli).args(std::env::args_os().skip(1)).exec();
     eprintln!("formwork: cannot start {}: {error}", cli.display());
     std::process::exit(1);
-}
-
-/// `value`, a variable of the AppImage's environment, without its entries in `appdir`;
-/// `None` when it has none.
-#[cfg(any(target_os = "linux", test))]
-fn without_appdir(value: &str, appdir: &str) -> Option<String> {
-    let inside = |entry: &str| entry.starts_with(appdir);
-    value.split(':').any(inside).then(|| {
-        let outside: Vec<&str> = value.split(':').filter(|entry| !inside(entry)).collect();
-        outside.join(":")
-    })
 }
 
 /// Whether the bundler built this program into an AppImage.
@@ -181,17 +151,6 @@ mod tests {
         assert!(!starts_cli(true, false, None));
         // The `.deb` app, or a development build, never does.
         assert!(!starts_cli(false, true, link));
-    }
-
-    #[test]
-    fn the_cli_gets_the_environment_without_the_appimage_entries() {
-        let appdir = "/tmp/.mount_formwoXYZ";
-        let library = "/tmp/.mount_formwoXYZ/usr/lib/:/tmp/.mount_formwoXYZ/lib/:/opt/lib";
-        assert_eq!(without_appdir(library, appdir).as_deref(), Some("/opt/lib"));
-        let gtk = "/tmp/.mount_formwoXYZ//usr/lib/gtk-3.0";
-        assert_eq!(without_appdir(gtk, appdir).as_deref(), Some(""));
-        assert_eq!(without_appdir("/usr/bin:/bin", appdir), None);
-        assert_eq!(without_appdir("Adwaita:light", appdir), None);
     }
 }
 

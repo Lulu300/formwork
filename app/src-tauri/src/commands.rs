@@ -554,8 +554,7 @@ pub fn open_profiles_dir(
 ) -> Result<(), CommandError> {
     let dir = ui.value(store.dir())?;
     ui.value(std::fs::create_dir_all(&dir).map_err(Error::from))?;
-    tauri_plugin_opener::open_path(dir, None::<&str>)
-        .map_err(|error| CommandError::open(error, ui.get()))
+    open_with_default_app(&dir).map_err(|error| CommandError::open(error, ui.get()))
 }
 
 /// Writes every installed profile to `out`, a bundle (D13). An existing file is replaced
@@ -731,8 +730,56 @@ pub fn open_path(
     path: PathBuf,
 ) -> Result<(), CommandError> {
     ui.value(openable.check(&path))?;
+    open_with_default_app(&path).map_err(|error| CommandError::open(error, ui.get()))
+}
+
+/// Opens `path`, a file or a folder, with its default app; from an AppImage the app gets
+/// the user's environment, not the AppImage's (PDF-11).
+fn open_with_default_app(path: &Path) -> Result<(), tauri_plugin_opener::Error> {
+    #[cfg(target_os = "linux")]
+    if formwork_core::appimage::running() {
+        path.metadata()?;
+        return xdg_open(path.as_os_str());
+    }
     tauri_plugin_opener::open_path(path, None::<&str>)
-        .map_err(|error| CommandError::open(error, ui.get()))
+}
+
+/// Opens `url` in the default browser; from an AppImage the browser gets the user's
+/// environment, not the AppImage's (PDF-11).
+pub(crate) fn open_in_browser(url: &str) -> Result<(), tauri_plugin_opener::Error> {
+    #[cfg(target_os = "linux")]
+    if formwork_core::appimage::running() {
+        return xdg_open(url.as_ref());
+    }
+    tauri_plugin_opener::open_url(url, None::<&str>)
+}
+
+/// Opens `target` through the desktop's `xdg-open` in the user's environment, which the
+/// opener plugin cannot set. Fails when `xdg-open` fails within a second; past that it
+/// is left running, since it can wait for the app it started.
+#[cfg(target_os = "linux")]
+fn xdg_open(target: &std::ffi::OsStr) -> Result<(), tauri_plugin_opener::Error> {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let mut child = formwork_core::appimage::user_environment(&mut Command::new("xdg-open"))
+        .arg(target)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < deadline {
+        if let Some(status) = child.try_wait()? {
+            if status.success() {
+                return Ok(());
+            }
+            return Err(std::io::Error::other(format!("xdg-open failed ({status})")).into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Writes the Markdown starter of the variant `lang` of the profile `id` to `out`, replacing

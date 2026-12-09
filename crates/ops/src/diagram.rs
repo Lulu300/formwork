@@ -208,10 +208,11 @@ pub fn cli_beside(exe: &Path) -> Option<PathBuf> {
 }
 
 /// A command that runs the `formwork` CLI at `cli` from the app or a script. On Windows it
-/// opens no console window, which a GUI app would otherwise flash on each run.
+/// opens no console window, which a GUI app would otherwise flash on each run; from an
+/// AppImage it runs in the user's environment (PDF-11).
 pub fn cli_command(cli: &Path) -> Command {
-    #[cfg_attr(not(windows), expect(unused_mut))]
     let mut command = Command::new(cli);
+    formwork_core::appimage::user_environment(&mut command);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

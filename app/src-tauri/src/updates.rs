@@ -222,12 +222,12 @@ pub fn open_release_page(version: String) -> Result<(), UpdateFailure> {
         kind: "other",
         message: error.to_string(),
     })?;
-    tauri_plugin_opener::open_url(release_page(&version.to_string()), None::<&str>).map_err(
-        |error| UpdateFailure {
+    crate::commands::open_in_browser(&release_page(&version.to_string())).map_err(|error| {
+        UpdateFailure {
             kind: "other",
             message: error.to_string(),
-        },
-    )
+        }
+    })
 }
 
 #[cfg(test)]

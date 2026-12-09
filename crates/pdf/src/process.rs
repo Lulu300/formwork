@@ -9,7 +9,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use formwork_core::Error;
+use formwork_core::{Error, appimage};
 
 use crate::Engine;
 
@@ -78,7 +78,7 @@ fn kill_tree(child: &mut Child) {
         // All of them first: a killed parent hands its children to init.
         let pids: Vec<String> = descendants(child.id()).iter().map(u32::to_string).collect();
         if !pids.is_empty() {
-            let _ = Command::new("kill")
+            let _ = appimage::user_environment(&mut Command::new("kill"))
                 .args(["-s", "KILL"])
                 .args(&pids)
                 .stderr(Stdio::null())
@@ -98,7 +98,10 @@ fn kill_tree(child: &mut Child) {
 /// The children of `pid`, their children, and so on.
 #[cfg(unix)]
 fn descendants(pid: u32) -> Vec<u32> {
-    let Ok(output) = Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output() else {
+    let Ok(output) = appimage::user_environment(&mut Command::new("ps"))
+        .args(["-A", "-o", "pid=,ppid="])
+        .output()
+    else {
         return Vec::new();
     };
     let processes: Vec<(u32, u32)> = String::from_utf8_lossy(&output.stdout)

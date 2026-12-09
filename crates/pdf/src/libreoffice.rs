@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use formwork_core::{Error, message};
+use formwork_core::{Error, appimage, message};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::Engine;
@@ -140,7 +140,8 @@ fn run(
     deadline: Instant,
 ) -> Result<(), Error> {
     let mut command = Command::new(soffice);
-    command.args(args);
+    // LibreOffice fails with the libraries of an AppImage (PDF-11).
+    appimage::user_environment(&mut command).args(args);
     let limit = deadline.saturating_duration_since(Instant::now());
     match process::run(command, &workspace.log(), limit)? {
         Run::Exited { success: true, .. } => Ok(()),
