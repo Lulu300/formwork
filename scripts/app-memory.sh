@@ -12,7 +12,8 @@
 # another installed Formwork is never measured. WebKit runs the helpers as XPC services
 # whose parent is launchd; they are the helper processes that share the app's launchd
 # domain (`launchctl print pid/<pid>`), which is unique to each app instance.
-# `FORMWORK_HOME`, when set, is passed to the app. Quits the app at the end. The result is
+# `FORMWORK_HOME`, when set, is passed to the app; an empty or missing folder is a first
+# start, with no "updated" window. Quits the app at the end. The result is
 # a report: the script fails only when it cannot measure.
 #
 # Usage: scripts/app-memory.sh [--browse | --tour STEPS] [Formwork.app]
