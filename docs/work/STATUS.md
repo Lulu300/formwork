@@ -14,9 +14,9 @@ Current phase: **maintenance and repeating version table** (approved 2026-12-10)
 | Package | Status | Model | What | Notes |
 |---|---|---|---|---|
 | WP-128 | in progress | Opus | Version table rows in a repeating section: detect, write (one item per entry, date picker filled), read back, inspect; Word check | |
-| CHECK-129 | in progress | Sonnet | `.deb` update dev.1 → dev.2 through `pkexec`, prepared on `vm-agents`, run once by the user over RDP | `admsrv` is the VM's administrator |
+| CHECK-129 | in progress | Sonnet | `.deb` update dev.1 → dev.2 through `pkexec`, prepared on `vm-agents`, run once by the user over RDP | `admsrv` is the VM's administrator. Kit ready in `~/formwork-check129/` on vm-agents (286 MB): waiting for the user's run, then cleanup |
 | FIX-52 | in progress | Sonnet | Pin linuxdeploy and its plugins with checksums | |
-| FIX-53 | in progress | Sonnet | An empty Formwork folder is a first start (no "updated" window); `app-memory.sh` then measures right | May meet the point 3 agent's changes |
+| FIX-53 | done | Sonnet | An empty Formwork folder is a first start (no "updated" window); `app-memory.sh` then measures right | Verifier PASS; merged. `had_home` (`update_note.rs`) looks for `settings.json`, `config.json`, `history.json`, `pinned.json` or `profiles`; a 4.7.0 user who never saved anything gets no "updated" note (same as an empty folder). Nit left: two over-long doc comment lines in `update_note.rs` |
 
 ## Accepted, not fixed
 
