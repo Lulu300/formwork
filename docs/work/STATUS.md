@@ -8,15 +8,16 @@ Current phase: **maintenance and repeating version table** (approved 2026-12-10)
 
 - 2026-12-10, on the list of open points offered (1 version table in a repeating section, 2 `.deb` update through `pkexec`, 3 app idle memory, 4 unpinned linuxdeploy, 5 `app-memory.sh` empty `FORMWORK_HOME`): "Parfait, peux-tu lancer les taches 1,2,4 et 5, je vais demander à un autre agent de faire le point 3". Point 3 (app idle memory over 100 MB at times, CHECK-127) is handled by another agent, outside this phase.
 - 2026-12-10, on point 1: "Oui ajoute dans la liste des choses a faire sur formwork cette partie stp" (the proposal to support it in Formwork before putting it in the template). Details in `WP-128.md`.
+- 2026-12-10, on WP-128 with an empty history (question: Word needs at least one item in a repeating section, so keeping the + button means keeping a row), the user chose: "Garder une ligne vide (Recommended)" — the option read: "Une ligne vide avec son sélecteur de date reste dans la section : le bouton + marche toujours. La ligne vide s'imprime (sans texte de remplissage) et la relecture l'ignore."
 
 ## Phase packages
 
 | Package | Status | Model | What | Notes |
 |---|---|---|---|---|
 | WP-128 | in progress | Opus | Version table rows in a repeating section: detect, write (one item per entry, date picker filled), read back, inspect; Word check | |
-| CHECK-129 | in progress | Sonnet | `.deb` update dev.1 → dev.2 through `pkexec`, prepared on `vm-agents`, run once by the user over RDP | `admsrv` is the VM's administrator |
-| FIX-52 | in progress | Sonnet | Pin linuxdeploy and its plugins with checksums | |
-| FIX-53 | in progress | Sonnet | An empty Formwork folder is a first start (no "updated" window); `app-memory.sh` then measures right | May meet the point 3 agent's changes |
+| CHECK-129 | in progress | Sonnet | `.deb` update dev.1 → dev.2 through `pkexec`, prepared on `vm-agents`, run once by the user over RDP | `admsrv` is the VM's administrator. Kit ready in `~/formwork-check129/` on vm-agents (286 MB): waiting for the user's run, then cleanup |
+| FIX-52 | done | Sonnet | Pin linuxdeploy and its plugins with checksums | Verifier PASS; merged. `package-linux.sh` fetches AppRun, linuxdeploy `07333c6` and the AppImage plugin `1-alpha-20250213-1` (was the moving `continuous` tag) by SHA-256 into the bundler's cache; the GTK plugin is embedded in the bundler. linux.yml 3418 green, no bundler download. The script sets `XDG_CACHE_HOME` for the whole build (harmless today: no sccache on Linux) |
+| FIX-53 | done | Sonnet | An empty Formwork folder is a first start (no "updated" window); `app-memory.sh` then measures right | Verifier PASS; merged. `had_home` (`update_note.rs`) looks for `settings.json`, `config.json`, `history.json`, `pinned.json` or `profiles`; a 4.7.0 user who never saved anything gets no "updated" note (same as an empty folder). Nit left: two over-long doc comment lines in `update_note.rs` |
 
 ## Accepted, not fixed
 
