@@ -21,7 +21,9 @@ use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 
 use super::fill::{holds_no_text, text_parts};
 use super::inspect::{cell_above, label};
-use super::xml::{Element, Paragraph, collapse, control_name, is_checkbox, paragraphs, parse};
+use super::xml::{
+    Element, Paragraph, collapse, control_name, is_checkbox, paragraphs, parse, shows_placeholder,
+};
 use super::{checkbox, props, toc, version_table};
 use crate::package::Package;
 
@@ -538,24 +540,19 @@ fn control_texts(part: &Part, name: &str) -> Result<Vec<String>, Error> {
             && !holds_no_text(sdt, xml)
     });
     Ok(controls
-        .map(|sdt| {
-            let placeholder = sdt
-                .child("w:sdtPr")
-                .is_some_and(|pr| pr.child("w:showingPlcHdr").is_some());
-            match sdt.child("w:sdtContent") {
-                Some(content) if !placeholder => {
-                    let lines: Vec<String> = paragraphs(content, xml)
-                        .into_iter()
-                        .map(|p| p.text)
-                        .collect();
-                    if lines.is_empty() {
-                        content.plain_text(xml)
-                    } else {
-                        lines.join("\n")
-                    }
+        .map(|sdt| match sdt.child("w:sdtContent") {
+            Some(content) if !shows_placeholder(sdt) => {
+                let lines: Vec<String> = paragraphs(content, xml)
+                    .into_iter()
+                    .map(|p| p.text)
+                    .collect();
+                if lines.is_empty() {
+                    content.plain_text(xml)
+                } else {
+                    lines.join("\n")
                 }
-                _ => String::new(),
             }
+            _ => String::new(),
         })
         .collect())
 }

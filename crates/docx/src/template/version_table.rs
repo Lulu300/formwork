@@ -1,6 +1,6 @@
-//! The version table: found by its header row anywhere in any table, filled from
-//! the front matter `history` (TPL-07, TPL-08), and read back into `history` once edited
-//! in Word (WRD-11).
+//! The version table: found by its header row anywhere in any table, its rows plain or in
+//! a Word repeating section (TPL-37), filled from the front matter `history` (TPL-07,
+//! TPL-08), and read back into `history` once edited in Word (WRD-11).
 
 use std::ops::Range;
 
@@ -13,14 +13,45 @@ use formwork_core::{Error, Profile, Warning};
 use similar::{Algorithm, DiffTag, capture_diff_slices};
 
 use super::inspect::columns_of;
-use super::xml::{Element, cell_with_text, collapse, loosen_row_height, parse, splice};
+use super::xml::{
+    ControlKind, Edit, Element, Ids, cell_with_text, collapse, is_checkbox, is_container,
+    loosen_row_height, parse, row_cells, show_in_control, shown_text, shows_placeholder, splice,
+    splice_in,
+};
 
 /// A header row and the rows below it, up to the end of its table.
 pub(crate) struct Located<'a> {
     /// The header row.
     pub header: &'a Element,
-    /// The rows below the header: sample rows in a template (TPL-08).
+    /// The rows below the header: sample rows in a template (TPL-08). With a repeating
+    /// section that can be used, the rows of its items (TPL-37).
     pub samples: Vec<&'a Element>,
+    /// The repeating section that holds the rows, one item per row (TPL-37).
+    pub section: Option<Section<'a>>,
+    /// Whether a repeating section below the header cannot be used, so it stays as it
+    /// is and its rows are no history rows (TPL-37).
+    pub unusable_section: bool,
+}
+
+/// A repeating section (`w15:repeatingSection`) below the header row, each of its items
+/// (`w15:repeatingSectionItem`) holding one row (TPL-37).
+pub(crate) struct Section<'a> {
+    /// The section's content control.
+    pub control: &'a Element,
+    /// Its items, in order; at least one.
+    pub items: Vec<&'a Element>,
+}
+
+impl Located<'_> {
+    /// What the sample rows take in the part: the repeating section around them, else
+    /// the rows; `None` without sample rows.
+    pub(crate) fn samples_range(&self) -> Option<Range<usize>> {
+        if let Some(section) = &self.section {
+            return Some(section.control.span.clone());
+        }
+        let (first, last) = (self.samples.first()?, self.samples.last()?);
+        Some(first.span.start..last.span.end)
+    }
 }
 
 /// The first row, in any table, that `is_header` accepts given the row and its cell texts.
@@ -32,35 +63,113 @@ pub(crate) fn locate<'a>(
     root.descendants()
         .into_iter()
         .filter(|e| e.name == "w:tbl")
-        .find_map(|table| {
-            let rows: Vec<&Element> = table.children_named("w:tr").collect();
-            let at = rows
-                .iter()
-                .position(|row| is_header(row, &cell_texts(row, xml)))?;
-            Some(Located {
-                header: rows[at],
-                samples: rows[at + 1..].to_vec(),
-            })
-        })
+        .find_map(|table| located_in(table, xml, &is_header))
 }
 
-/// The text of each cell of a row, whitespace collapsed.
+/// The header row of `table` that `is_header` accepts, with the rows below it: its plain
+/// rows, or the rows of the one repeating section below it when it holds them all, one
+/// per item (TPL-37).
+fn located_in<'a>(
+    table: &'a Element,
+    xml: &str,
+    is_header: impl Fn(&Element, &[String]) -> bool,
+) -> Option<Located<'a>> {
+    let rows: Vec<&Element> = table.children_named("w:tr").collect();
+    let at = rows
+        .iter()
+        .position(|row| is_header(row, &cell_texts(row, xml)))?;
+    let header = rows[at];
+    let plain = rows[at + 1..].to_vec();
+    let sections: Vec<&Element> = table
+        .children
+        .iter()
+        .filter(|c| c.span.start > header.span.start && has_property(c, "w15:repeatingSection"))
+        .collect();
+    let usable = match sections.as_slice() {
+        [section] if plain.is_empty() => section_rows(section),
+        _ => None,
+    };
+    Some(match usable {
+        Some((section, samples)) => Located {
+            header,
+            samples,
+            section: Some(section),
+            unusable_section: false,
+        },
+        None => Located {
+            header,
+            samples: plain,
+            section: None,
+            unusable_section: !sections.is_empty(),
+        },
+    })
+}
+
+/// The items of a repeating section and the row of each, when the section has items and
+/// each holds exactly one row, as Word writes a section put around table rows.
+fn section_rows(control: &Element) -> Option<(Section<'_>, Vec<&Element>)> {
+    let mut items = Vec::new();
+    let mut rows = Vec::new();
+    for child in &control.child("w:sdtContent")?.children {
+        match child.name.as_str() {
+            "w:sdt" if has_property(child, "w15:repeatingSectionItem") => {
+                let content = child.child("w:sdtContent")?;
+                let held: Vec<&Element> = content
+                    .children
+                    .iter()
+                    .filter(|c| matches!(c.name.as_str(), "w:tr" | "w:sdt"))
+                    .collect();
+                let [row] = held.as_slice() else {
+                    return None;
+                };
+                if row.name != "w:tr" {
+                    return None;
+                }
+                items.push(child);
+                rows.push(*row);
+            }
+            "w:sdt" | "w:tr" => return None,
+            _ => {}
+        }
+    }
+    if items.is_empty() {
+        return None;
+    }
+    Some((Section { control, items }, rows))
+}
+
+/// Whether the `w:sdtPr` of a content control has a child with this name.
+fn has_property(sdt: &Element, name: &str) -> bool {
+    sdt.name == "w:sdt"
+        && sdt
+            .child("w:sdtPr")
+            .is_some_and(|pr| pr.child(name).is_some())
+}
+
+/// The text each cell of a row shows, whitespace collapsed; a content control showing its
+/// placeholder shows none.
 pub(crate) fn cell_texts(row: &Element, xml: &str) -> Vec<String> {
-    row.children_named("w:tc")
-        .map(|cell| collapse(&cell.plain_text(xml)))
+    row_cells(row)
+        .map(|cell| collapse(&shown_text(cell, xml)))
         .collect()
 }
 
 /// Replaces the sample rows of the version table in `xml` with one row per history entry.
 ///
-/// Rows copy the first sample row's formatting (TPL-08). `None` when the header row is
-/// missing, with a TPL-07 warning.
+/// Rows copy the first sample row's formatting (TPL-08). In a repeating section, each row
+/// goes in a copy of its first item, and the section stays so that Word can add rows; an
+/// empty history leaves one item there with its cells empty, which reads back as no
+/// entry (TPL-37). A cell with a content
+/// control, such as a date picker, keeps it with the value in it ([`cell_with_value`]);
+/// `placeholder_style` is the id of the style of placeholder text. `None` when the header
+/// row is missing, with a TPL-07 warning.
 pub(crate) fn fill(
     xml: &str,
     profile: &Profile,
     table: &VersionTable,
     fm: &FrontMatter,
     date_lang: Option<&str>,
+    placeholder_style: Option<&str>,
     warnings: &mut Vec<Warning>,
 ) -> Result<Option<String>, Error> {
     let root = parse(xml)?;
@@ -71,6 +180,9 @@ pub(crate) fn fill(
         ))));
         return Ok(None);
     };
+    if found.unusable_section {
+        warnings.push(Warning::new(message::tpl_37_unusable_section()));
+    }
     let model = match found.samples.first() {
         Some(row) => *row,
         None => {
@@ -79,14 +191,35 @@ pub(crate) fn fill(
         }
     };
     let format = date_format(table, fm, profile);
+    let mut writer = RowWriter {
+        ids: Ids::new([(&root, xml)]),
+        placeholder_style,
+        date_column: table.columns.iter().position(|c| *c == HistoryColumn::Date),
+    };
     let mut rows = String::new();
     for index in table_order(fm, table.order, format, date_lang) {
-        let values = row_values(&fm.history[index], table, format, date_lang, warnings);
-        rows.push_str(&row_with_values(model, xml, &values));
+        let entry = &fm.history[index];
+        let values = row_values(entry, table, format, date_lang, warnings);
+        let full = day_of(entry, format, date_lang).map(|day| format!("{day}T00:00:00Z"));
+        let row = writer.row(model, xml, &values, full.as_deref());
+        rows.push_str(&match &found.section {
+            Some(section) => writer.item(section.items[0], xml, &row),
+            None => row,
+        });
     }
-    let range = match (found.samples.first(), found.samples.last()) {
-        (Some(first), Some(last)) => first.span.start..last.span.end,
-        _ => found.header.span.end..found.header.span.end,
+    // An empty history keeps one empty row in a section, so that Word's + still works.
+    if let Some(section) = found.section.as_ref().filter(|_| fm.history.is_empty()) {
+        let row = writer.row(model, xml, &[], None);
+        rows.push_str(&writer.item(section.items[0], xml, &row));
+    }
+    let range = match &found.section {
+        Some(section) => {
+            let first = section.items[0].span.start;
+            first..section.items.last().map_or(first, |item| item.span.end)
+        }
+        None => found
+            .samples_range()
+            .unwrap_or(found.header.span.end..found.header.span.end),
     };
     Ok(Some(splice(xml, vec![(range, rows)])))
 }
@@ -131,7 +264,7 @@ fn table_order(
     let mut dated = Vec::new();
     let mut undated = Vec::new();
     for (i, entry) in fm.history.iter().enumerate() {
-        match read_date(&entry.date, format.unwrap_or("yyyy-MM-dd"), lang) {
+        match day_of(entry, format, lang) {
             Some(day) => dated.push((day, numbers(version(i)), i)),
             None => undated.push(i),
         }
@@ -150,6 +283,11 @@ fn table_order(
         indices.reverse();
     }
     indices
+}
+
+/// The day the date of `entry` means, ISO, read like any `history` date (FMT-07).
+fn day_of(entry: &HistoryEntry, format: Option<&str>, lang: Option<&str>) -> Option<String> {
+    read_date(&entry.date, format.unwrap_or("yyyy-MM-dd"), lang)
 }
 
 /// The text of each column for one entry, the date in the table format.
@@ -194,21 +332,33 @@ pub(crate) fn record(
     let found = find_table(&outside(&root, body), xml, |cells| {
         same_header(cells, &table.header)
     });
-    let Some((index, header, rows)) = found else {
+    let Some((index, found)) = found else {
         return Ok(None);
     };
     let format = date_format(table, fm, profile);
     let order = table_order(fm, table.order, format, date_lang);
-    if rows.len() != order.len() {
+    // Rows without text, such as the empty row an empty history leaves, show no entry.
+    let shown: Vec<&Element> = found
+        .samples
+        .into_iter()
+        .filter(|row| !cell_texts(row, xml).iter().all(String::is_empty))
+        .collect();
+    if shown.len() != order.len() {
         return Ok(None);
     }
-    let rows = order.into_iter().zip(rows).map(|(entry, row)| HistoryRow {
+    let rows = order.into_iter().zip(shown).map(|(entry, row)| HistoryRow {
         entry,
         cells: cell_texts(row, xml),
     });
     Ok(Some(HistoryTable {
         rows: rows.collect(),
-        ..new_record(index, cell_texts(header, xml), table, format, date_lang)
+        ..new_record(
+            index,
+            cell_texts(found.header, xml),
+            table,
+            format,
+            date_lang,
+        )
     }))
 }
 
@@ -229,7 +379,7 @@ pub(crate) fn assumed_record(
         same_header(cells, &table.header)
             || columns_of(cells).as_deref() == Some(table.columns.as_slice())
     });
-    let Some((index, header, _)) = found else {
+    let Some((index, found)) = found else {
         return Ok(None);
     };
     let format = date_format(table, fm, profile);
@@ -250,7 +400,13 @@ pub(crate) fn assumed_record(
         });
     Ok(Some(HistoryTable {
         rows: rows.collect(),
-        ..new_record(index, cell_texts(header, xml), table, format, date_lang)
+        ..new_record(
+            index,
+            cell_texts(found.header, xml),
+            table,
+            format,
+            date_lang,
+        )
     }))
 }
 
@@ -294,20 +450,23 @@ pub(crate) fn read_back(
     let inspected = |cells: &[String]| {
         recorded_header(cells) || columns_of(cells).as_deref() == Some(record.columns.as_slice())
     };
-    let rows = tables
+    let found = tables
         .get(record.table)
-        .and_then(|t| history_rows(t, xml, recorded_header))
-        .or_else(|| find_table(&tables, xml, inspected).map(|(_, header, rows)| (header, rows)));
-    let Some((_, rows)) = rows else {
+        .and_then(|t| located_in(t, xml, |_, cells| recorded_header(cells)))
+        .or_else(|| find_table(&tables, xml, inspected).map(|(_, found)| found));
+    let Some(found) = found else {
         return Ok(vec![Warning::new(message::wrd_11_history_not_found())]);
     };
     let width = record
         .rows
         .first()
         .map_or(record.header.len(), |row| row.cells.len());
-    // Each row with text, with its number under the header.
-    let mut read: Vec<(usize, Vec<String>)> = Vec::new();
-    for (index, row) in rows.into_iter().enumerate() {
+    let date_column = record
+        .columns
+        .iter()
+        .position(|c| *c == HistoryColumn::Date);
+    let mut read: Vec<Shown> = Vec::new();
+    for (index, row) in found.samples.into_iter().enumerate() {
         let cells = cell_texts(row, xml);
         if cells.iter().all(String::is_empty) {
             continue;
@@ -315,10 +474,17 @@ pub(crate) fn read_back(
         if cells.len() != width || has_merged_cells(row, xml) {
             return Ok(vec![Warning::new(message::wrd_11_history_row(index + 1))]);
         }
-        read.push((index + 1, cells));
+        let picked = date_column
+            .and_then(|i| row_cells(row).nth(i))
+            .and_then(|cell| picked_day(cell, xml));
+        read.push(Shown {
+            number: index + 1,
+            cells,
+            picked,
+        });
     }
     let recorded: Vec<&Vec<String>> = record.rows.iter().map(|row| &row.cells).collect();
-    let shown: Vec<&Vec<String>> = read.iter().map(|(_, cells)| cells).collect();
+    let shown: Vec<&Vec<String>> = read.iter().map(|row| &row.cells).collect();
     if recorded == shown {
         return Ok(Vec::new());
     }
@@ -343,20 +509,31 @@ pub(crate) fn read_back(
         .filter(|(versions, _)| !versions.is_empty())
         .map(|(versions, text)| Warning::new(text(listed(versions))))
         .collect();
-    warnings.extend(edited.dropped.into_iter().map(Warning::new));
+    warnings.extend(edited.notes.into_iter().map(Warning::new));
     fm.history = history;
     Ok(warnings)
 }
 
+/// A row of the version table read back, with text.
+struct Shown {
+    /// Its number under the header.
+    number: usize,
+    /// The text of each cell.
+    cells: Vec<String>,
+    /// The day the date picker of its date cell holds, when one was picked (TPL-37).
+    picked: Option<String>,
+}
+
 /// The entries a changed table gives, in table order, each with the index of the
-/// `history` entry it keeps or edits; the versions it adds, edits and removes; and a
-/// warning for each removed entry that had values the table does not show.
+/// `history` entry it keeps or edits; the versions it adds, edits and removes; and the
+/// other warnings: one for each removed entry that had values the table does not show,
+/// and one for each date whose text and date picker differ (TPL-37).
 struct Edited {
     rows: Vec<(Option<usize>, HistoryEntry)>,
     added: Vec<String>,
     edited: Vec<String>,
     removed: Vec<String>,
-    dropped: Vec<Text>,
+    notes: Vec<Text>,
 }
 
 /// The entries of the `read` rows, numbered under the header, paired with the `recorded`
@@ -370,7 +547,7 @@ fn edited_entries(
     record: &HistoryTable,
     history: &[HistoryEntry],
     recorded: &[&Vec<String>],
-    read: &[(usize, Vec<String>)],
+    read: &[Shown],
 ) -> Result<Edited, Text> {
     let entry_of = |row: usize| {
         record
@@ -390,7 +567,7 @@ fn edited_entries(
             .cloned()
             .unwrap_or_default()
     };
-    let shown: Vec<&Vec<String>> = read.iter().map(|(_, cells)| cells).collect();
+    let shown: Vec<&Vec<String>> = read.iter().map(|row| &row.cells).collect();
     let ops = capture_diff_slices(Algorithm::Myers, recorded, &shown);
     // The recorded row each read row pairs with.
     let mut pair: Vec<Option<usize>> = vec![None; read.len()];
@@ -405,7 +582,7 @@ fn edited_entries(
     if version_column.is_some() {
         for n in 0..read.len() {
             if pair[n].is_none() {
-                let version = version_of(&read[n].1);
+                let version = version_of(&read[n].cells);
                 pair[n] =
                     (0..recorded.len()).find(|&o| !used[o] && version_of(recorded[o]) == version);
                 if let Some(o) = pair[n] {
@@ -430,20 +607,21 @@ fn edited_entries(
         added: Vec::new(),
         edited: Vec::new(),
         removed: Vec::new(),
-        dropped: Vec::new(),
+        notes: Vec::new(),
     };
-    for (n, (number, cells)) in read.iter().enumerate() {
+    for (n, row) in read.iter().enumerate() {
+        let notes = &mut edited.notes;
         let row = match pair[n] {
             Some(o) => {
                 if unchanged[n].is_none() {
-                    edited.edited.push(version_of(cells));
+                    edited.edited.push(version_of(&row.cells));
                 }
-                let entry = entry_from(record, cells, entry_of(o), Some(recorded[o]), *number)?;
+                let entry = entry_from(record, row, entry_of(o), Some(recorded[o]), notes)?;
                 (Some(record.rows[o].entry), entry)
             }
             None => {
-                edited.added.push(version_of(cells));
-                let entry = entry_from(record, cells, HistoryEntry::default(), None, *number)?;
+                edited.added.push(version_of(&row.cells));
+                let entry = entry_from(record, row, HistoryEntry::default(), None, notes)?;
                 (None, entry)
             }
         };
@@ -453,7 +631,7 @@ fn edited_entries(
         let entry = entry_of(o);
         let hidden = hidden_keys(&entry, &record.columns);
         if !hidden.is_empty() {
-            edited.dropped.push(message::wrd_11_history_dropped(
+            edited.notes.push(message::wrd_11_history_dropped(
                 format!("{:?}", entry.version),
                 hidden.join(", "),
             ));
@@ -498,21 +676,17 @@ fn in_user_order(
     rows.into_iter().map(|(_, entry)| entry).collect()
 }
 
-/// `base` with the cells of a row read back, row `number` under the header; a cell that
-/// shows what `before` showed keeps the value of `base`. A date is read like any
-/// `history` date (FMT-07): in the table format or a form usual in its language
-/// (`3 décembre 2026`). It comes back ISO when the format has a day, else as the table
-/// shows it (`12/2026`), which the next conversion shows the same. Without a format (free
-/// text), it comes back as written.
+/// `base` with the cells of a row read back; a cell that shows what `before` showed keeps
+/// the value of `base`. A date is read by [`date_from`].
 fn entry_from(
     record: &HistoryTable,
-    cells: &[String],
+    row: &Shown,
     mut base: HistoryEntry,
     before: Option<&Vec<String>>,
-    number: usize,
+    notes: &mut Vec<Text>,
 ) -> Result<HistoryEntry, Text> {
     for (i, column) in record.columns.iter().enumerate() {
-        let text = cells.get(i).cloned().unwrap_or_default();
+        let text = row.cells.get(i).cloned().unwrap_or_default();
         if before.is_some_and(|before| before.get(i) == Some(&text)) {
             continue;
         }
@@ -521,28 +695,60 @@ fn entry_from(
             HistoryColumn::Version => base.version = text,
             HistoryColumn::Author => base.author = optional,
             HistoryColumn::Changes => base.changes = optional,
-            HistoryColumn::Date => {
-                base.date = match record.date_format.as_deref() {
-                    Some(format) if !text.is_empty() => {
-                        let lang = record.date_lang.as_deref();
-                        match read_date(&text, format, lang) {
-                            Some(iso) if format.contains('d') => iso,
-                            Some(_) => text,
-                            None => {
-                                return Err(message::wrd_11_history_date(
-                                    number,
-                                    format!("{text:?}"),
-                                    format,
-                                ));
-                            }
-                        }
-                    }
-                    _ => text,
-                };
-            }
+            HistoryColumn::Date => base.date = date_from(record, row, text, notes)?,
         }
     }
     Ok(base)
+}
+
+/// The `history` date of the date cell of `row`, which shows `text`. It is read like any
+/// `history` date (FMT-07): in the table format or a form usual in its language
+/// (`3 décembre 2026`). It comes back ISO when the format has a day, else as the table
+/// shows it (`12/2026`), which the next conversion shows the same. Without a format (free
+/// text), it comes back as written. With a date picked in Word (TPL-37), the text still
+/// wins, with a note when the picker holds a day the table would show otherwise; a text
+/// that reads as no date takes the picker's day, with a note. The error is a text that
+/// reads as no date, without a picked one.
+fn date_from(
+    record: &HistoryTable,
+    row: &Shown,
+    text: String,
+    notes: &mut Vec<Text>,
+) -> Result<String, Text> {
+    let Some(format) = record.date_format.as_deref().filter(|_| !text.is_empty()) else {
+        return Ok(text);
+    };
+    let lang = record.date_lang.as_deref();
+    let shown = |iso: &str| format_date(iso, format, lang).value;
+    let (iso, text) = match (read_date(&text, format, lang), row.picked.as_deref()) {
+        (Some(iso), Some(day)) => {
+            if shown(&iso) != shown(day) {
+                notes.push(message::tpl_37_date_differs(
+                    row.number,
+                    format!("{text:?}"),
+                    format!("{day:?}"),
+                ));
+            }
+            (iso, text)
+        }
+        (Some(iso), None) => (iso, text),
+        (None, Some(day)) => {
+            notes.push(message::tpl_37_date_from_picker(
+                row.number,
+                format!("{text:?}"),
+                format!("{day:?}"),
+            ));
+            (day.to_owned(), shown(day))
+        }
+        (None, None) => {
+            return Err(message::wrd_11_history_date(
+                row.number,
+                format!("{text:?}"),
+                format,
+            ));
+        }
+    };
+    Ok(if format.contains('d') { iso } else { text })
 }
 
 /// Versions for a warning, quoted and joined.
@@ -562,36 +768,23 @@ fn outside<'a>(root: &'a Element, body: &Range<usize>) -> Vec<&'a Element> {
         .collect()
 }
 
-/// The header row of `table` that `is_header` accepts, with the rows below it.
-fn history_rows<'a>(
-    table: &'a Element,
-    xml: &str,
-    is_header: impl Fn(&[String]) -> bool,
-) -> Option<(&'a Element, Vec<&'a Element>)> {
-    let rows: Vec<&Element> = table.children_named("w:tr").collect();
-    let at = rows
-        .iter()
-        .position(|row| is_header(&cell_texts(row, xml)))?;
-    Some((rows[at], rows[at + 1..].to_vec()))
-}
-
-/// The first of `tables` with a header row that `is_header` accepts: its index, its header
-/// row and the rows below it.
+/// The first of `tables` with a header row that `is_header` accepts: its index, with the
+/// header row and the rows below it.
 fn find_table<'a>(
     tables: &[&'a Element],
     xml: &str,
     is_header: impl Fn(&[String]) -> bool,
-) -> Option<(usize, &'a Element, Vec<&'a Element>)> {
+) -> Option<(usize, Located<'a>)> {
     tables.iter().enumerate().find_map(|(index, table)| {
-        let (header, rows) = history_rows(table, xml, &is_header)?;
-        Some((index, header, rows))
+        let found = located_in(table, xml, |_, cells| is_header(cells))?;
+        Some((index, found))
     })
 }
 
 /// Whether a row has cells merged across columns or rows, which a history row cannot hold.
 fn has_merged_cells(row: &Element, xml: &str) -> bool {
-    row.children_named("w:tc").any(|cell| {
-        cell.child("w:tcPr").is_some_and(|pr| {
+    row_cells(row).any(|cell| {
+        cell.find("w:tcPr").is_some_and(|pr| {
             pr.child("w:vMerge").is_some()
                 || pr.child("w:hMerge").is_some()
                 || pr
@@ -601,31 +794,134 @@ fn has_merged_cells(row: &Element, xml: &str) -> bool {
     })
 }
 
-/// A copy of `row` whose cells hold `values`, in order; extra cells are left empty.
-/// An `exact` row height becomes `atLeast` (TPL-17).
-fn row_with_values(row: &Element, xml: &str, values: &[String]) -> String {
-    let loosened = loosen_row_height(row, xml);
-    let properties: String = ["w:tblPrEx", "w:trPr"]
-        .iter()
-        .filter_map(|name| row.child(name))
-        .map(|e| {
-            let edits = loosened
-                .iter()
-                .filter(|(range, _)| e.span.contains(&range.start))
-                .map(|(range, text)| {
-                    let start = range.start - e.span.start;
-                    (start..start + range.len(), text.clone())
-                })
-                .collect();
-            splice(e.raw(xml), edits)
-        })
-        .collect();
-    let cells: String = row
-        .children_named("w:tc")
-        .enumerate()
-        .map(|(i, cell)| cell_with_text(cell, xml, values.get(i).map_or("", String::as_str)))
-        .collect();
-    format!("<w:tr>{properties}{cells}</w:tr>")
+/// The content control of a cell that a value goes into: the outermost one, the cell-level
+/// one included, that holds text rather than other controls (TPL-24) or a checkbox.
+fn cell_control<'a>(cell: &'a Element, xml: &str) -> Option<&'a Element> {
+    std::iter::once(cell)
+        .chain(cell.descendants())
+        .find(|e| e.name == "w:sdt" && !is_checkbox(e) && !is_container(e, xml))
+}
+
+/// The Word format (`w:dateFormat`) of the date picker in cell `column` of `row`, when
+/// that cell has one (TPL-37).
+pub(crate) fn picker_format(row: &Element, column: usize, xml: &str) -> Option<String> {
+    match ControlKind::of(cell_control(row_cells(row).nth(column)?, xml)?, xml) {
+        ControlKind::Date { format, .. } => format,
+        _ => None,
+    }
+}
+
+/// The day the date picker of a cell holds (`w:fullDate`, ISO), when it holds one and does
+/// not show its placeholder: the date picked in Word (TPL-37).
+fn picked_day(cell: &Element, xml: &str) -> Option<String> {
+    let control = cell_control(cell, xml).filter(|sdt| !shows_placeholder(sdt))?;
+    let full = control
+        .child("w:sdtPr")?
+        .child("w:date")?
+        .attr(xml, "w:fullDate")?;
+    let day = full.get(..10)?;
+    read_date(day, "yyyy-MM-dd", None).filter(|iso| iso == day)
+}
+
+/// Writes the rows of the version table from its first sample row, each content control
+/// with a fresh id.
+struct RowWriter<'a> {
+    ids: Ids,
+    /// The id of the style of placeholder text, which a control's value loses.
+    placeholder_style: Option<&'a str>,
+    /// The date column, whose date picker gets the date (`w:fullDate`).
+    date_column: Option<usize>,
+}
+
+impl RowWriter<'_> {
+    /// A copy of `row` whose cells hold `values`, in order; extra cells are left empty.
+    /// `full` is the date for the date picker of the date column. An `exact` row height
+    /// becomes `atLeast` (TPL-17).
+    fn row(&mut self, row: &Element, xml: &str, values: &[String], full: Option<&str>) -> String {
+        let loosened = loosen_row_height(row, xml);
+        let properties: String = ["w:tblPrEx", "w:trPr"]
+            .iter()
+            .filter_map(|name| row.child(name))
+            .map(|e| {
+                let edits = loosened
+                    .iter()
+                    .filter(|(range, _)| e.span.contains(&range.start))
+                    .cloned()
+                    .collect();
+                splice_in(e, xml, edits)
+            })
+            .collect();
+        let cells: String = row_cells(row)
+            .enumerate()
+            .map(|(i, cell)| {
+                let value = values.get(i).map_or("", String::as_str);
+                let full = full.filter(|_| self.date_column == Some(i));
+                self.cell_with_value(cell, xml, value, full)
+            })
+            .collect();
+        format!("<w:tr>{properties}{cells}</w:tr>")
+    }
+
+    /// A copy of `cell` holding `value`. A cell with a content control keeps it, and the
+    /// value goes into it as Word would show it ([`show_in_control`]): a date picker keeps
+    /// its look and gets `full` as its date (TPL-37). Its controls are detached
+    /// ([`RowWriter::detach`]). Another cell holds only `value`, with its cell properties.
+    fn cell_with_value(
+        &mut self,
+        cell: &Element,
+        xml: &str,
+        value: &str,
+        full: Option<&str>,
+    ) -> String {
+        let tc = if cell.name == "w:tc" {
+            Some(cell)
+        } else {
+            cell.find("w:tc")
+        };
+        match (cell_control(cell, xml), tc) {
+            (Some(control), _) => {
+                let mut edits = show_in_control(control, xml, value, full, self.placeholder_style);
+                let replaced = control.child("w:sdtContent").map(|c| c.inner.clone());
+                let detached = std::iter::once(cell)
+                    .chain(cell.descendants())
+                    .flat_map(|sdt| self.detach(sdt))
+                    .filter(|(range, _)| {
+                        !replaced.as_ref().is_some_and(|r| r.contains(&range.start))
+                    });
+                edits.extend(detached.collect::<Vec<_>>());
+                splice_in(cell, xml, edits)
+            }
+            (None, Some(tc)) => cell_with_text(tc, xml, value),
+            (None, None) => String::new(),
+        }
+    }
+
+    /// A copy of the repeating section item `item` holding `row`, detached.
+    fn item(&mut self, item: &Element, xml: &str, row: &str) -> String {
+        let properties = item.child("w:sdtPr").map_or(String::new(), |pr| {
+            let edits = self.detach(item);
+            splice_in(pr, xml, edits)
+        });
+        let end = item.child("w:sdtEndPr").map_or("", |e| e.raw(xml));
+        format!("<w:sdt>{properties}{end}<w:sdtContent>{row}</w:sdtContent></w:sdt>")
+    }
+
+    /// Edits that make a copied content control its own: a fresh id, and no title, tag or
+    /// data binding, so that no field fills or reads the history rows and the rows never
+    /// share a bound value (TPL-37). None for an element that is no content control.
+    fn detach(&mut self, sdt: &Element) -> Vec<Edit> {
+        let Some(pr) = sdt.child("w:sdtPr").filter(|_| sdt.name == "w:sdt") else {
+            return Vec::new();
+        };
+        let mut edits: Vec<Edit> = pr
+            .children
+            .iter()
+            .filter(|c| matches!(c.name.as_str(), "w:alias" | "w:tag" | "w:dataBinding"))
+            .map(|c| (c.span.clone(), String::new()))
+            .collect();
+        edits.extend(self.ids.renew_one(sdt));
+        edits
+    }
 }
 
 #[cfg(test)]

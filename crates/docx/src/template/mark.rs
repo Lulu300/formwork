@@ -21,7 +21,7 @@ use super::inspect::{ScannedPart, kept_paragraphs, scan};
 use super::places::text_controls;
 use super::props::{full_tag, proofing_tags, related_part, text_part};
 use super::xml::{
-    ControlKind, Edit, Element, MARK_PREFIX, Paragraph, control_mark, control_name, fields,
+    ControlKind, Edit, Element, Ids, MARK_PREFIX, Paragraph, control_mark, control_name, fields,
     is_checkbox, marked_key, parse, set_attr, splice, split_index, text_element,
 };
 use crate::package::{Package, REL_STYLES};
@@ -333,7 +333,7 @@ impl Writer {
     fn new(views: &[View]) -> Self {
         Self {
             parts: views.iter().map(|_| PartEdits::default()).collect(),
-            ids: Ids::new(views),
+            ids: Ids::new(views.iter().map(|view| (view.root, view.xml))),
             status: BTreeMap::new(),
             shared: BTreeSet::new(),
             taken: BTreeSet::new(),
@@ -1078,42 +1078,6 @@ fn parent_of<'e>(root: &'e Element, child: &Element) -> Option<&'e Element> {
             .children
             .iter()
             .find(|c| contains(&c.span, &child.span))?;
-    }
-}
-
-/// Fresh content control ids (`w:id`), unused in the document.
-struct Ids {
-    used: BTreeSet<i64>,
-    next: i64,
-}
-
-impl Ids {
-    fn new(views: &[View]) -> Self {
-        let used: BTreeSet<i64> = views
-            .iter()
-            .flat_map(|view| {
-                view.root
-                    .descendants()
-                    .into_iter()
-                    .filter(|e| e.name == "w:sdtPr")
-                    .filter_map(|pr| pr.child_val(view.xml, "w:id")?.parse().ok())
-            })
-            .collect();
-        let next = used.last().map_or(1, |last| last + 1);
-        Self { used, next }
-    }
-
-    fn take(&mut self) -> i64 {
-        loop {
-            if self.next > i64::from(i32::MAX) {
-                self.next = 1;
-            }
-            let id = self.next;
-            self.next += 1;
-            if self.used.insert(id) {
-                return id;
-            }
-        }
     }
 }
 

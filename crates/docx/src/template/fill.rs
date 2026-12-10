@@ -14,8 +14,8 @@ use super::checkbox::{holds_boxes, same_text};
 use super::inspect::label_above;
 use super::read_back::{self, Occurrence, Placed};
 use super::xml::{
-    ControlKind, Edit, Element, cell_with_text, control_name, is_checkbox, is_container,
-    loosen_row_height, paragraph_with_text, paragraphs, parse, run_with_text, set_attr, splice,
+    ControlKind, Edit, Element, control_name, is_checkbox, is_container, loosen_row_height,
+    paragraphs, parse, show_in_control, splice,
 };
 use super::{checkbox, props, version_table};
 use crate::package::{Package, REL_BASE};
@@ -69,6 +69,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
     let main = &parts[0];
     // The version table goes first, so its sample rows never count as `text:` occurrences.
     if let Some(table) = &cx.profile.version_table {
+        let style = package.find_style_id("Placeholder Text")?;
         edit_part(package, main, |xml| {
             version_table::fill(
                 xml,
@@ -76,6 +77,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                 table,
                 cx.front_matter,
                 cx.date_lang,
+                style.as_deref(),
                 &mut warnings,
             )
         })?;
@@ -600,7 +602,7 @@ fn fill_control(
         {
             continue;
         }
-        let (Some(pr), Some(content)) = (sdt.child("w:sdtPr"), sdt.child("w:sdtContent")) else {
+        let Some(pr) = sdt.child("w:sdtPr") else {
             continue;
         };
         if holds_no_text(sdt, xml) {
@@ -608,6 +610,7 @@ fn fill_control(
             warn(&mut filled, message::tpl_24_not_filled(control.key));
             continue;
         }
+        let mut full = None;
         match ControlKind::of(sdt, xml) {
             ControlKind::Date { format, lid } => {
                 let control_format = format.map(|format| {
@@ -621,10 +624,7 @@ fn fill_control(
                     .into_iter()
                     .flatten()
                     .find_map(|format| read_date(value, format, control.date_lang));
-                let full = iso.map(|iso| format!("{iso}T00:00:00Z"));
-                if let Some(date) = pr.child("w:date") {
-                    edits.extend(set_attr(date, xml, "w:fullDate", full.as_deref()));
-                }
+                full = iso.map(|iso| format!("{iso}T00:00:00Z"));
                 let primary = |tag: &str| tag.split(['-', '_']).next().unwrap_or("").to_lowercase();
                 if let Some(lid) = lid.filter(|lid| {
                     !matches!(control.lang, "" | "und") && primary(lid) != primary(control.lang)
@@ -643,13 +643,6 @@ fn fill_control(
             }
             _ => {}
         }
-        let new = control_content(content, xml, value);
-        let new = match placeholder_style {
-            Some(id) => new
-                .replace(&format!(r#"<w:rStyle w:val="{id}"/>"#), "")
-                .replace("<w:rPr></w:rPr>", ""),
-            None => new,
-        };
         if let Some(binding) = pr.child("w:dataBinding") {
             let node = binding
                 .attr(xml, "w:storeItemID")
@@ -659,27 +652,15 @@ fn fill_control(
                 span: binding.span.clone(),
             });
         }
-        if let Some(e) = pr.child("w:showingPlcHdr") {
-            edits.push((e.span.clone(), String::new()));
-        }
-        edits.push((content.inner.clone(), new));
+        edits.extend(show_in_control(
+            sdt,
+            xml,
+            value,
+            full.as_deref(),
+            placeholder_style,
+        ));
     }
     (edits, filled)
-}
-
-/// New content of a content control holding `value`, at its level: block, cell or inline.
-fn control_content(content: &Element, xml: &str, value: &str) -> String {
-    if let Some(p) = content.child("w:p") {
-        return paragraph_with_text(p, xml, value);
-    }
-    if let Some(cell) = content.child("w:tc") {
-        return cell_with_text(cell, xml, value);
-    }
-    let rpr = content
-        .find("w:r")
-        .and_then(|r| r.child("w:rPr"))
-        .map_or("", |p| p.raw(xml));
-    run_with_text(rpr, value)
 }
 
 /// Edits that check the option matching `value` of the groups of a `choice:` field in

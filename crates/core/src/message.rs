@@ -1196,6 +1196,18 @@ catalog! {
         en: "{count} fixed texts of the {lang} template are the same as in {from}, so they read as untranslated; edit them as template texts",
         fr: "{count} textes fixes du modèle {lang} sont les mêmes qu’en {from}, donc ils restent à traduire ; modifiez-les comme textes du modèle",
     }
+    tpl_37_unusable_section() "TPL-37.unusable-section" {
+        en: "the version table's rows are in a repeating section without items, with items that are not one table row each, or beside other rows; the section is left as it is",
+        fr: "Les lignes du tableau des versions sont dans une section répétée sans élément, dont les éléments ne sont pas chacun une ligne du tableau, ou à côté d’autres lignes ; la section reste telle quelle",
+    }
+    tpl_37_date_differs(row, text, picked) "TPL-37.date-differs" {
+        en: "row {row} of the version table shows the date {text}, but its date picker holds {picked}; the date shown is kept",
+        fr: "La ligne {row} du tableau des versions affiche la date {text}, mais son sélecteur de date contient {picked} ; la date affichée est gardée",
+    }
+    tpl_37_date_from_picker(row, text, picked) "TPL-37.date-from-picker" {
+        en: "row {row} of the version table shows {text}, which does not read as a date; the date its date picker holds, {picked}, is used",
+        fr: "La ligne {row} du tableau des versions affiche {text}, qui ne se lit pas comme une date ; la date de son sélecteur de date, {picked}, est utilisée",
+    }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
         fr: "La source Markdown des blocs inchangés n’a pas pu être gardée à côté des blocs modifiés ; tout le corps est en Markdown canonique",

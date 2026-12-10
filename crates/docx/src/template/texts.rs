@@ -510,9 +510,7 @@ fn main_scope(
     };
     if let Some(found) = version_table::locate(root, xml, header) {
         scope.header = Some(found.header.span.clone());
-        if let (Some(first), Some(last)) = (found.samples.first(), found.samples.last()) {
-            scope.samples = Some(first.span.start..last.span.end);
-        }
+        scope.samples = found.samples_range();
     }
     Ok(scope)
 }
