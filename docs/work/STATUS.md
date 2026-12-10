@@ -19,6 +19,8 @@ Current phase: **maintenance and repeating version table** (approved 2026-12-10)
 | FIX-52 | done | Sonnet | Pin linuxdeploy and its plugins with checksums | Verifier PASS; merged. `package-linux.sh` fetches AppRun, linuxdeploy `07333c6` and the AppImage plugin `1-alpha-20250213-1` (was the moving `continuous` tag) by SHA-256 into the bundler's cache; the GTK plugin is embedded in the bundler. linux.yml 3418 green, no bundler download. The script sets `XDG_CACHE_HOME` for the whole build (harmless today: no sccache on Linux) |
 | FIX-53 | done | Sonnet | An empty Formwork folder is a first start (no "updated" window); `app-memory.sh` then measures right | Verifier PASS; merged. `had_home` (`update_note.rs`) looks for `settings.json`, `config.json`, `history.json`, `pinned.json` or `profiles`; a 4.7.0 user who never saved anything gets no "updated" note (same as an empty folder). Nit left: two over-long doc comment lines in `update_note.rs` |
 
+After the merges of FIX-52, FIX-53 and WP-128 (main 08570f70): `ci.yml` 3422 (linux, dependencies, msrv) and `windows.yml` 3421 (`lint`) green.
+
 ## Accepted, not fixed
 
 - A remembered language filter comes back when the organization filter changes back (FIX-18 verifier F2).
