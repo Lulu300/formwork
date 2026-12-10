@@ -776,12 +776,46 @@ fn tpl_37_the_shown_date_wins_over_the_picked_one() {
     assert_eq!(keys, ["WRD-11.history-added", "TPL-37.date-from-picker"]);
 }
 
+/// An empty history keeps one empty row in the section, so that Word's + still adds rows:
+/// its date picker has no date and shows nothing, and the row reads back as no entry.
 #[test]
-fn tpl_37_an_empty_history_removes_the_section_with_its_samples() {
-    let (_, document, _, warnings) = repeating("---\ntitle: Plan\n---\n\nText.\n");
+fn tpl_37_an_empty_history_keeps_one_empty_row() {
+    let markdown = "---\ntitle: Plan\n---\n\nText.\n";
+    let (output, document, profile, warnings) = repeating(markdown);
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert!(!document.contains("repeatingSection"), "{document}");
-    assert!(!document.contains("First issue"), "{document}");
+    assert_eq!(count(&document, "<w15:repeatingSection/>"), 1);
+    assert_eq!(count(&document, "<w15:repeatingSectionItem/>"), 1);
+    for gone in [
+        "1.00",
+        "First issue",
+        "Jane Roe",
+        "Click or tap",
+        "showingPlcHdr",
+        "PlaceholderText",
+        "w:fullDate",
+    ] {
+        assert!(!document.contains(gone), "{gone} left in {document}");
+    }
+    assert_eq!(
+        count(&document, r#"<w:dateFormat w:val="d MMMM yyyy"/>"#),
+        1
+    );
+    let (back, warnings) = back(&output, &profile);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(back, markdown);
+    // A row then added in Word with + is read back as usual.
+    let added = added_in_word(&document, "1.0", Some(("3 décembre 2026", "2026-12-03")));
+    let edited = edit_parts(&output, |name, xml| {
+        if name == "word/document.xml" {
+            added.clone()
+        } else {
+            xml
+        }
+    });
+    let (back, warnings) = common::back(&edited, &profile);
+    let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
+    assert_eq!(keys, ["WRD-11.history-added"]);
+    assert!(back.contains("date: 2026-12-03"), "{back}");
 }
 
 #[test]

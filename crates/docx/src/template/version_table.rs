@@ -157,8 +157,9 @@ pub(crate) fn cell_texts(row: &Element, xml: &str) -> Vec<String> {
 /// Replaces the sample rows of the version table in `xml` with one row per history entry.
 ///
 /// Rows copy the first sample row's formatting (TPL-08). In a repeating section, each row
-/// goes in a copy of its first item, and the section stays so that Word can add rows; it
-/// goes with the samples when the history is empty (TPL-37). A cell with a content
+/// goes in a copy of its first item, and the section stays so that Word can add rows; an
+/// empty history leaves one item there with its cells empty, which reads back as no
+/// entry (TPL-37). A cell with a content
 /// control, such as a date picker, keeps it with the value in it ([`cell_with_value`]);
 /// `placeholder_style` is the id of the style of placeholder text. `None` when the header
 /// row is missing, with a TPL-07 warning.
@@ -206,8 +207,12 @@ pub(crate) fn fill(
             None => row,
         });
     }
+    // An empty history keeps one empty row in a section, so that Word's + still works.
+    if let Some(section) = found.section.as_ref().filter(|_| fm.history.is_empty()) {
+        let row = writer.row(model, xml, &[], None);
+        rows.push_str(&writer.item(section.items[0], xml, &row));
+    }
     let range = match &found.section {
-        Some(section) if fm.history.is_empty() => section.control.span.clone(),
         Some(section) => {
             let first = section.items[0].span.start;
             first..section.items.last().map_or(first, |item| item.span.end)
@@ -332,16 +337,19 @@ pub(crate) fn record(
     };
     let format = date_format(table, fm, profile);
     let order = table_order(fm, table.order, format, date_lang);
-    if found.samples.len() != order.len() {
+    // Rows without text, such as the empty row an empty history leaves, show no entry.
+    let shown: Vec<&Element> = found
+        .samples
+        .into_iter()
+        .filter(|row| !cell_texts(row, xml).iter().all(String::is_empty))
+        .collect();
+    if shown.len() != order.len() {
         return Ok(None);
     }
-    let rows = order
-        .into_iter()
-        .zip(found.samples)
-        .map(|(entry, row)| HistoryRow {
-            entry,
-            cells: cell_texts(row, xml),
-        });
+    let rows = order.into_iter().zip(shown).map(|(entry, row)| HistoryRow {
+        entry,
+        cells: cell_texts(row, xml),
+    });
     Ok(Some(HistoryTable {
         rows: rows.collect(),
         ..new_record(
