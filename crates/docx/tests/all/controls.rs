@@ -812,3 +812,41 @@ fn tpl_37_a_section_that_cannot_be_used_stays_as_it_is() {
         }
     }
 }
+
+/// A history date picker titled and tagged like a cover field is no place of that field:
+/// the rows keep their own dates, and read back the same (TPL-37, principle 8).
+#[test]
+fn tpl_37_history_rows_are_never_filled_as_fields() {
+    let picker = r#"<w:placeholder><w:docPart w:val="DefaultPlaceholder_-1854013437"/>"#;
+    let cover = sdt_run(
+        Some("Date"),
+        Some("Date"),
+        &date("dd/MM/yyyy", "fr-FR"),
+        "15/01/2026",
+    );
+    let template = edit_parts(&repeating_history(), |name, xml| {
+        if name != "word/document.xml" {
+            return xml;
+        }
+        let titled = format!(r#"<w:alias w:val="Date"/><w:tag w:val="Date"/>{picker}"#);
+        xml.replace(picker, &titled).replacen(
+            "Acme plan</w:t></w:r>",
+            &format!("Acme plan</w:t></w:r>{cover}"),
+            1,
+        )
+    });
+    let profile = inspect(&template).unwrap().value;
+    let markdown = HISTORY.replace("---\nhistory:", "---\ndate: 2026-12-01\nhistory:");
+    let (output, warnings) = convert(profile.clone(), template, &markdown);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let document = part(&output, "word/document.xml");
+    assert_eq!(count(&document, ">01/12/2026<"), 1, "{document}");
+    for shown in [">1 septembre 2026<", ">5 octobre 2026<"] {
+        assert!(document.contains(shown), "{shown} not in {document}");
+    }
+    // Only the cover control keeps the name.
+    assert_eq!(count(&document, r#"<w:tag w:val="Date"/>"#), 1);
+    let (back, warnings) = back(&output, &profile);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(back, markdown);
+}

@@ -351,15 +351,6 @@ impl Ids {
         }
     }
 
-    /// Edits that give every content control below `element`, itself included, a fresh
-    /// `w:id`, so that a copy of it does not share the ids of the original.
-    pub(crate) fn renew(&mut self, element: &Element) -> Vec<Edit> {
-        std::iter::once(element)
-            .chain(element.descendants())
-            .filter_map(|e| self.renew_one(e))
-            .collect()
-    }
-
     /// The edit that gives the content control `sdt` a fresh `w:id`, when it has one.
     pub(crate) fn renew_one(&mut self, sdt: &Element) -> Option<Edit> {
         let id = sdt

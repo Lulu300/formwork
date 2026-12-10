@@ -14,7 +14,7 @@ use similar::{Algorithm, DiffTag, capture_diff_slices};
 
 use super::inspect::columns_of;
 use super::xml::{
-    ControlKind, Element, Ids, cell_with_text, collapse, is_checkbox, is_container,
+    ControlKind, Edit, Element, Ids, cell_with_text, collapse, is_checkbox, is_container,
     loosen_row_height, parse, row_cells, show_in_control, shown_text, shows_placeholder, splice,
     splice_in,
 };
@@ -856,8 +856,8 @@ impl RowWriter<'_> {
 
     /// A copy of `cell` holding `value`. A cell with a content control keeps it, and the
     /// value goes into it as Word would show it ([`show_in_control`]): a date picker keeps
-    /// its look and gets `full` as its date (TPL-37). Another cell holds only `value`, with
-    /// its cell properties.
+    /// its look and gets `full` as its date (TPL-37). Its controls are detached
+    /// ([`RowWriter::detach`]). Another cell holds only `value`, with its cell properties.
     fn cell_with_value(
         &mut self,
         cell: &Element,
@@ -874,9 +874,13 @@ impl RowWriter<'_> {
             (Some(control), _) => {
                 let mut edits = show_in_control(control, xml, value, full, self.placeholder_style);
                 let replaced = control.child("w:sdtContent").map(|c| c.inner.clone());
-                edits.extend(self.ids.renew(cell).into_iter().filter(|(range, _)| {
-                    !replaced.as_ref().is_some_and(|r| r.contains(&range.start))
-                }));
+                let detached = std::iter::once(cell)
+                    .chain(cell.descendants())
+                    .flat_map(|sdt| self.detach(sdt))
+                    .filter(|(range, _)| {
+                        !replaced.as_ref().is_some_and(|r| r.contains(&range.start))
+                    });
+                edits.extend(detached.collect::<Vec<_>>());
                 splice_in(cell, xml, edits)
             }
             (None, Some(tc)) => cell_with_text(tc, xml, value),
@@ -884,13 +888,31 @@ impl RowWriter<'_> {
         }
     }
 
-    /// A copy of the repeating section item `item` holding `row`, with a fresh id.
+    /// A copy of the repeating section item `item` holding `row`, detached.
     fn item(&mut self, item: &Element, xml: &str, row: &str) -> String {
         let properties = item.child("w:sdtPr").map_or(String::new(), |pr| {
-            splice_in(pr, xml, self.ids.renew_one(item).into_iter().collect())
+            let edits = self.detach(item);
+            splice_in(pr, xml, edits)
         });
         let end = item.child("w:sdtEndPr").map_or("", |e| e.raw(xml));
         format!("<w:sdt>{properties}{end}<w:sdtContent>{row}</w:sdtContent></w:sdt>")
+    }
+
+    /// Edits that make a copied content control its own: a fresh id, and no title, tag or
+    /// data binding, so that no field fills or reads the history rows and the rows never
+    /// share a bound value (TPL-37). None for an element that is no content control.
+    fn detach(&mut self, sdt: &Element) -> Vec<Edit> {
+        let Some(pr) = sdt.child("w:sdtPr").filter(|_| sdt.name == "w:sdt") else {
+            return Vec::new();
+        };
+        let mut edits: Vec<Edit> = pr
+            .children
+            .iter()
+            .filter(|c| matches!(c.name.as_str(), "w:alias" | "w:tag" | "w:dataBinding"))
+            .map(|c| (c.span.clone(), String::new()))
+            .collect();
+        edits.extend(self.ids.renew_one(sdt));
+        edits
     }
 }
 
