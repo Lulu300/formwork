@@ -2,17 +2,21 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **none approved.** Last release: **4.8.0 on 2026-12-09** (tag `v4.8.0`, GitHub Releases): update progress and "updated" dialog, Linux updates and the AppImage. Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **maintenance and repeating version table** (approved 2026-12-10). Last release: **4.8.0 on 2026-12-09** (tag `v4.8.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`. A release at the end of this phase is not approved yet.
 
-## Next phase: not chosen
+## User decisions
 
-The 4.8.0 phase is closed (log in `docs/work/archive/STATUS-history.md`). A new coordinator session asks the user what comes next; write no brief before the user approves. Open points to offer:
+- 2026-12-10, on the list of open points offered (1 version table in a repeating section, 2 `.deb` update through `pkexec`, 3 app idle memory, 4 unpinned linuxdeploy, 5 `app-memory.sh` empty `FORMWORK_HOME`): "Parfait, peux-tu lancer les taches 1,2,4 et 5, je vais demander à un autre agent de faire le point 3". Point 3 (app idle memory over 100 MB at times, CHECK-127) is handled by another agent, outside this phase.
+- 2026-12-10, on point 1: "Oui ajoute dans la liste des choses a faire sur formwork cette partie stp" (the proposal to support it in Formwork before putting it in the template). Details in `WP-128.md`.
 
-- The `.deb` update through `pkexec` was never run by a person: a user with an administrator account on a GNOME desktop runs dev.1 → dev.2 once (RELEASE.md §5 Linux).
-- App idle memory still crosses the 100 MB target at times (CHECK-127: 90–106 MB idle for both 4.7.0 and 4.8.0).
-- The AppImage bundler downloads linuxdeploy and its plugins unpinned at each build (WP-125): builds are not fully reproducible.
-- `scripts/app-memory.sh`: an existing empty `FORMWORK_HOME` reads as an upgrade from 4.7.0 and shows the "updated" dialog (+6–10 MB); measure with a folder that does not exist yet.
-- **Version table in a repeating section** (user request, 2026-12-10: "Oui ajoute dans la liste des choses a faire sur formwork cette partie stp", answering the proposal to support it in Formwork before putting it in the template). Goal: a row added in Word to the version table (the repeating section's + button) gets its own date picker, in a template filled by hand and in a document Formwork wrote. Today Formwork finds version table rows only as direct `w:tr` children of the table: with the sample rows inside a `w15:repeatingSection` (one `w15:repeatingSectionItem` per row, a date picker in the date cell), `inspect` sees no sample row, conversion warns TPL-08, writes the history rows in the header row's format and leaves the empty section rows in place (TPL-24 leaves repeating sections untouched). To do: detect sample rows inside a repeating section; at conversion write one item per history entry, the date in the row's date picker (its text in the table date format, `w:fullDate` set, placeholder state removed, appearance kept), then remove the sample items; read those rows back (DOCX → MD, a date picked in Word included); `inspect` takes the table date format from the picker. Check in Word (Windows and Mac): no repair prompt, + adds a row with a working date picker, also in Formwork's output. Related: TPL-28 marks a date picker hidden, so Word shows no calendar button; a date field's mark may need `boundingBox` with its sample as placeholder text (`w:showingPlcHdr`), which Formwork already fills and reads back correctly.
+## Phase packages
+
+| Package | Status | Model | What | Notes |
+|---|---|---|---|---|
+| WP-128 | in progress | Opus | Version table rows in a repeating section: detect, write (one item per entry, date picker filled), read back, inspect; Word check | |
+| CHECK-129 | in progress | Sonnet | `.deb` update dev.1 → dev.2 through `pkexec`, prepared on `vm-agents`, run once by the user over RDP | `admsrv` is the VM's administrator |
+| FIX-52 | in progress | Sonnet | Pin linuxdeploy and its plugins with checksums | |
+| FIX-53 | in progress | Sonnet | An empty Formwork folder is a first start (no "updated" window); `app-memory.sh` then measures right | May meet the point 3 agent's changes |
 
 ## Accepted, not fixed
 
