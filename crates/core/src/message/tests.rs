@@ -1012,6 +1012,18 @@ fn english_texts_are_unchanged() {
             "7 fixed texts of the en template are the same as in fr, so they read as untranslated; edit them as template texts",
         ),
         (
+            tpl_37_unusable_section(),
+            "the version table's rows are in a repeating section without items, with items that are not one table row each, or beside other rows; the section is left as it is",
+        ),
+        (
+            tpl_37_date_differs(2, r#""03/12/2026""#, r#""2026-12-04""#),
+            r#"row 2 of the version table shows the date "03/12/2026", but its date picker holds "2026-12-04"; the date shown is kept"#,
+        ),
+        (
+            tpl_37_date_from_picker(2, r#""jeudi""#, r#""2026-12-03""#),
+            r#"row 2 of the version table shows "jeudi", which does not read as a date; the date its date picker holds, "2026-12-03", is used"#,
+        ),
+        (
             tpl_30_undeclared_prefix("Client (ns3)"),
             "content controls of the template are bound to data by a path with a prefix their binding does not declare: Client (ns3); LibreOffice before 24.2 cannot open the documents made from it. Formwork leaves the bindings as they are: declare the prefix, or remove the binding, in the tool that made it",
         ),

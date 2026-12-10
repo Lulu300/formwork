@@ -140,7 +140,9 @@ pub(super) fn scan(template: &[u8]) -> Result<(Output<Profile>, Vec<ScannedPart>
         warnings.extend(headings::extend(&mut package, &profile, &chain, 1..=6)?);
     }
     let mut version_header = None;
-    if let Some((table, header, samples)) = detect_version_table(&main, &main_xml, &body_part) {
+    if let Some((table, header, samples)) =
+        detect_version_table(&main, &main_xml, &body_part, &mut warnings)
+    {
         profile.version_table = Some(table);
         version_header = Some(header);
         skipped.push(samples);
@@ -654,16 +656,22 @@ fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
 }
 
 /// Step 5: the version table, from a header row in English or French outside the replaced
-/// `body` (TPL-07). Returns
-/// the table settings and the span of its sample rows.
+/// `body` (TPL-07). Its date format is that of the date picker in the first sample row,
+/// mapped from Word (TPL-26, TPL-37), else the one its date text shows. Returns the table
+/// settings, the span of its header row and that of its sample rows (their repeating
+/// section included).
 fn detect_version_table(
     root: &Element,
     xml: &str,
     body: &Range<usize>,
+    warnings: &mut Vec<Warning>,
 ) -> Option<(VersionTable, Range<usize>, Range<usize>)> {
     let found = version_table::locate(root, xml, |row, cells| {
         !body.contains(&row.span.start) && columns_of(cells).is_some()
     })?;
+    if found.unusable_section {
+        warnings.push(Warning::new(message::tpl_37_unusable_section()));
+    }
     let header = version_table::cell_texts(found.header, xml);
     let columns = columns_of(&header)?;
     let samples: Vec<Vec<String>> = found
@@ -672,9 +680,21 @@ fn detect_version_table(
         .map(|row| version_table::cell_texts(row, xml))
         .collect();
     let column = |wanted: HistoryColumn| columns.iter().position(|c| *c == wanted);
-    let date_format = column(HistoryColumn::Date)
-        .and_then(|i| samples.first()?.get(i))
-        .and_then(|text| date_format_of(text));
+    let picker = column(HistoryColumn::Date)
+        .zip(found.samples.first())
+        .and_then(|(i, row)| version_table::picker_format(row, i, xml))
+        .map(|format| {
+            let ldml = word_to_ldml(&format);
+            for warning in ldml.warnings {
+                warn_once(warnings, warning);
+            }
+            ldml.value
+        });
+    let date_format = picker.or_else(|| {
+        column(HistoryColumn::Date)
+            .and_then(|i| samples.first()?.get(i))
+            .and_then(|text| date_format_of(text))
+    });
     let versions: Vec<Vec<u32>> = column(HistoryColumn::Version)
         .map(|i| {
             samples
@@ -688,10 +708,9 @@ fn detect_version_table(
         [first, second, ..] if second < first => HistoryOrder::NewestFirst,
         _ => HistoryOrder::OldestFirst,
     };
-    let rows = match (found.samples.first(), found.samples.last()) {
-        (Some(first), Some(last)) => first.span.start..last.span.end,
-        _ => found.header.span.end..found.header.span.end,
-    };
+    let rows = found
+        .samples_range()
+        .unwrap_or(found.header.span.end..found.header.span.end);
     let table = VersionTable {
         header,
         columns,

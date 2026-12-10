@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Version table rows in a Word repeating section, one item per row, as a template made for Word's + button has them: `inspect` finds them and takes the date format from the date picker of the date cell; each `history` entry gets its own item, its date picker filled with the date (`w:fullDate` set, no placeholder look), and the section stays so that + still adds a row with a working date picker; rows added in Word read back, a picked date included. A cell that holds a content control keeps it in every row. A section Formwork cannot use is left as it is, with a warning (TPL-37).
+
 ## [4.8.0] - 2026-12-09
 
 ### Added

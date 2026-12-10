@@ -3,7 +3,8 @@
 //! controls, a control with a title only, one showing its placeholder, a `formwork:` mark,
 //! `{{…}}` texts, controls in a table cell and around a cell, a repeating section, a
 //! control of another tool, controls in the header and the footer, and the body marker.
-//! All content is made up.
+//! Also a version table whose rows sit in a repeating section (TPL-37). All content is
+//! made up.
 
 #![allow(dead_code, reason = "each test binary uses a few of the helpers")]
 
@@ -69,6 +70,99 @@ pub fn list(kind: &str, items: &[&str]) -> String {
 
 /// The repeating section of the template, holding one item with a tagged text control.
 pub const REPEATING: &str = r#"<w:sdt><w:sdtPr><w:alias w:val="Items"/><w:tag w:val="items"/><w:id w:val="7003"/><w15:repeatingSection/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w:id w:val="7004"/><w15:repeatingSectionItem/></w:sdtPr><w:sdtContent><w:p><w:r><w:t xml:space="preserve">Item: </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Item"/><w:tag w:val="item"/><w:id w:val="7005"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t xml:space="preserve">First item</w:t></w:r></w:sdtContent></w:sdt></w:p></w:sdtContent></w:sdt></w:sdtContent></w:sdt>"#;
+
+/// A plain table cell holding `text`, as Word writes it.
+fn word_cell(text: &str) -> String {
+    format!(
+        r#"<w:tc><w:tcPr><w:tcW w:w="2250" w:type="dxa"/></w:tcPr><w:p w:rsidR="0057212D" w:rsidRDefault="00C74E9C"><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"#
+    )
+}
+
+/// The date cell of a version table row as Word 2024 writes a date picker put in an empty
+/// cell: the control holds the whole cell. `picked` is the date shown and its ISO day;
+/// without it, the picker shows its placeholder text.
+fn word_date_cell(id: i32, format: &str, picked: Option<(&str, &str)>) -> String {
+    let (full, state, rpr, text) = match picked {
+        Some((text, day)) => (format!(r#" w:fullDate="{day}T00:00:00Z""#), "", "", text),
+        None => (
+            String::new(),
+            "<w:showingPlcHdr/>",
+            r#"<w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr>"#,
+            "Click or tap to enter a date.",
+        ),
+    };
+    format!(
+        r#"<w:sdt><w:sdtPr><w:id w:val="{id}"/><w:placeholder><w:docPart w:val="DefaultPlaceholder_-1854013437"/></w:placeholder>{state}<w:date{full}><w:dateFormat w:val="{format}"/><w:lid w:val="fr-FR"/><w:storeMappedDataAs w:val="dateTime"/><w:calendar w:val="gregorian"/></w:date></w:sdtPr><w:sdtEndPr/><w:sdtContent><w:tc><w:tcPr><w:tcW w:w="2250" w:type="dxa"/></w:tcPr><w:p w:rsidR="0057212D" w:rsidRDefault="00C74E9C"><w:r w:rsidRPr="00773720">{rpr}<w:t>{text}</w:t></w:r></w:p></w:tc></w:sdtContent></w:sdt>"#
+    )
+}
+
+/// A repeating section item holding one row of these cells, as Word 2024 writes it.
+fn word_item(id: i32, cells: &str) -> String {
+    format!(
+        r#"<w:sdt><w:sdtPr><w:id w:val="{id}"/><w:placeholder><w:docPart w:val="DefaultPlaceholder_-1854013435"/></w:placeholder><w15:repeatingSectionItem/></w:sdtPr><w:sdtEndPr/><w:sdtContent><w:tr w:rsidR="0057212D">{cells}</w:tr></w:sdtContent></w:sdt>"#
+    )
+}
+
+/// A sample row of the repeating version table: version, a date picker in `format`
+/// ([`word_date_cell`]), author and changes.
+pub fn word_history_item(
+    id: i32,
+    version: &str,
+    format: &str,
+    picked: Option<(&str, &str)>,
+    changes: &str,
+) -> String {
+    let cells = [
+        word_cell(version),
+        word_date_cell(id + 1, format, picked),
+        word_cell("Jane Roe"),
+        word_cell(changes),
+    ];
+    word_item(id, &cells.concat())
+}
+
+/// The French template of a version table whose rows are the content of a Word repeating
+/// section, `below` the header row (TPL-37), before the body marker.
+pub fn repeating_history_template(below: &str) -> Vec<u8> {
+    let header: String = ["Version", "Date", "Author", "Changes"]
+        .iter()
+        .map(|h| word_cell(h))
+        .collect();
+    let table = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid>{}</w:tblGrid><w:tr w:rsidR="0057212D">{header}</w:tr>{below}</w:tbl>"#,
+        r#"<w:gridCol w:w="2250"/>"#.repeat(4)
+    );
+    docx(
+        &format!("{}{table}{}{BODY_MARKER}", p(&r("Acme plan")), p("")),
+        &p(""),
+        &p(""),
+    )
+}
+
+/// A repeating section holding `items`, as Word 2024 writes it.
+pub fn word_section(items: &str) -> String {
+    format!(
+        r#"<w:sdt><w:sdtPr><w:id w:val="1271509106"/><w15:repeatingSection/></w:sdtPr><w:sdtEndPr/><w:sdtContent>{items}</w:sdtContent></w:sdt>"#
+    )
+}
+
+/// The usual repeating version table: two sample items, the first date showing its
+/// placeholder, the second one picked, the picker in the Word format `d MMMM yyyy`.
+pub fn repeating_history() -> Vec<u8> {
+    repeating_history_template(&word_section(
+        &[
+            word_history_item(2133359630, "1.00", "d MMMM yyyy", None, "First issue"),
+            word_history_item(
+                -517376229,
+                "1.01",
+                "d MMMM yyyy",
+                Some(("15 janvier 2026", "2026-01-15")),
+                "Review",
+            ),
+        ]
+        .concat(),
+    ))
+}
 
 /// The block-level body marker.
 pub const BODY_MARKER: &str = r#"<w:sdt><w:sdtPr><w:tag w:val="formwork:body"/><w:id w:val="7009"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Body goes here</w:t></w:r></w:p></w:sdtContent></w:sdt>"#;
@@ -254,7 +348,7 @@ pub fn docx(body: &str, header: &str, footer: &str) -> Vec<u8> {
         (
             "word/styles.xml",
             format!(
-                r#"{xml}<w:styles {NAMESPACES}><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="fr-FR"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>"#
+                r#"{xml}<w:styles {NAMESPACES}><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="fr-FR"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="character" w:styleId="PlaceholderText"><w:name w:val="Placeholder Text"/><w:uiPriority w:val="99"/><w:semiHidden/><w:rPr><w:color w:val="808080"/></w:rPr></w:style></w:styles>"#
             ),
         ),
         (

@@ -1,6 +1,7 @@
 //! A light tree of element spans over a WordprocessingML part, so template edits
 //! splice the original text and leave everything else byte for byte.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use formwork_core::Error;
@@ -217,6 +218,159 @@ pub(crate) fn cell_with_text(cell: &Element, xml: &str, text: &str) -> String {
         None => format!("<w:p>{}</w:p>", run_with_text("", text)),
     };
     format!("<w:tc>{tcpr}{paragraph}</w:tc>")
+}
+
+/// New content of the content control whose `w:sdtContent` is `content`, holding only
+/// `value`, at its level: block, cell or inline.
+pub(crate) fn control_content(content: &Element, xml: &str, value: &str) -> String {
+    if let Some(p) = content.child("w:p") {
+        return paragraph_with_text(p, xml, value);
+    }
+    if let Some(cell) = content.child("w:tc") {
+        return cell_with_text(cell, xml, value);
+    }
+    let rpr = content
+        .find("w:r")
+        .and_then(|r| r.child("w:rPr"))
+        .map_or("", |p| p.raw(xml));
+    run_with_text(rpr, value)
+}
+
+/// Edits that make the content control `sdt` show `value`, as if typed in Word: its
+/// content holds only `value`, without the look of the placeholder style (its id,
+/// `placeholder_style`) and out of the placeholder state (`w:showingPlcHdr`). A date
+/// control gets `full` as its `w:fullDate`, as Word sets it when a date is picked, and
+/// loses it when `full` is `None` (TPL-26).
+pub(crate) fn show_in_control(
+    sdt: &Element,
+    xml: &str,
+    value: &str,
+    full: Option<&str>,
+    placeholder_style: Option<&str>,
+) -> Vec<Edit> {
+    let (Some(pr), Some(content)) = (sdt.child("w:sdtPr"), sdt.child("w:sdtContent")) else {
+        return Vec::new();
+    };
+    let mut edits: Vec<Edit> = Vec::new();
+    if let Some(date) = pr.child("w:date") {
+        edits.extend(set_attr(date, xml, "w:fullDate", full));
+    }
+    if let Some(e) = pr.child("w:showingPlcHdr") {
+        edits.push((e.span.clone(), String::new()));
+    }
+    let new = control_content(content, xml, value);
+    let new = match placeholder_style {
+        Some(id) => new
+            .replace(&format!(r#"<w:rStyle w:val="{id}"/>"#), "")
+            .replace("<w:rPr></w:rPr>", ""),
+        None => new,
+    };
+    edits.push((content.inner.clone(), new));
+    edits
+}
+
+/// Whether a content control shows its placeholder text (`w:showingPlcHdr`): it holds no
+/// value.
+pub(crate) fn shows_placeholder(sdt: &Element) -> bool {
+    sdt.child("w:sdtPr")
+        .is_some_and(|pr| pr.child("w:showingPlcHdr").is_some())
+}
+
+/// The cells of a table row, in order: each `w:tc`, or the content control around it when
+/// the control holds the whole cell, as Word writes a date picker put in an empty cell.
+pub(crate) fn row_cells(row: &Element) -> impl Iterator<Item = &Element> {
+    row.children
+        .iter()
+        .filter(|c| c.name == "w:tc" || (c.name == "w:sdt" && c.find("w:tc").is_some()))
+}
+
+/// The text an element shows: the text of every `w:t` below it, joined, without the
+/// placeholder text of the content controls that show it, itself included, which holds
+/// no value.
+pub(crate) fn shown_text(element: &Element, xml: &str) -> String {
+    fn collect(element: &Element, xml: &str, out: &mut String) {
+        match element.name.as_str() {
+            "w:t" => out.push_str(&element.text(xml)),
+            "w:sdt" if shows_placeholder(element) => {}
+            _ => {
+                for child in &element.children {
+                    collect(child, xml, out);
+                }
+            }
+        }
+    }
+    let mut out = String::new();
+    collect(element, xml, &mut out);
+    out
+}
+
+/// The raw XML of `element` with `edits`, given in the offsets of the whole part and all
+/// inside the element, applied.
+pub(crate) fn splice_in(element: &Element, xml: &str, edits: Vec<Edit>) -> String {
+    let start = element.span.start;
+    let edits = edits
+        .into_iter()
+        .map(|(range, text)| (range.start - start..range.end - start, text))
+        .collect();
+    splice(element.raw(xml), edits)
+}
+
+/// Fresh content control ids (`w:id`), unused in the parts they were made from.
+pub(crate) struct Ids {
+    used: BTreeSet<i64>,
+    next: i64,
+}
+
+impl Ids {
+    /// The ids the parts, given as their tree and text, leave free.
+    pub(crate) fn new<'a>(parts: impl IntoIterator<Item = (&'a Element, &'a str)>) -> Self {
+        let used: BTreeSet<i64> = parts
+            .into_iter()
+            .flat_map(|(root, xml)| {
+                root.descendants()
+                    .into_iter()
+                    .filter(|e| e.name == "w:sdtPr")
+                    .filter_map(|pr| pr.child_val(xml, "w:id")?.parse().ok())
+            })
+            .collect();
+        let next = used.last().map_or(1, |last| last + 1);
+        Self { used, next }
+    }
+
+    /// An id used nowhere yet, which is then used.
+    pub(crate) fn take(&mut self) -> i64 {
+        loop {
+            if self.next > i64::from(i32::MAX) {
+                self.next = 1;
+            }
+            let id = self.next;
+            self.next += 1;
+            if self.used.insert(id) {
+                return id;
+            }
+        }
+    }
+
+    /// Edits that give every content control below `element`, itself included, a fresh
+    /// `w:id`, so that a copy of it does not share the ids of the original.
+    pub(crate) fn renew(&mut self, element: &Element) -> Vec<Edit> {
+        std::iter::once(element)
+            .chain(element.descendants())
+            .filter_map(|e| self.renew_one(e))
+            .collect()
+    }
+
+    /// The edit that gives the content control `sdt` a fresh `w:id`, when it has one.
+    pub(crate) fn renew_one(&mut self, sdt: &Element) -> Option<Edit> {
+        let id = sdt
+            .child("w:sdtPr")
+            .filter(|_| sdt.name == "w:sdt")?
+            .child("w:id")?;
+        Some((
+            id.span.clone(),
+            format!(r#"<w:id w:val="{}"/>"#, self.take()),
+        ))
+    }
 }
 
 /// The edit that turns an `exact` height of `row` into `atLeast` with the same value,
