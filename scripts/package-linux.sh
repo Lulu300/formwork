@@ -13,9 +13,10 @@
 # Usage: scripts/package-linux.sh
 # Builds the `release` profile; FORMWORK_DIST=1 builds `dist` (full LTO), for a final release.
 # Needs: Rust, Node and npm, the Tauri build dependencies (WebKitGTK 4.1, GTK 3, librsvg,
-# patchelf, file), dpkg-deb and tar. Installs nothing but the app's npm packages; the
-# bundler downloads its AppImage tools (linuxdeploy) on its first AppImage build. No FUSE
-# needed: the AppImages run with APPIMAGE_EXTRACT_AND_RUN.
+# patchelf, file), curl, dpkg-deb and tar. Installs nothing but the app's npm packages. The
+# AppImage tools (AppRun, linuxdeploy, its AppImage plugin) are downloaded from fixed
+# release URLs and checked against the SHA-256 below, so the bundler downloads none. No
+# FUSE needed: the AppImages run with APPIMAGE_EXTRACT_AND_RUN.
 # Writes: target/package/formwork_<version>_amd64.deb, Formwork-<version>-linux-x86_64.AppImage,
 # formwork-<version>-linux-x64.tar.gz and their .sha256 files, and the .sig files of the
 # .deb and the AppImage.
@@ -30,7 +31,7 @@ fail() {
 }
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail "this script builds the x86_64 Linux packages"
-for tool in cargo npm dpkg-deb tar sha256sum; do
+for tool in cargo npm curl dpkg-deb tar sha256sum; do
     command -v "$tool" >/dev/null || fail "$tool not found in PATH"
 done
 
@@ -66,6 +67,34 @@ check_diagram_helper() {
 check_bundle_type() {
     grep -q "__TAURI_BUNDLE_TYPE_VAR_$2" "$1" || fail "$1 is not marked as $2 for the updater"
 }
+
+# The AppImage tools the bundler (tauri-bundler 2.10.4, in @tauri-apps/cli 2.12.4) would
+# download unpinned. To update them, see docs/RELEASE.md, section 4, Linux.
+apprun_sha=f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+linuxdeploy_sha=36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
+appimage_plugin_sha=992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3
+
+# Downloads $1 to $2, makes it executable and fails unless its SHA-256 is $3.
+fetch_tool() {
+    local actual
+    curl --proto '=https' --tlsv1.2 -sSfL -o "$2" "$1" || fail "download of $1 failed"
+    actual=$(sha256sum "$2" | cut -d' ' -f1)
+    [[ $actual == "$3" ]] || fail "checksum of $1 is $actual, expected $3; see docs/RELEASE.md, section 4, Linux"
+    chmod +x "$2"
+}
+
+echo "==> Fetching the AppImage tools"
+# The bundler looks for its tools in $XDG_CACHE_HOME/tauri by these names and downloads
+# only those missing. The folder is new, so it never uses a copy left by an older build.
+export XDG_CACHE_HOME="$work/cache"
+tools="$XDG_CACHE_HOME/tauri"
+mkdir -p "$tools"
+fetch_tool https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64 \
+    "$tools/AppRun-x86_64" "$apprun_sha"
+fetch_tool https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage \
+    "$tools/linuxdeploy-07333c6-x86_64.AppImage" "$linuxdeploy_sha"
+fetch_tool https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage \
+    "$tools/linuxdeploy-plugin-appimage.AppImage" "$appimage_plugin_sha"
 
 echo "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares. The deb
