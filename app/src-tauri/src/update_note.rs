@@ -36,9 +36,25 @@ pub struct UpdateNote {
     pub previous: Option<String>,
 }
 
+/// What 4.7.0, which recorded no version, leaves in the Formwork folder: its settings, the
+/// profile folder setting, the history, the pinned folders and the profiles.
+const FILES_OF_4_7: [&str; 5] = [
+    "settings.json",
+    "config.json",
+    "history.json",
+    "pinned.json",
+    "profiles",
+];
+
+/// Whether the Formwork folder `home` holds what an earlier version left: an empty or
+/// foreign folder, or none, is a first start. Read before anything writes there.
+pub fn had_home(home: &Path) -> bool {
+    FILES_OF_4_7.iter().any(|name| home.join(name).exists())
+}
+
 /// Whether this start follows an update: `current` is newer than `last`, the version that
-/// ran last, or no version was recorded while the Formwork folder already existed
-/// (`had_home`), which is an update from 4.7.0. A first install, the same version and an
+/// ran last, or no version was recorded while the Formwork folder already held files of an
+/// earlier version (`had_home`), which is an update from 4.7.0. A first install, the same version and an
 /// older one have no note.
 pub fn note(last: Option<&Version>, current: &Version, had_home: bool) -> Option<UpdateNote> {
     let updated = match last {
@@ -58,7 +74,7 @@ pub struct PendingNote(Mutex<Option<UpdateNote>>);
 impl PendingNote {
     /// Reads the version that ran last in the Formwork folder `home`, records `current` in
     /// its place and keeps the note of this start. `had_home` tells whether the folder
-    /// existed before the app started. Best effort: a state that cannot be written only
+    /// held files of an earlier version before the app started. Best effort: a state that cannot be written only
     /// shows the note again at the next start.
     pub fn at_start(home: &Path, current: &Version, had_home: bool) -> Self {
         let path = state_file(home);
@@ -134,6 +150,19 @@ mod tests {
             })
         );
         assert_eq!(note(None, &current, false), None, "a first install");
+    }
+
+    #[test]
+    fn only_a_folder_with_files_of_4_7_had_a_home() {
+        let parent = tempfile::tempdir().expect("temp dir");
+        let home = parent.path().join("formwork");
+        assert!(!had_home(&home), "no folder");
+        std::fs::create_dir(&home).expect("folder");
+        assert!(!had_home(&home), "an empty folder");
+        std::fs::write(home.join("notes.txt"), "").expect("foreign file");
+        assert!(!had_home(&home), "a foreign folder");
+        std::fs::write(home.join("history.json"), "[]").expect("history");
+        assert!(had_home(&home), "a 4.7.0 folder");
     }
 
     #[test]

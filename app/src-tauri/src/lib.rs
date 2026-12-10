@@ -135,9 +135,9 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     command_line::run_appimage_cli();
     let home = formwork_core::home::formwork_home();
-    // Read before anything writes there: a folder already there means Formwork ran before,
-    // so a start with no version recorded follows an update from 4.7.0 (`update_note`).
-    let had_home = home.is_dir();
+    // Read before anything writes there: files of an earlier version mean Formwork ran
+    // before, so a start with no version recorded follows an update from 4.7.0.
+    let had_home = update_note::had_home(&home);
     let store = formwork_ops::profile_store();
     // Previews of profiles removed while the app was closed; off the start-up path.
     {
