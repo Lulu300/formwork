@@ -8,6 +8,7 @@ Current phase: **maintenance and repeating version table** (approved 2026-12-10)
 
 - 2026-12-10, on the list of open points offered (1 version table in a repeating section, 2 `.deb` update through `pkexec`, 3 app idle memory, 4 unpinned linuxdeploy, 5 `app-memory.sh` empty `FORMWORK_HOME`): "Parfait, peux-tu lancer les taches 1,2,4 et 5, je vais demander à un autre agent de faire le point 3". Point 3 (app idle memory over 100 MB at times, CHECK-127) is handled by another agent, outside this phase.
 - 2026-12-10, on point 1: "Oui ajoute dans la liste des choses a faire sur formwork cette partie stp" (the proposal to support it in Formwork before putting it in the template). Details in `WP-128.md`.
+- 2026-12-10, on WP-128 with an empty history (question: Word needs at least one item in a repeating section, so keeping the + button means keeping a row), the user chose: "Garder une ligne vide (Recommended)" — the option read: "Une ligne vide avec son sélecteur de date reste dans la section : le bouton + marche toujours. La ligne vide s'imprime (sans texte de remplissage) et la relecture l'ignore."
 
 ## Phase packages
 
