@@ -18,6 +18,13 @@ static THEMES: LazyLock<ThemeSet> = LazyLock::new(ThemeSet::load_defaults);
 /// hosts such as the desktop app.
 static SYNTAXES: Mutex<Option<Arc<SyntaxSet>>> = Mutex::new(None);
 
+// Syntax loads made by the current thread, so a test can count its own loads while other
+// tests fill the shared cache.
+#[cfg(test)]
+thread_local! {
+    static LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The bundled `syntect` themes, shared by every output without loading the syntax set
 /// (COD-01).
 pub fn syntect_themes() -> &'static ThemeSet {
@@ -28,7 +35,11 @@ pub fn syntect_themes() -> &'static ThemeSet {
 pub fn syntect_syntaxes() -> Arc<SyntaxSet> {
     let mut guard = SYNTAXES.lock().unwrap_or_else(PoisonError::into_inner);
     guard
-        .get_or_insert_with(|| Arc::new(SyntaxSet::load_defaults_newlines()))
+        .get_or_insert_with(|| {
+            #[cfg(test)]
+            LOADS.with(|loads| loads.set(loads.get() + 1));
+            Arc::new(SyntaxSet::load_defaults_newlines())
+        })
         .clone()
 }
 
@@ -161,8 +172,17 @@ mod tests {
         // fill the global cache at any time, so only the pointers are compared.
         release_syntaxes();
         assert!(!Arc::ptr_eq(&first, &syntect_syntaxes()));
-        // Highlighting without a language needs no syntaxes.
+    }
+
+    #[test]
+    fn highlighting_without_a_language_loads_no_syntaxes() {
+        let loads = LOADS.with(std::cell::Cell::get);
+        release_syntaxes();
         let plain = highlight("a\nb", None, theme(DEFAULT_THEME).unwrap());
         assert_eq!(plain.len(), 2);
+        assert_eq!(LOADS.with(std::cell::Cell::get), loads);
+        // With a language, the same thread loads them.
+        highlight("let a;", Some("rust"), theme(DEFAULT_THEME).unwrap());
+        assert!(LOADS.with(std::cell::Cell::get) > loads);
     }
 }

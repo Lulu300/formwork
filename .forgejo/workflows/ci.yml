@@ -6,7 +6,8 @@
 # The jobs run in the CI image (ci/Dockerfile), which holds Rust, Node and LibreOffice
 # (the Ubuntu 24.04 build, as the runner's default image).
 # A manual run starts what its `jobs` input names: `linux` (every Linux check) or `lint`
-# (fmt and clippy only). macOS is in macos.yml, Windows in windows.yml.
+# (fmt and clippy only); the `app` job (Linux build of the desktop app) runs with both.
+# macOS is in macos.yml, Windows in windows.yml.
 name: CI
 
 on:
@@ -80,6 +81,22 @@ jobs:
       - name: PDF check
         if: github.event.inputs.jobs != 'lint'
         run: scripts/pdf-check.sh
+
+  # The Linux build of the desktop app (the oldest Ubuntu the installers support, as in
+  # linux.yml's `app` job: keep the image in step), so a Linux-only compile error shows on
+  # main. Lint only: no tests, bundle or installer. `tauri::generate_context!` reads the
+  # front end folder, so an empty page stands in for the real build.
+  app:
+    if: >-
+      github.event_name != 'workflow_dispatch'
+      || contains(fromJSON('["lint", "linux"]'), github.event.inputs.jobs)
+    runs-on: ubuntu-latest
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p app/build && touch app/build/index.html
+      - run: cargo clippy -p formwork-app --all-targets -- -D warnings
 
   # The advisories and licences of every crate (deny.toml), and THIRD_PARTY_NOTICES.txt
   # against the dependencies (scripts/notices.mjs). cargo-deny and cargo-about are their
