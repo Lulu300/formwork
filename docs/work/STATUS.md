@@ -21,7 +21,7 @@ Waves: packages of one wave run in parallel; a wave starts when the packages it 
 | FIX-58 | 1 | in progress | Sonnet | 1, 2, 3 | Linux app clippy job in `ci.yml`, no-language highlight load counter, two long lines | — |
 | FIX-59 | 1 | in progress | Sonnet | 4 | LibreOffice on macOS uses the Mac's fonts (`FONTCONFIG_FILE`) | — |
 | WP-131a | 1 | in progress | Opus | 6 | Live refresh: `notify` watcher, events contract, profile list, previews, picker, default profile | — |
-| WP-132 | 1 | in progress | Sonnet | 7 | Option aliases for drop-down fields | — |
+| WP-132 | 1 | done | Sonnet | 7 | Option aliases for drop-down fields | — |
 | WP-133 | 1 | in progress | Opus | 9 | Bound fields out of sync (TPL-38), SharePoint part repair (TPL-39) | — |
 | STUDY-135 | 1 | in progress | Opus | 8 | ONLYOFFICE TOC page numbers: running app (debugging port) or two-pass export; the user then chooses | — |
 | WP-131b | 2 | ready | Sonnet | 6 | Live refresh: profile editor (changed elsewhere, Reload), work screen and Markdown file, pinned folders | WP-131a |
