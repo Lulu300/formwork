@@ -4,6 +4,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- French dates show the first of the month as `1er` (`1er septembre 2026`) when the format has a one-letter day and a month name, as French Word does, so that Word keeps the `w:fullDate` of a date picker Formwork fills when it saves the file again (FMT-07).
+
 ### Added
 
 - Version table rows in a Word repeating section, one item per row, as a template made for Word's + button has them: `inspect` finds them and takes the date format from the date picker of the date cell; each `history` entry gets its own item, its date picker filled with the date (`w:fullDate` set, no placeholder look), and the section stays so that + still adds a row with a working date picker (with an empty `history`, one empty row stays, which prints nothing and reads back as no entry); rows added in Word read back, a picked date included. A cell that holds a content control keeps it in every row, without its title, tag or data binding, so that no field fills it. A section Formwork cannot use is left as it is, with a warning (TPL-37).

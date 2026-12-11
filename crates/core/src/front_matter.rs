@@ -1386,7 +1386,7 @@ pub fn format_date(date: &str, format: &str, lang: Option<&str>) -> Output<Strin
     }
     let names = names.unwrap_or(&NAMES[0].1);
     let shown =
-        read_date(date, format, lang).and_then(|iso| apply_date_format(&iso, format, names));
+        read_date(date, format, lang).and_then(|iso| apply_date_format(&iso, format, names, lang));
     let value = match shown {
         Some(shown) => shown,
         None => {
@@ -1458,7 +1458,7 @@ pub fn date_forms(format: &str, lang: Option<&str>) -> Vec<String> {
     let names = date_names(lang).unwrap_or(&NAMES[0].1);
     let mut forms: Vec<String> = Vec::new();
     for form in input_formats(format, lang) {
-        if let Some(example) = apply_date_format(EXAMPLE, form, names)
+        if let Some(example) = apply_date_format(EXAMPLE, form, names, lang)
             && !forms.contains(&example)
         {
             forms.push(example);
@@ -1746,18 +1746,30 @@ fn date_names(lang: Option<&str>) -> Option<&'static DateNames> {
 /// Formats an ISO `YYYY-MM-DD` date with `d`, `dd`, `M`, `MM`, `MMM`, `MMMM`, `yy`, `yyyy`,
 /// `EEE` and `EEEE` ([`date_parts`]). Other characters are copied. `None` when the date is
 /// not a real ISO date or the format has an unsupported letter run.
-fn apply_date_format(iso: &str, format: &str, names: &DateNames) -> Option<String> {
+///
+/// In French, a one-letter day of the 1st shown with a month name is `1er`, as French Word
+/// writes it (`1er septembre 2026`); `dd` and numeric dates keep the digits.
+fn apply_date_format(
+    iso: &str,
+    format: &str,
+    names: &DateNames,
+    lang: Option<&str>,
+) -> Option<String> {
     let mut parts = iso.split('-');
     let year: u32 = parts.next()?.parse().ok().filter(|_| iso.len() == 10)?;
     let month: u32 = parts.next()?.parse().ok()?;
     let day: u32 = parts.next()?.parse().ok()?;
     let weekday = weekday(year, month, day)?;
     let month_index = month as usize - 1;
+    let parts = date_parts(format);
+    let french = lang.is_some_and(|tag| primary_subtag(tag).eq_ignore_ascii_case("fr"));
+    let ordinal = french && day == 1 && parts.contains(&DatePart::Run('M', 4));
 
     let mut out = String::new();
-    for part in date_parts(format) {
+    for part in parts {
         match part {
             DatePart::Literal(c) => out.push(c),
+            DatePart::Run('d', 1) if ordinal => out.push_str("1er"),
             DatePart::Run('d', 1) => out.push_str(&day.to_string()),
             DatePart::Run('d', 2) => out.push_str(&format!("{day:02}")),
             DatePart::Run('M', 1) => out.push_str(&month.to_string()),
@@ -1861,7 +1873,7 @@ fn name(rest: &mut &str, names: &[&str]) -> Option<u32> {
 }
 
 /// One piece of a date format: a run of a format letter such as `MMMM`, or another character.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum DatePart {
     Run(char, usize),
     Literal(char),
@@ -3050,6 +3062,47 @@ mod tests {
         assert_eq!(
             date_forms("dd/MM/yyyy", Some("ja")),
             ["2026-12-31", "31/12/2026"]
+        );
+    }
+
+    #[test]
+    fn fmt_07_french_writes_the_first_of_the_month_1er_as_word_does() {
+        // What French Word shows (checked in Word, 2026-12-11).
+        for (format, first, second) in [
+            ("d MMMM yyyy", "1er septembre 2026", "2 septembre 2026"),
+            ("dd MMMM yyyy", "01 septembre 2026", "02 septembre 2026"),
+            (
+                "EEEE d MMMM yyyy",
+                "mardi 1er septembre 2026",
+                "mercredi 2 septembre 2026",
+            ),
+            ("d/MM/yyyy", "1/09/2026", "2/09/2026"),
+            ("d MMM yyyy", "1 sept. 2026", "2 sept. 2026"),
+        ] {
+            for (iso, shown) in [("2026-09-01", first), ("2026-09-02", second)] {
+                let out = format_date(iso, format, Some("fr-FR"));
+                assert_eq!(out.value, shown, "{format}");
+                assert!(out.warnings.is_empty(), "{format}");
+                // The round trip: what is shown reads back as the same date.
+                assert_eq!(
+                    read_date(&out.value, format, Some("fr-FR")).as_deref(),
+                    Some(iso),
+                    "{format}"
+                );
+            }
+        }
+        // Both written forms are read; other languages keep the digit.
+        assert_eq!(
+            read_date("1 septembre 2026", "d MMMM yyyy", Some("fr")).as_deref(),
+            Some("2026-09-01")
+        );
+        assert_eq!(
+            format_date("2026-09-01", "d MMMM yyyy", Some("en")).value,
+            "1 September 2026"
+        );
+        assert_eq!(
+            format_date("2026-09-01", "d MMMM yyyy", Some("es")).value,
+            "1 septiembre 2026"
         );
     }
 
