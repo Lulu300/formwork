@@ -1,8 +1,20 @@
 # Status history
 
-Finished work and the phase log up to 2026-12-09 (4.8.0). The current state is in `docs/work/STATUS.md`.
+Finished work and the phase log up to 2026-12-11 (4.9.0). The current state is in `docs/work/STATUS.md`.
 
 ## Phase log
+
+4.9.0 phase (2026-12-10 to 2026-12-11), "maintenance and repeating version table", approved on 2026-12-10 ("Parfait, peux-tu lancer les taches 1,2,4 et 5, je vais demander à un autre agent de faire le point 3"); point 3, app idle memory, went to a separate agent of the user's (FIX-55, FIX-56). Packages, each merged after a verifier PASS:
+- **Repeating version table** (WP-128, Opus): version table rows in a Word repeating section are detected, written (one item per `history` entry, date picker filled), read back (a picked date included) and inspected; copies of a cell's control lose title, tag and data binding; an empty `history` keeps one empty row (user: "Garder une ligne vide (Recommended)"). New pitfall TPL-37. Word checks on the VM (COM) and the Mac.
+- **French "1er"** (FIX-54): French dates write the first of the month `1er` for a one-letter `d` with `MMMM`, as French Word does, so Word keeps a filled picker's `w:fullDate` (FMT-07).
+- **`.deb` update through `pkexec`** (CHECK-129): run by the user on vm-agents on 2026-12-11 ("Pour le test sur la VM Linux tout a fonctionné correctement").
+- **Pinned AppImage tools** (FIX-52): AppRun, linuxdeploy and its AppImage plugin by version and SHA-256 in `package-linux.sh`.
+- **Empty Formwork folder** (FIX-53): a first start, no "updated" window (`had_home` in `update_note.rs`).
+- **App memory** (FIX-55, FIX-56, the user's separate agent): lazy screens and locales, a bounded Tokio pool, heap trim, thumbnails, releasable caches, WebView2 suspend. Idle 81.8 MB at load 3.2 (4.8.0: 97.2 MB); after the tour 99.2–102.6 MB.
+- **Linux app build and a racy test** (FIX-57): a Linux-only borrow error from FIX-55 and a `SYNTAXES` cache test racing other tests (FIX-56) failed the first release runs (linux.yml 3443, macos.yml 3442).
+- **Release** (WP-130): validation, what's-new texts, docs, version.
+
+Release 4.9.0 was published on GitHub Releases on 2026-12-11 after the user's go ("Oui, on peut publier."). Packages with the dist profile on 75efebd9: macos.yml 3450, linux.yml 3451, windows.yml 3452 (ci.yml 3449, windows.yml 3453 `lint` on main, all green); tag `v4.9.0` on df6d4f7e (the dated CHANGELOG on top of the built tree), merged into main at 92866e91; 16 assets, `latest.json` with six platforms; four `.sig` verified against the public key, checksums checked before publishing and the `.deb` again from GitHub. CI artifacts of the phase deleted after publishing.
 
 4.8.0 phase (2026-12-09), from the user's feedback on the first real update (4.6.0 → 4.7.0) and approved the same day ("Et ce plan de la version 4.8.0 me convient"; the in-app summary in every app language, the full changelog in English only). Seven packages:
 - **Update experience** (WP-124): the banner's text and buttons on one line, a progress bar for the download then "Installing…", and on the first start after an update the window in front with a "Formwork has been updated to <version>" dialog: what's new from `app/src/lib/whats-new/{en,fr}.md` (embedded, in the interface language) and "Full changelog". The last version run lives in `app-state.json`.
