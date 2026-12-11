@@ -26,7 +26,7 @@ Current phase: **maintenance and repeating version table** (approved 2026-12-10)
 
 After the merges of FIX-52, FIX-53 and WP-128 (main 08570f70): `ci.yml` 3422 (linux, dependencies, msrv) and `windows.yml` 3421 (`lint`) green.
 After FIX-54 (main d816fcf6): `ci.yml` 3428 and `windows.yml` 3427 (`lint`) green.
-After FIX-55 and FIX-56 (main 0bd34a9f): `ci.yml` 3438 and `windows.yml` 3439 (`lint`) running.
+After FIX-55 and FIX-56 (main 0bd34a9f): `ci.yml` 3438 and `windows.yml` 3439 (`lint`) green.
 
 ## Accepted, not fixed
 
