@@ -50,11 +50,23 @@ Candidates for the next phase, none approved:
      - on Linux: `/opt/euro-office/euro-office/converter/x2t`.
      Its Linux build is Qt 6 and needs `libxcb-cursor0` to start. So one engine serves both suites, found by install path.
    - **Other suites:**
-     - Collabora Office is LibreOffice-based. "Classic" is the LibreOffice engine with another install path. The new desktop app (25.11, 26.04) puts the Collabora Online interface on the LibreOffice core and ships as a Flatpak, a Snap or through the app stores; whether a `soffice` can be reached there is to check.
+     - Collabora Office is LibreOffice-based. "Classic" is the LibreOffice engine with another install path, sold with a support subscription; no free download was found, so it was not tested. The new desktop app (26.04.6, tested 2026-12-11 with the snapshot builds; stable builds are store-only) differs per OS:
+       - macOS: a sandboxed app with no `soffice` and no command line, so no engine.
+       - Windows: no `soffice.exe`, but `program\COConvert.exe pdf --outdir <dir> <file>` converts. That took 1.8 s, or 61 s on the first run while it builds its font cache, and left `%APPDATA%\CollaboraOffice` behind. It runs no macro, so TOC page numbers stay empty.
+       - Linux: the Snap holds a full `usr/lib/collaboraoffice/program/soffice`. Unpacked without root, it runs once `libicu74` from Ubuntu 24.04 is on `LD_LIBRARY_PATH`. `--convert-to pdf` took 0.55 s. Basic macros do not run: `macro:///` and `vnd.sun.star.script:` URLs exit 0 and do nothing, so the Formwork macro (index and field update) cannot be used and TOC page numbers stay empty.
+       - Rendering on Windows and Linux matched LibreOffice, data-bound headers included.
+       So the new desktop app adds nothing over the LibreOffice engine; it could serve only as a fallback when LibreOffice is missing, without page numbers in the TOC.
      - SoftMaker Office (TextMaker `/pdf:` with an INI file) exports to PDF only in the paid edition and needs a graphical session.
      - WPS Office has no documented command-line export.
      - Pages could export through AppleScript, but its DOCX import drops content controls.
      - Online suites (Google Docs, Microsoft 365 on the web) break the no-network rule.
+9. **Data-bound fields edited in LibreOffice or ONLYOFFICE.** User report, 2026-12-11: in LibreOffice and ONLYOFFICE, a field edited on the cover does not update its copies in the headers and footers, and the version table has no + button. Measured the same day on a Formwork output (LibreOffice 26.8.3, ONLYOFFICE 10.0):
+   - **LibreOffice** applies `w:dataBinding` when it opens a file: every bound copy shows the custom XML value. It does not sync while editing, and it does not write the edited value back to the custom XML part on save.
+   - **ONLYOFFICE** ignores the binding when it opens a file, while editing and on save. x2t does the same. It keeps the binding and the custom XML part unchanged on save.
+   - **So an edit to a bound field made in either suite is lost.** Word, LibreOffice and Formwork (`formwork info`) all show the custom XML value again on the next open. Formwork could compare each bound control's text with its custom XML value when it reads a DOCX, prefer the text when they differ, and warn. It could also offer to resync the custom XML part and every copy from the first copy.
+   - **Field alternative:** a header `STYLEREF` field is computed by LibreOffice. x2t prints its cached result. The ONLYOFFICE editor parses `STYLEREF` (it is in `sdk-all.js`), but whether it recomputes the field in a header is untested.
+   - **ONLYOFFICE save corrupts a SharePoint custom XML part.** The editor (not x2t) saves the SharePoint `p:properties` part without its root element or namespace declarations, which leaves `xsi:nil` with an unbound prefix. LibreOffice then refuses the file ("source file could not be loaded") and Word's PDF export through Formwork stopped after 120 s. The other custom XML parts, `ct:contentTypeSchema` included, came through. Removing that part from a template should avoid the bug (not confirmed in the editor). `check_template` could warn about it. The bug could also be reported to ONLYOFFICE.
+   - **Repeating sections** (`w15:repeatingSection`, the + button) exist in neither suite: neither LibreOffice nor ONLYOFFICE's `sdk-all.js` knows them. Both drop the section and its item on save, while the date pickers, drop-down lists and bindings come through, so after such a save Word has no + button either. This is a product limit; `formwork version bump` on the Markdown remains the editor-independent way to add a row.
 
 ## Accepted, not fixed
 
