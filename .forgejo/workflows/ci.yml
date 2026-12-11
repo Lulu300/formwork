@@ -6,7 +6,8 @@
 # The jobs run in the CI image (ci/Dockerfile), which holds Rust, Node and LibreOffice
 # (the Ubuntu 24.04 build, as the runner's default image).
 # A manual run starts what its `jobs` input names: `linux` (every Linux check) or `lint`
-# (fmt and clippy only); the `app` job (Linux build of the desktop app) runs with both. macOS is in macos.yml, Windows in windows.yml.
+# (fmt and clippy only); the `app` job (Linux build of the desktop app) runs with both.
+# macOS is in macos.yml, Windows in windows.yml.
 name: CI
 
 on:
