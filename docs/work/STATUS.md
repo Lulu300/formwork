@@ -22,6 +22,7 @@ Current phase: **maintenance and repeating version table** (approved 2026-12-10)
 | FIX-54 | done | Sonnet | French dates write the first of the month `1er` where Word does, so a filled date picker keeps `w:fullDate` | Verifier PASS; merged. French Word writes `1er` only for a one-letter `d` with `MMMM` (`d MMMM yyyy`, `dddd d MMMM yyyy`); not `dd`, `MMM` or numeric. Verifier: a Formwork output saved by Word (VM) keeps both pickers' `w:fullDate` |
 
 After the merges of FIX-52, FIX-53 and WP-128 (main 08570f70): `ci.yml` 3422 (linux, dependencies, msrv) and `windows.yml` 3421 (`lint`) green.
+After FIX-54 (main d816fcf6): `ci.yml` 3428 and `windows.yml` 3427 (`lint`) green.
 
 ## Accepted, not fixed
 
