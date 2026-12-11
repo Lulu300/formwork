@@ -12,7 +12,7 @@ pub fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
         if let Some(context) = view.context() {
             context.set_cache_model(CacheModel::DocumentViewer);
         }
-        if let Some(settings) = WebViewExt::settings(view) {
+        if let Some(settings) = WebViewExt::settings(&view) {
             settings.set_enable_page_cache(false);
         }
     });
