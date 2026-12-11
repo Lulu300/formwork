@@ -1917,6 +1917,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-updater",
  "tempfile",
+ "tokio",
  "webkit2gtk",
  "webview2-com",
  "windows-core 0.61.2",

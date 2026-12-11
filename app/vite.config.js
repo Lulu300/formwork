@@ -33,5 +33,6 @@ export default defineConfig(() => ({
   // Vitest: the front-end logic in plain TypeScript modules.
   test: {
     include: ["src/**/*.test.ts"],
+    setupFiles: ["src/lib/i18n/vitest-setup.ts"],
   },
 }));

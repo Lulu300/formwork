@@ -16,8 +16,6 @@
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
   import { openFromHome, pinned } from "$lib/pinned.svelte";
-  import PickerScreen from "$lib/screens/picker/PickerScreen.svelte";
-  import { newMarkdownDocument } from "$lib/screens/profiles/actions";
   import { showFailure } from "$lib/screens/settings/save.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -26,9 +24,6 @@
   import { showToast } from "$lib/ui/toasts.svelte";
   import { pickerHooks } from "$lib/work.svelte";
   import FolderColumn from "./FolderColumn.svelte";
-  import FolderView from "./FolderView.svelte";
-  import MissingDialog from "./MissingDialog.svelte";
-  import PinDialog from "./PinDialog.svelte";
   import RecentList from "./RecentList.svelte";
   import { oneAtATime } from "./home";
   import { columnShown, homeView, readAgain } from "./view.svelte";
@@ -75,8 +70,15 @@
 
   onMount(() => {
     homeView.shown = true;
+    // Skip the initial focus triggered when the window first shows right after mount, since
+    // the mount effect above already reads the lists once.
+    let blurred = false;
     const stopFocus = getCurrentWindow().onFocusChanged(({ payload: focus }) => {
-      if (focus) readAgain();
+      if (!focus) blurred = true;
+      else if (blurred) {
+        blurred = false;
+        readAgain();
+      }
     });
     return () => {
       homeView.shown = false;
@@ -152,8 +154,12 @@
   }
 
   /** Picks a profile and a language, then writes a Markdown starter, in the pinned folder shown if any. */
-  function startDocument() {
+  async function startDocument() {
     const into = folder?.path;
+    const [{ default: PickerScreen }, { newMarkdownDocument }] = await Promise.all([
+      import("$lib/screens/picker/PickerScreen.svelte"),
+      import("$lib/screens/profiles/actions"),
+    ]);
     nav.openOverlay(PickerScreen, {
       mode: "starter" as const,
       mostUsed: pickerHooks.mostUsed(),
@@ -193,9 +199,11 @@
         </DropZone>
       </div>
       {#if folder}
-        {#key folder.path}
-          <FolderView {folder} {active} />
-        {/key}
+        {#await import("./FolderView.svelte") then { default: FolderView }}
+          {#key folder.path}
+            <FolderView {folder} {active} />
+          {/key}
+        {/await}
       {:else}
         <div class="recent">
           <RecentList onopen={openRecent} />
@@ -205,15 +213,23 @@
   </div>
 </div>
 
-<PinDialog
-  bind:open={pinning}
-  path={pinPath}
-  onsaved={() => {
-    homeView.column = true;
-    homeView.place = pinPath;
-  }}
-/>
-<MissingDialog bind:open={missing} path={missingPath} />
+{#if pinning}
+  {#await import("./PinDialog.svelte") then { default: PinDialog }}
+    <PinDialog
+      bind:open={pinning}
+      path={pinPath}
+      onsaved={() => {
+        homeView.column = true;
+        homeView.place = pinPath;
+      }}
+    />
+  {/await}
+{/if}
+{#if missing}
+  {#await import("./MissingDialog.svelte") then { default: MissingDialog }}
+    <MissingDialog bind:open={missing} path={missingPath} />
+  {/await}
+{/if}
 
 <style>
   .home {

@@ -1,22 +1,14 @@
-// UI strings: one JSON file per language, chosen from the OS locale.
+// Full UI string tables (used by tests to check every key and translation across locales).
+// Runtime app code uses `./format` and `./current.svelte` so only the active language loads.
 
 import en from "./en.json";
 import fr from "./fr.json";
+import { type Language, type MessageKey, type Messages, formatMessage } from "./format";
 
-/** A language the UI is written in. */
-export type Language = "en" | "fr";
-
-/** The key of a UI string. */
-export type MessageKey = keyof typeof en;
+export { type Language, type MessageKey, type Messages, elide, formatMessage, loadLocale, pickLanguage } from "./format";
 
 /** Every UI string, by language. Each file must have every key of `en.json`. */
-export const messages: Record<Language, Record<MessageKey, string>> = { en, fr };
-
-/** The UI language for an OS locale such as `fr-FR` or `fr_CA.UTF-8`: French or English, else English. */
-export function pickLanguage(locale: string): Language {
-  const primary = locale.trim().toLowerCase().split(/[-_.@]/)[0];
-  return primary === "fr" ? "fr" : "en";
-}
+export const messages: Record<Language, Messages> = { en, fr };
 
 /** Whether `key` names a UI string, e.g. an optional `field.<key>` label. */
 export function isMessageKey(key: string): key is MessageKey {
@@ -32,42 +24,5 @@ export function translate(
   key: MessageKey,
   params: Record<string, string | number> = {},
 ): string {
-  // Odd items are placeholder names, even items the text around them.
-  const parts = messages[language][key].split(/\{(\w+)\}/);
-  let text = parts[0];
-  for (let index = 1; index < parts.length; index += 2) {
-    const name = parts[index];
-    if (name in params) {
-      const value = String(params[name]);
-      text = elide(language, text, value) + value;
-    } else {
-      text += `{${name}}`;
-    }
-    text += parts[index + 1];
-  }
-  return text;
-}
-
-/**
- * "de" as the last word of a text, before the value that follows it. French texts put "de"
- * only before names; "le" comes before dates, which never elide, so it is left alone.
- */
-const ELIDABLE = /(^|[\s«(])(d)e $/iu;
-
-/**
- * The start of a word that elides the one before it: a vowel, a `y` before a consonant, or
- * an `h` that French does not sound in common words (hôpital, habitat…). Other names with
- * an `h` are taken as aspirated, as most organization names are ("de Hachette").
- */
-const ELIDING_START =
-  /^(?:[aeiouàâäéèêëîïôöùûüœæ]|y[^aeiouy]|h(?:abit|armon|ebdo|[ée]berg|[ée]lic|[ée]rit|eur|isto|iver|omm|onn|onor|[ôo]pital|orai|orizon|orlog|ospi|[ôo]tel|uil|uma|umi|umo|yd|ygi|ymn|yp))/iu;
-
-/**
- * `before` ready to be followed by `value`. In French, a last word "de" becomes "d’"
- * when `value` starts with a vowel or a mute h: "les profils d’Acme".
- * Unchanged in any other case and in English.
- */
-export function elide(language: Language, before: string, value: string): string {
-  if (language !== "fr" || !ELIDING_START.test(value)) return before;
-  return before.replace(ELIDABLE, "$1$2’");
+  return formatMessage(language, messages[language][key], params);
 }

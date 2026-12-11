@@ -131,7 +131,9 @@
   </Card>
 </div>
 
-<PinDialog bind:open={editing} {path} {folder} />
+{#if editing}
+  <PinDialog bind:open={editing} {path} {folder} />
+{/if}
 
 <style>
   table {

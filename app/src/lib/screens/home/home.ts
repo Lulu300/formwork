@@ -19,7 +19,7 @@ import {
   wantedOutputs,
   withExtension,
 } from "$lib/convert";
-import { type MessageKey, pickLanguage, translate } from "$lib/i18n";
+import { type Language, type MessageKey, pickLanguage } from "$lib/i18n/format";
 import { type Parts, languageParts } from "$lib/parts";
 import { knownLanguage, profileTitle } from "$lib/profiles";
 
@@ -67,11 +67,17 @@ export function shownRecents(recents: api.Conversion[], count: number): api.Conv
  * a theme was in play, "PDF (thème)" or "PDF (Word)" (V4-D12); `tagWord` asks for the
  * Word tag, e.g. when the conversion also wrote a web page.
  */
+/** Format words needed synchronously without pulling both full locale JSONs into the home bundle. */
+const FORMAT_WORDS: Record<Language, { html: string; theme: string; word: string }> = {
+  en: { html: "Web page", theme: "theme", word: "Word" },
+  fr: { html: "Page web", theme: "thème", word: "Word" },
+};
+
 export function formatName(format: Format, language: string, maker?: api.PdfMaker | "auto", tagWord = false): string {
-  const ui = pickLanguage(language);
-  if (format === "html") return translate(ui, "work.webPage");
-  if (format === "pdf" && maker === "theme") return `PDF (${translate(ui, "output.tagTheme")})`;
-  if (format === "pdf" && maker && tagWord) return `PDF (${translate(ui, "output.tagWord")})`;
+  const words = FORMAT_WORDS[pickLanguage(language)];
+  if (format === "html") return words.html;
+  if (format === "pdf" && maker === "theme") return `PDF (${words.theme})`;
+  if (format === "pdf" && maker && tagWord) return `PDF (${words.word})`;
   return { docx: "Word", md: "Markdown", pdf: "PDF" }[format];
 }
 

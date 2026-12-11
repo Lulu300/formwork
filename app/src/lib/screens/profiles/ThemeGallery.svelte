@@ -2,8 +2,7 @@
      with `purposes`, what it is for. The chosen one has a tick. -->
 <script lang="ts">
   import type * as api from "$lib/api";
-  import { isMessageKey } from "$lib/i18n";
-  import { t, uiLanguage } from "$lib/i18n/current.svelte";
+  import { isMessageKey, t, uiLanguage } from "$lib/i18n/current.svelte";
   import { imageUrl } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import { picture } from "$lib/ui/picture.svelte";

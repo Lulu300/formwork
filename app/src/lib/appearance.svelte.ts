@@ -31,9 +31,27 @@ export async function startAppearance(): Promise<() => void> {
   window.addEventListener("keydown", onKey);
 
   await Promise.all([applyTheme(), applyZoom()]).catch(() => undefined);
+  let skipTheme = true;
+  let skipZoom = true;
   const stopEffects = $effect.root(() => {
-    $effect(() => void applyTheme().catch(() => undefined));
-    $effect(() => void applyZoom().catch(() => undefined));
+    $effect(() => {
+      void appSettings.settings.theme;
+      void appSettings.settings.dark_variant;
+      void system.dark;
+      if (skipTheme) {
+        skipTheme = false;
+        return;
+      }
+      void applyTheme().catch(() => undefined);
+    });
+    $effect(() => {
+      void appSettings.settings.ui_scale;
+      if (skipZoom) {
+        skipZoom = false;
+        return;
+      }
+      void applyZoom().catch(() => undefined);
+    });
     // Follows the UI language, which `t` reads.
     if (onMac) $effect(() => void buildMacMenu(menuLabels()).catch(() => undefined));
   });

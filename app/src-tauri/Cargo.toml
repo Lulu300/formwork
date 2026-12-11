@@ -41,6 +41,8 @@ tauri-plugin-opener = "2"
 # (Windows updates are the NSIS installer), and it pulls a vulnerable zip 4.
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy"] }
 tempfile.workspace = true
+# Configures Tauri's Tokio worker pool (`memory.rs`); already linked through Tauri.
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time"] }
 
 # The web view settings of `webview`, through the crates Tauri already links on each
 # platform.

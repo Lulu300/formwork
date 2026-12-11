@@ -9,13 +9,7 @@
   import { t } from "$lib/i18n/current.svelte";
   import { appSettings, loadSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
-  import AdvancedSection from "./settings/AdvancedSection.svelte";
-  import AppearanceSection from "./settings/AppearanceSection.svelte";
-  import CommandLineSection from "./settings/CommandLineSection.svelte";
-  import ConversionSection from "./settings/ConversionSection.svelte";
-  import FieldsSection from "./settings/FieldsSection.svelte";
   import { anchorId, helpRequest } from "./settings/help.svelte";
-  import HomeSection from "./settings/HomeSection.svelte";
   import { showFailure } from "./settings/save.svelte";
   import SectionRail from "./settings/SectionRail.svelte";
   import type { Section } from "./settings/sections";
@@ -77,26 +71,46 @@
     <SectionRail bind:section panel="settings-panel" />
     <div class="panel" id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-{section}">
       {#if opened.includes("appearance")}
-        <div class="grid" hidden={section !== "appearance"}><AppearanceSection /></div>
+        <div class="grid" hidden={section !== "appearance"}>
+          {#await import("./settings/AppearanceSection.svelte") then { default: AppearanceSection }}
+            <AppearanceSection />
+          {/await}
+        </div>
       {/if}
       {#if opened.includes("home")}
-        <div class="grid" hidden={section !== "home"}><HomeSection /></div>
+        <div class="grid" hidden={section !== "home"}>
+          {#await import("./settings/HomeSection.svelte") then { default: HomeSection }}
+            <HomeSection />
+          {/await}
+        </div>
       {/if}
       {#if opened.includes("conversion")}
-        <div class="grid" hidden={section !== "conversion"}><ConversionSection /></div>
+        <div class="grid" hidden={section !== "conversion"}>
+          {#await import("./settings/ConversionSection.svelte") then { default: ConversionSection }}
+            <ConversionSection />
+          {/await}
+        </div>
       {/if}
       {#if opened.includes("advanced")}
         <div class="grid" hidden={section !== "advanced"}>
-          <AdvancedSection active={active && section === "advanced"} />
+          {#await import("./settings/AdvancedSection.svelte") then { default: AdvancedSection }}
+            <AdvancedSection active={active && section === "advanced"} />
+          {/await}
         </div>
       {/if}
       {#if opened.includes("cli")}
         <div class="grid" hidden={section !== "cli"}>
-          <CommandLineSection active={active && section === "cli"} />
+          {#await import("./settings/CommandLineSection.svelte") then { default: CommandLineSection }}
+            <CommandLineSection active={active && section === "cli"} />
+          {/await}
         </div>
       {/if}
       {#if opened.includes("fields")}
-        <div class="grid" hidden={section !== "fields"}><FieldsSection /></div>
+        <div class="grid" hidden={section !== "fields"}>
+          {#await import("./settings/FieldsSection.svelte") then { default: FieldsSection }}
+            <FieldsSection />
+          {/await}
+        </div>
       {/if}
     </div>
   </div>

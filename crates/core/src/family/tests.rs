@@ -1907,3 +1907,16 @@ fn documents_and_images_are_stored_and_text_is_deflated() {
     assert_eq!(again.templates, package.templates);
     assert_eq!(again.previews, package.previews);
 }
+
+#[test]
+fn family_from_reader_matches_family_from_bytes() {
+    let mut package = package_with(Vec::new());
+    package
+        .theme_files
+        .insert("theme/logo.svg".into(), LOGO.to_vec());
+    let bytes = package.to_bytes().unwrap();
+    let from_bytes = FamilyPackage::family_from_bytes(&bytes).unwrap();
+    let from_reader = FamilyPackage::family_from_reader(Cursor::new(bytes.as_slice())).unwrap();
+    assert_eq!(from_reader.value, from_bytes.value);
+    assert_eq!(from_reader.warnings, from_bytes.warnings);
+}

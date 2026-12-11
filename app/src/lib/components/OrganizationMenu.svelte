@@ -86,7 +86,7 @@
     class:on={chosen !== null}
     aria-haspopup="menu"
     aria-expanded={open}
-    aria-controls={menuId}
+    aria-controls={open ? menuId : undefined}
     title={t("organization.heading")}
     onclick={() => (open ? close(false) : show())}
     onkeydown={(event) => {
@@ -104,27 +104,29 @@
     {/if}
     <Icon name="chevron" size={12} />
   </button>
-  <div id={menuId} class="menu" role="menu" aria-label={t("organization.heading")} hidden={!open}>
-    <p class="heading" aria-hidden="true">{t("organization.heading")}</p>
-    {#each choices as choice, index (choice.value ?? "*")}
-      {#if index === 1}<span class="separator" role="separator"></span>{/if}
-      <button
-        bind:this={entries[index]}
-        type="button"
-        role="menuitemradio"
-        class="item"
-        aria-checked={choice.value === chosen}
-        tabindex="-1"
-        onclick={() => choose(choice.value)}
-        onkeydown={(event) => onmenukey(event, index)}
-      >
-        <span class="label">{choice.label}</span>
-        <small>{choice.hint}</small>
-        {#if choice.value === chosen}<Icon name="check" size={13} />{/if}
-      </button>
-    {/each}
-    <p class="note">{t("organization.note")}</p>
-  </div>
+  {#if open}
+    <div id={menuId} class="menu" role="menu" aria-label={t("organization.heading")}>
+      <p class="heading" aria-hidden="true">{t("organization.heading")}</p>
+      {#each choices as choice, index (choice.value ?? "*")}
+        {#if index === 1}<span class="separator" role="separator"></span>{/if}
+        <button
+          bind:this={entries[index]}
+          type="button"
+          role="menuitemradio"
+          class="item"
+          aria-checked={choice.value === chosen}
+          tabindex="-1"
+          onclick={() => choose(choice.value)}
+          onkeydown={(event) => onmenukey(event, index)}
+        >
+          <span class="label">{choice.label}</span>
+          <small>{choice.hint}</small>
+          {#if choice.value === chosen}<Icon name="check" size={13} />{/if}
+        </button>
+      {/each}
+      <p class="note">{t("organization.note")}</p>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -194,10 +196,6 @@
     border-radius: 10px;
     background: var(--menu-bg);
     box-shadow: var(--shadow-menu);
-  }
-
-  .menu[hidden] {
-    display: none;
   }
 
   .heading {

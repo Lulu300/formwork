@@ -9,7 +9,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Read, Seek, Write};
 use std::marker::PhantomData;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -945,7 +945,7 @@ impl FamilyPackage {
     /// [`MAX_ENTRY_BYTES`] is an error. A later format fails with [`Error::Unsupported`]
     /// ([`needs_later_formwork`], PRF-06).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        Self::read(bytes, true)
+        Self::read_archive(Cursor::new(bytes), true)
     }
 
     /// The family of a `.formwork-profile` zip and the warnings reading it gives, without
@@ -955,7 +955,13 @@ impl FamilyPackage {
     /// (PRF-01, PRF-05, PRF-06, PRF-07, PRF-09, SMP-04, SMP-16), except that a preview image
     /// is checked only for its size and PNG signature.
     pub fn family_from_bytes(bytes: &[u8]) -> Result<Output<ProfileFamily>, Error> {
-        let package = Self::read(bytes, false)?;
+        Self::family_from_reader(Cursor::new(bytes))
+    }
+
+    /// Like [`FamilyPackage::family_from_bytes`], streaming directly from `reader` so the
+    /// package's preview images, originals and other files are never loaded into memory.
+    pub fn family_from_reader<R: Read + Seek>(reader: R) -> Result<Output<ProfileFamily>, Error> {
+        let package = Self::read_archive(reader, false)?;
         Ok(Output {
             value: package.family,
             warnings: package.warnings,
@@ -964,9 +970,9 @@ impl FamilyPackage {
 
     /// Reads a package; without `payloads`, the entries it keeps are left empty
     /// ([`FamilyPackage::family_from_bytes`]).
-    fn read(bytes: &[u8], payloads: bool) -> Result<Self, Error> {
-        let mut archive = ZipArchive::new(Cursor::new(bytes))
-            .map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
+    fn read_archive<R: Read + Seek>(reader: R, payloads: bool) -> Result<Self, Error> {
+        let mut archive =
+            ZipArchive::new(reader).map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
         let yaml = read_entry(&mut archive, PROFILE_YAML)?;
         let mut package = Self::from_yaml(&yaml, payloads, |path| read_entry(&mut archive, path))?;
         package.warnings.extend(package.family.theme_warnings());
@@ -1252,7 +1258,7 @@ impl FamilyPackage {
     /// Reads the previews of the family's variants from `archive`. Those that cannot be
     /// read are left out with a PRF-05 warning: the profile stays usable without them.
     /// Without `payloads`, an image is read only as far as its PNG signature.
-    fn read_previews(&mut self, archive: &mut ZipArchive<Cursor<&[u8]>>, payloads: bool) {
+    fn read_previews<R: Read + Seek>(&mut self, archive: &mut ZipArchive<R>, payloads: bool) {
         for lang in self.family.variants.keys() {
             let name = preview_record(lang);
             if archive.index_for_name(&name).is_none() {
@@ -1290,9 +1296,9 @@ impl FamilyPackage {
     /// [`MAX_THEME_FILES`] theme files, the others are left out with one PRF-07 warning
     /// that counts them. Without `payloads`, the files are kept empty, by the sizes their
     /// entries declare.
-    fn read_unknown_files(
+    fn read_unknown_files<R: Read + Seek>(
         &mut self,
-        archive: &mut ZipArchive<Cursor<&[u8]>>,
+        archive: &mut ZipArchive<R>,
         payloads: bool,
     ) -> Result<(), Error> {
         let names: Vec<_> = archive
@@ -1771,7 +1777,7 @@ pub fn primary_subtag(tag: &str) -> String {
 
 /// Reads one named entry of a package, at most [`MAX_ENTRY_BYTES`], or fails with a message
 /// naming it.
-fn read_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>, Error> {
+fn read_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Result<Vec<u8>, Error> {
     read_limited(archive, name, MAX_ENTRY_BYTES)?.ok_or_else(|| too_large(name))
 }
 
@@ -1784,15 +1790,15 @@ fn too_large(name: &str) -> Error {
 }
 
 /// Fails as [`read_entry`] does when `name` is missing or too large, without reading it.
-fn check_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<(), Error> {
+fn check_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Result<(), Error> {
     declared_size(archive, name, MAX_ENTRY_BYTES)?
         .map(drop)
         .ok_or_else(|| too_large(name))
 }
 
 /// The size an entry declares, `None` past `limit`, without reading it.
-fn declared_size(
-    archive: &mut ZipArchive<Cursor<&[u8]>>,
+fn declared_size<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
     name: &str,
     limit: u64,
 ) -> Result<Option<u64>, Error> {
@@ -1804,8 +1810,8 @@ fn declared_size(
 
 /// A preview image as [`read_entry`] reads it, or, without `payloads`, only its first
 /// bytes: the PNG signature that tells it from another file.
-fn read_preview_image(
-    archive: &mut ZipArchive<Cursor<&[u8]>>,
+fn read_preview_image<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
     name: &str,
     payloads: bool,
 ) -> Result<Vec<u8>, Error> {
@@ -1838,8 +1844,8 @@ fn entry_options(name: &str) -> SimpleFileOptions {
 /// Reads one named entry of a package; `None` when it holds more than `limit` bytes. The
 /// size is checked before reading and while reading, so a small entry that unpacks to a
 /// huge one never fills the memory.
-fn read_limited(
-    archive: &mut ZipArchive<Cursor<&[u8]>>,
+fn read_limited<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
     name: &str,
     limit: u64,
 ) -> Result<Option<Vec<u8>>, Error> {

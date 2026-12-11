@@ -10,6 +10,7 @@ mod command_line;
 mod commands;
 mod history;
 mod json_file;
+mod memory;
 mod pinned;
 mod profiles;
 mod settings;
@@ -134,6 +135,8 @@ pub fn run() {
     // An AppImage started from a terminal runs the CLI and never returns.
     #[cfg(target_os = "linux")]
     command_line::run_appimage_cli();
+    let _runtime = memory::build_runtime();
+    tauri::async_runtime::set(_runtime.handle().clone());
     let home = formwork_core::home::formwork_home();
     // Read before anything writes there: files of an earlier version mean Formwork ran
     // before, so a start with no version recorded follows an update from 4.7.0.
@@ -144,6 +147,7 @@ pub fn run() {
         let (store, home) = (store.clone(), home.clone());
         std::thread::spawn(move || {
             let _ = formwork_ops::prune_stale_previews(&store, &home);
+            memory::trim_heap();
         });
     }
     tauri::Builder::default()

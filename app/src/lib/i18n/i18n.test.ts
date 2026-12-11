@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { formatName } from "$lib/screens/home/home";
+import { isMessageKey, loadLanguage, t, uiLanguage } from "./current.svelte";
 import { type MessageKey, elide, messages, pickLanguage, translate } from "./index";
 
 describe("pickLanguage", () => {
@@ -122,5 +124,27 @@ describe("unsaved changes summary", () => {
     expect(translate("fr", "changes.lastLine", { change: "la typographie de la variante FR" })).toBe(
       "la typographie de la variante FR.",
     );
+  });
+});
+
+describe("lazy locale loading", () => {
+  it("loads only the requested catalog and switches reactively", async () => {
+    await loadLanguage("fr");
+    expect(uiLanguage()).toBe("fr");
+    expect(t("tabs.convert")).toBe(messages.fr["tabs.convert"]);
+    expect(isMessageKey("field.title")).toBe(true);
+    expect(isMessageKey("not.a.key")).toBe(false);
+
+    await loadLanguage("en");
+    expect(uiLanguage()).toBe("en");
+    expect(t("tabs.convert")).toBe(messages.en["tabs.convert"]);
+  });
+
+  it("keeps home format labels aligned with the message catalogs", () => {
+    for (const lang of ["en", "fr"] as const) {
+      expect(formatName("html", lang)).toBe(messages[lang]["work.webPage"]);
+      expect(formatName("pdf", lang, "theme")).toBe(`PDF (${messages[lang]["output.tagTheme"]})`);
+      expect(formatName("pdf", lang, "word", true)).toBe(`PDF (${messages[lang]["output.tagWord"]})`);
+    }
   });
 });

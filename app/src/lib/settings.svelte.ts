@@ -2,8 +2,8 @@
 // the other screens and the appearance read them.
 
 import * as api from "./api";
-import { pickLanguage } from "./i18n";
-import { setLanguage } from "./i18n/current.svelte";
+import { pickLanguage } from "./i18n/format";
+import { loadLanguage } from "./i18n/current.svelte";
 import { reloadProfiles } from "./profiles.svelte";
 
 /** The settings of a missing file, as the backend gives them (`settings::Settings::default`). */
@@ -70,8 +70,7 @@ export async function useSettings(loaded: api.LoadedSettings): Promise<void> {
 export async function applyLanguage(): Promise<void> {
   const language =
     appSettings.settings.language ?? pickLanguage(await api.locale().catch(() => ""));
-  setLanguage(language);
-  await api.setLanguage(language);
+  await Promise.all([loadLanguage(language), api.setLanguage(language)]);
 }
 
 async function languageChanged(): Promise<void> {

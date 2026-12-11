@@ -6,7 +6,6 @@
 
   import { nav } from "$lib/nav.svelte";
   import { drops } from "./profiles/drops.svelte";
-  import Editor from "./profiles/Editor.svelte";
   import ProfileList from "./profiles/ProfileList.svelte";
 
   interface Props {
@@ -32,9 +31,11 @@
 </script>
 
 {#if view.name === "profile"}
-  {#key view}
-    <Editor id={view.id} />
-  {/key}
+  {#await import("./profiles/Editor.svelte") then { default: Editor }}
+    {#key view}
+      <Editor id={view.id} />
+    {/key}
+  {/await}
 {:else}
   <ProfileList />
 {/if}
