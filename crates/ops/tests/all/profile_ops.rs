@@ -685,3 +685,95 @@ fn the_layout_report_of_a_template_file_matches_the_installed_one() {
     let error = template_file_layout(&missing, &profile).unwrap_err();
     assert!(error.to_string().contains("missing.docx"), "{error}");
 }
+
+/// [`docx_of`] with `Company` set to `company` in its extended properties, shown on the
+/// cover by a `DOCPROPERTY` field.
+fn company_template(company: &str) -> Vec<u8> {
+    let field = format!(
+        r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DOCPROPERTY Company </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>{company}</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
+    );
+    let bytes = common::rewrite_parts(docx_of(&["TITRE", "{{body}}"]), |name, data| {
+        Some(match name {
+            "_rels/.rels" => data.replace(
+                "</Relationships>",
+                r#"<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>"#,
+            ),
+            "word/document.xml" => data.replace("<w:body>", &format!("<w:body>{field}")),
+            _ => data,
+        })
+    });
+    let app = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Company>{company}</Company></Properties>"#
+    );
+    common::with_part(bytes, "docProps/app.xml", &app)
+}
+
+/// Every path that makes a profile from a template gives it one optional field per
+/// standard document property, never two for one property, the template's values as
+/// defaults; the starter writes those and leaves the others commented out (SPEC §6.1).
+#[test]
+fn a_new_profile_gets_a_field_per_document_property_with_the_template_values() {
+    let home = Home::new();
+    let store = home.store();
+    let file = home.write("company.docx", company_template("ACME Corp"));
+    let proposal = formwork_ops::inspect_template(&file).unwrap().value;
+    let info = formwork_ops::FamilyInfo::default();
+    formwork_ops::new_profile(&store, &file, "company", "Company", &info, false).unwrap();
+    let saved = installed(&store, "company").profile;
+    assert_eq!(
+        saved.fields.keys().collect::<Vec<_>>(),
+        proposal.fields.keys().collect::<Vec<_>>()
+    );
+    let properties: Vec<String> = (saved.fields.values())
+        .filter_map(|field| match &field.target {
+            Some(Target::Property(name)) => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        properties,
+        [
+            "Company",
+            "Title",
+            "Subject",
+            "Author",
+            "Keywords",
+            "Description",
+            "Category",
+            "Status",
+            "Manager",
+            "Abstract",
+            "PublishDate",
+            "CompanyAddress",
+            "CompanyPhone",
+            "CompanyFax",
+            "CompanyEmail"
+        ]
+    );
+    // The field found on the cover keeps its key; the title's property field reads the
+    // key of the title's place.
+    let company = &saved.fields["company"];
+    assert_eq!(company.default, Some("ACME Corp".into()));
+    assert!(!company.required);
+    assert_eq!(saved.fields["title-2"].source.as_deref(), Some("title"));
+    assert_eq!(saved.fields["subject"].source.as_deref(), Some("subtitle"));
+    let starter = formwork_ops::document_starter(&store, "company", None)
+        .unwrap()
+        .value;
+    assert!(starter.contains("\ncompany: ACME Corp\n"), "{starter}");
+    assert!(starter.contains("\n# manager: "), "{starter}");
+    assert!(!starter.contains("\nmanager:"), "{starter}");
+
+    // A profile saved from a mapping without them gets them too, and the blank one.
+    let mut mapping = proposal.clone();
+    mapping.id = "mapped".into();
+    mapping.fields.retain(|key, _| key == "title");
+    formwork_ops::save_profile(&store, &file, mapping, &info, false).unwrap();
+    assert_eq!(installed(&store, "mapped").profile.fields.len(), 16);
+    let mut blank = built_in_default().unwrap().family;
+    blank.id = "blank".into();
+    formwork_ops::save_blank_profile(&store, blank, false).unwrap();
+    let fields = &installed(&store, "blank").profile.fields;
+    assert_eq!(fields["status-2"].target, Some(target("prop:Status")));
+    assert_eq!(fields["status-2"].source.as_deref(), Some("status"));
+}

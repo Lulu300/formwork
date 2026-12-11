@@ -375,3 +375,12 @@ pub fn convert_acme(
     let ids = done.warnings.iter().map(|w| w.id).collect();
     (docx_text(&done.value.output), ids)
 }
+
+/// The keys of `fields` that do not target a document property: what a replace finds of
+/// a profile's own fields, without the property fields every new profile gets (SPEC §6.1).
+pub fn place_keys(fields: &[formwork_ops::ReplacedField]) -> Vec<&str> {
+    (fields.iter())
+        .filter(|field| !matches!(field.target, Target::Property(_)))
+        .map(|field| field.key.as_str())
+        .collect()
+}

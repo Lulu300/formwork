@@ -138,7 +138,7 @@ fn subtitle_copy(text: &str) -> String {
 }
 
 /// `docx` with `paragraph` added at the end of its header.
-fn with_header_paragraph(docx: &[u8], paragraph: &str) -> Vec<u8> {
+pub(super) fn with_header_paragraph(docx: &[u8], paragraph: &str) -> Vec<u8> {
     let mut package = Package::open(docx).unwrap();
     let header =
         part(&package, "word/header1.xml").replace("</w:hdr>", &format!("{paragraph}</w:hdr>"));
@@ -156,7 +156,7 @@ fn two_copies_template() -> (Vec<u8>, ProfilePackage) {
 }
 
 /// `docx` with the first `from` of each part replaced by its text: `(part, from, to)`.
-fn edited(docx: &[u8], edits: &[(&str, &str, &str)]) -> Vec<u8> {
+pub(super) fn edited(docx: &[u8], edits: &[(&str, &str, &str)]) -> Vec<u8> {
     let mut package = Package::open(docx).unwrap();
     for (name, from, to) in edits {
         let xml = part(&package, name);

@@ -76,7 +76,7 @@ fn tpl_22_a_translated_language_keeps_every_field() {
         keys(&report.matched),
         ["title", "nom-et-role", "date", "accessibilite"]
     );
-    assert_eq!(keys(&report.found), ["version"]);
+    assert_eq!(common::place_keys(&report.found), ["version"]);
     let family = added.value.family;
     let en = &family.variants["en"].fields;
     let fr = &family.variants["fr"].fields;
@@ -174,8 +174,7 @@ fn tpl_22_replace_and_its_dry_run_report_the_matched_fields() {
             ),
         ]
     );
-    let found: Vec<&str> = report.found.iter().map(|f| f.key.as_str()).collect();
-    assert_eq!(found, ["version"]);
+    assert_eq!(common::place_keys(&report.found), ["version"]);
     assert!(
         report.lost.is_empty() && report.new.is_empty(),
         "{report:?}"

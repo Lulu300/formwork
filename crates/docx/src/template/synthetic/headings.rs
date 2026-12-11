@@ -100,6 +100,7 @@ fn profile_package(template: Vec<u8>) -> ProfilePackage {
         page_numbers: Default::default(),
         align_proofing: false,
         option_aliases: Default::default(),
+        linked_properties: Default::default(),
     };
     ProfilePackage::new(profile, template).unwrap()
 }

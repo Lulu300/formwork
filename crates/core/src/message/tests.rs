@@ -1040,6 +1040,22 @@ fn english_texts_are_unchanged() {
             "the template's SharePoint properties part customXml/item1.xml has lost its p:properties root, as an ONLYOFFICE save leaves it: LibreOffice cannot open such a file and Word's PDF export stalls on it. Formwork repairs it in every document it makes from the template",
         ),
         (
+            tpl_40_custom("Client"),
+            "the property Client is linked, but it is a custom property, which Word cannot bind to content controls (only DOCPROPERTY fields show it); its places are filled without the link",
+        ),
+        (
+            tpl_40_no_field("Company"),
+            "the property Company is linked, but no enabled field targets prop:Company; there is nothing to link",
+        ),
+        (
+            tpl_40_no_control("Title", "title"),
+            "the property Title is linked, but the value of `title` shows in no content control (a text: place cannot be bound; marking the template makes its places content controls); it is filled without the link",
+        ),
+        (
+            tpl_40_control("Title", "Date"),
+            "the content control Date cannot be linked to the property Title: it is bound to other data or holds no plain text (a date picker, a checkbox, other controls); it is filled without the link",
+        ),
+        (
             tpl_30_undeclared_prefix("Client (ns3)"),
             "content controls of the template are bound to data by a path with a prefix their binding does not declare: Client (ns3); LibreOffice before 24.2 cannot open the documents made from it. Formwork leaves the bindings as they are: declare the prefix, or remove the binding, in the tool that made it",
         ),

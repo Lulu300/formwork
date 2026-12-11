@@ -83,6 +83,8 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
         })?;
     }
     props::reset_core(package, cx.front_matter, cx.authors, cx.date_lang, cx.now)?;
+    // After the reset, so that each linked property has its node (TPL-40).
+    warnings.extend(super::link::bind(package, cx.profile)?);
     // `text:` fields go first: occurrences are counted on the template text (TPL-02).
     // An empty field is cleared when optional; a required one keeps its template text.
     let kept = |f: &ResolvedField| {

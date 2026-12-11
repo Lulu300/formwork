@@ -144,7 +144,7 @@ pub fn inspect_template_file(path: &Path) -> Result<Output<InspectedTemplate>, E
     let Output {
         value: profile,
         mut warnings,
-    } = formwork_docx::inspect(&template)?;
+    } = crate::profiles::proposal(&template)?;
     warnings.extend(template_warnings(
         &template,
         &profile,

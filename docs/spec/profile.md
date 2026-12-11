@@ -117,6 +117,8 @@ variants:                    # keyed by language code
 
     align_proofing: true     # 4.4, optional: styles in another proofing language take the document's (TPL-14)
 
+    linked_properties: [Title]  # 4.10, optional: properties bound to the controls of their field (TPL-40)
+
     theme:                   # 4.1, optional: what this language changes in the theme (below)
       footer: "{organization} · Diffusion interne"
 ```
@@ -228,7 +230,7 @@ Target syntax:
 | Target | Meaning |
 |---|---|
 | `cc:<tag>` | Word content control with this tag or title. A control tagged `formwork:<key>` marks the field `<key>` (4.1, §10) |
-| `prop:<name>` | Core or custom document property (also shows in SharePoint columns) |
+| `prop:<name>` | Document property (also shows in SharePoint columns): a standard one, case aside, or a custom one. Standard (4.10): the core `Title`, `Subject`, `Author` (`Creator`), `Keywords`, `Description` (`Comments`), `Category`, `Status`; the extended `Company`, `Manager`; the cover page `Abstract`, `PublishDate`, `CompanyAddress`, `CompanyPhone`, `CompanyFax`, `CompanyEmail` (Word's custom XML part, created when missing). Any other name is a custom property |
 | `text:<placeholder>` | Literal text, searched in body, headers and footers. `#n` picks the n-th occurrence. Only the placeholder is replaced (`Version : x.yz` keeps its label) |
 | `choice:<label>` | Group of checkboxes next to a label. The option matching the value is checked, the others unchecked. A group marked `formwork:<key>` is found by its mark first, then by the label (4.1, §10) |
 
@@ -237,6 +239,10 @@ Field keys: `source` reads another front matter key (default: the field key). `f
 **Date formats** (LDML letters, V3 D9): `d` (day, `5`), `dd` (`05`), `M` (month, `3`, 4.1), `MM` (`03`), `MMM` (abbreviated month: `Nov` in English, `nov.` in French), `MMMM` (`novembre`), `yy` (`26`), `yyyy` (`2026`), `EEE` (abbreviated weekday, `jeu.`, 4.1) and `EEEE` (weekday, `jeudi`); other characters are copied. Word's weekday letters `ddd` and `dddd` read as `EEE` and `EEEE` (4.1, TPL-26). Month and day names exist in English, French, German, Spanish, Italian, Dutch and Portuguese. They follow the document `lang`, else the language of the profile variant; a language without names gives English, with a warning only when the document asked for it (FMT-07). The app shows custom formats with French letters (JJ, MM, AAAA…) and stores them in LDML.
 
 **Field defaults** (`default`, V3 D8): a fixed text (`default: Limitée`), or for a date field `{date: conversion}` (the day of the conversion) or `{date: file}` (the day the input file was last modified, in local time). A default is used only when the document has no value (§6.2). A number written without quotes is read as its text; quote `"1.10"` to keep its zeros.
+
+**Property fields (4.10).** A new profile with a Word template gets one optional field per standard document property (above) that no field targets yet, so that `formwork new` and the conversion form list them, ready to fill: `title`, `subject` (reading `subtitle`), `author`, `keywords`, `description`, `category`, `status`, `company`, `manager`, `abstract`, `publish-date` (format `yyyy-MM-dd`), `company-address`, `company-phone`, `company-fax`, `company-email`, each a `prop:` target with the property's name. A field that targets the property already, enabled or not, keeps its key and gets no twin; a key taken by another field gives `key-2`, which reads the front matter key `key` (§10): a `title` text place gives `title-2: { source: title, target: "prop:Title" }`. Each `prop:` field of the new profile without a default then takes the value the template sets for its property (`Company: ACME` gives `default: ACME`), except `Title`, `Subject` and `Author`, which describe the template and which every conversion resets (TPL-12). Every path that creates a profile does it: `profile new`, MCP `save_profile` with a template, with or without a mapping, `inspect` and MCP `inspect_template` (the proposal), the app's new profile from a template or from the blank one. Existing profiles are not changed. To leave one out of a new profile, disable it. A theme-only language has no Word properties and gets none.
+
+**Linked properties** (`linked_properties`, 4.10, TPL-40): the standard properties, by name, that Formwork binds to the content controls showing their value (§10, "Linked properties"), so that Word keeps the property and every place in sync, as Insert > Quick Parts > Document Property does: `linked_properties: [Title, Company]`. A property is linked through its `prop:` field: the controls are those of the enabled fields that read the same front matter key, such as `title` (`cc:formwork:title`) for `title-2: { source: title, target: "prop:Title" }`. Formwork writes the value into the property and the controls at each conversion. A custom property, a property no field targets or a value that shows in no content control cannot be linked: TPL-40 warns and the places are filled as before. A variant without links is written as before. It is a variant key: Formwork 4.9 and older keep it as a key they do not know and convert without the links (PRF-06); they also write the extended and cover page `prop:` names as custom properties.
 
 **Empty fields.** An optional field without a value shows nothing: a `cc:` control loses its placeholder text and look, and a `text:` placeholder is removed while its label stays. `prop:` and `choice:` targets keep their template value. No warning. A required field without a value stops the conversion; with `--allow-missing`, it keeps its template text, with a warning (TPL-01, TPL-06).
 

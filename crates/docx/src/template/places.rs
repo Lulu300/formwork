@@ -193,6 +193,8 @@ pub(crate) fn match_targets(
                 let any = !new_parsed.occurrences(placeholder, &texts).is_empty();
                 any.then(|| target.clone())
             }
+            // Formwork writes a standard property into any template: it is never lost.
+            Target::Property(name) if props::Standard::of(name).is_some() => Some(target.clone()),
             Target::Property(name) => {
                 let package = match &new_package {
                     Some(package) => package,

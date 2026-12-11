@@ -56,6 +56,8 @@ V4 changes: `convert_markdown` takes `layout?` (`false` skips the layout rules o
 
 4.7 changes: `copy_template`, `template_texts` and `edit_template_texts` (§10, TPL-31 to TPL-36), the 25th to 27th tools.
 
+4.10 changes: new keys only, still the same tools. The proposal of `inspect_template`, and every profile `save_profile` creates from a template, with or without a mapping, have one optional field per standard document property that no field targets yet, the template's values as defaults (§6.1, "Property fields"), so `document_starter` lists them. Each variant of `list_profiles` and `get_profile` has `linked_properties` when set (absent when empty), and the `mapping` of `save_profile` takes it, by the rule of `profile save`: the standard properties bound to the content controls of their field (§6.1, §10 "Linked properties"). The convert tools warn TPL-40 for a link Formwork cannot make.
+
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
 
 All paths are local and must be absolute: a relative path is a tool error asking for an absolute one. Tools read and write only the paths they are given, and the files those reference (images next to the Markdown).
