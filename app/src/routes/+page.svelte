@@ -60,7 +60,7 @@
   });
 
   function show(failure: unknown) {
-    error = t("error.prefix", { message: api.commandError(failure).message });
+    error = api.commandError(failure).message;
   }
 
   /** The arrow keys, Home and End move between the tabs and show them. */
@@ -110,7 +110,9 @@
 
     <main class="screens">
       {#if error}
-        <div class="startup-error"><Banner tone="error">{error}</Banner></div>
+        <div class="startup-error">
+          <Banner tone="error">{t("error.prefix", { message: error }) || error}</Banner>
+        </div>
       {/if}
       <UpdateBanner />
       <div

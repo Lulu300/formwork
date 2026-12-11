@@ -61,18 +61,18 @@ export function shownRecents(recents: api.Conversion[], count: number): api.Conv
   return recents.slice(0, Math.max(0, count));
 }
 
-/**
- * The name of an output format in `language`, as the buttons and status texts write it:
- * Word, Markdown, PDF, or "Page web". A PDF made by `maker` says where it comes from when
- * a theme was in play, "PDF (thème)" or "PDF (Word)" (V4-D12); `tagWord` asks for the
- * Word tag, e.g. when the conversion also wrote a web page.
- */
 /** Format words needed synchronously without pulling both full locale JSONs into the home bundle. */
 const FORMAT_WORDS: Record<Language, { html: string; theme: string; word: string }> = {
   en: { html: "Web page", theme: "theme", word: "Word" },
   fr: { html: "Page web", theme: "thème", word: "Word" },
 };
 
+/**
+ * The name of an output format in `language`, as the buttons and status texts write it:
+ * Word, Markdown, PDF, or "Page web". A PDF made by `maker` says where it comes from when
+ * a theme was in play, "PDF (thème)" or "PDF (Word)" (V4-D12); `tagWord` asks for the
+ * Word tag, e.g. when the conversion also wrote a web page.
+ */
 export function formatName(format: Format, language: string, maker?: api.PdfMaker | "auto", tagWord = false): string {
   const words = FORMAT_WORDS[pickLanguage(language)];
   if (format === "html") return words.html;

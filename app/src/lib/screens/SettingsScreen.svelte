@@ -21,6 +21,27 @@
 
   let { active }: Props = $props();
 
+  const SECTION_LOADERS = {
+    appearance: () => import("./settings/AppearanceSection.svelte"),
+    home: () => import("./settings/HomeSection.svelte"),
+    conversion: () => import("./settings/ConversionSection.svelte"),
+    advanced: () => import("./settings/AdvancedSection.svelte"),
+    cli: () => import("./settings/CommandLineSection.svelte"),
+    fields: () => import("./settings/FieldsSection.svelte"),
+  } as const;
+
+  const loaded = new Map<Section, ReturnType<(typeof SECTION_LOADERS)[Section]>>();
+
+  /** Loads a Settings section once and reuses its promise so anchor navigation can await mount. */
+  function loadSection<S extends Section>(name: S): ReturnType<(typeof SECTION_LOADERS)[S]> {
+    let pending = loaded.get(name);
+    if (!pending) {
+      pending = SECTION_LOADERS[name]();
+      loaded.set(name, pending);
+    }
+    return pending as ReturnType<(typeof SECTION_LOADERS)[S]>;
+  }
+
   let section = $state<Section>("appearance");
   /** The sections shown so far: one not opened yet takes no memory. */
   let opened = $state<Section[]>(["appearance"]);
@@ -49,7 +70,8 @@
     show(place.section);
     const anchor = place.anchor;
     if (!anchor) return;
-    void tick().then(() => {
+    void loadSection(place.section).then(async () => {
+      await tick();
       const target = document.getElementById(anchorId(place.section, anchor));
       target?.scrollIntoView({ block: "start" });
       target?.focus({ preventScroll: true });
@@ -72,42 +94,42 @@
     <div class="panel" id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-{section}">
       {#if opened.includes("appearance")}
         <div class="grid" hidden={section !== "appearance"}>
-          {#await import("./settings/AppearanceSection.svelte") then { default: AppearanceSection }}
+          {#await loadSection("appearance") then { default: AppearanceSection }}
             <AppearanceSection />
           {/await}
         </div>
       {/if}
       {#if opened.includes("home")}
         <div class="grid" hidden={section !== "home"}>
-          {#await import("./settings/HomeSection.svelte") then { default: HomeSection }}
+          {#await loadSection("home") then { default: HomeSection }}
             <HomeSection />
           {/await}
         </div>
       {/if}
       {#if opened.includes("conversion")}
         <div class="grid" hidden={section !== "conversion"}>
-          {#await import("./settings/ConversionSection.svelte") then { default: ConversionSection }}
+          {#await loadSection("conversion") then { default: ConversionSection }}
             <ConversionSection />
           {/await}
         </div>
       {/if}
       {#if opened.includes("advanced")}
         <div class="grid" hidden={section !== "advanced"}>
-          {#await import("./settings/AdvancedSection.svelte") then { default: AdvancedSection }}
+          {#await loadSection("advanced") then { default: AdvancedSection }}
             <AdvancedSection active={active && section === "advanced"} />
           {/await}
         </div>
       {/if}
       {#if opened.includes("cli")}
         <div class="grid" hidden={section !== "cli"}>
-          {#await import("./settings/CommandLineSection.svelte") then { default: CommandLineSection }}
+          {#await loadSection("cli") then { default: CommandLineSection }}
             <CommandLineSection active={active && section === "cli"} />
           {/await}
         </div>
       {/if}
       {#if opened.includes("fields")}
         <div class="grid" hidden={section !== "fields"}>
-          {#await import("./settings/FieldsSection.svelte") then { default: FieldsSection }}
+          {#await loadSection("fields") then { default: FieldsSection }}
             <FieldsSection />
           {/await}
         </div>

@@ -30,26 +30,21 @@ export async function startAppearance(): Promise<() => void> {
   query.addEventListener("change", follow);
   window.addEventListener("keydown", onKey);
 
+  const themeKey = () => `${appSettings.settings.theme}:${appSettings.settings.dark_variant}:${system.dark}`;
+  let appliedTheme = themeKey();
+  let appliedScale = appSettings.settings.ui_scale;
   await Promise.all([applyTheme(), applyZoom()]).catch(() => undefined);
-  let skipTheme = true;
-  let skipZoom = true;
   const stopEffects = $effect.root(() => {
     $effect(() => {
-      void appSettings.settings.theme;
-      void appSettings.settings.dark_variant;
-      void system.dark;
-      if (skipTheme) {
-        skipTheme = false;
-        return;
-      }
+      const next = themeKey();
+      if (next === appliedTheme) return;
+      appliedTheme = next;
       void applyTheme().catch(() => undefined);
     });
     $effect(() => {
-      void appSettings.settings.ui_scale;
-      if (skipZoom) {
-        skipZoom = false;
-        return;
-      }
+      const next = appSettings.settings.ui_scale;
+      if (next === appliedScale) return;
+      appliedScale = next;
       void applyZoom().catch(() => undefined);
     });
     // Follows the UI language, which `t` reads.

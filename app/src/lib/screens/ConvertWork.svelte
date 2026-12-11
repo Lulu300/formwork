@@ -1,8 +1,9 @@
-<!-- The Convert tab (SPEC §14): before a file, the home page; then the profile picker
-     (D19); then the work screen (03-01 to 03-03, D22): 01 File and 02 Profile (or a
-     built-in theme), 03 Document fields, 04 Output with Convert and the result, and the way
-     back to the home page. The formats and the PDF source follow what the chosen language
-     of the profile allows: its Word template, its theme, or both (V4-D12). -->
+<!-- The Convert tab's picker and work stages (SPEC §14, loaded on demand from
+     ConvertScreen once a file is opened): the profile picker (D19), then the work screen
+     (03-01 to 03-03, D22): 01 File and 02 Profile (or a built-in theme), 03 Document fields,
+     04 Output with Convert and the result, and the way back to the home page. The formats
+     and the PDF source follow what the chosen language of the profile allows: its Word
+     template, its theme, or both (V4-D12). -->
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -306,8 +307,8 @@
   onMount(() => {
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
       // The file cannot change while a conversion runs or a window is open; the Profiles tab
-      // and the home page take their own drops.
-      if (payload.type !== "drop" || busy || windowOpen() || nav.tab === "profiles" || work.stage === "home") {
+      // takes its own drops.
+      if (payload.type !== "drop" || busy || windowOpen() || nav.tab === "profiles") {
         return;
       }
       if (payload.paths.length === 1) void openFile(payload.paths[0]);
