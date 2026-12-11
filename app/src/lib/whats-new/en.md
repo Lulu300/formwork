@@ -14,6 +14,13 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.9.0
+
+- Templates with a version table made for Word's + button now work: Formwork fills one row per entry, and the + button still adds a row with a working date picker.
+- French dates now write the first of the month as "1er", as French Word does.
+- The app uses less memory, at rest and after you have visited its screens.
+- Opening Formwork on an empty folder no longer shows the "updated" window.
+
 ## 4.8.0
 
 - A progress bar now shows the download and the installation of an update, so you can see that something is happening.
