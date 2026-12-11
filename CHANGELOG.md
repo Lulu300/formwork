@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Option aliases now serve drop-down lists as they serve checkbox groups: `access: Limitée` picks "Restricted" in the English variant with no TPL-25 warning, aliases are shared between checkbox groups and drop-down lists of a family, and a replace that turns one into the other carries them over (TPL-22).
+
 ## [4.9.0] - 2026-12-11
 
 ### Fixed

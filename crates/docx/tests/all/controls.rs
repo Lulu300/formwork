@@ -316,6 +316,22 @@ fn tpl_25_a_value_outside_a_drop_down_list_is_written_with_a_warning() {
 }
 
 #[test]
+fn tpl_25_an_alias_names_the_option_of_a_drop_down_list() {
+    let template = controls_template();
+    let mut profile = inspect(&template).unwrap().value;
+    profile
+        .option_aliases
+        .entry("status".into())
+        .or_default()
+        .insert("Brouillon".into(), "Draft".into());
+    let markdown = MARKDOWN.replace("status: Final", "status: brouillon");
+    let (output, warnings) = convert(profile, template, &markdown);
+    assert_eq!(ids(&warnings), ["TPL-26"], "{warnings:?}");
+    let document = part(&output, "word/document.xml");
+    assert!(document.contains(">Draft<") && !document.contains("rouillon"));
+}
+
+#[test]
 fn tpl_26_a_value_that_is_no_date_drops_the_full_date() {
     let template = controls_template();
     let mut profile = inspect(&template).unwrap().value;

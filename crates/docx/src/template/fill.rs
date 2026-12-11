@@ -131,10 +131,12 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     let source = config.source_or(&field.key);
                     field_date_format(cx.profile, cx.front_matter, config, source)
                 });
+                // A label of another language names the option at its position (TPL-22).
+                let value = cx.profile.option_for(&field.key, &field.text);
                 let control = ControlValue {
                     key: &field.key,
                     name,
-                    value: &field.text,
+                    value,
                     date_format,
                     date_lang: cx.date_lang,
                     lang: cx.lang,
@@ -152,9 +154,9 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                         match effect {
                             Effect::Warn(warning) => warn_once(&mut warnings, warning.clone()),
                             Effect::Bind { node, span } => {
-                                let written = node.as_ref().is_some_and(|(store, xpath)| {
-                                    stores.set(store, xpath, &field.text)
-                                });
+                                let written = node
+                                    .as_ref()
+                                    .is_some_and(|(store, xpath)| stores.set(store, xpath, value));
                                 if !written {
                                     warnings
                                         .push(Warning::new(message::tpl_19_binding_dropped(name)));
