@@ -6,7 +6,7 @@
 # The jobs run in the CI image (ci/Dockerfile), which holds Rust, Node and LibreOffice
 # (the Ubuntu 24.04 build, as the runner's default image).
 # A manual run starts what its `jobs` input names: `linux` (every Linux check) or `lint`
-# (fmt and clippy only); the `app` job (Linux build of the desktop app) runs with `linux`. macOS is in macos.yml, Windows in windows.yml.
+# (fmt and clippy only); the `app` job (Linux build of the desktop app) runs with both. macOS is in macos.yml, Windows in windows.yml.
 name: CI
 
 on:
@@ -86,7 +86,9 @@ jobs:
   # main. Lint only: no tests, bundle or installer. `tauri::generate_context!` reads the
   # front end folder, so an empty page stands in for the real build.
   app:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
+    if: >-
+      github.event_name != 'workflow_dispatch'
+      || contains(fromJSON('["lint", "linux"]'), github.event.inputs.jobs)
     runs-on: ubuntu-latest
     container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-22.04
     timeout-minutes: 60
