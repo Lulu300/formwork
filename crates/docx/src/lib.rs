@@ -227,6 +227,24 @@ pub fn pdf_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
     })
 }
 
+/// The copy of `docx` to hand LibreOffice for a PDF (SPEC §11, FLD-04): each field
+/// LibreOffice shows wrong, an `IF` whose condition holds another field or a
+/// character-style `STYLEREF`, becomes the result Formwork works out for it, as plain text.
+/// `None` when no field changes. The file itself is never changed. Warns FLD-04 for such
+/// an `IF` Formwork cannot work out.
+pub fn libreoffice_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
+    let mut package = package::Package::open(docx)?;
+    let flattened = template::field_results::flatten_for_libreoffice(&mut package)?;
+    let copy = match flattened.value {
+        true => Some(package.save()?),
+        false => None,
+    };
+    Ok(Output {
+        value: copy,
+        warnings: flattened.warnings,
+    })
+}
+
 /// The TPL-39 warning of `template` when its SharePoint properties part lost its root, as
 /// an ONLYOFFICE save leaves it; `None` otherwise. Each document made from it gets the
 /// part repaired.

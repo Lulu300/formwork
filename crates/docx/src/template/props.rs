@@ -41,7 +41,11 @@ const CORE: [(&str, &str, Option<&str>); 9] = [
     ("status", "cp:contentStatus", None),
 ];
 
-fn core_entry(name: &str) -> Option<&'static (&'static str, &'static str, Option<&'static str>)> {
+/// The core property Word calls `name` (`Title`, `Author`…), any case: its name, element
+/// and the field type that displays it.
+pub(crate) fn core_entry(
+    name: &str,
+) -> Option<&'static (&'static str, &'static str, Option<&'static str>)> {
     CORE.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(name))
 }
 
@@ -572,7 +576,7 @@ fn insert_first(parent: &Element, xml: &str, content: &str) -> Edit {
 }
 
 /// An edit that replaces the content of `parent`, expanding `<x/>` if needed.
-fn set_content(parent: &Element, xml: &str, content: &str) -> Edit {
+pub(crate) fn set_content(parent: &Element, xml: &str, content: &str) -> Edit {
     if parent.inner.start == parent.span.end {
         let tag = xml[parent.span.start..parent.span.end - 2].trim_end();
         (

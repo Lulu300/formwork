@@ -1032,6 +1032,10 @@ fn english_texts_are_unchanged() {
             r#"the bound field Version was edited to different values: "1.3", "1.4"; Formwork cannot tell which is right and uses the first, "1.3", in every copy and in its data store"#,
         ),
         (
+            fld_04_not_worked_out(r#"IF "{ MERGEFIELD Level }" = "A" "B" """#),
+            r#"Formwork cannot work out the field `IF "{ MERGEFIELD Level }" = "A" "B" ""`: it stays as it is, and LibreOffice or ONLYOFFICE may show another result than Word"#,
+        ),
+        (
             tpl_39_repaired("customXml/item1.xml"),
             "the SharePoint properties part customXml/item1.xml had lost its p:properties root, as an ONLYOFFICE save leaves it, so LibreOffice could not open the file; it is wrapped back in p:properties",
         ),

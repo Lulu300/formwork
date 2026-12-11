@@ -651,17 +651,31 @@ fn pdf_source(
 
 /// Exports `docx` to the PDF `pdf`. The engine writes into a temporary folder, so `pdf` is
 /// only written once the export succeeded; the file is then moved, or copied when it
-/// cannot be (e.g. from another volume). Returns the engine id.
+/// cannot be (e.g. from another volume). LibreOffice gets a copy in which the fields it
+/// shows wrong are their results (FLD-04). Returns the engine id.
 fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'static str>, Error> {
     let work = temp_folder()?;
+    let mut source = docx.to_path_buf();
+    let mut warnings = Vec::new();
+    if formwork_pdf::engine_for(choice)? == formwork_pdf::Engine::LibreOffice {
+        let copy = formwork_docx::libreoffice_copy(&read(docx)?)?;
+        warnings = copy.warnings;
+        if let Some(bytes) = copy.value {
+            source = work
+                .path()
+                .join(docx.file_name().unwrap_or("document.docx".as_ref()));
+            write(&source, &bytes)?;
+        }
+    }
     let exported = work.path().join("export.pdf");
-    let engine = formwork_pdf::export(docx, &exported, choice)?;
+    let engine = formwork_pdf::export(&source, &exported, choice)?;
     if std::fs::rename(&exported, pdf).is_err() {
         write(pdf, &read(&exported)?)?;
     }
+    warnings.extend(engine.warnings);
     Ok(Output {
         value: engine.value.id(),
-        warnings: engine.warnings,
+        warnings,
     })
 }
 
@@ -705,7 +719,12 @@ fn record_pdf(
 ) -> Result<(), Error> {
     match export {
         Ok(engine) => {
-            warnings.extend(engine.warnings);
+            // The conversion that made the DOCX may have given the same warnings.
+            for warning in engine.warnings {
+                if !warnings.contains(&warning) {
+                    warnings.push(warning);
+                }
+            }
             converted.pdf = Some(pdf.to_path_buf());
             converted.pdf_engine = Some(engine.value.to_owned());
         }
