@@ -1,6 +1,7 @@
 // The profile data layer shared by the screens: the profile list, the preview images of
 // each variant, and the previews rendered in the background (D11). The Profiles tab
-// changes the list; the Convert tab and the profile picker read it.
+// changes the list; the Convert tab and the profile picker read it. Changes made outside
+// the app (the CLI, the MCP server, another window) show live (`refreshProfiles`).
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -10,7 +11,7 @@ import * as api from "./api";
 import { t } from "./i18n/current.svelte";
 import { languageName, PROFILE_EXTENSIONS, type RenderFailure, renderFailure } from "./profiles";
 import { clearCovers } from "./screens/profiles/theme-catalog.svelte";
-import { appSettings } from "./settings.svelte";
+import { appSettings, reloadDefaultProfile } from "./settings.svelte";
 
 /** What the profile list holds. */
 export interface ProfileList {
@@ -22,28 +23,93 @@ export interface ProfileList {
   notes: string[];
 }
 
-/** The profile list. Read it anywhere; it reloads after every change made through this module. */
+/**
+ * The profile list. Read it anywhere; it reloads after every change made through this
+ * module and after outside changes.
+ */
 export const profileList = $state<ProfileList>({ profiles: [], builtInDefault: true, notes: [] });
 
 /** A warning as one line of the UI: its ID, then its message. */
 const warningLine = (warning: api.Warning) => `${warning.id}: ${warning.message}`;
 
-/**
- * Reads the profile list again: after an import, an edit or a removal, or when the UI
- * language changes (the notes are in it). The preview images are read again when next
- * shown. On failure the list keeps its last value and the promise rejects with the
- * command error.
- */
-export async function reloadProfiles(): Promise<void> {
+/** Reads the profile list and puts it in effect; returns the profiles read. */
+async function readList(): Promise<api.ProfileFamily[]> {
   const [listed, installed] = await Promise.all([api.listProfiles(), api.isInstalled("default")]);
   profileList.profiles = listed.value;
   profileList.builtInDefault = !installed;
   profileList.notes = listed.warnings.map(warningLine);
+  return listed.value;
+}
+
+/** Forgets the failed renders of the profiles `keep` accepts; running ones go on. */
+function forgetFailedRenders(keep: (id: string) => boolean): void {
+  for (const [key, state] of renders) {
+    if (state.status !== "running" && keep(splitKey(key).id)) renders.delete(key);
+  }
+}
+
+/**
+ * Reads the profile list again: after an import, an edit or a removal, or when the UI
+ * language changes (the notes are in it). The preview images are read again when next
+ * shown. On failure the list keeps its last value and the promise rejects with the
+ * command error. The first call also starts following outside changes.
+ */
+export async function reloadProfiles(): Promise<void> {
+  followOutsideChanges();
+  await readList();
   previews.clear();
   clearCovers();
-  for (const [key, state] of renders) {
-    if (state.status !== "running") renders.delete(key);
+  forgetFailedRenders(() => true);
+}
+
+/**
+ * Reads the profile list again after a change made outside the app: the CLI, the MCP
+ * server or another window (`watch:profiles`), or on window focus, for profile folders
+ * that give no file events, such as network shares. The preview images already read are
+ * read again, in place, for the profiles `ids` and every profile whose data changed; a
+ * removed one loses them. The default profile of the settings falls back as at load when
+ * it was removed, and comes back with it.
+ */
+export async function refreshProfiles(ids: string[] = []): Promise<void> {
+  const before = new Map(profileList.profiles.map((profile) => [profile.id, JSON.stringify(profile)]));
+  const after = await readList();
+  const changed = new Set(ids);
+  for (const profile of after) {
+    if (before.get(profile.id) !== JSON.stringify(profile)) changed.add(profile.id);
+    before.delete(profile.id);
   }
+  for (const removed of before.keys()) changed.add(removed);
+  if (changed.size === 0) return;
+  forgetFailedRenders((id) => changed.has(id));
+  const { default_profile } = appSettings.settings;
+  const settingsNamed = [default_profile, appSettings.missing_profile];
+  await Promise.all([
+    rereadPreviews((id) => changed.has(id)),
+    settingsNamed.some((id) => id !== null && changed.has(id)) ? reloadDefaultProfile() : undefined,
+  ]);
+}
+
+/** Reads again the preview images that changed outside the app (`watch:previews`). */
+export function refreshPreviews(change: api.PreviewsChanged): Promise<void> {
+  const all = change.previews.length === 0;
+  return rereadPreviews(
+    (id, lang) => all || change.previews.some((shown) => shown.id === id && (shown.lang ?? lang) === lang),
+  );
+}
+
+let following = false;
+
+/**
+ * Follows the profile folder and the preview cache while the app runs: their changes come
+ * as events (`watch.rs`), and getting the focus back reads the list again. Once.
+ */
+function followOutsideChanges(): void {
+  if (following) return;
+  following = true;
+  const ignore = () => undefined;
+  void api.onProfilesChanged((change) => void refreshProfiles(change.ids).catch(ignore)).catch(ignore);
+  void api.onPreviewsChanged((change) => void refreshPreviews(change).catch(ignore)).catch(ignore);
+  void api.onFocusBack(() => void refreshProfiles().catch(ignore)).catch(ignore);
 }
 
 /** The name of a language as a sentence in the UI language writes it, e.g. `allemand`. */
@@ -59,6 +125,39 @@ export function findProfile(id: string): api.ProfileFamily | undefined {
 /** The preview images read so far, by `id/lang`; `null` for a variant without images. */
 const previews = new SvelteMap<string, api.Preview | null>();
 const previewKey = (id: string, lang: string) => `${id}/${lang}`;
+/** The profile id and the language of a key of `previewKey`. */
+function splitKey(key: string): { id: string; lang: string } {
+  const slash = key.lastIndexOf("/");
+  return { id: key.slice(0, slash), lang: key.slice(slash + 1) };
+}
+
+/**
+ * Reads again, in place, the preview images read so far of the variants `match` accepts,
+ * so the old ones stay on screen until the new ones are there. A variant of a profile no
+ * longer listed is forgotten.
+ */
+async function rereadPreviews(match: (id: string, lang: string) => boolean): Promise<void> {
+  const keys = [...previews.keys()].filter((key) => {
+    const { id, lang } = splitKey(key);
+    return match(id, lang);
+  });
+  await Promise.all(
+    keys.map(async (key) => {
+      const { id, lang } = splitKey(key);
+      if (!findProfile(id)) {
+        previews.delete(key);
+        return;
+      }
+      try {
+        const read = await api.profilePreviews(id, lang);
+        previews.set(key, read.value);
+        noteWarnings(read.warnings);
+      } catch {
+        previews.set(key, null);
+      }
+    }),
+  );
+}
 
 /**
  * The preview images of a variant: `undefined` until `loadPreview` read them, `null` when
