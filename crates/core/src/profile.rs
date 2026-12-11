@@ -500,7 +500,7 @@ impl Profile {
             .map_or(key, |field| field.source_or(key))
     }
 
-    /// The option of the `choice:` field `key` that `value` names: one of the field's own
+    /// The option of the field `key` (a `choice:` group or a drop-down list) that `value` names: one of the field's own
     /// options as written, else the option an alias of another language stands for
     /// (`Limitée` → `Restricted`, TPL-22), else `value` itself. Case and surrounding
     /// spaces do not count.

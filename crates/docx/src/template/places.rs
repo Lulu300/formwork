@@ -18,8 +18,8 @@ use super::inspect::{
 };
 use super::xml::parse;
 use super::xml::{
-    CONTROL_MARK, Element, MARK_PREFIX, Paragraph, collapse, control_name, fields, is_checkbox,
-    split_index,
+    CONTROL_MARK, ControlKind, Element, MARK_PREFIX, Paragraph, collapse, control_name, fields,
+    is_checkbox, split_index,
 };
 use super::{BODY_TAG, BODY_TEXT, checkbox, props, toc};
 use crate::package::Package;
@@ -125,7 +125,7 @@ pub struct MatchedTarget {
     /// Found at the same position, not by its text: the new template is the same document
     /// with other texts, such as a translation (TPL-22).
     pub by_position: bool,
-    /// For a checkbox group found by position: its options, in order.
+    /// For a checkbox group or drop-down list found by position: its options, in order.
     pub options: Vec<String>,
     /// For a date found by position: the format its new text shows, as `inspect` gives it.
     pub format: Option<String>,
@@ -154,9 +154,9 @@ impl MatchedTarget {
 /// (the targets a conversion fills), the longest one takes the text, so a text found only
 /// inside a longer filled text is lost.
 ///
-/// A `text:` or `choice:` target the new template lacks is then looked for at the same
+/// A `text:`, `choice:` or drop-down `cc:` target the new template lacks is then looked for at the same
 /// position ([`Position`]): a text of the same kind ([`TextKind`]), or a checkbox group
-/// with as many boxes, that no other target reaches. It is found only when there is
+/// or drop-down list with as many options, that no other target reaches. It is found only when there is
 /// exactly one such place for each place of the target. A text of no placeholder kind
 /// ([`TextKind::Other`]) is looked for only in table cells.
 pub(crate) fn match_targets(
@@ -268,7 +268,7 @@ impl Positions<'_> {
                 placeholder,
                 occurrence,
             } => self.text(placeholder, *occurrence),
-            Target::Choice(_) => self.choice(target),
+            Target::Choice(_) | Target::ContentControl(_) => self.choice(target),
             _ => None,
         }
     }
@@ -321,19 +321,21 @@ impl Positions<'_> {
         })
     }
 
-    /// A `choice:` target: the checkbox group at its position, with as many boxes.
+    /// A `choice:` or drop-down `cc:` target: the checkbox group or drop-down list at its
+    /// position, with as many options. A checkbox group and a drop-down list can take each
+    /// other's place.
     fn choice(&self, target: &Target) -> Option<MatchedTarget> {
         let [old] = self
             .old_places
             .iter()
-            .filter(|l| l.place.kind == PlaceKind::Choice && l.place.is_target_of(target))
+            .filter(|l| !l.options.is_empty() && l.place.is_target_of(target))
             .collect::<Vec<_>>()[..]
         else {
             return None;
         };
         let (part, index) = old.at?;
         let at = self.old.position(part, index)?;
-        let fitting = |place: &Place| place.kind == PlaceKind::Choice;
+        let fitting = |place: &Place| matches!(place.kind, PlaceKind::Choice | PlaceKind::Control);
         let new = self.only(&at, fitting)?;
         (new.options.len() == old.options.len()).then(|| MatchedTarget {
             target: new.place.target.clone(),
@@ -393,7 +395,7 @@ fn moved(old: &Parsed, new: &Parsed, text: &str, n: usize, texts: &[&str]) -> Op
 }
 
 /// A [`Place`] with where it is: the part and the kept paragraph of its text or of the
-/// first box of its group (none for controls and properties), and the options of a group.
+/// first box of its group or of its drop-down list (none for other controls and properties), and the options of a group or list.
 struct Located {
     place: Place,
     at: Option<(usize, usize)>,
@@ -557,7 +559,15 @@ impl<'a> Parsed<'a> {
                 label: self.label_left(part, sdt.span.start),
                 ..place
             };
-            push_new(places, Located::unplaced(place));
+            // A drop-down list is placed like a checkbox group: its options by position.
+            let options = match ControlKind::of(sdt, xml) {
+                ControlKind::DropDown(items) => items,
+                _ => Vec::new(),
+            };
+            let at = (!options.is_empty())
+                .then(|| self.paragraph_at(part, sdt.span.start).map(|i| (part, i)))
+                .flatten();
+            push_new(places, Located { place, at, options });
         }
     }
 
@@ -737,6 +747,15 @@ impl<'a> Parsed<'a> {
         Some(collapse(&cell.plain_text(&self.parts[part].xml)))
     }
 
+    /// The kept paragraph of `part` holding byte `at`, else the next one.
+    fn paragraph_at(&self, part: usize, at: usize) -> Option<usize> {
+        let paragraphs = &self.kept[part];
+        paragraphs
+            .iter()
+            .position(|p| p.element.span.contains(&at))
+            .or_else(|| paragraphs.iter().position(|p| p.element.span.start >= at))
+    }
+
     /// The label on the line before the element at byte `at`, or in the cell on its left;
     /// in the header row of the version table, its own cell.
     fn label_left(&self, part: usize, at: usize) -> String {
@@ -744,11 +763,7 @@ impl<'a> Parsed<'a> {
             return own;
         }
         let paragraphs = &self.kept[part];
-        let index = paragraphs
-            .iter()
-            .position(|p| p.element.span.contains(&at))
-            .or_else(|| paragraphs.iter().position(|p| p.element.span.start >= at));
-        let Some(index) = index else {
+        let Some(index) = self.paragraph_at(part, at) else {
             return String::new();
         };
         let offset = paragraphs[index]

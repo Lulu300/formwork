@@ -342,6 +342,59 @@ fn tpl_22_a_value_in_any_language_checks_the_same_box_in_every_language() {
     }
 }
 
+/// The Acme template with its checkbox group turned into a Word drop-down list.
+fn acme_drop_down(texts: &Acme) -> Vec<u8> {
+    let boxes: String = texts
+        .options
+        .iter()
+        .enumerate()
+        .map(|(i, option)| {
+            let mark = if i == 0 { "[X]" } else { "[ ]" };
+            format!(r#"<w:r><w:t xml:space="preserve"> {mark} {option}</w:t></w:r>"#)
+        })
+        .collect();
+    let items: String = texts
+        .options
+        .iter()
+        .map(|option| format!(r#"<w:listItem w:displayText="{option}" w:value="{option}"/>"#))
+        .collect();
+    let list = format!(
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Access"/><w:tag w:val="access"/><w:dropDownList>{items}</w:dropDownList></w:sdtPr><w:sdtContent><w:r><w:t>{}</w:t></w:r></w:sdtContent></w:sdt>"#,
+        texts.options[0]
+    );
+    minimal_docx(&acme_body(texts, "").replace(&boxes, &list))
+}
+
+#[test]
+fn tpl_22_a_drop_down_list_takes_the_aliases_of_the_checkbox_group_it_replaces() {
+    let home = Home::new();
+    let store = install_french(&home);
+    let english = home.write("acme-en.docx", acme_drop_down(&ACME_EN));
+    let added = add_variant(&store, ACME, "en", Some("fr"), Some(&english)).unwrap();
+    assert!(
+        ids(&added.warnings).contains(&"TPL-22"),
+        "{:?}",
+        added.warnings
+    );
+    let package = store.load(ACME).unwrap();
+    let en = &package.family.variants["en"];
+    assert_eq!(en.fields["accessibilite"].target, Some(target("cc:access")));
+    assert_eq!(en.fields["accessibilite"].options, ACME_EN.options);
+    assert_eq!(en.option_aliases["accessibilite"]["Limitée"], "Restricted");
+
+    // The French value picks the English option, with no TPL-25; the French checkboxes
+    // take the English value too.
+    let (en, warnings) = convert_acme(&home, &store, "Limitée", "en");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(en.contains("Restricted") && !en.contains("Limitée"), "{en}");
+    let (fr, warnings) = convert_acme(&home, &store, "Restricted", "fr");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(fr.contains("[X] Limitée"), "{fr}");
+    // A value that is no option and no alias still warns.
+    let (en, warnings) = convert_acme(&home, &store, "Banana", "en");
+    assert_eq!(warnings, ["TPL-25"], "{en}");
+}
+
 #[test]
 fn tpl_22_a_free_text_date_stays_free_text() {
     let home = Home::new();

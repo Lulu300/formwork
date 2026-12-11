@@ -339,3 +339,39 @@ fn tpl_22_a_target_found_at_its_position_is_no_match() {
     assert_eq!(found.target, target("text:x.yz#1"));
     assert!(!found.by_position);
 }
+
+#[test]
+fn tpl_22_a_drop_down_list_and_a_checkbox_group_take_each_other_s_place() {
+    let boxes: String = ACME_EN
+        .options
+        .iter()
+        .enumerate()
+        .map(|(i, option)| {
+            let mark = if i == 0 { "[X]" } else { "[ ]" };
+            format!(r#"<w:r><w:t xml:space="preserve"> {mark} {option}</w:t></w:r>"#)
+        })
+        .collect();
+    let items: String = ACME_EN
+        .options
+        .iter()
+        .map(|option| format!(r#"<w:listItem w:displayText="{option}" w:value="{option}"/>"#))
+        .collect();
+    let list = format!(
+        r#"<w:sdt><w:sdtPr><w:tag w:val="access"/><w:dropDownList>{items}</w:dropDownList></w:sdtPr><w:sdtContent><w:r><w:t>Public</w:t></w:r></w:sdtContent></w:sdt>"#
+    );
+    let drop_down = minimal_docx(&acme_body(&ACME_EN, "").replace(&boxes, &list));
+    let checkboxes = acme(&ACME_FR);
+    let found = |old: &[u8], new: &[u8], text: &str| {
+        let targets = [target(text)];
+        match_targets(old, new, &targets, &targets)
+            .unwrap()
+            .remove(0)
+    };
+    let forward = found(&checkboxes, &drop_down, "choice:Accessibilité").unwrap();
+    assert_eq!(forward.target, target("cc:access"));
+    assert!(forward.by_position);
+    assert_eq!(forward.options, ACME_EN.options);
+    let back = found(&drop_down, &checkboxes, "cc:access").unwrap();
+    assert_eq!(back.target, target("choice:Accessibilité"));
+    assert_eq!(back.options, ACME_FR.options);
+}
