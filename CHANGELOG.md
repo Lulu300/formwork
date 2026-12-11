@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- PDF: on macOS, the LibreOffice engine uses the fonts installed on the Mac (system, `/Library/Fonts`, `~/Library/Fonts`), so Arial and a template font no longer fall back to Liberation or Linux Libertine (PDF-12).
+
 ## [4.9.0] - 2026-12-11
 
 ### Fixed
