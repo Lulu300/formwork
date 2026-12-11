@@ -371,6 +371,8 @@ mod tests {
         assert_eq!(locate(None, None, &[]), None);
     }
 
+    // The font config serves macOS only; Windows paths join with a backslash.
+    #[cfg(unix)]
     #[test]
     fn pdf_12_the_font_config_lists_the_mac_folders_and_its_own_cache() {
         let soffice = Path::new("/Applications/LibreOffice.app/Contents/MacOS/soffice");
