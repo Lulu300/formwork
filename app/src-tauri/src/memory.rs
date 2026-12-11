@@ -3,7 +3,7 @@
 //! conversions finish safely before caches or the Windows web view suspend, and an OS
 //! heap trim after large transient operations.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// Bounds for the app's Tokio worker pool: enough concurrency for parallel preview and
@@ -18,6 +18,10 @@ const BLOCKING_KEEP_ALIVE: Duration = Duration::from_secs(5);
 
 /// Number of long-running conversions or preview renders currently in progress.
 static ACTIVE_JOBS: AtomicUsize = AtomicUsize::new(0);
+
+/// Sticky flag set whenever a job that touches heavy engine caches runs, so overlapping
+/// non-cache jobs never skip [`formwork_ops::release_caches`] once the last job exits.
+static RELEASE_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Clamps `available` CPU parallelism to the app's worker pool bounds.
 fn worker_count(available: usize) -> usize {
@@ -37,16 +41,14 @@ pub fn build_runtime() -> tokio::runtime::Runtime {
 }
 
 /// RAII guard counting an active conversion or preview render. When the last active job
-/// finishes, optional `release_caches` drops heavy engine tables (`syntect`, system fonts)
+/// finishes, any pending cache release drops heavy engine tables (`syntect`, system fonts)
 /// and trims the OS heap.
-pub struct ActiveJob {
-    release_caches: bool,
-}
+pub struct ActiveJob;
 
 impl Drop for ActiveJob {
     fn drop(&mut self) {
         let remaining = ACTIVE_JOBS.fetch_sub(1, Ordering::AcqRel) - 1;
-        if self.release_caches && remaining == 0 {
+        if remaining == 0 && RELEASE_PENDING.swap(false, Ordering::AcqRel) {
             formwork_ops::release_caches();
         }
         trim_heap();
@@ -54,11 +56,14 @@ impl Drop for ActiveJob {
 }
 
 /// Marks a background conversion or render as active until the returned guard is dropped.
-/// When `release_caches` is true and no other job remains active on drop, heavy engine
-/// caches (`syntect` syntaxes and `usvg` fontdb) are released too.
+/// When `release_caches` is true, heavy engine caches (`syntect` syntaxes and `usvg`
+/// fontdb) are released once no active job remains.
 pub fn track_job(release_caches: bool) -> ActiveJob {
+    if release_caches {
+        RELEASE_PENDING.store(true, Ordering::Release);
+    }
     ACTIVE_JOBS.fetch_add(1, Ordering::AcqRel);
-    ActiveJob { release_caches }
+    ActiveJob
 }
 
 /// Whether at least one conversion or preview render is currently running.
@@ -121,6 +126,16 @@ mod tests {
             drop(first);
         }
         assert_eq!(ACTIVE_JOBS.load(Ordering::Acquire), before);
+        assert!(!RELEASE_PENDING.load(Ordering::Acquire));
+
+        // Overlapping order: cache-using job finishes while another job still runs; the
+        // sticky flag stays pending until the last job finishes.
+        let cache_job = track_job(true);
+        let other_job = track_job(false);
+        drop(cache_job);
+        assert!(RELEASE_PENDING.load(Ordering::Acquire));
+        drop(other_job);
+        assert!(!RELEASE_PENDING.load(Ordering::Acquire));
     }
 
     #[test]

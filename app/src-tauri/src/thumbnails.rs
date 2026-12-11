@@ -8,6 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use image::ImageFormat;
 use image::imageops::FilterType;
@@ -80,9 +81,18 @@ fn is_fresh(thumb: &Path, source: &Path) -> bool {
     }
 }
 
+/// Serializes cold thumbnail resizes so concurrent `profile_previews` / `theme_gallery`
+/// calls decode only one 800 px RGBA buffer at a time instead of expanding host malloc
+/// arenas across every Tokio worker thread.
+static THUMB_LOCK: Mutex<()> = Mutex::new(());
+
 /// Downscales `source` to [`THUMB_WIDTH`] px wide and atomically writes `dest`.
 /// Returns `Ok(false)` when `source` is already within [`THUMB_WIDTH`].
 fn build_thumbnail(source: &Path, dest: &Path) -> Result<bool, Box<dyn std::error::Error>> {
+    let _guard = THUMB_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    if is_fresh(dest, source) {
+        return Ok(true);
+    }
     let img = image::open(source)?;
     if img.width() <= THUMB_WIDTH {
         return Ok(false);

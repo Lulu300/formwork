@@ -50,7 +50,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "net", "time"] }
 # The web view settings of `webview`, through the crates Tauri already links on each
 # platform.
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = { version = "2", features = ["v2_34"] }
+webkit2gtk = "2"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38"

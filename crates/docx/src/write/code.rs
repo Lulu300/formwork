@@ -131,8 +131,12 @@ fn hex(c: Color) -> String {
 mod tests {
     use super::*;
 
+    /// Serializes tests that inspect or clear the global `SYNTAXES` cache.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn cod_01_lines_keep_their_count_and_neighbors_share_a_run() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let theme = theme(DEFAULT_THEME).unwrap();
         let lines = highlight("let a = 1;\n\nb\n", Some("rust"), theme);
         // Three lines and the empty one after the final newline.
@@ -153,6 +157,7 @@ mod tests {
 
     #[test]
     fn the_web_page_and_the_docx_share_one_set_of_syntaxes_and_themes() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let first = syntect_syntaxes();
         let second = syntect_syntaxes();
         assert!(Arc::ptr_eq(&first, &second));
