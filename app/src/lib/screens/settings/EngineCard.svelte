@@ -1,5 +1,5 @@
-<!-- Settings › Advanced › PDF engine: Automatic, Word or LibreOffice, each with the state
-     found on this computer and its version. The engines are looked up when the section is
+<!-- Settings › Advanced › PDF engine: Automatic, Word, LibreOffice or ONLYOFFICE, each with
+     the state found on this computer and its version (for ONLYOFFICE, the suite found). The engines are looked up when the section is
      first shown and again on "Redetect", which shows the time of the last look-up. With no
      engine found, it shows the engines' install help (`pdf.no-engine`); a failed look-up
      says so, without guessing. -->
@@ -28,6 +28,7 @@
   const ENGINES: { id: api.PdfEngine; hint: MessageKey }[] = [
     { id: "word", hint: "settings.engineWordHint" },
     { id: "libreoffice", hint: "settings.engineLibreOfficeHint" },
+    { id: "onlyoffice", hint: "settings.engineOnlyOfficeHint" },
   ];
 
   /** The engines found; `null` while looking, `"failed"` when the look-up failed. */

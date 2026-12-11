@@ -526,7 +526,7 @@ export interface Preview {
   lang: string;
   /** Page count of the sample document; the images show the first pages only. */
   pages: number;
-  /** `word`, `libreoffice`, or `theme` for theme pages. */
+  /** `word`, `libreoffice`, `onlyoffice`, or `theme` for theme pages. */
   engine: string;
   /** When the images were made, local time. */
   date: string;
@@ -618,7 +618,7 @@ export interface Converted {
   input_updated: boolean;
   /** The PDF, when one was written. */
   pdf?: string;
-  /** The engine that wrote the PDF, or beside `pdf_error` the one it was asked of (`auto`: Word, else LibreOffice). */
+  /** The engine that wrote the PDF, or beside `pdf_error` the one it was asked of (`auto`: Word, else LibreOffice, else ONLYOFFICE). */
   pdf_engine?: PdfMaker | "auto";
   /** Why the PDF asked for next to the document was not written; the document was (D18). */
   pdf_error?: PdfError;
@@ -639,12 +639,12 @@ export interface PdfError {
 }
 
 /** A PDF engine Formwork can drive (`formwork_pdf::Engine::id`). */
-export type PdfEngine = "word" | "libreoffice";
+export type PdfEngine = "word" | "libreoffice" | "onlyoffice";
 
 /** What made a PDF: an engine, or the theme (`formwork_ops::Converted::pdf_engine`). */
 export type PdfMaker = PdfEngine | "theme";
 
-/** An engine that makes a PDF from Word: `auto` is Word, else LibreOffice. */
+/** An engine that makes a PDF from Word: `auto` is Word, else LibreOffice, else ONLYOFFICE. */
 export type WordEngine = PdfEngine | "auto";
 
 /** The PDF engine a conversion asks for (`formwork_core::profile::PdfEngine`): `theme` makes the PDF from the theme. */

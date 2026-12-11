@@ -11,6 +11,11 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - Option aliases now serve drop-down lists as they serve checkbox groups: `access: Limitée` picks "Restricted" in the English variant with no TPL-25 warning, aliases are shared between checkbox groups and drop-down lists of a family, and a replace that turns one into the other carries them over (TPL-22).
+- PDF: a third engine, ONLYOFFICE, exports through the `x2t` converter of an installed ONLYOFFICE Desktop Editors or Euro-Office, on macOS, Windows and Linux (`--pdf-engine onlyoffice`, MCP `pdf_engine`, the app's Settings, the profile option). `auto` tries it after Word and LibreOffice. The app must have been opened once, for its font list (PDF-13); a font installed only as a variable font warns (PDF-14), and so does a table of contents, whose page numbers this engine does not fill in (PDF-15).
+
+### Library API
+
+- `formwork-core`: `PdfEngine::Onlyoffice` (a new variant of an exhaustive enum). `formwork-pdf`: `Engine::OnlyOffice`; `export` returns warnings for it.
 
 ## [4.9.0] - 2026-12-11
 

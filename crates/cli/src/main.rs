@@ -185,6 +185,7 @@ enum Engine {
     Auto,
     Word,
     Libreoffice,
+    Onlyoffice,
     Theme,
 }
 
@@ -194,6 +195,7 @@ impl From<Engine> for PdfEngine {
             Engine::Auto => PdfEngine::Auto,
             Engine::Word => PdfEngine::Word,
             Engine::Libreoffice => PdfEngine::Libreoffice,
+            Engine::Onlyoffice => PdfEngine::Onlyoffice,
             Engine::Theme => PdfEngine::Theme,
         }
     }

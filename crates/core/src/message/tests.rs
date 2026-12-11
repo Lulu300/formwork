@@ -157,7 +157,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             pdf_no_engine("brew install --cask libreoffice"),
-            "no PDF engine found: Formwork looks for Microsoft Word and LibreOffice; install LibreOffice from https://www.libreoffice.org/download/ or with “brew install --cask libreoffice”, or set SOFFICE to its soffice program",
+            "no PDF engine found: Formwork looks for Microsoft Word, LibreOffice and ONLYOFFICE; install LibreOffice from https://www.libreoffice.org/download/ or with “brew install --cask libreoffice”, or set SOFFICE to its soffice program",
         ),
         (
             pdf_automation(),
@@ -209,6 +209,10 @@ fn english_texts_are_unchanged() {
         (
             pdf_libreoffice_profile(),
             "LibreOffice could not export the PDF: its new private profile has no Basic library",
+        ),
+        (
+            pdf_no_font_list("Euro-Office", "/u/fonts/AllFonts.js"),
+            "Euro-Office has no font list yet (/u/fonts/AllFonts.js), which its converter needs: open Euro-Office once so that it lists the fonts of this computer, then try again",
         ),
         (
             usage_already_markdown("/w/a.md"),
@@ -626,6 +630,14 @@ fn english_texts_are_unchanged() {
         (
             pdf_10_engine_unused("word"),
             "the PDF engine word has no effect: this conversion makes no PDF",
+        ),
+        (
+            pdf_14_variable_font("Inter"),
+            "the font Inter is installed only as a variable font, whose bold ONLYOFFICE prints as regular; install its static fonts, or choose another PDF engine",
+        ),
+        (
+            pdf_15_toc_not_updated(),
+            "ONLYOFFICE does not update the table of contents: its page numbers stay as the document stores them, empty in a document Formwork wrote; choose Word or LibreOffice for page numbers",
         ),
         (
             prf_08_theme_pdf("acme", "es", "word"),

@@ -208,21 +208,13 @@ fn fonts_conf(soffice: &Path, home: Option<&Path>, cache: &Path) -> String {
         "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n<fontconfig>\n",
     );
     for folder in folders.iter().flatten() {
-        conf.push_str(&format!("  <dir>{}</dir>\n", xml_text(folder)));
+        conf.push_str(&format!("  <dir>{}</dir>\n", crate::xml_text(folder)));
     }
     conf.push_str(&format!(
         "  <cachedir>{}</cachedir>\n</fontconfig>\n",
-        xml_text(cache)
+        crate::xml_text(cache)
     ));
     conf
-}
-
-/// `path` as XML text.
-fn xml_text(path: &Path) -> String {
-    path.to_string_lossy()
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 /// The options every run takes: the private profile, no window, no recovery prompt.

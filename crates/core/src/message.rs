@@ -263,8 +263,8 @@ catalog! {
         fr: "Moteur PDF {engine} introuvable sur cet ordinateur ; choisissez un autre moteur ou auto",
     }
     pdf_no_engine(command) "pdf.no-engine" {
-        en: "no PDF engine found: Formwork looks for Microsoft Word and LibreOffice; install LibreOffice from https://www.libreoffice.org/download/ or with “{command}”, or set SOFFICE to its soffice program",
-        fr: "Aucun moteur PDF trouvé : Formwork cherche Microsoft Word et LibreOffice ; installez LibreOffice depuis https://www.libreoffice.org/download/ ou avec « {command} », ou indiquez son programme soffice dans SOFFICE",
+        en: "no PDF engine found: Formwork looks for Microsoft Word, LibreOffice and ONLYOFFICE; install LibreOffice from https://www.libreoffice.org/download/ or with “{command}”, or set SOFFICE to its soffice program",
+        fr: "Aucun moteur PDF trouvé : Formwork cherche Microsoft Word, LibreOffice et ONLYOFFICE ; installez LibreOffice depuis https://www.libreoffice.org/download/ ou avec « {command} », ou indiquez son programme soffice dans SOFFICE",
     }
     pdf_automation() "pdf.automation" {
         en: "Formwork is not allowed to control Microsoft Word; allow the app that runs it (Terminal, Formwork…) in System Settings › Privacy & Security › Automation",
@@ -313,6 +313,10 @@ catalog! {
     pdf_libreoffice_profile() "pdf.libreoffice-profile" {
         en: "LibreOffice could not export the PDF: its new private profile has no Basic library",
         fr: "LibreOffice n’a pas pu exporter le PDF : son nouveau profil privé n’a pas de bibliothèque Basic",
+    }
+    pdf_no_font_list(suite, path) "pdf.no-font-list" {
+        en: "{suite} has no font list yet ({path}), which its converter needs: open {suite} once so that it lists the fonts of this computer, then try again",
+        fr: "{suite} n’a pas encore de liste des polices ({path}), dont son convertisseur a besoin : ouvrez {suite} une fois pour qu’il liste les polices de cet ordinateur, puis réessayez",
     }
 
     // ---- `Error::Usage`: requests that cannot run as asked ----
@@ -839,6 +843,14 @@ catalog! {
     pdf_10_engine_unused(engine) "PDF-10.engine-unused" {
         en: "the PDF engine {engine} has no effect: this conversion makes no PDF",
         fr: "Le moteur PDF {engine} n’a aucun effet : cette conversion ne fait pas de PDF",
+    }
+    pdf_14_variable_font(family) "PDF-14.variable-font" {
+        en: "the font {family} is installed only as a variable font, whose bold ONLYOFFICE prints as regular; install its static fonts, or choose another PDF engine",
+        fr: "La police {family} n’est installée qu’en police variable, dont ONLYOFFICE imprime le gras comme du normal ; installez ses polices statiques, ou choisissez un autre moteur PDF",
+    }
+    pdf_15_toc_not_updated() "PDF-15.toc-not-updated" {
+        en: "ONLYOFFICE does not update the table of contents: its page numbers stay as the document stores them, empty in a document Formwork wrote; choose Word or LibreOffice for page numbers",
+        fr: "ONLYOFFICE ne met pas à jour la table des matières : ses numéros de page restent ceux que le document contient, vides dans un document écrit par Formwork ; choisissez Word ou LibreOffice pour avoir les numéros",
     }
     prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
         en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",

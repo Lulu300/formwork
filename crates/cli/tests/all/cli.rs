@@ -326,8 +326,10 @@ fn pdf_10_an_engine_without_a_pdf_is_warned() {
     };
     let docx = ["convert", "spec.md", "--to", "docx", "--json", "--force"];
     assert!(!ids(&docx).contains(&"PDF-10".to_owned()));
-    let engine = [&docx[..], &["--pdf-engine", "theme"]].concat();
-    assert!(ids(&engine).contains(&"PDF-10".to_owned()));
+    for engine in ["theme", "onlyoffice"] {
+        let engine = [&docx[..], &["--pdf-engine", engine]].concat();
+        assert!(ids(&engine).contains(&"PDF-10".to_owned()));
+    }
 }
 
 #[test]

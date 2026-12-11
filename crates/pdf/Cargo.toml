@@ -1,6 +1,6 @@
 [package]
 name = "formwork-pdf"
-description = "PDF export engines for Formwork (Word, LibreOffice, Typst) and page images"
+description = "PDF export engines for Formwork (Word, LibreOffice, ONLYOFFICE) and page images"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,12 @@ repository.workspace = true
 formwork-core.workspace = true
 hayro.workspace = true
 percent-encoding.workspace = true
+regex.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+# Tells a variable font from a static one (PDF-14).
+ttf-parser.workspace = true
+zip.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Reads the version of the engines' app bundles.
@@ -31,6 +35,4 @@ windows = { version = "0.62", features = [
 formwork-docx.workspace = true
 image.workspace = true
 lopdf.workspace = true
-regex.workspace = true
-zip.workspace = true
 plist = "1.8"
