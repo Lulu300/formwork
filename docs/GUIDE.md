@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.8. For installation and a first conversion, start with the [README](../README.md#install); the 4.8.0 installers are `Formwork-4.8.0-macos-universal.pkg` (macOS), `Formwork-4.8.0-windows-x64-setup.exe` (Windows), `formwork_4.8.0_amd64.deb` and `formwork-4.8.0-linux-x64.tar.gz` (Linux), and `Formwork-4.8.0-linux-x86_64.AppImage` (Linux, see the [README](../README.md#install) for its CLI). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.9. For installation and a first conversion, start with the [README](../README.md#install); the 4.9.0 installers are `Formwork-4.9.0-macos-universal.pkg` (macOS), `Formwork-4.9.0-windows-x64-setup.exe` (Windows), `formwork_4.9.0_amd64.deb` and `formwork-4.9.0-linux-x64.tar.gz` (Linux), and `Formwork-4.9.0-linux-x86_64.AppImage` (Linux, see the [README](../README.md#install) for its CLI). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -29,7 +29,7 @@ formwork:
 
 ### Dates
 
-Write a date as you usually do. ISO (`2026-12-03`) always works, and so does the display format of the field (`03/12/2026` for a field shown `dd/MM/yyyy`). In a French document (the document's `lang`, else the variant's language), `03/12/2026`, `3/12/2026`, `03.12.2026`, `3 décembre 2026` and `1er décembre 2026` work too; in English, `3 December 2026`, `December 3, 2026`, `December 3 2026` and `3 Dec 2026`; in German, `03.12.2026` and `3. Dezember 2026`; in Spanish, `3 de diciembre de 2026`; and in every language with month names (also Italian, Dutch and Portuguese), the day, the month name and the year (`3 Dezember 2026`). English takes `15/01/2026`, day first, but no `03/12/2026`, since it could be the 3rd of December or March 12. This applies to `date`, to every date field and to the dates of `history`, and the version table puts `history` in the order of the days, versions of one day by version; an entry whose date cannot be read goes by its version.
+Write a date as you usually do. ISO (`2026-12-03`) always works, and so does the display format of the field (`03/12/2026` for a field shown `dd/MM/yyyy`). In a French document (the document's `lang`, else the variant's language), `03/12/2026`, `3/12/2026`, `03.12.2026`, `3 décembre 2026` and `1er décembre 2026` work too (Formwork writes the first of the month as `1er` in French when the format has a one-letter day and a month name, so that Word keeps the picked date of a date picker); in English, `3 December 2026`, `December 3, 2026`, `December 3 2026` and `3 Dec 2026`; in German, `03.12.2026` and `3. Dezember 2026`; in Spanish, `3 de diciembre de 2026`; and in every language with month names (also Italian, Dutch and Portuguese), the day, the month name and the year (`3 Dezember 2026`). English takes `15/01/2026`, day first, but no `03/12/2026`, since it could be the 3rd of December or March 12. This applies to `date`, to every date field and to the dates of `history`, and the version table puts `history` in the order of the days, versions of one day by version; an entry whose date cannot be read goes by its version.
 
 A date in no accepted form, or one that does not exist (`31/02/2026`), is kept as written with an FMT-07 warning, at conversion (`check` does not read dates), that lists the forms that work for that field. Converting back from Word keeps a date you did not change in Word as you wrote it; a date edited in Word comes back ISO.
 
@@ -654,6 +654,8 @@ history:
 ```
 
 The version table of the template is filled from `history`, oldest first by default.
+
+A version table made for Word's + button, whose sample rows sit in a repeating section (one item per row), is filled the same way: one item per `history` entry, each date picker showing its date, and the section stays, so that + still adds a row with a working picker. With an empty `history`, one empty row stays. Rows added in Word, with a picked date, read back into `history`. `inspect` reports such a table, taking the date format from the picker. A section Formwork cannot use (no items, items that are not one row each) is left as it is, with a TPL-37 warning.
 
 The table also works the other way. When someone adds, edits or removes a row in Word, converting the DOCX back to Markdown updates `history`, with a warning for each kind of change that lists the versions:
 

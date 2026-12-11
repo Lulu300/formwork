@@ -14,6 +14,13 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.9.0
+
+- Les modèles dont le tableau des versions est prévu pour le bouton + de Word fonctionnent maintenant : Formwork remplit une ligne par entrée, et le bouton + ajoute toujours une ligne avec un sélecteur de date qui marche.
+- Les dates françaises écrivent maintenant le premier du mois « 1er », comme Word en français.
+- L'application consomme moins de mémoire, au repos comme après avoir parcouru ses écrans.
+- Ouvrir Formwork sur un dossier vide n'affiche plus la fenêtre « mise à jour ».
+
 ## 4.8.0
 
 - Une barre de progression montre maintenant le téléchargement et l'installation d'une mise à jour : on voit enfin que quelque chose se passe.

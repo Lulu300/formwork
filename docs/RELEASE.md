@@ -8,7 +8,7 @@ Steps for the maintainer, in order. One release ships five files, each with its 
 - `Formwork-<version>-linux-x86_64.AppImage`;
 - `formwork-<version>-linux-x64.tar.gz`.
 
-For 4.8.0: `Formwork-4.8.0-macos-universal.pkg`, `Formwork-4.8.0-windows-x64-setup.exe`, `formwork_4.8.0_amd64.deb`, `Formwork-4.8.0-linux-x86_64.AppImage` and `formwork-4.8.0-linux-x64.tar.gz`.
+For 4.9.0: `Formwork-4.9.0-macos-universal.pkg`, `Formwork-4.9.0-windows-x64-setup.exe`, `formwork_4.9.0_amd64.deb`, `Formwork-4.9.0-linux-x86_64.AppImage` and `formwork-4.9.0-linux-x64.tar.gz`.
 
 ## 1. Bump the version
 
