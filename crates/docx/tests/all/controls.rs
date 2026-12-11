@@ -682,7 +682,7 @@ fn tpl_37_each_entry_gets_an_item_with_a_working_date_picker() {
         2
     );
     for (day, shown) in [
-        ("2026-09-01", "1 septembre 2026"),
+        ("2026-09-01", "1er septembre 2026"),
         ("2026-10-05", "5 octobre 2026"),
     ] {
         let full = format!(r#"<w:date w:fullDate="{day}T00:00:00Z">"#);
@@ -875,7 +875,7 @@ fn tpl_37_history_rows_are_never_filled_as_fields() {
     assert!(warnings.is_empty(), "{warnings:?}");
     let document = part(&output, "word/document.xml");
     assert_eq!(count(&document, ">01/12/2026<"), 1, "{document}");
-    for shown in [">1 septembre 2026<", ">5 octobre 2026<"] {
+    for shown in [">1er septembre 2026<", ">5 octobre 2026<"] {
         assert!(document.contains(shown), "{shown} not in {document}");
     }
     // Only the cover control keeps the name.
