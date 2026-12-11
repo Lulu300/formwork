@@ -1,12 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "$lib/api";
-import { MAX_COVERS, clearCovers, loadGallery, loadThemeCover, themeCover, themes } from "./theme-catalog.svelte";
+import {
+  MAX_COVERS,
+  clearCovers,
+  loadGallery,
+  loadSystemFonts,
+  loadThemeCover,
+  releaseSystemFonts,
+  themeCover,
+  themes,
+} from "./theme-catalog.svelte";
 
 vi.mock("$lib/api", async (original) => ({
   ...(await original<typeof import("$lib/api")>()),
   themePreview: vi.fn(),
   themeGallery: vi.fn(),
+  systemFonts: vi.fn(),
 }));
 
 /** A profile family named `id`; Acme is made up. */
@@ -43,6 +53,31 @@ describe("theme covers", () => {
     await vi.waitFor(() => expect(themeCover(profile("p"), "fr")).toBe("a.png"));
     clearCovers();
     expect(themeCover(profile("p"), "fr")).toBeUndefined();
+  });
+
+  it("prefers the compact thumbnail over the full-resolution page when provided", async () => {
+    vi.mocked(api.themePreview).mockResolvedValueOnce({
+      value: { files: ["1.png"], thumbs: ["1-thumb.png"] },
+    } as api.Output<api.Preview>);
+    loadThemeCover(profile("thumb"), "fr");
+    await vi.waitFor(() => expect(themeCover(profile("thumb"), "fr")).toBe("1-thumb.png"));
+  });
+});
+
+describe("system fonts", () => {
+  it("loads on demand, releases on unmount and ignores stale answers", async () => {
+    releaseSystemFonts();
+    let resolveFonts!: (fonts: string[]) => void;
+    vi.mocked(api.systemFonts).mockReset().mockImplementation(
+      () => new Promise((resolve) => (resolveFonts = resolve)),
+    );
+    loadSystemFonts();
+    expect(themes.system).toEqual([]);
+    releaseSystemFonts();
+    expect(themes.system).toBeNull();
+    resolveFonts(["Helvetica"]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(themes.system).toBeNull();
   });
 });
 

@@ -154,7 +154,13 @@
           aria-label={t("preview.goTo", { page: index + 1 })}
           onclick={() => (view.page = index)}
         >
-          <img {@attach picture(imageUrl(file))} alt="" draggable="false" loading="lazy" decoding="async" />
+          <img
+            {@attach picture(imageUrl(view.preview?.thumbs?.[index] ?? file))}
+            alt=""
+            draggable="false"
+            loading="lazy"
+            decoding="async"
+          />
         </button>
       {/each}
     </div>
@@ -248,6 +254,7 @@
   }
 
   .thumb {
+    position: relative;
     width: 36px;
     aspect-ratio: 1 / 1.414;
     padding: 0;
@@ -256,8 +263,15 @@
     border-radius: 2px;
     background: var(--paper);
     box-shadow: 0 0 0 1px var(--paper-edge);
-    filter: var(--paper-filter);
     cursor: pointer;
+  }
+
+  .thumb::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--paper-dim);
+    pointer-events: none;
   }
 
   .thumb[aria-current="true"] {

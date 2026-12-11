@@ -30,7 +30,9 @@
   });
 
   const preview = $derived(themed ? undefined : previewOf(id, lang));
-  const file = $derived(themed && profile ? (themeCover(profile, lang) ?? undefined) : preview?.files[page]);
+  const file = $derived(
+    themed && profile ? (themeCover(profile, lang) ?? undefined) : (preview?.thumbs?.[page] ?? preview?.files[page]),
+  );
   const rendering = $derived(renderOf(id, lang)?.status === "running");
 </script>
 
@@ -55,14 +57,23 @@
   }
 
   .blank {
+    position: relative;
     display: grid;
     place-items: center;
     width: 100%;
     aspect-ratio: 1 / 1.414;
+    overflow: hidden;
     border-radius: 3px;
     background: var(--paper);
     box-shadow: 0 0 0 1px var(--paper-edge);
     color: var(--paper-mut);
-    filter: var(--paper-filter);
+  }
+
+  .blank::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--paper-dim);
+    pointer-events: none;
   }
 </style>

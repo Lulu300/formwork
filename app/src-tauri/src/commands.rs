@@ -601,12 +601,12 @@ pub fn convert(
     cli: State<'_, DiagramCli>,
     mut request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
+    let _job = crate::memory::track_job(true);
     request.diagram_cli = cli.0.clone();
     let converted = ui.converted(formwork_ops::convert(&store, &request))?;
     // The history is a convenience of the home page: the files are written either way.
     let _ = history::record(file.home(), &request, &converted.value);
     openable.remember(request.input, &converted.value);
-    crate::memory::trim_heap();
     Ok(converted)
 }
 
@@ -624,6 +624,7 @@ pub fn export_theme_pdf(
     cli: State<'_, DiagramCli>,
     mut request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
+    let _job = crate::memory::track_job(true);
     ui.value(openable.check(&request.input))?;
     request.to = vec![Format::Pdf];
     request.pdf_engine = Some(PdfEngine::Theme);
@@ -675,6 +676,7 @@ pub fn export_pdf(
     on_existing: Option<OnExisting>,
     output_dir: Option<PathBuf>,
 ) -> Result<Output<Converted>, CommandError> {
+    let _job = crate::memory::track_job(false);
     if !history::pdf_failed(&history::read(file.home()), &docx) {
         ui.value(openable.check_docx(&docx))?;
     }

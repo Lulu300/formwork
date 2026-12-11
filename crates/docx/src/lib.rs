@@ -32,6 +32,14 @@ pub use crate::template::texts::{EditedTemplate, RenamedPlace};
 // numbering.
 pub use crate::write::{default_heading_list, default_styles};
 
+/// Releases heavy lazily-loaded conversion caches (`syntect` syntax tables and the system
+/// font index) so long-lived hosts such as the desktop app return that memory when idle.
+/// Any conversion still running holds its own `Arc` until finished.
+pub fn release_caches() {
+    write::code::release_syntaxes();
+    write::image::release_fonts();
+}
+
 pub(crate) mod diagram;
 pub(crate) mod emit;
 pub(crate) mod html_table;

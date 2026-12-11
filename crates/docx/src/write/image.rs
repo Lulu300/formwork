@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use base64::Engine;
 use formwork_core::Warning;
@@ -33,17 +33,31 @@ const SVG_FALLBACK_MAX: f32 = 4096.0;
 #[cfg(target_os = "macos")]
 const WORD_FONTS: &str = "/Applications/Microsoft Word.app/Contents/Resources/DFonts";
 
-/// System fonts for text inside SVG images and Mermaid diagrams, indexed once: those of the
-/// OS and, on macOS, those of Word (MER-03). The index keeps each face's names and style;
-/// a font file is memory-mapped while it is read, never copied whole, so that the
-/// converting process stays small (FIX-25).
-pub(crate) static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
-    let mut fonts = usvg::fontdb::Database::new();
-    fonts.load_system_fonts();
-    #[cfg(target_os = "macos")]
-    fonts.load_fonts_dir(WORD_FONTS);
-    Arc::new(fonts)
-});
+/// System fonts for text inside SVG images and Mermaid diagrams: those of the OS and, on
+/// macOS, those of Word (MER-03). The index keeps each face's names and style; a font file
+/// is memory-mapped while it is read, never copied whole (FIX-25). Cached while in use and
+/// droppable through [`crate::release_caches`] in long-lived hosts.
+static FONTS: Mutex<Option<Arc<usvg::fontdb::Database>>> = Mutex::new(None);
+
+/// Returns the cached system font database, indexing system fonts on demand.
+pub(crate) fn system_fonts() -> Arc<usvg::fontdb::Database> {
+    let mut guard = FONTS.lock().unwrap_or_else(PoisonError::into_inner);
+    guard
+        .get_or_insert_with(|| {
+            let mut fonts = usvg::fontdb::Database::new();
+            fonts.load_system_fonts();
+            #[cfg(target_os = "macos")]
+            fonts.load_fonts_dir(WORD_FONTS);
+            Arc::new(fonts)
+        })
+        .clone()
+}
+
+/// Drops the cached system font database so long-lived hosts release its metadata when idle;
+/// any in-flight render keeps its `Arc` until finished.
+pub(crate) fn release_fonts() {
+    *FONTS.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
 
 /// An image ready to embed.
 #[derive(Debug, Clone, PartialEq)]
@@ -312,7 +326,7 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
 /// warning naming the image `src`.
 pub(crate) fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
     let options = usvg::Options {
-        fontdb: FONTS.clone(),
+        fontdb: system_fonts(),
         ..usvg::Options::default()
     };
     let tree =
@@ -357,7 +371,7 @@ pub(crate) fn self_contained_svg(
     let seen_nested = Arc::clone(&dropped);
     let folder = folder.and_then(|folder| folder.canonicalize().ok());
     let options = usvg::Options {
-        fontdb: FONTS.clone(),
+        fontdb: system_fonts(),
         image_href_resolver: usvg::ImageHrefResolver {
             // A `data:` SVG inside the SVG is drawn without its own links too (N10).
             resolve_data: Box::new(move |mime, data, options| {

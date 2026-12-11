@@ -14,7 +14,7 @@ use resvg::usvg::fontdb::{Database, Family, Query, Source, Stretch, Style, Weigh
 
 use crate::model::Block;
 use crate::package::Package;
-use crate::write::image::FONTS;
+use crate::write::image::system_fonts;
 use crate::write::visit_blocks;
 
 /// The info string language of a Mermaid fence.
@@ -275,7 +275,8 @@ pub(crate) fn font(package: &Package, profile: &Profile) -> Result<Output<Diagra
             warnings: vec![Warning::new(message::mer_03_no_font())],
         });
     };
-    Ok(family_font(family, &FONTS))
+    let fonts = system_fonts();
+    Ok(family_font(family, &fonts))
 }
 
 /// The font of `family` among `fonts`, with the MER-03 warning of a family whose regular

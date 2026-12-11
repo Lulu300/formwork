@@ -20,7 +20,7 @@ use crate::math::Display;
 use crate::model::{Alignment, Block, Inline};
 use crate::package::Package;
 use crate::template::convert::{Document, PreparedMarkdown, read_document, read_prepared};
-pub use crate::write::code::syntect_sets;
+pub use crate::write::code::{syntect_syntaxes, syntect_themes};
 use crate::write::slug::Slugger;
 use crate::write::{ensure_styles_part, html_only_table, image, plain_text, visit_blocks};
 use crate::{diagram, math};

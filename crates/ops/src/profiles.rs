@@ -377,11 +377,18 @@ pub fn export_template(
     out: &Path,
     force: bool,
 ) -> Result<(), Error> {
-    let package = store.load(id)?;
-    let key = variant_key(&package.family, lang)?;
-    let variant = package.resolve(Some(&key))?.value;
+    let family = store.load_family(id)?;
+    let key = variant_key(&family, lang)?;
+    let path = family.variants[&key].template.as_deref().ok_or_else(|| {
+        Error::Usage(formwork_core::message::usage_no_word_template(
+            &family.id, &key,
+        ))
+    })?;
+    let template = store
+        .read_entry(id, path)?
+        .ok_or_else(|| Error::Profile(format!("package has no {path}")))?;
     ensure_absent(out, force)?;
-    write(out, variant.word_template()?)
+    write(out, &template)
 }
 
 /// Deletes an installed profile (`formwork profile remove`). Removing `default` brings back

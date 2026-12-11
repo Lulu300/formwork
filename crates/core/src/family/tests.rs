@@ -1919,4 +1919,17 @@ fn family_from_reader_matches_family_from_bytes() {
     let from_reader = FamilyPackage::family_from_reader(Cursor::new(bytes.as_slice())).unwrap();
     assert_eq!(from_reader.value, from_bytes.value);
     assert_eq!(from_reader.warnings, from_bytes.warnings);
+    assert_eq!(
+        FamilyPackage::read_entry_from_reader(Cursor::new(bytes.as_slice()), "theme/logo.svg")
+            .unwrap(),
+        Some(LOGO.to_vec())
+    );
+    assert_eq!(
+        FamilyPackage::read_entry_from_reader(Cursor::new(bytes.as_slice()), "missing").unwrap(),
+        None
+    );
+    let theme_files =
+        FamilyPackage::theme_files_from_reader(Cursor::new(bytes.as_slice())).unwrap();
+    assert_eq!(theme_files.len(), 1);
+    assert_eq!(theme_files["theme/logo.svg"], LOGO);
 }

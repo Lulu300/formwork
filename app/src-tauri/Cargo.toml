@@ -25,6 +25,9 @@ formwork-core.workspace = true
 formwork-docx.workspace = true
 formwork-ops.workspace = true
 formwork-pdf.workspace = true
+# Generates compact preview thumbnails next to full 800 px pages (`thumbnails.rs`);
+# already linked through `formwork-docx`.
+image.workspace = true
 indexmap.workspace = true
 semver = "1"
 serde.workspace = true
@@ -47,7 +50,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "net", "time"] }
 # The web view settings of `webview`, through the crates Tauri already links on each
 # platform.
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = "2"
+webkit2gtk = { version = "2", features = ["v2_34"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38"

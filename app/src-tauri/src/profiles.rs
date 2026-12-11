@@ -449,9 +449,8 @@ pub fn template_copy(
     id: String,
     lang: String,
 ) -> Result<PathBuf, CommandError> {
-    let package = ui.value(store.load(&id))?;
-    let extension = package
-        .family
+    let family = ui.value(store.load_family(&id))?;
+    let extension = family
         .variants
         .get(&lang)
         .and_then(|variant| variant.template.as_deref())
@@ -520,13 +519,22 @@ pub fn profile_previews(
     home: State<'_, FormworkHome>,
     id: String,
     lang: String,
-) -> Result<Output<Option<CurrentPreview>>, CommandError> {
-    ui.output(formwork_ops::current_previews(
+) -> Result<Output<Option<crate::thumbnails::AppPreview<CurrentPreview>>>, CommandError> {
+    let loaded = ui.output(formwork_ops::current_previews(
         &store,
         &home.0,
         &id,
         Some(&lang),
-    ))
+    ))?;
+    let value = loaded.value.map(|current| {
+        let files = current.preview.files.clone();
+        crate::thumbnails::AppPreview::from_files(current, &files)
+    });
+    crate::memory::trim_heap();
+    Ok(Output {
+        value,
+        warnings: loaded.warnings,
+    })
 }
 
 /// Renders the preview images of a variant through Word or LibreOffice (`engine`, else the
@@ -540,16 +548,20 @@ pub fn render_preview(
     id: String,
     lang: String,
     engine: Option<PdfEngine>,
-) -> Result<Output<Preview>, CommandError> {
-    let result = ui.output(formwork_ops::render_preview(
+) -> Result<Output<crate::thumbnails::AppPreview<Preview>>, CommandError> {
+    let _job = crate::memory::track_job(false);
+    let rendered = ui.output(formwork_ops::render_preview(
         &store,
         &home.0,
         &id,
         Some(&lang),
         engine,
-    ));
-    crate::memory::trim_heap();
-    result
+    ))?;
+    let files = rendered.value.files.clone();
+    Ok(Output {
+        value: crate::thumbnails::AppPreview::from_files(rendered.value, &files),
+        warnings: rendered.warnings,
+    })
 }
 
 /// The output file name, without extension, that the variant `lang` of the edited

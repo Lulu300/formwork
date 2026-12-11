@@ -94,7 +94,14 @@
     box-shadow:
       0 0 0 1px var(--paper-edge),
       0 4px 12px -6px rgb(0 0 0 / 35%);
-    filter: var(--paper-filter);
+  }
+
+  .paper::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--paper-dim);
+    pointer-events: none;
   }
 
   .on .paper {
@@ -125,6 +132,7 @@
 
   .tick {
     position: absolute;
+    z-index: 1;
     top: 5px;
     right: 5px;
     display: grid;

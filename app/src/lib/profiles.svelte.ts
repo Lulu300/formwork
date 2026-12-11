@@ -41,6 +41,9 @@ export async function reloadProfiles(): Promise<void> {
   profileList.notes = listed.warnings.map(warningLine);
   previews.clear();
   clearCovers();
+  for (const [key, state] of renders) {
+    if (state.status !== "running") renders.delete(key);
+  }
 }
 
 /** The name of a language as a sentence in the UI language writes it, e.g. `allemand`. */

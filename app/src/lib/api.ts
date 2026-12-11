@@ -531,6 +531,8 @@ export interface Preview {
   /** When the images were made, local time. */
   date: string;
   files: string[];
+  /** Compact thumbnail paths matching `files`, used by cards, gallery tiles and pager strips. */
+  thumbs?: string[];
   /**
    * The images were rendered before a change counted in the profile hash (template,
    * styles, typography, layout…), so they may not show the profile any more. Only
