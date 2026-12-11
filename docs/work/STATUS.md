@@ -18,7 +18,7 @@ Waves: packages of one wave run in parallel; a wave starts when the packages it 
 
 | Package | Wave | Status | Model | Point | What | Needs |
 |---|---|---|---|---|---|---|
-| FIX-58 | 1 | in progress | Sonnet | 1, 2, 3 | Linux app clippy job in `ci.yml`, no-language highlight load counter, two long lines | — |
+| FIX-58 | 1 | done | Sonnet | 1, 2, 3 | Linux app clippy job in `ci.yml`, no-language highlight load counter, two long lines | — |
 | FIX-59 | 1 | done | Sonnet | 4 | LibreOffice on macOS uses the Mac's fonts (`FONTCONFIG_FILE`) | — |
 | WP-131a | 1 | in progress | Opus | 6 | Live refresh: `notify` watcher, events contract, profile list, previews, picker, default profile | — |
 | WP-132 | 1 | done | Sonnet | 7 | Option aliases for drop-down fields | — |
