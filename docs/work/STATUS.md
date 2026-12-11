@@ -34,7 +34,7 @@ Candidates for the next phase, none approved:
    On a company template and a Formwork output, the result is the same as Word's page for page, except for three points:
    - **Font list.** `x2t` needs `AllFonts.js`, which only a first start of the desktop app writes (`~/Library/Application Support/asc.onlyoffice.ONLYOFFICE/data/fonts`, `%LOCALAPPDATA%\ONLYOFFICE\DesktopEditors\data\fonts`, `~/.local/share/onlyoffice/desktopeditors/data/fonts`). Without it, `x2t` exits 80. A font installed later is only seen after the app starts again.
    - **Variable fonts.** A font family installed only as a variable font (Google's `Inter`) prints its bold as regular; LibreOffice and Word pick the weight. The static fonts of the same family fix it. Formwork can detect this case and warn.
-   - **Table of contents.** The TOC keeps the page numbers Formwork writes (none): `x2t` updates no field. ONLYOFFICE Document Builder (a separate free install; its API has `UpdateAllTOC`) could do it, to be tested. Otherwise the TOC would need another way.
+   - **Table of contents.** Formwork writes each TOC entry's `PAGEREF` with an empty result, and its Word and LibreOffice engines update the fields before the export (`word_macos.rs` script, LibreOffice macro). `x2t` updates no field: it prints the stored results. Checked on 2026-12-11: results set to `99` print `99`. The desktop editor updates a TOC only on "Refresh". ONLYOFFICE Document Builder (its API has `UpdateAllTOC`) is a separate application, not a plugin; editor plugins run only in the editor window, never in `x2t`. Engine-free way to try: export once, read the page of each heading from the PDF text, write those numbers into the `PAGEREF` results, export again (about twice the time).
    Design questions for the work package:
    - where the engine sits in `crates/pdf` next to Word and LibreOffice;
    - how `auto` orders the engines;
@@ -42,6 +42,14 @@ Candidates for the next phase, none approved:
    - the first-start font list;
    - checking the result as for LibreOffice (PDF-xx pitfalls).
    ONLYOFFICE is AGPL: Formwork calls the installed app and ships none of it.
+   - **Stale font list.** The list is only refreshed when the app starts. Formwork can tell when a font folder is newer than `AllFonts.js`, and say so in the engine list of Settings › Advanced as "open ONLYOFFICE once to see the new fonts". It could also start the app hidden and close it once the list is written (user's idea, 2026-12-11).
+   - **Euro-Office.** The Nextcloud, IONOS and Proton fork of ONLYOFFICE (desktop app on Windows, macOS on Apple Silicon only, and Linux, since November 2026) likely ships the same `x2t`. The engine would then serve it through another install path; to test.
+   - **Other suites:**
+     - Collabora Office desktop is LibreOffice-based, so the LibreOffice engine with another install path.
+     - SoftMaker Office (TextMaker `/pdf:` with an INI file) exports to PDF only in the paid edition and needs a graphical session.
+     - WPS Office has no documented command-line export.
+     - Pages could export through AppleScript, but its DOCX import drops content controls.
+     - Online suites (Google Docs, Microsoft 365 on the web) break the no-network rule.
 
 ## Accepted, not fixed
 
