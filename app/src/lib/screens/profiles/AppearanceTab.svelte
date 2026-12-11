@@ -45,7 +45,7 @@
     THEME_TEXTS,
     themeFileName,
   } from "./theme";
-  import { loadSystemFonts, themes } from "./theme-catalog.svelte";
+  import { loadSystemFonts, releaseSystemFonts, themes } from "./theme-catalog.svelte";
   import ThemeGallery from "./ThemeGallery.svelte";
   import VariantSwitch from "./VariantSwitch.svelte";
 
@@ -98,7 +98,10 @@
     };
   });
 
-  $effect(() => loadSystemFonts());
+  $effect(() => {
+    loadSystemFonts();
+    return () => releaseSystemFonts();
+  });
 
   $effect(() =>
     takeDrops((paths) => {

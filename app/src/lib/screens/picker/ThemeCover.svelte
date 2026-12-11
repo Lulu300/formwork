@@ -61,6 +61,7 @@
     {#each lines(32, 18) as line (line.y)}<rect x={line.x} y={line.y} width={line.w} height="2" rx="1" class="text" />{/each}
   {/if}
   </g>
+  <rect width="100" height="141" class="dim" />
 </svg>
 
 <style>
@@ -69,7 +70,11 @@
     width: 100%;
     border-radius: 3px;
     box-shadow: 0 0 0 1px var(--paper-edge);
-    filter: var(--paper-filter);
+  }
+
+  .dim {
+    fill: var(--paper-dim);
+    pointer-events: none;
   }
 
   .paper {

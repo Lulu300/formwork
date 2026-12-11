@@ -1,25 +1,11 @@
 <!-- The Settings screen (SPEC §14): a rail with the sections Appearance, Home, Conversion,
      Advanced, Command line and AI, and Profiles and fields, and one card per group of
-     settings. Each change is saved and applies at once. The cards sit side by side from the
-     very large layout (1800) up, except the tables and the help cards. A link from another
-     screen opens it at a section and scrolls to its anchor (`help.svelte.ts`). -->
-<script lang="ts">
-  import { tick, untrack } from "svelte";
-
-  import { t } from "$lib/i18n/current.svelte";
-  import { appSettings, loadSettings } from "$lib/settings.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import { anchorId, helpRequest } from "./settings/help.svelte";
-  import { showFailure } from "./settings/save.svelte";
-  import SectionRail from "./settings/SectionRail.svelte";
+     settings. Each change is saved and applies at once. Only the active section stays
+     mounted so switching sections frees DOM nodes and preview images immediately while
+     reopening stays instant from the cached module. A link from another screen opens it at
+     a section and scrolls to its anchor (`help.svelte.ts`). -->
+<script lang="ts" module>
   import type { Section } from "./settings/sections";
-
-  interface Props {
-    /** The screen is the one shown: the settings are read again on each opening. */
-    active: boolean;
-  }
-
-  let { active }: Props = $props();
 
   const SECTION_LOADERS = {
     appearance: () => import("./settings/AppearanceSection.svelte"),
@@ -30,47 +16,63 @@
     fields: () => import("./settings/FieldsSection.svelte"),
   } as const;
 
-  const loaded = new Map<Section, ReturnType<(typeof SECTION_LOADERS)[Section]>>();
+  type SectionModules = {
+    [K in Section]: Awaited<ReturnType<(typeof SECTION_LOADERS)[K]>>["default"];
+  };
 
-  /** Loads a Settings section once and reuses its promise so anchor navigation can await mount. */
-  function loadSection<S extends Section>(name: S): ReturnType<(typeof SECTION_LOADERS)[S]> {
-    let pending = loaded.get(name);
-    if (!pending) {
-      pending = SECTION_LOADERS[name]();
-      loaded.set(name, pending);
+  const pending = new Map<Section, Promise<void>>();
+  const cached = $state<Partial<SectionModules>>({});
+
+  /** Loads a Settings section module once and caches it for synchronous remounts. */
+  function loadSection(name: Section): Promise<void> {
+    if (cached[name]) return Promise.resolve();
+    let inflight = pending.get(name);
+    if (!inflight) {
+      inflight = SECTION_LOADERS[name]().then((mod) => {
+        (cached as Record<Section, unknown>)[name] = mod.default;
+      });
+      pending.set(name, inflight);
     }
-    return pending as ReturnType<(typeof SECTION_LOADERS)[S]>;
+    return inflight;
+  }
+</script>
+
+<script lang="ts">
+  import { tick, untrack } from "svelte";
+
+  import { t } from "$lib/i18n/current.svelte";
+  import { appSettings, loadSettings } from "$lib/settings.svelte";
+  import Banner from "$lib/ui/Banner.svelte";
+  import { anchorId, helpRequest, settingsView } from "./settings/help.svelte";
+  import { showFailure } from "./settings/save.svelte";
+  import SectionRail from "./settings/SectionRail.svelte";
+
+  interface Props {
+    /** The screen is the one shown: the settings are read again on each opening. */
+    active: boolean;
   }
 
-  let section = $state<Section>("appearance");
-  /** The sections shown so far: one not opened yet takes no memory. */
-  let opened = $state<Section[]>(["appearance"]);
-
-  /** Shows `next`, mounting it the first time. */
-  function show(next: Section) {
-    section = next;
-    if (!opened.includes(next)) opened.push(next);
-  }
+  let { active }: Props = $props();
 
   $effect(() => {
-    const current = section;
-    untrack(() => show(current));
+    void loadSection(settingsView.section);
   });
 
   $effect(() => {
     if (active) untrack(() => loadSettings().catch(showFailure));
   });
 
-  // A link asked for a place of the help: show its section, then its anchor, with the focus
-  // there so that a keyboard or screen reader goes on from it.
+  // A link asked for a place of the help: show its section, wait for its module and mount,
+  // then scroll and focus its anchor.
   $effect(() => {
     const place = helpRequest.place;
     if (!place) return;
     helpRequest.place = null;
-    show(place.section);
+    settingsView.section = place.section;
     const anchor = place.anchor;
     if (!anchor) return;
     void loadSection(place.section).then(async () => {
+      if (settingsView.section !== place.section) return;
       await tick();
       const target = document.getElementById(anchorId(place.section, anchor));
       target?.scrollIntoView({ block: "start" });
@@ -90,49 +92,20 @@
   {/if}
 
   <div class="layout">
-    <SectionRail bind:section panel="settings-panel" />
-    <div class="panel" id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-{section}">
-      {#if opened.includes("appearance")}
-        <div class="grid" hidden={section !== "appearance"}>
-          {#await loadSection("appearance") then { default: AppearanceSection }}
-            <AppearanceSection />
-          {/await}
-        </div>
-      {/if}
-      {#if opened.includes("home")}
-        <div class="grid" hidden={section !== "home"}>
-          {#await loadSection("home") then { default: HomeSection }}
-            <HomeSection />
-          {/await}
-        </div>
-      {/if}
-      {#if opened.includes("conversion")}
-        <div class="grid" hidden={section !== "conversion"}>
-          {#await loadSection("conversion") then { default: ConversionSection }}
-            <ConversionSection />
-          {/await}
-        </div>
-      {/if}
-      {#if opened.includes("advanced")}
-        <div class="grid" hidden={section !== "advanced"}>
-          {#await loadSection("advanced") then { default: AdvancedSection }}
-            <AdvancedSection active={active && section === "advanced"} />
-          {/await}
-        </div>
-      {/if}
-      {#if opened.includes("cli")}
-        <div class="grid" hidden={section !== "cli"}>
-          {#await loadSection("cli") then { default: CommandLineSection }}
-            <CommandLineSection active={active && section === "cli"} />
-          {/await}
-        </div>
-      {/if}
-      {#if opened.includes("fields")}
-        <div class="grid" hidden={section !== "fields"}>
-          {#await loadSection("fields") then { default: FieldsSection }}
-            <FieldsSection />
-          {/await}
-        </div>
+    <SectionRail bind:section={settingsView.section} panel="settings-panel" />
+    <div class="panel" id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-{settingsView.section}">
+      {#if settingsView.section === "appearance" && cached.appearance}
+        <div class="grid"><cached.appearance /></div>
+      {:else if settingsView.section === "home" && cached.home}
+        <div class="grid"><cached.home /></div>
+      {:else if settingsView.section === "conversion" && cached.conversion}
+        <div class="grid"><cached.conversion /></div>
+      {:else if settingsView.section === "advanced" && cached.advanced}
+        <div class="grid"><cached.advanced {active} /></div>
+      {:else if settingsView.section === "cli" && cached.cli}
+        <div class="grid"><cached.cli {active} /></div>
+      {:else if settingsView.section === "fields" && cached.fields}
+        <div class="grid"><cached.fields /></div>
       {/if}
     </div>
   </div>
@@ -176,10 +149,6 @@
     align-content: start;
     gap: var(--gap);
     max-width: var(--settings-max);
-  }
-
-  .grid[hidden] {
-    display: none;
   }
 
   /* A card that takes the whole width, e.g. one with a row of pictures. */

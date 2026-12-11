@@ -5,8 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use formwork_core::family::FamilyPackage;
@@ -262,18 +262,24 @@ pub fn theme_preview(
     requests: State<'_, ThemeRequests>,
     family: serde_json::Value,
     lang: String,
-) -> Result<Output<Preview>, CommandError> {
-    let cancel = requests.start("preview", &family, &lang);
+) -> Result<Output<crate::thumbnails::AppPreview<Preview>>, CommandError> {
+    let _job = crate::memory::track_job(false);
+    let request = requests.start("preview", &family, &lang);
     let family = ui.value(crate::profiles::parsed_family(family))?;
-    ui.output(render_draft(
+    let rendered = ui.output(render_draft(
         Some(&store),
         &home.0,
         cli.0.as_deref(),
         family,
         &lang,
         PREVIEW_PAGES,
-        &cancel,
-    ))
+        request.cancel(),
+    ))?;
+    let files = rendered.value.files.clone();
+    Ok(Output {
+        value: crate::thumbnails::AppPreview::from_files(rendered.value, &files),
+        warnings: rendered.warnings,
+    })
 }
 
 /// [`theme_preview`]: `family` installed in a theme-only store of its own, with the theme
@@ -348,7 +354,9 @@ pub fn theme_gallery(
     requests: State<'_, ThemeRequests>,
     lang: String,
 ) -> Vec<(String, PathBuf)> {
-    let cancel = requests.start("gallery", &serde_json::Value::Null, &lang);
+    let _job = crate::memory::track_job(false);
+    let request = requests.start("gallery", &serde_json::Value::Null, &lang);
+    let cancel = request.cancel();
     let next = AtomicUsize::new(0);
     let pages: Mutex<Vec<Option<PathBuf>>> = Mutex::new(vec![None; BUILT_IN_THEMES.len()]);
     thread::scope(|scope| {
@@ -360,7 +368,7 @@ pub fn theme_gallery(
                         return;
                     }
                     let theme = BUILT_IN_THEMES[n].id;
-                    let page = gallery_page(&home.0, cli.0.as_deref(), theme, &lang, &cancel);
+                    let page = gallery_page(&home.0, cli.0.as_deref(), theme, &lang, cancel);
                     pages.lock().unwrap_or_else(PoisonError::into_inner)[n] = page;
                 }
             });
@@ -374,40 +382,96 @@ pub fn theme_gallery(
         .collect()
 }
 
-/// How many gallery themes render at the same time.
-const GALLERY_RENDERS: usize = 3;
+/// How many gallery themes render at the same time (bounded to limit cold-cache peak RAM).
+const GALLERY_RENDERS: usize = 2;
 
-/// The latest request of each kind of theme render, so that a newer one stops the older.
+/// Entry for one active theme render request, keyed by `(kind, profile_id, lang)`.
+#[derive(Debug)]
+struct ActiveRequest {
+    generation: u64,
+    edit: String,
+    cancel: Cancel,
+    waiters: usize,
+}
+
+/// The latest active request of each kind of theme render, so that a newer one stops the
+/// older. Entries are removed as soon as their last waiter finishes, so no edited profile
+/// JSON stays in memory after rendering.
 #[derive(Debug, Default)]
-pub struct ThemeRequests(Mutex<BTreeMap<RequestKey, (String, Cancel)>>);
+pub struct ThemeRequests {
+    active: Arc<Mutex<BTreeMap<RequestKey, ActiveRequest>>>,
+    next_generation: AtomicU64,
+}
 
 /// The kind of render, the profile id and the language of a request.
 type RequestKey = (&'static str, String, String);
+
+/// RAII handle to an active request in [`ThemeRequests`]; drops the stored entry when the
+/// last waiter for that generation finishes.
+struct RequestGuard {
+    active: Arc<Mutex<BTreeMap<RequestKey, ActiveRequest>>>,
+    key: RequestKey,
+    generation: u64,
+    cancel: Cancel,
+}
+
+impl RequestGuard {
+    fn cancel(&self) -> &Cancel {
+        &self.cancel
+    }
+}
+
+impl Drop for RequestGuard {
+    fn drop(&mut self) {
+        let mut latest = self.active.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(entry) = latest.get_mut(&self.key)
+            && entry.generation == self.generation
+        {
+            entry.waiters = entry.waiters.saturating_sub(1);
+            if entry.waiters == 0 {
+                latest.remove(&self.key);
+            }
+        }
+    }
+}
 
 impl ThemeRequests {
     /// Starts a request of `kind` for the profile named by `edit["id"]` in `lang`, and
     /// stops the previous one of that profile and language if it came with another `edit`:
     /// the older render has been superseded, and its helper is killed. The same edit twice
     /// shares one [`Cancel`], e.g. a cover and the editor asking for one profile as saved.
-    fn start(&self, kind: &'static str, edit: &serde_json::Value, lang: &str) -> Cancel {
+    fn start(&self, kind: &'static str, edit: &serde_json::Value, lang: &str) -> RequestGuard {
         let id = edit["id"].as_str().unwrap_or_default().to_owned();
         let edit = edit.to_string();
-        let mut latest = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let (earlier, cancel) = latest
-            .entry((kind, id, lang.to_owned()))
-            .or_insert_with(|| (edit.clone(), Cancel::default()));
-        if *earlier != edit || cancel.is_cancelled() {
+        let key = (kind, id, lang.to_owned());
+        let mut latest = self.active.lock().unwrap_or_else(PoisonError::into_inner);
+        let entry = latest.entry(key.clone()).or_insert_with(|| ActiveRequest {
+            generation: self.next_generation.fetch_add(1, Ordering::Relaxed),
+            edit: edit.clone(),
+            cancel: Cancel::default(),
+            waiters: 0,
+        });
+        if entry.edit != edit || entry.cancel.is_cancelled() {
             // Every request of the older edit shares the one cancel.
-            cancel.cancel();
-            *earlier = edit;
-            *cancel = Cancel::default();
+            entry.cancel.cancel();
+            entry.generation = self.next_generation.fetch_add(1, Ordering::Relaxed);
+            entry.edit = edit;
+            entry.cancel = Cancel::default();
+            entry.waiters = 0;
         }
-        cancel.clone()
+        entry.waiters += 1;
+        RequestGuard {
+            active: Arc::clone(&self.active),
+            key,
+            generation: entry.generation,
+            cancel: entry.cancel.clone(),
+        }
     }
 }
 
-/// The page 1 image of the built-in theme `id` in `lang`; `None` when it cannot be rendered.
-/// A page seen before in this run is returned without building a draft package.
+/// The compact thumbnail of page 1 of the built-in theme `id` in `lang`; `None` when it
+/// cannot be rendered. A page seen before in this run is returned without building a draft
+/// package.
 fn gallery_page(
     home: &Path,
     cli: Option<&Path>,
@@ -430,11 +494,12 @@ fn gallery_page(
     family.id = format!("{GALLERY_PREFIX}{id}");
     let preview = render_draft(None, home, cli, family, lang, 1, cancel).ok()?;
     let page = preview.value.files.into_iter().next()?;
+    let thumb = crate::thumbnails::thumbnail_for(&page);
     GALLERY_PAGES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(key, page.clone());
-    Some(page)
+        .insert(key, thumb.clone());
+    Some(thumb)
 }
 
 /// The gallery pages rendered or found in the cache in this run, by Formwork folder, theme
@@ -456,7 +521,8 @@ pub fn theme_page(
     family: serde_json::Value,
     lang: String,
 ) -> Result<Output<PathBuf>, CommandError> {
-    let cancel = requests.start("page", &family, &lang);
+    let _job = crate::memory::track_job(true);
+    let request = requests.start("page", &family, &lang);
     let family = ui.value(crate::profiles::parsed_family(family))?;
     ui.output(web_page(
         &store,
@@ -464,7 +530,7 @@ pub fn theme_page(
         cli.0.as_deref(),
         family,
         &lang,
-        &cancel,
+        request.cancel(),
     ))
 }
 
@@ -515,18 +581,13 @@ pub fn theme_logo(
     ui.value(logo_file(&store, &home.0, &id))
 }
 
-/// [`theme_logo`].
+/// [`theme_logo`], streaming only the family metadata and the logo entry from the package.
 fn logo_file(store: &ProfileStore, home: &Path, id: &str) -> Result<Option<PathBuf>, Error> {
-    let package = store.load(id)?;
-    let Some(logo) = package
-        .family
-        .theme
-        .as_ref()
-        .and_then(|theme| theme.logo.as_ref())
-    else {
+    let family = store.load_family(id)?;
+    let Some(logo) = family.theme.as_ref().and_then(|theme| theme.logo.as_ref()) else {
         return Ok(None);
     };
-    let Some(data) = package.theme_files.get(logo.as_str()) else {
+    let Some(data) = store.read_entry(id, logo.as_str())? else {
         return Ok(None);
     };
     let folder = theme_files(home).join(id).join("logo");
@@ -562,8 +623,8 @@ fn draft_store(
     if is_draft(&family) {
         family.id = DRAFT_ID.to_owned();
     }
-    let theme_files = match store.map(|store| store.load(&family.id)) {
-        Some(Ok(installed)) => installed.theme_files,
+    let theme_files = match store.map(|store| store.load_theme_files(&family.id)) {
+        Some(Ok(files)) => files,
         _ => Default::default(),
     };
     for variant in family.variants.values_mut() {
@@ -621,15 +682,23 @@ mod tests {
         let other_language = requests.start("preview", &edit("#111111"), "en");
         let other_kind = requests.start("page", &edit("#111111"), "fr");
         let same_edit = requests.start("preview", &edit("#111111"), "fr");
-        assert!(!first.is_cancelled(), "the same edit is left to run");
+        assert!(
+            !first.cancel().is_cancelled(),
+            "the same edit is left to run"
+        );
         let newer = requests.start("preview", &edit("#222222"), "fr");
         assert!(
-            first.is_cancelled() && same_edit.is_cancelled(),
+            first.cancel().is_cancelled() && same_edit.cancel().is_cancelled(),
             "all of the older edit"
         );
         assert!(
-            !newer.is_cancelled() && !other_language.is_cancelled() && !other_kind.is_cancelled()
+            !newer.cancel().is_cancelled()
+                && !other_language.cancel().is_cancelled()
+                && !other_kind.cancel().is_cancelled()
         );
+        // Dropping every guard clears the map so no profile JSON stays retained.
+        drop((first, same_edit, newer, other_language, other_kind));
+        assert!(requests.active.lock().unwrap().is_empty());
     }
 
     #[test]

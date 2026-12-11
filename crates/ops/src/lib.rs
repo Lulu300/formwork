@@ -60,7 +60,7 @@ pub use formwork_core::{
 pub use formwork_docx::theme::words::WordRow;
 pub use formwork_docx::{
     BakeChange, BakeReport, KeptReason, KeptRule, LayoutKey, Place, PlaceKind, PlacePart,
-    StyleLanguage, StyleProperty,
+    StyleLanguage, StyleProperty, release_caches,
 };
 pub use marking::{
     MarkReport, PreviewsAfterMark, TemplateVersion, export_template_as, mark_template,

@@ -294,7 +294,11 @@ pub fn list(dir: &Path, entries: &[history::Entry], timeout: Duration) -> Listin
 /// The state of a pinned folder whose reading is `reading`: whether it can be read, its
 /// files at the top level, and the files under it that the history says changed since
 /// their conversion.
-fn state(folder: &Path, reading: Reading, entries: &[history::Entry]) -> FolderState {
+fn state(
+    folder: &Path,
+    reading: Reading,
+    latest: &BTreeMap<PathBuf, history::Entry>,
+) -> FolderState {
     let (access, files) = match reading {
         Ok(found) => (
             Access::Available,
@@ -303,7 +307,7 @@ fn state(folder: &Path, reading: Reading, entries: &[history::Entry]) -> FolderS
         Err(access) => (access, 0),
     };
     let modified = if access == Access::Available {
-        history::last_conversions(entries)
+        latest
             .values()
             .filter(|entry| entry.input.starts_with(folder))
             .filter(|entry| entry.status() == Status::Modified)
@@ -357,13 +361,14 @@ fn states(
         .iter()
         .map(|folder| begin(&folder.path, read_now))
         .collect();
+    let latest = history::last_conversions(entries);
     let deadline = Instant::now() + timeout;
     folders
         .iter()
         .zip(readings)
         .map(|(folder, reading)| {
             let left = deadline.saturating_duration_since(Instant::now());
-            state(&folder.path, wait(&reading, left), entries)
+            state(&folder.path, wait(&reading, left), &latest)
         })
         .collect()
 }

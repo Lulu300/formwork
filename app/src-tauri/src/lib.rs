@@ -15,6 +15,7 @@ mod pinned;
 mod profiles;
 mod settings;
 mod themes;
+mod thumbnails;
 mod update_note;
 mod updates;
 mod webview;

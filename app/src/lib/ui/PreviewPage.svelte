@@ -18,6 +18,7 @@
 
 <style>
   .page {
+    position: relative;
     width: var(--preview-page, 170px);
     max-width: 100%;
     aspect-ratio: 1 / 1.414;
@@ -26,8 +27,15 @@
     border-radius: 3px;
     background: var(--paper);
     box-shadow: 0 0 0 1px var(--paper-edge), 0 6px 18px -8px rgba(0, 0, 0, 0.35);
-    filter: var(--paper-filter);
     user-select: none;
+  }
+
+  .page::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--paper-dim);
+    pointer-events: none;
   }
 
   img {

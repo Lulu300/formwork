@@ -43,14 +43,28 @@ export function loadGallery(language: Language): void {
     .catch(() => {});
 }
 
-/** Reads the font families of this computer once per session. */
+/** Generation counter so a `loadSystemFonts()` answer arriving after `releaseSystemFonts()` is ignored. */
+let systemFontsToken = 0;
+
+/** Reads the font families of this computer while a font menu needs them. */
 export function loadSystemFonts(): void {
   if (themes.system !== null) return;
+  const token = ++systemFontsToken;
   themes.system = [];
   api
     .systemFonts()
-    .then((families) => (themes.system = families))
-    .catch(() => {});
+    .then((families) => {
+      if (token === systemFontsToken) themes.system = families;
+    })
+    .catch(() => {
+      if (token === systemFontsToken) themes.system = null;
+    });
+}
+
+/** Releases the OS font family list when no font menu is mounted. */
+export function releaseSystemFonts(): void {
+  systemFontsToken += 1;
+  themes.system = null;
 }
 
 /** The built-in theme words of each language read so far; `undefined` until read. Reactive. */
@@ -121,7 +135,7 @@ export function loadThemeCover(profile: api.ProfileFamily, lang: string): void {
     make: () =>
       api
         .themePreview(profile, lang)
-        .then((preview) => void covers.set(key, preview.value.files[0] ?? null))
+        .then((preview) => void covers.set(key, preview.value.thumbs?.[0] ?? preview.value.files[0] ?? null))
         .catch(() => void covers.set(key, null)),
   });
   startCovers();

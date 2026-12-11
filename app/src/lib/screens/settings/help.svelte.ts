@@ -25,6 +25,9 @@ class HelpRequest {
 /** The place of Settings a link asked for; the Settings screen shows it, then clears it. */
 export const helpRequest = new HelpRequest();
 
+/** The Settings section shown last, remembered across tab unmounts. */
+export const settingsView = $state<{ section: Section }>({ section: "appearance" });
+
 /**
  * Shows the Settings tab at `section`, scrolled to `anchor` when one is given. A link `from`
  * an in-app window closes the window first: left open, it would cover the Settings tab.

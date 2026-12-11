@@ -1,12 +1,14 @@
 <!-- The app shell (SPEC §14): the top bar with the logo, the tagline, the organization
      filter and the Convert, Profiles and Settings tabs; the update banner and the screens
      below; the overlay slot, the confirmations, the window of a failed PDF, the window after
-     an update and the messages above them. A screen mounts when its tab is first shown, then stays mounted, so
-     switching tabs keeps what each one shows. On macOS the top bar is the title bar: the window buttons sit in it and it moves
+     an update and the messages above them. Convert stays mounted to preserve active work;
+     Profiles stays mounted while an editor is open (keeping unsaved drafts) and unmounts
+     its list when hidden; Settings unmounts when hidden (remembering its active section).
+     On macOS the top bar is the title bar: the window buttons sit in it and it moves
      the window. -->
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount } from "svelte";
+  import { type Component, onMount } from "svelte";
 
   import * as api from "$lib/api";
   import OrganizationMenu from "$lib/components/OrganizationMenu.svelte";
@@ -35,6 +37,25 @@
 
   let error = $state<string | null>(null);
   let tabs = $state<Record<string, HTMLButtonElement>>({});
+
+  type TabScreen = Component<{ active: boolean }>;
+  let ProfilesScreen = $state.raw<TabScreen | null>(null);
+  let SettingsScreen = $state.raw<TabScreen | null>(null);
+
+  const showProfiles = $derived(nav.tab === "profiles" || nav.view("profiles").name === "profile");
+  const showSettings = $derived(nav.tab === "settings");
+
+  $effect(() => {
+    if (showProfiles && !ProfilesScreen) {
+      void import("$lib/screens/ProfilesScreen.svelte").then((mod) => (ProfilesScreen = mod.default));
+    }
+  });
+
+  $effect(() => {
+    if (showSettings && !SettingsScreen) {
+      void import("$lib/screens/SettingsScreen.svelte").then((mod) => (SettingsScreen = mod.default));
+    }
+  });
 
   // The settings first: they choose the UI language and the look. The window, hidden until
   // then (tauri.conf.json), shows once its theme and size are applied.
@@ -133,10 +154,8 @@
         aria-labelledby="tab-profiles"
         hidden={nav.tab !== "profiles"}
       >
-        {#if nav.wasShown("profiles")}
-          {#await import("$lib/screens/ProfilesScreen.svelte") then { default: ProfilesScreen }}
-            <ProfilesScreen active={nav.tab === "profiles"} />
-          {/await}
+        {#if showProfiles && ProfilesScreen}
+          <ProfilesScreen active={nav.tab === "profiles"} />
         {/if}
       </div>
       <div
@@ -146,10 +165,8 @@
         aria-labelledby="tab-settings"
         hidden={nav.tab !== "settings"}
       >
-        {#if nav.wasShown("settings")}
-          {#await import("$lib/screens/SettingsScreen.svelte") then { default: SettingsScreen }}
-            <SettingsScreen active={nav.tab === "settings"} />
-          {/await}
+        {#if showSettings && SettingsScreen}
+          <SettingsScreen active={nav.tab === "settings"} />
         {/if}
       </div>
 

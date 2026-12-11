@@ -756,6 +756,38 @@ impl ProfileStore {
         }
     }
 
+    /// Reads a single entry (e.g. one variant template or a theme logo) from an installed
+    /// profile package without unpacking the rest of the archive; `None` when absent.
+    pub fn read_entry(&self, id: &str, entry: &str) -> Result<Option<Vec<u8>>, Error> {
+        match File::open(self.path_of(id)?) {
+            Ok(file) => FamilyPackage::read_entry_from_reader(BufReader::new(file), entry),
+            Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => {
+                let default = built_in_default()?;
+                Ok(default
+                    .templates
+                    .get(entry)
+                    .or_else(|| default.theme_files.get(entry))
+                    .or_else(|| default.unknown_files.get(entry))
+                    .cloned())
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Err(Error::ProfileNotFound(id.to_owned())),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Reads only the `theme/` files of an installed profile without unpacking templates,
+    /// originals or previews.
+    pub fn load_theme_files(&self, id: &str) -> Result<BTreeMap<String, Vec<u8>>, Error> {
+        match File::open(self.path_of(id)?) {
+            Ok(file) => FamilyPackage::theme_files_from_reader(BufReader::new(file)),
+            Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => {
+                Ok(built_in_default()?.theme_files)
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Err(Error::ProfileNotFound(id.to_owned())),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// Loads one profile family with its templates; [`Error::ProfileNotFound`] if absent.
     /// The id `default` loads the built-in profile when none is installed. A format 1 file
     /// loads as a family of one variant, and stays as it is on disk until it is saved.

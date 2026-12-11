@@ -968,6 +968,50 @@ impl FamilyPackage {
         })
     }
 
+    /// Reads one named entry from a `.formwork-profile` zip in `reader` without unpacking
+    /// the rest of the archive; `None` when the entry is absent. Rejects entries larger
+    /// than [`MAX_ENTRY_BYTES`].
+    pub fn read_entry_from_reader<R: Read + Seek>(
+        reader: R,
+        entry: &str,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let mut archive =
+            ZipArchive::new(reader).map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
+        if archive.index_for_name(entry).is_none() {
+            return Ok(None);
+        }
+        read_entry(&mut archive, entry).map(Some)
+    }
+
+    /// Reads only the `theme/` entries from a `.formwork-profile` zip in `reader` without
+    /// unpacking templates, originals or preview images. Applies the same safety and size
+    /// limits (`is_safe_entry`, [`MAX_THEME_FILES`], [`MAX_UNKNOWN_BYTES`]) as
+    /// [`FamilyPackage::from_bytes`].
+    pub fn theme_files_from_reader<R: Read + Seek>(
+        reader: R,
+    ) -> Result<BTreeMap<String, Vec<u8>>, Error> {
+        let mut archive =
+            ZipArchive::new(reader).map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
+        let names: Vec<String> = archive
+            .file_names()
+            .filter_map(|name| name.ok().map(|n| n.into_owned()))
+            .filter(|name| !name.ends_with('/') && is_safe_entry(name) && is_theme_file(name))
+            .collect();
+        let mut files = BTreeMap::new();
+        let mut kept = 0u64;
+        for name in names {
+            if files.len() >= MAX_THEME_FILES {
+                break;
+            }
+            let room = MAX_UNKNOWN_BYTES - kept;
+            if let Some(data) = read_limited(&mut archive, &name, room)? {
+                kept += data.len() as u64;
+                files.insert(name, data);
+            }
+        }
+        Ok(files)
+    }
+
     /// Reads a package; without `payloads`, the entries it keeps are left empty
     /// ([`FamilyPackage::family_from_bytes`]).
     fn read_archive<R: Read + Seek>(reader: R, payloads: bool) -> Result<Self, Error> {

@@ -2675,7 +2675,7 @@ fn the_gallery_renders_page_one_once_and_then_makes_nothing() {
     assert!(
         first[0][1]
             .as_str()
-            .is_some_and(|page| page.ends_with("1.png"))
+            .is_some_and(|page| page.ends_with("1-thumb.png"))
     );
     assert_eq!(gallery(), first);
     assert_eq!(runs(), themes, "the second call is a cache hit");

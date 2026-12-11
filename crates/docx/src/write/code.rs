@@ -1,6 +1,6 @@
 //! Syntax coloring of code blocks with `syntect` (pure-Rust regex engine).
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use syntect::easy::HighlightLines;
 use syntect::highlighting::{Color, FontStyle, Theme, ThemeSet};
@@ -10,18 +10,32 @@ use syntect::util::LinesWithEndings;
 /// Theme used when the profile sets none.
 pub(super) const DEFAULT_THEME: &str = "InspiredGitHub";
 
-/// The bundled syntaxes and themes, loaded once for every output that colors code (the
-/// DOCX and the web page share them, so that their tables sit once in memory).
-static SETS: LazyLock<(SyntaxSet, ThemeSet)> = LazyLock::new(|| {
-    (
-        SyntaxSet::load_defaults_newlines(),
-        ThemeSet::load_defaults(),
-    )
-});
+/// The bundled color themes (a few KB), kept once for every output.
+static THEMES: LazyLock<ThemeSet> = LazyLock::new(ThemeSet::load_defaults);
 
-/// The bundled `syntect` syntaxes and themes, shared by every output (COD-01).
-pub fn syntect_sets() -> (&'static SyntaxSet, &'static ThemeSet) {
-    (&SETS.0, &SETS.1)
+/// The bundled syntax definitions (tens of MB once loaded and compiled), shared across
+/// outputs while cached and droppable through [`crate::release_caches`] in long-lived
+/// hosts such as the desktop app.
+static SYNTAXES: Mutex<Option<Arc<SyntaxSet>>> = Mutex::new(None);
+
+/// The bundled `syntect` themes, shared by every output without loading the syntax set
+/// (COD-01).
+pub fn syntect_themes() -> &'static ThemeSet {
+    &THEMES
+}
+
+/// The bundled `syntect` syntax set, loaded on demand and shared while cached (COD-01).
+pub fn syntect_syntaxes() -> Arc<SyntaxSet> {
+    let mut guard = SYNTAXES.lock().unwrap_or_else(PoisonError::into_inner);
+    guard
+        .get_or_insert_with(|| Arc::new(SyntaxSet::load_defaults_newlines()))
+        .clone()
+}
+
+/// Drops the cached `syntect` syntax set so long-lived hosts release its memory when idle;
+/// any in-flight conversion keeps its `Arc` until finished.
+pub(crate) fn release_syntaxes() {
+    *SYNTAXES.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
 /// A piece of a code line with one color and font style.
@@ -39,7 +53,7 @@ pub(super) struct Token {
 
 /// The bundled theme with this name, or `None` when unknown.
 pub(super) fn theme(name: &str) -> Option<&'static Theme> {
-    SETS.1.themes.get(name)
+    THEMES.themes.get(name)
 }
 
 /// Splits `code` into lines of tokens, colored when the language is known.
@@ -53,13 +67,17 @@ pub(super) fn highlight(code: &str, language: Option<&str>, theme: &Theme) -> Ve
             italic: false,
         }]
     };
-    let Some(syntax) = language.and_then(|l| SETS.0.find_syntax_by_token(l)) else {
+    let Some(lang) = language else {
+        return code.split('\n').map(plain).collect();
+    };
+    let syntaxes = syntect_syntaxes();
+    let Some(syntax) = syntaxes.find_syntax_by_token(lang) else {
         return code.split('\n').map(plain).collect();
     };
     let default_color = theme.settings.foreground;
     let mut highlighter = HighlightLines::new(syntax, theme);
     let mut styled = |line: &str| {
-        let Ok(ranges) = highlighter.highlight_line(line, &SETS.0) else {
+        let Ok(ranges) = highlighter.highlight_line(line, &syntaxes) else {
             return plain(line.trim_end_matches('\n'));
         };
         let mut tokens: Vec<Token> = Vec::new();
@@ -113,8 +131,12 @@ fn hex(c: Color) -> String {
 mod tests {
     use super::*;
 
+    /// Serializes tests that inspect or clear the global `SYNTAXES` cache.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn cod_01_lines_keep_their_count_and_neighbors_share_a_run() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let theme = theme(DEFAULT_THEME).unwrap();
         let lines = highlight("let a = 1;\n\nb\n", Some("rust"), theme);
         // Three lines and the empty one after the final newline.
@@ -135,7 +157,23 @@ mod tests {
 
     #[test]
     fn the_web_page_and_the_docx_share_one_set_of_syntaxes_and_themes() {
-        assert!(std::ptr::eq(syntect_sets().0, syntect_sets().0));
-        assert!(syntect_sets().1.themes.contains_key(DEFAULT_THEME));
+        let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let first = syntect_syntaxes();
+        let second = syntect_syntaxes();
+        assert!(Arc::ptr_eq(&first, &second));
+        assert!(syntect_themes().themes.contains_key(DEFAULT_THEME));
+        // Reading themes or highlighting without a language does not re-populate syntaxes
+        // once released.
+        release_syntaxes();
+        drop((first, second));
+        let theme = theme(DEFAULT_THEME).unwrap();
+        let plain = highlight("a\nb", None, theme);
+        assert_eq!(plain.len(), 2);
+        assert!(
+            SYNTAXES
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_none()
+        );
     }
 }

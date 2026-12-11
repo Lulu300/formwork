@@ -1,7 +1,7 @@
 //! Code blocks highlighted with CSS classes, and the CSS of those classes, from the
 //! `syntect` syntaxes and themes the DOCX uses (COD-01, COD-06).
 
-use formwork_docx::theme::syntect_sets;
+use formwork_docx::theme::{syntect_syntaxes, syntect_themes};
 use syntect::highlighting::Theme;
 use syntect::html::{ClassStyle, ClassedHTMLGenerator, css_for_theme_with_class_style};
 use syntect::util::LinesWithEndings;
@@ -20,11 +20,14 @@ const DARK_THEME: &str = "base16-ocean.dark";
 /// The HTML of `code`: spans with highlighting classes when the language is known, else
 /// the escaped text (COD-06).
 pub(crate) fn highlight(code: &str, language: Option<&str>) -> String {
-    let (syntaxes, _) = syntect_sets();
-    let Some(syntax) = language.and_then(|name| syntaxes.find_syntax_by_token(name)) else {
+    let Some(name) = language else {
         return escape(code);
     };
-    let mut generator = ClassedHTMLGenerator::new_with_class_style(syntax, syntaxes, CLASSES);
+    let syntaxes = syntect_syntaxes();
+    let Some(syntax) = syntaxes.find_syntax_by_token(name) else {
+        return escape(code);
+    };
+    let mut generator = ClassedHTMLGenerator::new_with_class_style(syntax, &syntaxes, CLASSES);
     for line in LinesWithEndings::from(code) {
         if generator
             .parse_html_for_line_which_includes_newline(line)
@@ -38,7 +41,7 @@ pub(crate) fn highlight(code: &str, language: Option<&str>) -> String {
 
 /// The CSS of the highlighting classes in the light theme `name`, else the default one.
 pub(crate) fn light_css(name: Option<&str>) -> String {
-    let (_, themes) = syntect_sets();
+    let themes = syntect_themes();
     let theme = name
         .and_then(|name| themes.themes.get(name))
         .unwrap_or_else(|| &themes.themes[LIGHT_THEME]);
@@ -47,7 +50,7 @@ pub(crate) fn light_css(name: Option<&str>) -> String {
 
 /// The CSS of the highlighting classes in dark colours.
 pub(crate) fn dark_css() -> String {
-    css(&syntect_sets().1.themes[DARK_THEME])
+    css(&syntect_themes().themes[DARK_THEME])
 }
 
 /// The colour rules of `theme`, without the block colours: the page's tokens give those.
