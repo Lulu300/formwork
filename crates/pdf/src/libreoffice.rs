@@ -116,12 +116,14 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
     let deadline = Instant::now() + process::TIMEOUT;
     let skeleton = Skeleton::new(&env::temp_dir(), &soffice);
     if !skeleton.copy_to(&profile, workspace.path()) {
-        run(&soffice, init_args(&profile), &workspace, deadline)?;
+        // The first start reads no fonts, so it needs no font file.
+        run(&soffice, init_args(&profile), &None, &workspace, deadline)?;
         skeleton.save(&profile);
     }
+    let fonts = font_config(&soffice, &skeleton.font_cache(), &workspace)?;
     install_macro(&profile)?;
     let export = export_args(&profile, &workspace.input(), &workspace.output(), &status);
-    run(&soffice, export, &workspace, deadline)?;
+    run(&soffice, export, &fonts, &workspace, deadline)?;
 
     match fs::read_to_string(&status) {
         Ok(text) if text.trim() == "ok" => workspace.deliver(pdf, Engine::LibreOffice),
@@ -132,16 +134,21 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
     }
 }
 
-/// Runs `soffice` with `args`, stopping it at `deadline`.
+/// Runs `soffice` with `args` and `fonts` as its fontconfig file (if any), stopping it at
+/// `deadline`.
 fn run(
     soffice: &Path,
     args: Vec<String>,
+    fonts: &Option<PathBuf>,
     workspace: &Workspace,
     deadline: Instant,
 ) -> Result<(), Error> {
     let mut command = Command::new(soffice);
     // LibreOffice fails with the libraries of an AppImage (PDF-11).
     appimage::user_environment(&mut command).args(args);
+    if let Some(fonts) = fonts {
+        command.env("FONTCONFIG_FILE", fonts);
+    }
     let limit = deadline.saturating_duration_since(Instant::now());
     match process::run(command, &workspace.log(), limit)? {
         Run::Exited { success: true, .. } => Ok(()),
@@ -163,6 +170,59 @@ fn status_error(status: &str) -> Error {
         NOT_OPENED => Error::Pdf(message::pdf_not_opened(Engine::LibreOffice)),
         status => failed(status),
     }
+}
+
+/// On macOS, writes the fontconfig file that lets `soffice` see the Mac's fonts (PDF-12) and
+/// returns its path. Its font cache lives in the skeleton folder, which keeps it from one
+/// export to the next: only the first export builds it. `None` elsewhere, and when the user set `FONTCONFIG_FILE`:
+/// their file wins.
+fn font_config(
+    soffice: &Path,
+    cache: &Path,
+    workspace: &Workspace,
+) -> Result<Option<PathBuf>, Error> {
+    if !cfg!(target_os = "macos") || env::var_os("FONTCONFIG_FILE").is_some() {
+        return Ok(None);
+    }
+    let soffice = fs::canonicalize(soffice).unwrap_or_else(|_| soffice.to_path_buf());
+    let home = env::var_os("HOME").map(PathBuf::from);
+    let path = workspace.path().join("fonts.conf");
+    fs::write(&path, fonts_conf(&soffice, home.as_deref(), cache))?;
+    Ok(Some(path))
+}
+
+/// The fontconfig file for macOS: the system, shared and user font folders, the fonts
+/// folder of the LibreOffice app that `soffice` belongs to, and a cache folder of its own.
+fn fonts_conf(soffice: &Path, home: Option<&Path>, cache: &Path) -> String {
+    let app_fonts = soffice
+        .parent()
+        .and_then(Path::parent)
+        .map(|contents| contents.join("Resources/fonts"));
+    let folders = [
+        Some(PathBuf::from("/System/Library/Fonts")),
+        Some(PathBuf::from("/Library/Fonts")),
+        home.map(|home| home.join("Library/Fonts")),
+        app_fonts,
+    ];
+    let mut conf = String::from(
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n<fontconfig>\n",
+    );
+    for folder in folders.iter().flatten() {
+        conf.push_str(&format!("  <dir>{}</dir>\n", xml_text(folder)));
+    }
+    conf.push_str(&format!(
+        "  <cachedir>{}</cachedir>\n</fontconfig>\n",
+        xml_text(cache)
+    ));
+    conf
+}
+
+/// `path` as XML text.
+fn xml_text(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// The options every run takes: the private profile, no window, no recovery prompt.
@@ -317,6 +377,28 @@ mod tests {
         assert_eq!(locate(missing, Some(path_env), &defaults), Some(on_path));
         assert_eq!(locate(None, None, &defaults), Some(default));
         assert_eq!(locate(None, None, &[]), None);
+    }
+
+    #[test]
+    fn pdf_12_the_font_config_lists_the_mac_folders_and_its_own_cache() {
+        let soffice = Path::new("/Applications/LibreOffice.app/Contents/MacOS/soffice");
+        let cache = Path::new("/t/profile/fontcache");
+        let conf = fonts_conf(soffice, Some(Path::new("/Users/a&b")), cache);
+        for folder in [
+            "/System/Library/Fonts",
+            "/Library/Fonts",
+            "/Users/a&amp;b/Library/Fonts",
+            "/Applications/LibreOffice.app/Contents/Resources/fonts",
+        ] {
+            assert!(conf.contains(&format!("<dir>{folder}</dir>")), "{folder}");
+        }
+        assert!(conf.contains("<cachedir>/t/profile/fontcache</cachedir>"));
+        assert!(conf.trim_end().ends_with("</fontconfig>"));
+        assert_eq!(
+            conf.matches("<dir>").count(),
+            conf.matches("</dir>").count()
+        );
+        assert_eq!(fonts_conf(soffice, None, cache).matches("<dir>").count(), 3);
     }
 
     #[test]

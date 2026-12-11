@@ -4,6 +4,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- PDF: on macOS, the LibreOffice engine uses the fonts installed on the Mac (system, `/Library/Fonts`, `~/Library/Fonts`), so Arial and a template font no longer fall back to Liberation or Linux Libertine (PDF-12).
+
 ### Added
 
 - Option aliases now serve drop-down lists as they serve checkbox groups: `access: Limitée` picks "Restricted" in the English variant with no TPL-25 warning, aliases are shared between checkbox groups and drop-down lists of a family, and a replace that turns one into the other carries them over (TPL-22).

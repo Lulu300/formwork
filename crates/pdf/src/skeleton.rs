@@ -46,6 +46,12 @@ impl Skeleton {
         true
     }
 
+    /// The folder for the font cache of the runs (PDF-12): it lives and dies with the
+    /// skeleton, which is private to the user.
+    pub(crate) fn font_cache(&self) -> PathBuf {
+        self.dir.join("fontcache")
+    }
+
     /// Keeps `profile`, just filled by `soffice`, as the skeleton in place of the old one.
     /// Best effort: without a skeleton, the next export fills its own profile.
     pub(crate) fn save(&self, profile: &Path) {
