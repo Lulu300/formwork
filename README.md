@@ -184,7 +184,7 @@ This check is the only network call Formwork makes. To turn it off, clear Settin
 
 ## Upgrading from 4.8
 
-Install 4.9.0 over 4.8.x with the installer of your system, or, from a 4.8 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.9.0 converts back in 4.8.x, except that 4.8.x does not read the rows of a version table that sits in a repeating section (they read back as removed). 4.9 adds no profile key.
+Install 4.9.0 over 4.8.x with the installer of your system, or, from a 4.8 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.9.0 converts back in 4.8.x, except that 4.8.x does not read the rows of a version table that sits in a repeating section (they are dropped from `history`, with a WRD-11 warning). 4.9 adds no profile key.
 
 - **After the update**, the "Formwork has been updated" window shows once. On a Formwork folder that is empty, nothing is shown: it is a first start.
 - **Version table:** a template whose version table is a Word repeating section now gets one item per `history` entry. Documents made with other templates are unchanged.
