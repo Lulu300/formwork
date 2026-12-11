@@ -1585,6 +1585,31 @@ fn tpl_30_an_undeclared_binding_prefix_warns_at_each_inspection() {
     );
 }
 
+/// TPL-39: the check lists a SharePoint properties part an ONLYOFFICE save broke, which
+/// each output gets repaired.
+#[test]
+fn tpl_39_the_check_lists_a_broken_sharepoint_part() {
+    let home = Home::new();
+    let store = home.store();
+    let broken = home.write("broken.docx", common::with_broken_properties(template()));
+    new_profile(
+        &store,
+        &broken,
+        "broken",
+        "Broken",
+        &FamilyInfo::default(),
+        false,
+    )
+    .unwrap();
+    let check = formwork_ops::check_template(&store, "broken", None).unwrap();
+    let found: Vec<_> = (check.problems.iter())
+        .filter(|p| p.warning.id == "TPL-39")
+        .collect();
+    assert_eq!(found.len(), 1, "{:#?}", check.problems);
+    assert_eq!(found[0].warning.text.key(), "TPL-39.broken");
+    assert_eq!(found[0].fix, None);
+}
+
 #[test]
 fn a_variant_template_is_exported_and_a_template_language_read() {
     let home = Home::new();

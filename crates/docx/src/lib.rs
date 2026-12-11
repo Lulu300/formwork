@@ -15,7 +15,7 @@ use formwork_core::profile::{BodyStart, Options, Target};
 use formwork_core::template_text::{TemplateText, TextEdit};
 use formwork_core::typography::TypographyRules;
 use formwork_core::{
-    EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning,
+    EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning, message,
 };
 
 pub use crate::emit::emit as emit_markdown;
@@ -177,24 +177,63 @@ pub fn markdown_to_docx_warnings(
 /// A DOCX unpacked once, for the steps that each need it, such as reading its metadata to
 /// pick the profile, then converting it ([`docx_to_markdown_opened`]).
 #[derive(Debug, Clone)]
-pub struct OpenedDocx(package::Package);
+pub struct OpenedDocx {
+    /// The file, its bound copies in sync (TPL-38).
+    package: package::Package,
+    /// The TPL-38 warnings of the sync, which the conversion gives.
+    synced: Vec<Warning>,
+}
 
 impl OpenedDocx {
     /// Unpacks a `.docx` or `.docm` file. A legacy `.doc` file fails with
-    /// [`Error::Unsupported`] (WRD-10).
+    /// [`Error::Unsupported`] (WRD-10). Bound content controls whose copies and store
+    /// disagree get the edited value, in memory only (TPL-38).
     pub fn open(docx: &[u8]) -> Result<Self, Error> {
-        package::Package::open(docx).map(Self)
+        let mut package = package::Package::open(docx)?;
+        // So that a SharePoint store reads; nothing is written, so it does not warn.
+        package.repair_properties()?;
+        let synced = template::bound_copies::sync(&mut package)?.warnings;
+        Ok(Self { package, synced })
     }
 
     /// The embedded metadata, as [`read_metadata`] reads it.
     pub fn metadata(&self) -> Result<Option<EmbeddedMetadata>, Error> {
-        self.0.metadata()
+        self.package.metadata()
     }
 
     /// The bytes of a part, e.g. `docProps/core.xml`; `None` when it does not exist.
     pub fn part(&self, name: &str) -> Option<&[u8]> {
-        self.0.part(name)
+        self.package.part(name)
     }
+}
+
+/// The copy of `docx` to hand a PDF engine (SPEC §11), when it needs one: its SharePoint
+/// properties part wrapped back in its root (TPL-39) and its bound content controls in
+/// sync with their stores (TPL-38). `None` when the file needs neither and is exported
+/// as it is. The file itself is never changed.
+pub fn pdf_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
+    let mut package = package::Package::open(docx)?;
+    let mut warnings: Vec<Warning> = package.repair_properties()?.into_iter().collect();
+    let repaired = !warnings.is_empty();
+    let synced = template::bound_copies::sync(&mut package)?;
+    warnings.extend(synced.warnings);
+    let copy = match repaired || synced.value {
+        true => Some(package.save()?),
+        false => None,
+    };
+    Ok(Output {
+        value: copy,
+        warnings,
+    })
+}
+
+/// The TPL-39 warning of `template` when its SharePoint properties part lost its root, as
+/// an ONLYOFFICE save leaves it; `None` otherwise. Each document made from it gets the
+/// part repaired.
+pub fn broken_properties_warning(template: &[u8]) -> Result<Option<Warning>, Error> {
+    let broken = package::Package::open(template)?.broken_properties()?;
+    let names: Vec<&str> = broken.iter().map(|(name, _)| name.as_str()).collect();
+    Ok((!names.is_empty()).then(|| Warning::new(message::tpl_39_broken(names.join(", ")))))
 }
 
 /// Converts a DOCX to Markdown and images (SPEC §8, `formwork convert`).
@@ -218,7 +257,7 @@ pub fn docx_to_markdown_opened(
     profile: &Profile,
     markdown_path: &Path,
 ) -> Result<Output<MarkdownFiles>, Error> {
-    let package = &docx.0;
+    let package = &docx.package;
     let metadata = package.metadata()?;
     // Options in the embedded front matter win over the profile, as when writing.
     let head = metadata
@@ -242,7 +281,7 @@ pub fn docx_to_markdown_opened(
     let mut placer = read::ImagePlacer::new(markdown_path, manifest);
     let (mut body, range) = read_body(package, profile, metadata.as_ref(), &mut placer)?;
 
-    let mut warnings = Vec::new();
+    let mut warnings = docx.synced.clone();
     let mut markdown = String::new();
     if let (Some(parsed), Some(head), Some(metadata)) = (parsed, &head, &metadata) {
         warnings.extend(parsed.warnings);

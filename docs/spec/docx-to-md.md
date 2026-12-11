@@ -13,7 +13,7 @@ Rules:
 
 **Source reuse (V2).** With embedded metadata, each block read from Word is compared with the source blocks, aligned in order, so inserted, deleted and moved blocks do not shift the others. A block whose document model equals that of a source block is written as its original Markdown text, byte for byte. Equality is on the model, so a change of Markdown style alone (`*` → `-`) never counts as an edit. Plain mode has no source and gives canonical Markdown.
 
-**Field values edited in Word (V2).** Each mapped field is read back from the document:
+**Field values edited in Word (V2).** Bound copies that disagree with their store are synced first (§10, TPL-38), so a `cc:` field edited in LibreOffice or ONLYOFFICE reads the value chosen there. Each mapped field is read back from the document:
 - `cc:`, `prop:` and `choice:` targets are read directly;
 - a `text:` target is read from the paragraph or cell its placeholder sat in, found by the template text around it. When that text changed too, the field is not read back, and a warning says so.
 

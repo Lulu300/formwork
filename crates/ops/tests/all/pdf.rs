@@ -169,6 +169,23 @@ fn word_files_give_markdown_the_pdf_or_both() {
     );
 }
 
+/// TPL-39: LibreOffice cannot open a DOCX whose SharePoint properties part an ONLYOFFICE
+/// save broke; the PDF comes from a repaired copy, and the input stays as it is.
+#[test]
+fn tpl_39_a_broken_sharepoint_part_is_repaired_in_the_copy_a_pdf_engine_gets() {
+    if !libreoffice_available() {
+        return;
+    }
+    let home = Home::new();
+    let broken = common::with_broken_properties(plain_docx());
+    let input = home.write("broken.docx", &broken);
+    let out = convert(&home.store(), &request(&input, &[Format::Pdf])).unwrap();
+    assert!(is_pdf(&home.work().join("broken.pdf")));
+    let ids: Vec<&str> = out.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["TPL-39"]);
+    assert_eq!(fs::read(&input).unwrap(), broken);
+}
+
 #[test]
 fn every_output_is_checked_before_anything_is_written() {
     let home = Home::new();

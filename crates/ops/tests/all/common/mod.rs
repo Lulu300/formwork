@@ -304,6 +304,29 @@ pub fn pixel_png() -> Vec<u8> {
     fs::read(path).expect("fixture image")
 }
 
+/// `docx` with SharePoint's properties part as an ONLYOFFICE save leaves it (TPL-39),
+/// linked from its main document as a data store, which LibreOffice then refuses to open.
+pub fn with_broken_properties(docx: Vec<u8>) -> Vec<u8> {
+    let linked = rewrite_parts(docx, |name, data| {
+        Some(match name {
+            "word/_rels/document.xml.rels" => data.replace(
+                "</Relationships>",
+                r#"<Relationship Id="rId90" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../customXml/item1.xml"/></Relationships>"#,
+            ),
+            "[Content_Types].xml" => data.replace(
+                "</Types>",
+                r#"<Override PartName="/customXml/itemProps1.xml" ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/></Types>"#,
+            ),
+            _ => data,
+        })
+    });
+    let props = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><ds:datastoreItem ds:itemID="{6C1B0A51-7A0B-4C2E-9E43-3B0D7A1C5E11}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="http://schemas.microsoft.com/office/2006/metadata/properties"/></ds:schemaRefs></ds:datastoreItem>"#;
+    let props_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps" Target="itemProps1.xml"/></Relationships>"#;
+    let linked = with_part(linked, "customXml/itemProps1.xml", props);
+    let linked = with_part(linked, "customXml/_rels/item1.xml.rels", props_rels);
+    with_part(linked, "customXml/item1.xml", docx::BROKEN_PROPERTIES)
+}
+
 /// A small DOCX with `body_xml` (WordprocessingML paragraphs and tables) as its body.
 pub fn docx_with_body(body_xml: &str) -> Vec<u8> {
     docx::minimal_docx(body_xml)
