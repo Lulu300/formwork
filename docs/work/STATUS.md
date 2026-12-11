@@ -23,7 +23,7 @@ Waves: packages of one wave run in parallel; a wave starts when the packages it 
 | WP-131a | 1 | done | Opus | 6 | Live refresh: `notify` watcher, events contract, profile list, previews, picker, default profile | — |
 | WP-132 | 1 | done | Sonnet | 7 | Option aliases for drop-down fields | — |
 | WP-133 | 1 | done | Opus | 9 | Bound fields out of sync (TPL-38), SharePoint part repair (TPL-39) | — |
-| STUDY-135 | 1 | in progress | Opus | 8 | ONLYOFFICE TOC page numbers: running app (debugging port) or two-pass export; the user then chooses | — |
+| STUDY-135 | 1 | done | Opus | 8 | ONLYOFFICE TOC page numbers: running app (debugging port) or two-pass export; the user then chooses | — |
 | WP-131b | 2 | ready | Sonnet | 6 | Live refresh: profile editor (changed elsewhere, Reload), work screen and Markdown file, pinned folders | WP-131a |
 | WP-134 | 2 | in progress | Opus | 5 | Evaluate `IF`, `STYLEREF`, `REF`, `DOCPROPERTY`: cached results, flattened in the LibreOffice copy (FLD-04) | WP-133 |
 | WP-136 | 2 | in progress | Opus | 8 | ONLYOFFICE and Euro-Office PDF engine through `x2t` (PDF-13 to PDF-15) | FIX-59 |
