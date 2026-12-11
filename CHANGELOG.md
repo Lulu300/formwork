@@ -8,6 +8,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 - French dates show the first of the month as `1er` (`1er septembre 2026`) when the format has a one-letter day and a month name, as French Word does, so that Word keeps the `w:fullDate` of a date picker Formwork fills when it saves the file again (FMT-07).
 - App: lower idle memory by loading non-home screens, dialogs and the inactive UI language on demand, keeping only Latin UI font subsets, bounding the desktop app's Tokio worker pool (2 to 4 threads), streaming profile ZIP metadata on listing, running the web view in ephemeral mode (plus disabling WebKitGTK's page cache on Linux) and returning freed host allocator pages to the OS after startup and heavy commands.
+- App: lower active and post-browse memory by serving compact 280 px preview thumbnails for cards, gallery tiles and pager strips, replacing CSS `filter: brightness(0.9)` in Dark/OLED themes with an overlay to avoid GPU compositing layers per card, releasing `syntect` syntax tables and the system font index when conversions finish, streaming single entries and theme files from profile packages, unmounting hidden Settings sections and the inactive Profiles list, releasing editor font lists and finished theme render requests, bounding concurrent theme gallery renders to 2, and suspending WebView2 on Windows while minimized with no active conversion.
 
 ### Added
 
@@ -15,7 +16,9 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Library API
 
-- `formwork-core`: no breaking change. Added: `FamilyPackage::family_from_reader`.
+- `formwork-core`: no breaking change. Added: `FamilyPackage::family_from_reader`, `FamilyPackage::read_entry_from_reader`, `FamilyPackage::theme_files_from_reader`, `ProfileStore::read_entry`, `ProfileStore::load_theme_files`.
+- `formwork-docx`: `theme::syntect_sets` replaced by `theme::syntect_themes` and `theme::syntect_syntaxes`; added `release_caches`.
+- `formwork-ops`: no breaking change. Re-exported `release_caches`.
 
 ## [4.8.0] - 2026-12-09
 
