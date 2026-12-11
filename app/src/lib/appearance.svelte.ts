@@ -30,10 +30,23 @@ export async function startAppearance(): Promise<() => void> {
   query.addEventListener("change", follow);
   window.addEventListener("keydown", onKey);
 
+  const themeKey = () => `${appSettings.settings.theme}:${appSettings.settings.dark_variant}:${system.dark}`;
+  let appliedTheme = themeKey();
+  let appliedScale = appSettings.settings.ui_scale;
   await Promise.all([applyTheme(), applyZoom()]).catch(() => undefined);
   const stopEffects = $effect.root(() => {
-    $effect(() => void applyTheme().catch(() => undefined));
-    $effect(() => void applyZoom().catch(() => undefined));
+    $effect(() => {
+      const next = themeKey();
+      if (next === appliedTheme) return;
+      appliedTheme = next;
+      void applyTheme().catch(() => undefined);
+    });
+    $effect(() => {
+      const next = appSettings.settings.ui_scale;
+      if (next === appliedScale) return;
+      appliedScale = next;
+      void applyZoom().catch(() => undefined);
+    });
     // Follows the UI language, which `t` reads.
     if (onMac) $effect(() => void buildMacMenu(menuLabels()).catch(() => undefined));
   });

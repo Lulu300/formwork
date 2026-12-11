@@ -12,7 +12,6 @@
   import OrganizationMenu from "$lib/components/OrganizationMenu.svelte";
   import PdfFailureHost from "$lib/components/PdfFailureHost.svelte";
   import UpdateBanner from "$lib/components/UpdateBanner.svelte";
-  import UpdatedDialog from "$lib/components/UpdatedDialog.svelte";
   import { onMac, startAppearance } from "$lib/appearance.svelte";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -20,9 +19,7 @@
   import { reloadProfiles } from "$lib/profiles.svelte";
   import ConvertScreen from "$lib/screens/ConvertScreen.svelte";
   import ColumnToggle from "$lib/screens/home/ColumnToggle.svelte";
-  import ProfilesScreen from "$lib/screens/ProfilesScreen.svelte";
   import ImportHost from "$lib/screens/profiles/ImportHost.svelte";
-  import SettingsScreen from "$lib/screens/SettingsScreen.svelte";
   import { appSettings, applyLanguage, loadSettings } from "$lib/settings.svelte";
   import AlertHost from "$lib/ui/AlertHost.svelte";
   import Banner from "$lib/ui/Banner.svelte";
@@ -63,7 +60,7 @@
   });
 
   function show(failure: unknown) {
-    error = t("error.prefix", { message: api.commandError(failure).message });
+    error = api.commandError(failure).message;
   }
 
   /** The arrow keys, Home and End move between the tabs and show them. */
@@ -113,7 +110,9 @@
 
     <main class="screens">
       {#if error}
-        <div class="startup-error"><Banner tone="error">{error}</Banner></div>
+        <div class="startup-error">
+          <Banner tone="error">{t("error.prefix", { message: error }) || error}</Banner>
+        </div>
       {/if}
       <UpdateBanner />
       <div
@@ -135,7 +134,9 @@
         hidden={nav.tab !== "profiles"}
       >
         {#if nav.wasShown("profiles")}
-          <ProfilesScreen active={nav.tab === "profiles"} />
+          {#await import("$lib/screens/ProfilesScreen.svelte") then { default: ProfilesScreen }}
+            <ProfilesScreen active={nav.tab === "profiles"} />
+          {/await}
         {/if}
       </div>
       <div
@@ -146,7 +147,9 @@
         hidden={nav.tab !== "settings"}
       >
         {#if nav.wasShown("settings")}
-          <SettingsScreen active={nav.tab === "settings"} />
+          {#await import("$lib/screens/SettingsScreen.svelte") then { default: SettingsScreen }}
+            <SettingsScreen active={nav.tab === "settings"} />
+          {/await}
         {/if}
       </div>
 
@@ -162,7 +165,9 @@
   <ImportHost />
   <PdfFailureHost />
   {#if updates.note}
-    <UpdatedDialog note={updates.note} onclose={() => (updates.note = null)} />
+    {#await import("$lib/components/UpdatedDialog.svelte") then { default: UpdatedDialog }}
+      <UpdatedDialog note={updates.note} onclose={() => (updates.note = null)} />
+    {/await}
   {/if}
   <AlertHost />
   <ToastHost />

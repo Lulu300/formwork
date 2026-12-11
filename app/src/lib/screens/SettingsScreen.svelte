@@ -9,13 +9,7 @@
   import { t } from "$lib/i18n/current.svelte";
   import { appSettings, loadSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
-  import AdvancedSection from "./settings/AdvancedSection.svelte";
-  import AppearanceSection from "./settings/AppearanceSection.svelte";
-  import CommandLineSection from "./settings/CommandLineSection.svelte";
-  import ConversionSection from "./settings/ConversionSection.svelte";
-  import FieldsSection from "./settings/FieldsSection.svelte";
   import { anchorId, helpRequest } from "./settings/help.svelte";
-  import HomeSection from "./settings/HomeSection.svelte";
   import { showFailure } from "./settings/save.svelte";
   import SectionRail from "./settings/SectionRail.svelte";
   import type { Section } from "./settings/sections";
@@ -26,6 +20,27 @@
   }
 
   let { active }: Props = $props();
+
+  const SECTION_LOADERS = {
+    appearance: () => import("./settings/AppearanceSection.svelte"),
+    home: () => import("./settings/HomeSection.svelte"),
+    conversion: () => import("./settings/ConversionSection.svelte"),
+    advanced: () => import("./settings/AdvancedSection.svelte"),
+    cli: () => import("./settings/CommandLineSection.svelte"),
+    fields: () => import("./settings/FieldsSection.svelte"),
+  } as const;
+
+  const loaded = new Map<Section, ReturnType<(typeof SECTION_LOADERS)[Section]>>();
+
+  /** Loads a Settings section once and reuses its promise so anchor navigation can await mount. */
+  function loadSection<S extends Section>(name: S): ReturnType<(typeof SECTION_LOADERS)[S]> {
+    let pending = loaded.get(name);
+    if (!pending) {
+      pending = SECTION_LOADERS[name]();
+      loaded.set(name, pending);
+    }
+    return pending as ReturnType<(typeof SECTION_LOADERS)[S]>;
+  }
 
   let section = $state<Section>("appearance");
   /** The sections shown so far: one not opened yet takes no memory. */
@@ -55,7 +70,8 @@
     show(place.section);
     const anchor = place.anchor;
     if (!anchor) return;
-    void tick().then(() => {
+    void loadSection(place.section).then(async () => {
+      await tick();
       const target = document.getElementById(anchorId(place.section, anchor));
       target?.scrollIntoView({ block: "start" });
       target?.focus({ preventScroll: true });
@@ -77,26 +93,46 @@
     <SectionRail bind:section panel="settings-panel" />
     <div class="panel" id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-{section}">
       {#if opened.includes("appearance")}
-        <div class="grid" hidden={section !== "appearance"}><AppearanceSection /></div>
+        <div class="grid" hidden={section !== "appearance"}>
+          {#await loadSection("appearance") then { default: AppearanceSection }}
+            <AppearanceSection />
+          {/await}
+        </div>
       {/if}
       {#if opened.includes("home")}
-        <div class="grid" hidden={section !== "home"}><HomeSection /></div>
+        <div class="grid" hidden={section !== "home"}>
+          {#await loadSection("home") then { default: HomeSection }}
+            <HomeSection />
+          {/await}
+        </div>
       {/if}
       {#if opened.includes("conversion")}
-        <div class="grid" hidden={section !== "conversion"}><ConversionSection /></div>
+        <div class="grid" hidden={section !== "conversion"}>
+          {#await loadSection("conversion") then { default: ConversionSection }}
+            <ConversionSection />
+          {/await}
+        </div>
       {/if}
       {#if opened.includes("advanced")}
         <div class="grid" hidden={section !== "advanced"}>
-          <AdvancedSection active={active && section === "advanced"} />
+          {#await loadSection("advanced") then { default: AdvancedSection }}
+            <AdvancedSection active={active && section === "advanced"} />
+          {/await}
         </div>
       {/if}
       {#if opened.includes("cli")}
         <div class="grid" hidden={section !== "cli"}>
-          <CommandLineSection active={active && section === "cli"} />
+          {#await loadSection("cli") then { default: CommandLineSection }}
+            <CommandLineSection active={active && section === "cli"} />
+          {/await}
         </div>
       {/if}
       {#if opened.includes("fields")}
-        <div class="grid" hidden={section !== "fields"}><FieldsSection /></div>
+        <div class="grid" hidden={section !== "fields"}>
+          {#await loadSection("fields") then { default: FieldsSection }}
+            <FieldsSection />
+          {/await}
+        </div>
       {/if}
     </div>
   </div>

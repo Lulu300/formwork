@@ -82,14 +82,18 @@ pub fn theme_catalog(ui: State<'_, UiLanguage>) -> ThemeCatalog {
 /// list in memory.
 #[tauri::command(async)]
 pub fn system_fonts() -> Vec<String> {
-    let mut database = fontdb::Database::new();
-    database.load_system_fonts();
-    let families: BTreeSet<String> = database
-        .faces()
-        .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
-        .filter(|name| !name.starts_with('.'))
-        .collect();
-    families.into_iter().collect()
+    let families: Vec<String> = {
+        let mut database = fontdb::Database::new();
+        database.load_system_fonts();
+        let families: BTreeSet<String> = database
+            .faces()
+            .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+        families.into_iter().collect()
+    };
+    crate::memory::trim_heap();
+    families
 }
 
 /// The family a new theme profile would have (`profile new --theme`), not installed: the

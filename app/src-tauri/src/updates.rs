@@ -154,7 +154,9 @@ pub async fn check_update<R: Runtime>(
         }
         None => builder,
     };
-    let update = builder.build()?.check().await?;
+    let checked = builder.build()?.check().await;
+    crate::memory::trim_heap();
+    let update = checked?;
     let found = update
         .as_ref()
         .map(|update| offer(&update.version, installs()));

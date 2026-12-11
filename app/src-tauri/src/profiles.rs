@@ -32,7 +32,9 @@ pub fn list_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
 ) -> Result<Output<Vec<ProfileFamily>>, CommandError> {
-    ui.output(store.list())
+    let result = ui.output(store.list());
+    crate::memory::trim_heap();
+    result
 }
 
 /// Whether a profile file is installed; the built-in `default` alone is not.
@@ -539,13 +541,15 @@ pub fn render_preview(
     lang: String,
     engine: Option<PdfEngine>,
 ) -> Result<Output<Preview>, CommandError> {
-    ui.output(formwork_ops::render_preview(
+    let result = ui.output(formwork_ops::render_preview(
         &store,
         &home.0,
         &id,
         Some(&lang),
         engine,
-    ))
+    ));
+    crate::memory::trim_heap();
+    result
 }
 
 /// The output file name, without extension, that the variant `lang` of the edited

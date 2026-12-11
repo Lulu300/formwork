@@ -4,8 +4,8 @@
 // theme changes.
 
 import type * as api from "$lib/api";
-import { isMessageKey, type MessageKey } from "$lib/i18n";
-import { t } from "$lib/i18n/current.svelte";
+import type { MessageKey } from "$lib/i18n";
+import { isMessageKey, t } from "$lib/i18n/current.svelte";
 import { DEFAULT_THEME } from "$lib/parts";
 import type { SelectOption } from "$lib/ui/Select.svelte";
 import { plural } from "./shared";

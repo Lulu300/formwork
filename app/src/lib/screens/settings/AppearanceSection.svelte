@@ -4,7 +4,7 @@
   import * as api from "$lib/api";
   import { type DarkVariant, type Theme, UI_SCALES, snapScale } from "$lib/appearance";
   import { onMac } from "$lib/appearance.svelte";
-  import { type Language, type MessageKey, pickLanguage } from "$lib/i18n";
+  import { type Language, type MessageKey, pickLanguage } from "$lib/i18n/format";
   import { t } from "$lib/i18n/current.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Card from "$lib/ui/Card.svelte";

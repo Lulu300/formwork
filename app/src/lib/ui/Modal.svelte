@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
 
   import { t } from "$lib/i18n/current.svelte";
   import IconButton from "./IconButton.svelte";
@@ -80,6 +80,12 @@
     // Start in the content, e.g. the first field, rather than on ✕.
     shown.querySelector<HTMLElement>(".body :is(input, select, textarea, button)")?.focus();
   }
+
+  // Close a still-open modal before unmounting so native <dialog> restores focus even when
+  // a caller unmounts the component directly on `bind:open`.
+  onDestroy(() => {
+    if (dialog?.open) dialog.close();
+  });
 </script>
 
 <dialog

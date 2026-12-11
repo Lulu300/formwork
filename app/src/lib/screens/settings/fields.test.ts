@@ -1,7 +1,7 @@
 import { render } from "svelte/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { setLanguage } from "$lib/i18n/current.svelte";
+import { loadLanguage } from "$lib/i18n/current.svelte";
 import { nav } from "$lib/nav.svelte";
 import FieldsTab from "$lib/screens/profiles/FieldsTab.svelte";
 import PlacePicker from "$lib/screens/profiles/PlacePicker.svelte";
@@ -14,8 +14,8 @@ import { anchorId, helpRequest, openSettingsAt } from "./help.svelte";
 // The UI language is set on the page; the plural rules follow it.
 vi.stubGlobal("document", { documentElement: { lang: "en" } });
 
-afterEach(() => {
-  setLanguage("en");
+afterEach(async () => {
+  await loadLanguage("en");
   helpRequest.place = null;
 });
 
@@ -58,8 +58,8 @@ describe("Settings › Profiles and fields", () => {
     expect(body).toContain("Form › Content Controls › Properties, type the tag in Tag, such as formwork:version");
   });
 
-  it("names the Word and LibreOffice menus in French", () => {
-    setLanguage("fr");
+  it("names the Word and LibreOffice menus in French", async () => {
+    await loadLanguage("fr");
     const body = section();
     expect(body).toContain("Marquer un champ dans Word");
     expect(body).toContain("Fichier › Options › Personnaliser le ruban");
@@ -71,9 +71,9 @@ describe("Settings › Profiles and fields", () => {
     expect(body).toContain("Formulaire › Contrôles de contenu › Propriétés, tapez la balise dans Étiquette");
   });
 
-  it("links to no web page", () => {
+  it("links to no web page", async () => {
     for (const language of ["en", "fr"] as const) {
-      setLanguage(language);
+      await loadLanguage(language);
       const body = section();
       expect(body).not.toMatch(/https?:|href=|<a\b/);
     }

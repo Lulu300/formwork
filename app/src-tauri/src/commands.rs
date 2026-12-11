@@ -216,6 +216,7 @@ impl OpenablePaths {
         // Past the cap the older listings go; the window lists the folder it shows again.
         if openable.listed.len() > MAX_LISTED {
             openable.listed.clear();
+            openable.listed.shrink_to_fit();
         }
         openable.listed.extend(paths);
     }
@@ -605,6 +606,7 @@ pub fn convert(
     // The history is a convenience of the home page: the files are written either way.
     let _ = history::record(file.home(), &request, &converted.value);
     openable.remember(request.input, &converted.value);
+    crate::memory::trim_heap();
     Ok(converted)
 }
 

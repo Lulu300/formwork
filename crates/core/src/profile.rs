@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::{self, File};
+use std::io::{BufReader, ErrorKind};
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -679,9 +679,9 @@ impl ProfileStore {
                     let Some(file_id) = package_id(&name) else {
                         continue;
                     };
-                    let loaded = fs::read(&path)
+                    let loaded = File::open(&path)
                         .map_err(Error::from)
-                        .and_then(|bytes| FamilyPackage::family_from_bytes(&bytes));
+                        .and_then(|file| FamilyPackage::family_from_reader(BufReader::new(file)));
                     match loaded {
                         // `load` finds a package by its file name, so `list` must agree.
                         Ok(read) if file_id != read.value.id => {
@@ -746,8 +746,8 @@ impl ProfileStore {
     /// needs only its settings, such as `modified`, opens. The id `default` gives the
     /// built-in profile when none is installed.
     pub fn load_family(&self, id: &str) -> Result<ProfileFamily, Error> {
-        match fs::read(self.path_of(id)?) {
-            Ok(bytes) => Ok(FamilyPackage::family_from_bytes(&bytes)?.value),
+        match File::open(self.path_of(id)?) {
+            Ok(file) => Ok(FamilyPackage::family_from_reader(BufReader::new(file))?.value),
             Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => {
                 Ok(built_in_default()?.family)
             }
