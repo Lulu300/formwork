@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- App: profiles and preview images saved by the CLI, the MCP server or another window show at once, without a restart: the app follows OS file events (no polling), and a default profile removed elsewhere falls back to `default` as at load.
+
 ## [4.9.0] - 2026-12-11
 
 ### Fixed

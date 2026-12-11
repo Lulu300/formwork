@@ -29,6 +29,9 @@ formwork-pdf.workspace = true
 # already linked through `formwork-docx`.
 image.workspace = true
 indexmap.workspace = true
+# OS file events (FSEvents, inotify, ReadDirectoryChangesW) for the live changes of
+# `watch.rs`: no polling.
+notify = "8"
 semver = "1"
 serde.workspace = true
 # `preserve_order` keeps the field order of a profile sent by the window.
