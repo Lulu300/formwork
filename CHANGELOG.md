@@ -2,6 +2,17 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Bound fields out of sync: when Formwork converts a DOCX to Markdown or exports it to PDF, a field bound to data (`w:dataBinding`) whose copies and stored value disagree, as LibreOffice and ONLYOFFICE leave them, gets the edited value in every copy and in its store (the stored value when it alone was edited), with a warning naming the field and both values; two different edits warn with both and the first one is used. The Markdown reads that value, and the PDF engine gets a copy with it; the file itself is never changed (TPL-38).
+- SharePoint properties part repaired: a SharePoint `p:properties` custom XML part that an ONLYOFFICE save left without its root, which LibreOffice refuses to open, is wrapped back in `p:properties` in each document Formwork makes from a template that holds it and in the copy of a DOCX handed to a PDF engine, with a warning; `profile template check` and MCP `check_template` list such a template part as a problem (TPL-39).
+
+### Library API
+
+- `formwork-docx`: no breaking change. Added `pdf_copy` and `broken_properties_warning`; `OpenedDocx::open` syncs bound fields in memory and `docx_to_markdown_opened` gives their TPL-38 warnings.
+
 ## [4.9.0] - 2026-12-11
 
 ### Fixed

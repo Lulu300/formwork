@@ -13,7 +13,7 @@ use formwork_core::archive::{
     MAX_DOCX_BYTES, MAX_DOCX_PART_BYTES, MEGABYTE, docx_part_too_large, read_limited,
 };
 use formwork_core::metadata::NAMESPACE;
-use formwork_core::{EmbeddedMetadata, Error, message};
+use formwork_core::{EmbeddedMetadata, Error, Warning, message};
 use quick_xml::Reader;
 use quick_xml::escape::unescape;
 use quick_xml::events::{BytesStart, Event};
@@ -540,6 +540,42 @@ impl Package {
             .map(|r| r.target.clone()))
     }
 
+    // ---- SharePoint properties (TPL-39) ----
+
+    /// The custom XML parts of the main document that hold SharePoint's document
+    /// properties stripped of their `p:properties` root, as an ONLYOFFICE save leaves them,
+    /// in a form that no XML reader accepts (an unbound prefix such as `xsi:`, or several
+    /// top-level elements), each with its repaired text: the elements wrapped back in
+    /// `p:properties` with its namespaces.
+    pub(crate) fn broken_properties(&self) -> Result<Vec<(String, String)>, Error> {
+        Ok(self
+            .main_rels()?
+            .iter()
+            .filter(|r| r.rel_type == REL_CUSTOM_XML)
+            .filter_map(|r| {
+                Some((
+                    r.target.clone(),
+                    rewrapped_properties(self.part_str(&r.target)?)?,
+                ))
+            })
+            .collect())
+    }
+
+    /// Repairs the parts [`Package::broken_properties`] finds, with one TPL-39 warning
+    /// naming them; `None` when there are none.
+    pub(crate) fn repair_properties(&mut self) -> Result<Option<Warning>, Error> {
+        let broken = self.broken_properties()?;
+        if broken.is_empty() {
+            return Ok(None);
+        }
+        let names: Vec<&str> = broken.iter().map(|(name, _)| name.as_str()).collect();
+        let warning = Warning::new(message::tpl_39_repaired(names.join(", ")));
+        for (name, xml) in broken {
+            self.set_part(&name, xml.into_bytes());
+        }
+        Ok(Some(warning))
+    }
+
     // ---- Styles (HDG-02) ----
 
     /// Finds a style id by its built-in name (`w:name`, case-insensitive), e.g.
@@ -1000,6 +1036,71 @@ fn attr_values<'a>(xml: &'a str, prefix: &'a str) -> impl Iterator<Item = &'a st
         let rest = &xml[i + prefix.len()..];
         Some(&rest[..rest.find('"')?])
     })
+}
+
+/// The opening tag SharePoint writes for its document properties, with the namespaces
+/// its columns use: `xsi:nil` on an empty column, `pc:` for managed metadata and people.
+const SHAREPOINT_PROPERTIES: &str = r#"<p:properties xmlns:p="http://schemas.microsoft.com/office/2006/metadata/properties" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:pc="http://schemas.microsoft.com/office/infopath/2007/PartnerControls">"#;
+
+/// `xml` wrapped back in SharePoint's `p:properties` root (TPL-39), when it is a
+/// properties part that lost it and no longer reads: its first element is
+/// `documentManagement`, the element SharePoint puts right under the root, and it uses an
+/// unbound prefix or has several top-level elements. `None` for any other part, also for
+/// one that lost its root but still reads, and when the wrapped text would not read either.
+fn rewrapped_properties(xml: &str) -> Option<String> {
+    if !xml.contains("documentManagement") {
+        return None;
+    }
+    let body = match xml.trim_start().strip_prefix("<?xml") {
+        Some(rest) => xml.len() - rest.len() + rest.find("?>")? + 2,
+        None => 0,
+    };
+    let content = &xml[body..];
+    let first = content.trim_start().strip_prefix("<documentManagement")?;
+    if !first.starts_with(['>', '/', ' ', '\t', '\r', '\n']) || namespaces_hold(content) {
+        return None;
+    }
+    let wrapped = format!(
+        "{}{SHAREPOINT_PROPERTIES}{content}</p:properties>",
+        &xml[..body]
+    );
+    namespaces_hold(&wrapped).then_some(wrapped)
+}
+
+/// Whether `xml` reads as one element whose element and attribute prefixes are all
+/// declared.
+pub(crate) fn namespaces_hold(xml: &str) -> bool {
+    use quick_xml::name::ResolveResult;
+    let mut reader = quick_xml::NsReader::from_str(xml);
+    let (mut depth, mut roots) = (0usize, 0usize);
+    loop {
+        let Ok((resolved, event)) = reader.read_resolved_event() else {
+            return false;
+        };
+        let element = match &event {
+            Event::Start(e) | Event::Empty(e) => e,
+            Event::End(_) => {
+                depth = depth.saturating_sub(1);
+                continue;
+            }
+            Event::Eof => return roots == 1,
+            _ => continue,
+        };
+        if matches!(resolved, ResolveResult::Unknown(_)) {
+            return false;
+        }
+        for attribute in element.attributes() {
+            let Ok(attribute) = attribute else {
+                return false;
+            };
+            let (resolved, _) = reader.resolver().resolve_attribute(attribute.key);
+            if matches!(resolved, ResolveResult::Unknown(_)) {
+                return false;
+            }
+        }
+        roots += usize::from(depth == 0);
+        depth += usize::from(matches!(event, Event::Start(_)));
+    }
 }
 
 fn zip_err(e: zip::result::ZipError) -> Error {

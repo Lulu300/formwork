@@ -11,6 +11,7 @@ use formwork_core::{Error, Output, Warning, message};
 pub(crate) mod bake;
 pub(crate) mod binding;
 mod body_style;
+pub(crate) mod bound_copies;
 mod checkbox;
 pub(crate) mod convert;
 mod fill;

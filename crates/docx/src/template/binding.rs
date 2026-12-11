@@ -1,7 +1,7 @@
 //! The data stores that content controls are bound to (`w:dataBinding`): custom XML
-//! parts, and the core properties. A bound control shows the value of its store node, so
-//! filling it also writes the value there (TPL-19). A binding whose path uses a prefix it
-//! does not declare is reported, never changed (TPL-30).
+//! parts, and the core and extended properties. A bound control shows the value of its
+//! store node, so filling it also writes the value there (TPL-19). A binding whose path
+//! uses a prefix it does not declare is reported, never changed (TPL-30).
 
 use std::sync::LazyLock;
 
@@ -15,9 +15,13 @@ use crate::package::{Package, REL_CUSTOM_XML};
 use crate::write::xml::esc;
 
 /// Store id Word gives the core properties part.
-const CORE_STORE_ID: &str = "{6C3C8BC8-F283-45AE-878A-BAB7291924A1}";
+pub(crate) const CORE_STORE_ID: &str = "{6C3C8BC8-F283-45AE-878A-BAB7291924A1}";
 /// Part name of the core properties.
 const CORE_PART: &str = "docProps/core.xml";
+/// Store id Word gives the extended properties part.
+const EXTENDED_STORE_ID: &str = "{6668398D-A668-4E3E-A5EB-62B293D839F1}";
+/// Part name of the extended properties.
+const EXTENDED_PART: &str = "docProps/app.xml";
 /// Relationship type of the properties of a custom XML part.
 const REL_CUSTOM_XML_PROPS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps";
@@ -39,7 +43,7 @@ pub(crate) struct Stores {
 
 impl Stores {
     /// Reads the custom XML parts of the main document, each under the id its properties
-    /// part gives, and the core properties.
+    /// part gives, and the core and extended properties.
     pub fn load(package: &Package) -> Result<Self, Error> {
         static ITEM_ID: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r#"itemID="([^"]+)""#).expect("valid regex"));
@@ -60,25 +64,36 @@ impl Stores {
                 });
             }
         }
-        if let Some(xml) = package.part_str(CORE_PART) {
-            items.push(Store {
-                id: CORE_STORE_ID.to_owned(),
-                part: CORE_PART.to_owned(),
-                xml: xml.to_owned(),
-                changed: false,
-            });
+        for (id, part) in [
+            (CORE_STORE_ID, CORE_PART),
+            (EXTENDED_STORE_ID, EXTENDED_PART),
+        ] {
+            if let Some(xml) = package.part_str(part) {
+                items.push(Store {
+                    id: id.to_owned(),
+                    part: part.to_owned(),
+                    xml: xml.to_owned(),
+                    changed: false,
+                });
+            }
         }
         Ok(Self { items })
+    }
+
+    /// The text of the node `xpath` of the store `store_id`; `None` when the store or the
+    /// node is missing, the node holds elements, or the path is not a plain element path.
+    pub fn get(&self, store_id: &str, xpath: &str) -> Option<String> {
+        let store = (self.items.iter()).find(|s| s.id.eq_ignore_ascii_case(store_id))?;
+        let root = parse(&store.xml).ok()?;
+        let node = text_node(&root, xpath)?;
+        Some(node.text(&store.xml))
     }
 
     /// Writes `value` into the node `xpath` of the store `store_id`. Returns `false`, and
     /// changes nothing, when the store or the node is missing or the path is not a plain
     /// element path.
     pub fn set(&mut self, store_id: &str, xpath: &str, value: &str) -> bool {
-        let Some(store) = self
-            .items
-            .iter_mut()
-            .find(|s| s.id.eq_ignore_ascii_case(store_id))
+        let Some(store) = (self.items.iter_mut()).find(|s| s.id.eq_ignore_ascii_case(store_id))
         else {
             return false;
         };
@@ -101,31 +116,41 @@ impl Stores {
     }
 }
 
-/// The edit that sets the text of the element `xpath` selects. Only absolute paths of
-/// named steps with an optional position (`/a:b[1]/c:d[2]`) are understood; steps match
-/// the local name of an element. The node must hold text only.
+/// The steps of `xpath`, each as the local name and the 1-based position it selects:
+/// `/ns0:a[1]/b` gives `a` 1, `b` 1. Only absolute paths of named steps with an optional
+/// position are understood; `None` for any other path.
+pub(crate) fn path_steps(xpath: &str) -> Option<Vec<(&str, usize)>> {
+    let steps = xpath.strip_prefix('/')?.split('/').map(|step| {
+        let (name, position) = match step.split_once('[') {
+            Some((name, rest)) => (name, rest.strip_suffix(']')?.parse::<usize>().ok()?),
+            None => (step, 1),
+        };
+        let local = name.rsplit(':').next().filter(|l| is_name(l))?;
+        (position > 0).then_some((local, position))
+    });
+    steps.collect()
+}
+
+/// The element `xpath` selects ([`path_steps`]), matching the local names of the elements,
+/// when it holds text only.
+fn text_node<'e>(root: &'e Element, xpath: &str) -> Option<&'e Element> {
+    let mut node = root;
+    for (local, position) in path_steps(xpath)? {
+        node = (node.children.iter())
+            .filter(|c| c.name.rsplit(':').next() == Some(local))
+            .nth(position - 1)?;
+    }
+    node.children.is_empty().then_some(node)
+}
+
+/// The edit that sets the text of the element `xpath` selects ([`text_node`]).
 fn text_edit(
     root: &Element,
     xml: &str,
     xpath: &str,
     value: &str,
 ) -> Option<(std::ops::Range<usize>, String)> {
-    let mut node = root;
-    for step in xpath.strip_prefix('/')?.split('/') {
-        let (name, position) = match step.split_once('[') {
-            Some((name, rest)) => (name, rest.strip_suffix(']')?.parse::<usize>().ok()?),
-            None => (step, 1),
-        };
-        let local = name.rsplit(':').next().filter(|l| is_name(l))?;
-        node = node
-            .children
-            .iter()
-            .filter(|c| c.name.rsplit(':').next() == Some(local))
-            .nth(position.checked_sub(1)?)?;
-    }
-    if !node.children.is_empty() {
-        return None;
-    }
+    let node = text_node(root, xpath)?;
     let text = esc(value);
     if node.inner.is_empty() && xml[node.span.clone()].ends_with("/>") {
         // `<x a="b"/>` becomes `<x a="b">text</x>`.
@@ -157,14 +182,19 @@ pub(crate) fn undeclared_prefixes(template: &[u8]) -> Result<Option<Warning>, Er
             let mappings = binding.attr(&xml, "w:prefixMappings").unwrap_or_default();
             let missing = undeclared(&xpath, &mappings);
             if !missing.is_empty() {
-                let control =
-                    (control_alias(sdt, &xml).or_else(|| control_name(sdt, &xml))).unwrap_or(xpath);
+                let control = bound_control_name(sdt, &xml, xpath);
                 controls.push(format!("{control} ({})", missing.join(", ")));
             }
         }
     }
     Ok((!controls.is_empty())
         .then(|| Warning::new(message::tpl_30_undeclared_prefix(controls.join(", ")))))
+}
+
+/// How a warning names a bound content control: its title, else its tag, else its binding
+/// path `xpath`.
+pub(crate) fn bound_control_name(sdt: &Element, xml: &str, xpath: String) -> String {
+    (control_alias(sdt, xml).or_else(|| control_name(sdt, xml))).unwrap_or(xpath)
 }
 
 /// The prefixes `xpath` uses that `mappings` (`xmlns:ns0='…' …`) do not declare, in order,
