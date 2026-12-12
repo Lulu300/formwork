@@ -609,7 +609,7 @@
   "settings.engineHelp": "Lets the document and its profile choose, else takes the first engine found.",
   "settings.engineWordHint": "The closest to the Word templates.",
   "settings.engineLibreOfficeHint": "Free, sometimes slightly different.",
-  "settings.engineOnlyOfficeHint": "ONLYOFFICE or Euro-Office, opened once before. Free, with no page numbers in the table of contents.",
+  "settings.engineOnlyOfficeHint": "ONLYOFFICE or Euro-Office, opened once before. Free.",
   "settings.engineLooking": "Looking…",
   "settings.engineFound": "Found",
   "settings.engineFoundVersion": "Found · {version}",

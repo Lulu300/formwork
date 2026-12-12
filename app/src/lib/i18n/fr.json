@@ -609,7 +609,7 @@
   "settings.engineHelp": "Laisse le document et son profil choisir, sinon prend le premier moteur trouvé.",
   "settings.engineWordHint": "Rendu le plus fidèle aux modèles Word.",
   "settings.engineLibreOfficeHint": "Gratuit, rendu parfois un peu différent.",
-  "settings.engineOnlyOfficeHint": "ONLYOFFICE ou Euro-Office, déjà ouvert une fois. Gratuit, sans numéros de page dans la table des matières.",
+  "settings.engineOnlyOfficeHint": "ONLYOFFICE ou Euro-Office, déjà ouvert une fois. Gratuit.",
   "settings.engineLooking": "Recherche…",
   "settings.engineFound": "Trouvé",
   "settings.engineFoundVersion": "Trouvé · {version}",

@@ -12,6 +12,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Instant;
 
 use formwork_core::{Error, Warning, appimage, message};
 
@@ -230,14 +231,27 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
     let task = workspace.path().join("task.xml");
     let xml = task_xml(&workspace.input(), &workspace.output(), &font_list, &temp);
     fs::write(&task, xml)?;
-    let convert = || run(&install.x2t, &task, &workspace.log());
+    // One time limit for the whole export, whatever the number of passes (PDF-05).
+    let deadline = Instant::now() + process::TIMEOUT;
+    let convert = || run(&install.x2t, &task, &workspace.log(), deadline);
     warnings.extend(toc::export(docx, &workspace, convert)?);
     workspace.deliver(pdf, Engine::OnlyOffice)?;
     Ok(warnings)
 }
 
-/// Runs `x2t` on the task file `task`, its console output in `log`.
-fn run(x2t: &Path, task: &Path, log: &Path) -> Result<(), Error> {
+/// Runs `x2t` on the task file `task`, its console output in `log`, stopping it at
+/// `deadline`.
+fn run(x2t: &Path, task: &Path, log: &Path, deadline: Instant) -> Result<(), Error> {
+    let timeout = || {
+        Error::Pdf(message::pdf_timeout(
+            Engine::OnlyOffice,
+            process::TIMEOUT.as_secs(),
+        ))
+    };
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(timeout());
+    }
     let mut command = Command::new(x2t);
     appimage::user_environment(&mut command).arg(task);
     #[cfg(windows)]
@@ -247,13 +261,10 @@ fn run(x2t: &Path, task: &Path, log: &Path) -> Result<(), Error> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    match process::run(command, log, process::TIMEOUT)? {
+    match process::run(command, log, left)? {
         Run::Exited { success: true, .. } => Ok(()),
         Run::Exited { output, .. } => Err(crate::failed(Engine::OnlyOffice, &output)),
-        Run::TimedOut => Err(Error::Pdf(message::pdf_timeout(
-            Engine::OnlyOffice,
-            process::TIMEOUT.as_secs(),
-        ))),
+        Run::TimedOut => Err(timeout()),
     }
 }
 
@@ -410,6 +421,20 @@ mod tests {
              converter needs: open Euro-Office once so that it lists the fonts of this \
              computer, then try again"
         );
+    }
+
+    /// PDF-05: the passes share one time limit; a pass that starts past it times out
+    /// without running `x2t`.
+    #[test]
+    fn pdf_05_a_pass_past_the_deadline_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("x2t");
+        let Err(Error::Pdf(text)) =
+            run(&missing, &missing, &dir.path().join("log"), Instant::now())
+        else {
+            panic!("not a PDF error");
+        };
+        assert_eq!(text.key(), "pdf.timeout");
     }
 
     #[test]
