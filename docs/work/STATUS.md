@@ -37,8 +37,8 @@ Waves: packages of one wave run in parallel; a wave starts when the packages it 
 | FIX-60 | 3 | done | Sonnet | — | The FIX-58 no-language highlight test is flaky (seen by the WP-134 verifier) | — |
 | FIX-61 | 3 | done | Sonnet | — | `dependencies` CI job: allow the ISC and CC0-1.0 licences of `notify` (WP-131a) | — |
 | Gate review | 4 | done | Opus | — | GO on 2026-12-12 (main 2b6914f5, 1825 tests): no blocker; code findings go to FIX-62, CHANGELOG grouping and Library API gaps to WP-141 | all above |
-| FIX-62 | 4 | in progress | Sonnet | — | Gate findings: ONLYOFFICE Markdown→PDF bound copies, previews through the shared export, dedup, one engine search, TOC main part, notices for `lopdf` | gate |
-| WP-141 | 4 | ready | Sonnet | — | 4.10.0 validation, what's new (en, fr), docs and version | FIX-62 |
+| FIX-62 | 4 | done | Sonnet | — | Gate findings: ONLYOFFICE Markdown→PDF bound copies, previews through the shared export, dedup, one engine search, TOC main part, notices for `lopdf` | gate |
+| WP-141 | 4 | in progress | Sonnet | — | 4.10.0 validation, what's new (en, fr), docs and version | FIX-62 |
 
 Pitfall IDs are assigned up front so parallel packages do not collide: PDF-12 (FIX-59), TPL-38 and TPL-39 (WP-133), FLD-04 (WP-134), PDF-13 to PDF-15 (WP-136), PDF-16 (WP-137), PDF-17 (WP-138), TPL-40 (WP-139a). Several packages add messages to `core::message`; the coordinator resolves those conflicts at merge.
 
