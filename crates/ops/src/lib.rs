@@ -124,6 +124,13 @@ pub fn profile_store() -> ProfileStore {
     ProfileStore::in_home(formwork_home())
 }
 
+/// Gives the PDF engines the font watch of the Formwork folder's `config.json` (PDF-16).
+/// The CLI and the MCP server call it once at start; the app has its own settings screen.
+pub fn apply_font_watch() {
+    let (enabled, folders) = formwork_core::home::font_watch(&formwork_home());
+    formwork_pdf::set_font_watch(enabled, folders);
+}
+
 /// Picks the profile of a Markdown document: the caller's choice, else the front matter
 /// `profile`, else [`DEFAULT_PROFILE_ID`].
 fn chosen_profile<'a>(explicit: Option<&'a str>, front_matter: Option<&'a str>) -> &'a str {

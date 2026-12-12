@@ -37,6 +37,16 @@ pub struct Config {
     /// Folder of the installed profiles, in place of `profiles/` in the Formwork folder.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profiles_dir: Option<PathBuf>,
+    /// Whether Formwork checks the font folders against ONLYOFFICE's font list (PDF-16);
+    /// `None` for the default, on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch_fonts: Option<bool>,
+    /// The font folders watched besides the default ones of the OS; `None` for none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_folders: Option<Vec<PathBuf>>,
+    /// Keys this version does not know, kept so a newer Formwork's settings survive a save.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Config {
@@ -57,6 +67,17 @@ impl Config {
         let json = serde_json::to_vec_pretty(self).expect("the config serializes to JSON");
         write_atomic(&home.join(CONFIG_FILE), &json)
     }
+}
+
+/// The font watch settings of the Formwork folder `home`: the switch (on by default) and
+/// the folders added to the default ones. A missing or unreadable `config.json` gives the
+/// defaults.
+pub fn font_watch(home: &Path) -> (bool, Vec<PathBuf>) {
+    let config = Config::load(home).unwrap_or_default();
+    (
+        config.watch_fonts.unwrap_or(true),
+        config.font_folders.unwrap_or_default(),
+    )
 }
 
 /// The default profile folder: `profiles/` in the Formwork folder `home`.
@@ -136,10 +157,25 @@ mod tests {
         fs::create_dir(&chosen).unwrap();
         let config = Config {
             profiles_dir: Some(chosen.clone()),
+            ..Config::default()
         };
         config.save(home.path()).unwrap();
         assert_eq!(Config::load(home.path()).unwrap(), config);
         assert_eq!(profiles_dir(home.path()).unwrap(), chosen);
+    }
+
+    #[test]
+    fn font_watch_defaults_and_unknown_keys_survive_a_save() {
+        let home = tempfile::tempdir().unwrap();
+        fs::write(home.path().join(CONFIG_FILE), r#"{"future": 7}"#).unwrap();
+        assert_eq!(font_watch(home.path()), (true, Vec::new()));
+
+        let mut config = Config::load(home.path()).unwrap();
+        config.font_folders = Some(vec!["/fonts".into()]);
+        config.save(home.path()).unwrap();
+        assert_eq!(font_watch(home.path()), (true, vec!["/fonts".into()]));
+        let saved = fs::read_to_string(home.path().join(CONFIG_FILE)).unwrap();
+        assert!(saved.contains("\"future\": 7"), "{saved}");
     }
 
     #[test]
@@ -148,6 +184,7 @@ mod tests {
         let gone = home.path().join("offline");
         Config {
             profiles_dir: Some(gone.clone()),
+            ..Config::default()
         }
         .save(home.path())
         .unwrap();

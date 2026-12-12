@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- CLI, MCP and app: the ONLYOFFICE font watch switch and the added font folders are stored in `config.json`, so the CLI and the MCP server use the same ones as the app (PDF-16). The app moves its values there on first start.
+
 ## [4.10.0] - 2026-12-12
 
 ### Fixed
