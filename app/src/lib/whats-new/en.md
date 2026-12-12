@@ -20,7 +20,7 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
 - ONLYOFFICE and Euro-Office can now make the PDF, with the right page numbers in the table of contents and newly installed fonts picked up. Choose them in Settings.
 - Drop-down lists convert in every language of a profile, as checkbox lists already did.
 - Document properties (company, manager, author...) now have their own fields, with the template's values as defaults.
-- On the Mac, PDFs made with LibreOffice use the Mac's fonts, and headers that show a field display the right text.
+- PDFs made with LibreOffice now show the right text in headers that display a field, and on the Mac they use the Mac's fonts.
 
 ## 4.9.0
 

@@ -19,8 +19,8 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
 - L'application suit maintenant tout de suite les changements faits ailleurs : profils, aperçus, fichier Markdown ouvert et dossiers épinglés se mettent à jour sans redémarrage.
 - ONLYOFFICE et Euro-Office peuvent maintenant produire le PDF, avec les bons numéros de page dans la table des matières et les polices nouvellement installées prises en compte. Ils se choisissent dans les Réglages.
 - Les listes déroulantes se convertissent dans toutes les langues d'un profil, comme les cases à cocher le faisaient déjà.
-- Les propriétés du document (société, responsable, auteur...) ont maintenant leurs propres champs, avec les valeurs du modèle par défaut.
-- Sur Mac, les PDF faits avec LibreOffice utilisent les polices du Mac, et les en-têtes qui affichent un champ montrent le bon texte.
+- Les propriétés du document (société, responsable, auteur…) ont maintenant leurs propres champs, avec les valeurs du modèle par défaut.
+- Les PDF faits avec LibreOffice affichent maintenant le bon texte dans les en-têtes qui montrent un champ, et sur Mac ils utilisent les polices du Mac.
 
 ## 4.9.0
 
