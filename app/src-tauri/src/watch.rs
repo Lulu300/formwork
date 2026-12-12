@@ -1156,6 +1156,7 @@ mod tests {
 
         let config = Config {
             profiles_dir: Some(new.clone()),
+            ..Config::default()
         };
         config.save(&home).expect("config");
         let changes = rx.recv_timeout(Duration::from_secs(5)).expect("an event");

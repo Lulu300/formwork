@@ -325,7 +325,7 @@ pub fn repair_template(
     id: String,
     lang: String,
 ) -> Result<bool, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
+    let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
     ui.value(formwork_ops::repair_template(&store, &id, Some(&lang)))
 }
 
