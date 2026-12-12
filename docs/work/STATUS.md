@@ -4,21 +4,32 @@ Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
 Last release: **4.10.0 on 2026-12-12** (tag `v4.10.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-Current phase: **none**. Phase 4.10 ended with the 4.10.0 release; the next phase is not chosen yet. A new coordinator session asks the user which of the open points below to take (or something else), writes `docs/work/V4.11.md` and the briefs, and starts from there.
+Current phase: **4.11** (approved 2026-12-12): the nine open points of 2026-12-12. Their findings, design and the user's words are in `docs/work/V4.11.md`; each brief cites its point. A release 4.11.0 ends the phase.
 
-## Open points for the next phase
+## User decisions
 
-From the 4.10 packages, their verifiers and the gate review (2026-12-12). None blocks 4.10.0.
+- 2026-12-12, approving the phase (all nine open points then listed): "Dis-moi, peux-tu lancer la nouvelle phase? Je veux qu'on prenne tous les points qui sont encore dans les sujets ouverts, s'il te plaît"
+- 2026-12-12, the Windows watch (point 3), the Linux font refresh (point 5): quoted word for word in `docs/work/V4.11.md` and in WP-143 and WP-144.
+- 2026-12-12, publishing, option chosen: "Publier si tout est vert" — "Je publie la 4.11.0 sans attendre ton feu vert si la validation et la revue de fin de phase passent." Publishing 4.11.0 is pre-approved once WP-146 and the gate review pass.
 
-1. **Markdown→Word bound copies** (WP-133): a Word document made from Markdown leaves unnamed bound copies with the template's text (fill only writes the store and named controls, `fill.rs`); Word and LibreOffice redraw them on open, and the PDF copy syncs them since FIX-62, but the DOCX itself still holds the sample text.
-2. **TPL-39 check without an app fix** (WP-133): `check_template` lists a broken SharePoint part with `fix: None`; every output is repaired anyway.
-3. **Windows folder watch** (WP-131a): a watched folder may block renaming or deleting its parent or ejecting a USB drive while the app runs (documented as a known limit). Possible mitigation: unwatch when the window loses focus.
-4. **Outside changes during a long own write** (WP-131a) are dropped until the next window focus; a CLI change of the profile folder in `config.json` is followed only after a restart or a change in Settings.
-5. **ONLYOFFICE**: a DOCX given directly to the engine keeps its stored field results (WP-134); the first PDF after an unchanged font refresh still warns PDF-16 once; Linux needs `xvfb-run` for the refresh.
-6. **CLI and MCP font folders** (WP-137): they use the default folders only; extra folders added in the app's Settings are app-only.
-7. **Load-sensitive tests**: `a_helper_that_does_not_exit_after_its_results_is_stopped` (formwork-ops) and `theme_previews_and_page_come_from_the_cache_without_a_helper` (cli, 60 s limit) each failed once at load 43–47 and pass alone.
-8. **Checks not run for 4.10.0** (WP-141, `screencapture` fails on the Mac): the "updated" window shown once, and on screen that a 4.9 app keeps language and theme with a 4.10 `settings.json` naming ONLYOFFICE (the app started and left the file untouched; a test covers its shape).
-9. **App idle memory**: 4.10.0 is within noise of 4.9.0 measured the same day (+0 to 3 MB idle); re-measure both on a quiet machine.
+## Phase packages
+
+Waves: packages of one wave run in parallel; a wave starts when the packages it needs are merged. Dispatch the Windows `lint` after each wave of merges that touches Rust.
+
+| Package | Wave | Status | Model | Point | What | Needs |
+|---|---|---|---|---|---|---|
+| FIX-63 | 1 | ready | Sonnet | 1 | Markdown→Word: every bound copy gets the filled value (silent sync) | — |
+| WP-142 | 1 | ready | Sonnet | 2 | Template check: "Repair" fix for a broken SharePoint part (TPL-39) | — |
+| WP-143 | 1 | ready | Opus | 3, 4 | Watcher: Windows release when minimized and on eject; own writes by name; `config.json` profile folder | — |
+| WP-144 | 1 | ready | Opus | 5 | ONLYOFFICE: field results in the copy for every input; stale font list by listed files; Linux refresh without `xvfb-run` if possible | — |
+| WP-145 | 1 | ready | Sonnet | 6 | Font watch settings in `config.json`, used by the CLI and MCP | — |
+| FIX-64 | 1 | ready | Sonnet | 7 | Two load-sensitive tests made independent of load | — |
+| Gate review | 2 | todo | Opus | — | Integration and contracts review of the phase (PLAN.md "Phase gate") | all above |
+| WP-146 | 2 | todo | Sonnet | 8, 9 | 4.11.0 validation (screen checks of the "updated" window and of older apps reading 4.11 settings; idle memory of 4.9.0, 4.10.0, 4.11.0 on a quiet machine), what's new (en, fr), docs, version; brief written after the gate review, shaped like `WP-141.md` | gate |
+
+No new pitfall ID is planned; a package that needs one asks the coordinator. Several packages change `crates/docx/src/lib.rs`, `crates/ops/src/convert.rs` and `core::message`; the coordinator resolves those conflicts at merge.
+
+Approved contract changes: a new `CheckFix` variant (WP-142); `own_write` taking what it writes (WP-143); `Config` gains `watch_fonts` and `font_folders` (WP-145).
 
 ## Accepted, not fixed
 
