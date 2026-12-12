@@ -869,20 +869,20 @@ catalog! {
         fr: "Les numéros de page de la table des matières déplacent encore des pages après trois passes d’ONLYOFFICE : certaines entrées peuvent être décalées d’une page ; choisissez Word ou LibreOffice pour des numéros exacts",
     }
     pdf_16_stale_list() "PDF-16.stale-list" {
-        en: "a font folder is newer than the font list of ONLYOFFICE: fonts installed since it last started are missing from its PDFs; Formwork starts the app hidden to refresh the list before a PDF, or open the app once",
-        fr: "Un dossier de polices est plus récent que la liste de polices d’ONLYOFFICE : les polices installées depuis son dernier démarrage manquent dans ses PDF ; Formwork démarre l’app en arrière-plan pour actualiser la liste avant un PDF, ou ouvrez l’app une fois",
+        en: "a font installed since ONLYOFFICE last started is missing from its font list, so its PDFs show another font in its place; Formwork starts the app hidden to refresh the list before a PDF, or open the app once",
+        fr: "Une police installée depuis le dernier démarrage d’ONLYOFFICE manque dans sa liste de polices, donc ses PDF affichent une autre police à sa place ; Formwork démarre l’app en arrière-plan pour actualiser la liste avant un PDF, ou ouvrez l’app une fois",
     }
     pdf_16_app_running() "PDF-16.app-running" {
-        en: "a font folder is newer than the font list of ONLYOFFICE, and the app is running, so Formwork left it alone: fonts installed since it last started may be missing from the PDF; quit the app and convert again",
-        fr: "Un dossier de polices est plus récent que la liste de polices d’ONLYOFFICE, et l’app est ouverte, donc Formwork n’y a pas touché : les polices installées depuis son dernier démarrage peuvent manquer dans le PDF ; quittez l’app et convertissez de nouveau",
+        en: "a font installed since ONLYOFFICE last started is missing from its font list, and the app is running, so Formwork left it alone: the PDF may show another font in its place; quit the app and convert again",
+        fr: "Une police installée depuis le dernier démarrage d’ONLYOFFICE manque dans sa liste de polices, et l’app est ouverte, donc Formwork n’y a pas touché : le PDF peut afficher une autre police à sa place ; quittez l’app et convertissez de nouveau",
     }
     pdf_16_not_refreshed() "PDF-16.not-refreshed" {
-        en: "a font folder is newer than the font list of ONLYOFFICE, and starting the app did not refresh it in time: fonts installed since it last started may be missing from the PDF; open the app once, then convert again",
-        fr: "Un dossier de polices est plus récent que la liste de polices d’ONLYOFFICE, et le démarrage de l’app ne l’a pas actualisée à temps : les polices installées depuis son dernier démarrage peuvent manquer dans le PDF ; ouvrez l’app une fois, puis convertissez de nouveau",
+        en: "a font installed since ONLYOFFICE last started is missing from its font list, and starting the app did not add it in time: the PDF may show another font in its place; open the app once, then convert again",
+        fr: "Une police installée depuis le dernier démarrage d’ONLYOFFICE manque dans sa liste de polices, et le démarrage de l’app ne l’y a pas ajoutée à temps : le PDF peut afficher une autre police à sa place ; ouvrez l’app une fois, puis convertissez de nouveau",
     }
     pdf_16_no_hidden_start() "PDF-16.no-hidden-start" {
-        en: "a font folder is newer than the font list of ONLYOFFICE, and Formwork cannot start the app without a window here: fonts installed since it last started may be missing from the PDF; install xvfb-run, or open the app once, then convert again",
-        fr: "Un dossier de polices est plus récent que la liste de polices d’ONLYOFFICE, et Formwork ne peut pas démarrer l’app sans fenêtre ici : les polices installées depuis son dernier démarrage peuvent manquer dans le PDF ; installez xvfb-run, ou ouvrez l’app une fois, puis convertissez de nouveau",
+        en: "a font installed since ONLYOFFICE last started is missing from its font list, and Formwork cannot start the app without a window here: the PDF may show another font in its place; install xvfb (the Xvfb command), or open the app once, then convert again",
+        fr: "Une police installée depuis le dernier démarrage d’ONLYOFFICE manque dans sa liste de polices, et Formwork ne peut pas démarrer l’app sans fenêtre ici : le PDF peut afficher une autre police à sa place ; installez xvfb (la commande Xvfb), ou ouvrez l’app une fois, puis convertissez de nouveau",
     }
     prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
         en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",

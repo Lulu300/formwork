@@ -649,19 +649,19 @@ fn english_texts_are_unchanged() {
         ),
         (
             pdf_16_app_running(),
-            "a font folder is newer than the font list of ONLYOFFICE, and the app is running, so Formwork left it alone: fonts installed since it last started may be missing from the PDF; quit the app and convert again",
+            "a font installed since ONLYOFFICE last started is missing from its font list, and the app is running, so Formwork left it alone: the PDF may show another font in its place; quit the app and convert again",
         ),
         (
             pdf_16_stale_list(),
-            "a font folder is newer than the font list of ONLYOFFICE: fonts installed since it last started are missing from its PDFs; Formwork starts the app hidden to refresh the list before a PDF, or open the app once",
+            "a font installed since ONLYOFFICE last started is missing from its font list, so its PDFs show another font in its place; Formwork starts the app hidden to refresh the list before a PDF, or open the app once",
         ),
         (
             pdf_16_not_refreshed(),
-            "a font folder is newer than the font list of ONLYOFFICE, and starting the app did not refresh it in time: fonts installed since it last started may be missing from the PDF; open the app once, then convert again",
+            "a font installed since ONLYOFFICE last started is missing from its font list, and starting the app did not add it in time: the PDF may show another font in its place; open the app once, then convert again",
         ),
         (
             pdf_16_no_hidden_start(),
-            "a font folder is newer than the font list of ONLYOFFICE, and Formwork cannot start the app without a window here: fonts installed since it last started may be missing from the PDF; install xvfb-run, or open the app once, then convert again",
+            "a font installed since ONLYOFFICE last started is missing from its font list, and Formwork cannot start the app without a window here: the PDF may show another font in its place; install xvfb (the Xvfb command), or open the app once, then convert again",
         ),
         (
             prf_08_theme_pdf("acme", "es", "word"),

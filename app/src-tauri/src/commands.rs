@@ -401,8 +401,8 @@ pub struct FoundEngine {
     pub engine: &'static str,
     /// Its version, e.g. `16.89`, when its files tell it.
     pub version: Option<String>,
-    /// What is wrong with it, in the UI language: ONLYOFFICE with a font list older than the
-    /// font folders (PDF-16).
+    /// What is wrong with it, in the UI language: ONLYOFFICE with a font file missing from
+    /// its font list (PDF-16).
     pub warning: Option<String>,
 }
 

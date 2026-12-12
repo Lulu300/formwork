@@ -12,6 +12,14 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 - CLI, MCP and app: the ONLYOFFICE font watch switch and the added font folders are stored in `config.json`, so the CLI and the MCP server use the same ones as the app (PDF-16). The app moves its values there on first start.
 
+### Fixed
+
+- PDF: an ONLYOFFICE PDF of a DOCX edited in another app or made by hand shows the `IF`, `STYLEREF`, `REF` and `DOCPROPERTY` results Formwork works out, not the stale ones the file stores (FLD-04); a font folder that merely changed no longer makes the font list stale nor delays the PDF by 20 s with a warning, since Formwork now looks for font files the app has not listed; on Linux the hidden font refresh needs `Xvfb` instead of `xvfb-run` (PDF-16).
+
+### Library API
+
+- `formwork-docx`: added `onlyoffice_copy`.
+
 ## [4.10.0] - 2026-12-12
 
 ### Fixed

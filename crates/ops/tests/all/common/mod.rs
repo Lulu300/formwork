@@ -451,6 +451,18 @@ pub fn header_label_template(nested: bool) -> Vec<u8> {
     with_header(BODY_MARKER, &header, &p(&r("Footer")))
 }
 
+/// A DOCX edited outside Formwork: its header's `IF "a" = "a" "Right label" "Stale label"`
+/// field stores the stale result `Stale label` (FLD-04).
+pub fn stale_field_docx() -> Vec<u8> {
+    use docx::controls::{docx as with_header, p, r};
+
+    let field = format!(
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> IF "a" = "a" "Right label" "Stale label" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+        r("Stale label")
+    );
+    with_header(&p(&r("Body")), &p(&field), &p(&r("Footer")))
+}
+
 /// The profile `labels`, with no field, for [`header_label_template`].
 pub fn header_label_profile() -> Profile {
     docx::profile("labels", "Labels", BodyStart::Marker)
