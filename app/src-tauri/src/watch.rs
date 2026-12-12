@@ -599,7 +599,8 @@ enum Msg {
     /// Stop watching until the next [`Msg::Retarget`], once the OS let go of every folder,
     /// then answer.
     Pause(Sender<()>),
-    /// Stop watching until the same message with `false`, which reads everything again.
+    /// Stop watching, once the OS let go of every folder, until the same message with
+    /// `false`, which reads everything again.
     Suspend(bool),
     /// End the thread.
     Stop,
@@ -612,16 +613,18 @@ pub struct Watcher {
 
 impl Watcher {
     /// Starts watching what `targets` names (read again on each [`Watcher::retarget`]), and
-    /// hands each batch of changes to `emit`.
+    /// hands each batch of changes to `emit`; with `suspended`, stopped until
+    /// [`Watcher::suspend`] with `false`.
     pub fn start(
         targets: impl Fn() -> Targets + Send + 'static,
         emit: impl Fn(Changes) + Send + 'static,
+        suspended: bool,
     ) -> io::Result<Self> {
         let (tx, rx) = mpsc::channel();
         let events = tx.clone();
         thread::Builder::new()
             .name("formwork-watch".into())
-            .spawn(move || run(&rx, &events, &targets, &emit))?;
+            .spawn(move || run(&rx, &events, &targets, &emit, suspended))?;
         Ok(Self { tx })
     }
 
@@ -801,7 +804,7 @@ impl Watch<'_> {
             Msg::Suspend(true) if !self.suspended => {
                 self.suspended = true;
                 self.stamp = stamp(self.file.as_deref());
-                self.stop(false);
+                self.stop(true);
             }
             Msg::Suspend(false) if self.suspended => {
                 self.suspended = false;
@@ -830,6 +833,7 @@ fn run(
     events: &Sender<Msg>,
     targets: &dyn Fn() -> Targets,
     emit: &dyn Fn(Changes),
+    suspended: bool,
 ) {
     let mut watch = Watch {
         targets,
@@ -839,7 +843,7 @@ fn run(
         list: WatchList::new(),
         os: None,
         paused: false,
-        suspended: false,
+        suspended,
         stamp: None,
     };
     watch.start();
@@ -879,13 +883,25 @@ fn run(
 /// The app's watch, once started.
 static APP: OnceLock<Watcher> = OnceLock::new();
 
+/// The main window is minimized or hidden (Windows), so the app's watch stays stopped. Kept
+/// apart from the watch, so that a change before it starts is not lost; the lock also keeps
+/// a change from slipping between the start and [`APP`].
+static WINDOW_HIDDEN: Mutex<bool> = Mutex::new(false);
+
+fn window_hidden() -> MutexGuard<'static, bool> {
+    WINDOW_HIDDEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Starts the app's watch of the Formwork folder `home` and its profile folder; each
-/// change goes to the window as a Tauri event (see the module docs).
+/// change goes to the window as a Tauri event (see the module docs). It starts stopped
+/// while the window is minimized or hidden.
 pub fn start<R: Runtime>(app: &AppHandle<R>, home: PathBuf, store: ProfileStore) {
+    let hidden = window_hidden();
     let app = app.clone();
     let watcher = Watcher::start(
         move || app_targets(&home, &store),
         move |changes| emit(&app, changes),
+        *hidden,
     );
     if let Ok(watcher) = watcher {
         let _ = APP.set(watcher);
@@ -957,10 +973,15 @@ pub fn pause() {
     }
 }
 
-/// Stops the app's watch while the window is minimized or hidden (`true`), and starts it
-/// again when it shows (`false`).
+/// Keeps the app's watch stopped while the window is minimized or hidden (`true`), and
+/// starts it again when it shows (`false`); before the watch starts, it starts that way.
 #[cfg(windows)]
 pub fn suspend(stopped: bool) {
+    let mut hidden = window_hidden();
+    if *hidden == stopped {
+        return;
+    }
+    *hidden = stopped;
     if let Some(watcher) = APP.get() {
         watcher.suspend(stopped);
     }
@@ -996,15 +1017,19 @@ mod tests {
         }
     }
 
-    /// A watch thread on `targets` whose changes come out of the returned receiver, once
-    /// what the OS reports while it starts is forgotten.
-    fn watcher(targets: Targets) -> (Watcher, Receiver<Changes>) {
+    /// A watch thread on `targets`, stopped with `suspended`, whose changes come out of the
+    /// returned receiver, once what the OS reports while it starts is forgotten.
+    fn watcher(
+        targets: impl Fn() -> Targets + Send + 'static,
+        suspended: bool,
+    ) -> (Watcher, Receiver<Changes>) {
         let (tx, rx) = mpsc::channel();
         let watcher = Watcher::start(
-            move || targets.clone(),
+            targets,
             move |changes| {
                 let _ = tx.send(changes);
             },
+            suspended,
         )
         .expect("watch thread");
         while rx.recv_timeout(Duration::from_millis(500)).is_ok() {}
@@ -1104,10 +1129,11 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let profiles = dir.path().join("profiles");
         fs::create_dir(&profiles).expect("profile folder");
-        let (_watcher, rx) = watcher(Targets {
+        let targets = Targets {
             profiles: Some(profiles.clone()),
             ..Targets::default()
-        });
+        };
+        let (_watcher, rx) = watcher(move || targets.clone(), false);
         let ids = |rx: &Receiver<Changes>| {
             let changes = rx.recv_timeout(Duration::from_secs(5)).expect("an event");
             changes.profiles.expect("profiles").ids
@@ -1147,12 +1173,7 @@ mod tests {
                 ..Targets::default()
             }
         };
-        let (tx, rx) = mpsc::channel();
-        let _watcher = Watcher::start(targets, move |changes| {
-            let _ = tx.send(changes);
-        })
-        .expect("watch thread");
-        while rx.recv_timeout(Duration::from_millis(500)).is_ok() {}
+        let (_watcher, rx) = watcher(targets, false);
 
         let config = Config {
             profiles_dir: Some(new.clone()),
@@ -1176,14 +1197,17 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let file = dir.path().join("spec.md");
         fs::write(&file, "1").expect("open file");
+        let config = dir.path().join(CONFIG_FILE);
         let targets = {
-            let profiles = dir.path().to_path_buf();
+            let (profiles, config) = (dir.path().to_path_buf(), config.clone());
             move || Targets {
                 profiles: Some(profiles.clone()),
+                config: Some(config.clone()),
                 ..Targets::default()
             }
         };
         let (events, _rx) = mpsc::channel();
+        // The window was minimized before the watch started.
         let mut watch = Watch {
             targets: &targets,
             events: &events,
@@ -1192,21 +1216,49 @@ mod tests {
             list: WatchList::new(),
             os: None,
             paused: false,
-            suspended: false,
-            stamp: None,
+            suspended: true,
+            stamp: stamp(Some(&file)),
         };
         let mut pending = Vec::new();
+        let watching = |watch: &Watch| watch.os.is_some() || !watch.list.is_empty();
         watch.start();
-        let watching = |watch: &Watch| watch.os.is_some() && !watch.list.is_empty();
-        assert!(watching(&watch));
-
-        // Suspended: nothing asks it to watch again, not even a new target.
-        watch.handle(Msg::Suspend(true), &mut pending);
         assert!(!watching(&watch));
-        for msg in [Msg::Retarget, Msg::Refresh, Msg::File(Some(file.clone()))] {
+
+        // Suspended: nothing asks it to watch again, not a new target, a pause that ends, a
+        // late event or a change of `config.json`.
+        let (done, _answered) = mpsc::channel();
+        let late = notify::Event::new(EventKind::Any).add_path(config.clone());
+        for msg in [
+            Msg::Retarget,
+            Msg::Refresh,
+            Msg::File(Some(file.clone())),
+            Msg::Pause(done),
+            Msg::Retarget,
+            Msg::Event(Ok(late)),
+            Msg::Suspend(true),
+        ] {
             watch.handle(msg, &mut pending);
             assert!(!watching(&watch));
         }
+        assert!(!watch.follow_config());
+        assert!(!watching(&watch));
+        pending.clear();
+
+        // Shown: it watches and reads everything again.
+        watch.handle(Msg::Suspend(false), &mut pending);
+        assert!(watching(&watch));
+        assert_eq!(
+            gather(&pending),
+            Changes {
+                resumed: true,
+                ..Changes::default()
+            }
+        );
+        pending.clear();
+
+        // Minimized again: the open file changed meanwhile comes with the resume.
+        watch.handle(Msg::Suspend(true), &mut pending);
+        assert!(!watching(&watch));
         fs::write(&file, "changed").expect("change meanwhile");
         watch.handle(Msg::Suspend(false), &mut pending);
         assert!(watching(&watch));
@@ -1223,5 +1275,31 @@ mod tests {
         assert!(!watching(&watch));
         watch.handle(Msg::Retarget, &mut pending);
         assert!(watching(&watch));
+    }
+
+    #[test]
+    fn a_watch_started_suspended_gives_no_event_until_resumed() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let profiles = dir.path().to_path_buf();
+        let targets = {
+            let profiles = profiles.clone();
+            move || Targets {
+                profiles: Some(profiles.clone()),
+                ..Targets::default()
+            }
+        };
+        let (watcher, rx) = watcher(targets, true);
+        fs::write(package(&profiles, "hidden"), "1").expect("write while suspended");
+        assert!(
+            rx.recv_timeout(QUIET * 3).is_err(),
+            "an event while suspended"
+        );
+
+        watcher.suspend(false);
+        let changes = rx.recv_timeout(Duration::from_secs(5)).expect("resumed");
+        assert!(changes.resumed);
+        fs::write(package(&profiles, "shown"), "1").expect("write once shown");
+        let changes = rx.recv_timeout(Duration::from_secs(5)).expect("an event");
+        assert_eq!(changes.profiles.expect("profiles").ids, ["shown"]);
     }
 }

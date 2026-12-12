@@ -13,7 +13,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{Runtime, WebviewWindow};
@@ -28,8 +27,9 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWi
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DBT_DEVICEQUERYREMOVE, DBT_DEVICEQUERYREMOVEFAILED, DBT_DEVICEREMOVECOMPLETE,
     DBT_DEVTYP_HANDLE, DEV_BROADCAST_HANDLE, DEV_BROADCAST_HDR, DEVICE_NOTIFY_WINDOW_HANDLE,
-    HDEVNOTIFY, RegisterDeviceNotificationW, SIZE_MAXIMIZED, SIZE_MINIMIZED, SIZE_RESTORED,
-    UnregisterDeviceNotification, WM_DEVICECHANGE, WM_NCDESTROY, WM_SHOWWINDOW, WM_SIZE,
+    HDEVNOTIFY, IsIconic, IsWindowVisible, RegisterDeviceNotificationW, SIZE_MAXIMIZED,
+    SIZE_MINIMIZED, SIZE_RESTORED, UnregisterDeviceNotification, WM_DEVICECHANGE, WM_NCDESTROY,
+    WM_SHOWWINDOW, WM_SIZE,
 };
 
 /// The id of the subclass among the main window's subclasses.
@@ -113,15 +113,13 @@ struct Drives {
 /// The drives, once the main window is subclassed.
 static DRIVES: Mutex<Option<Drives>> = Mutex::new(None);
 
-/// The watch is stopped because the window is minimized or hidden.
-static HIDDEN: AtomicBool = AtomicBool::new(false);
-
 fn drives() -> MutexGuard<'static, Option<Drives>> {
     DRIVES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Subclasses the main window, so that the watch follows its visibility and the drives to
-/// eject. Called before the watch starts.
+/// eject. Called before the watch starts, which starts stopped if the window is still
+/// hidden or minimized.
 pub fn install<R: Runtime>(window: &WebviewWindow<R>) {
     let Ok(hwnd) = window.hwnd() else {
         return;
@@ -133,6 +131,8 @@ pub fn install<R: Runtime>(window: &WebviewWindow<R>) {
             window: hwnd as usize,
             list: BTreeMap::new(),
         });
+        // SAFETY: `hwnd` is the live main window.
+        crate::watch::suspend(unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 });
     }
 }
 
@@ -181,11 +181,18 @@ unsafe extern "system" fn subclass(
 ) -> LRESULT {
     match msg {
         WM_SIZE => match wparam as u32 {
-            SIZE_MINIMIZED => hide(true),
-            SIZE_RESTORED | SIZE_MAXIMIZED => hide(false),
+            SIZE_MINIMIZED => crate::watch::suspend(true),
+            // A size set while the window is hidden, e.g. before it first shows, does not
+            // show it.
+            SIZE_RESTORED | SIZE_MAXIMIZED => {
+                // SAFETY: the window being handled.
+                crate::watch::suspend(unsafe { IsWindowVisible(hwnd) } == 0);
+            }
             _ => {}
         },
-        WM_SHOWWINDOW => hide(wparam == 0),
+        // Sent before the change: a window shown minimized stays stopped.
+        // SAFETY: the window being handled.
+        WM_SHOWWINDOW => crate::watch::suspend(wparam == 0 || unsafe { IsIconic(hwnd) } != 0),
         WM_DEVICECHANGE => device_change(wparam as u32, lparam),
         WM_NCDESTROY => {
             // SAFETY: the subclass `install` set on this window.
@@ -195,14 +202,6 @@ unsafe extern "system" fn subclass(
     }
     // SAFETY: the arguments of the message being handled.
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
-}
-
-/// Stops the watch while the window is minimized or hidden, and starts it again when the
-/// window shows; once per change.
-fn hide(hidden: bool) {
-    if HIDDEN.swap(hidden, Ordering::Relaxed) != hidden {
-        crate::watch::suspend(hidden);
-    }
 }
 
 /// Lets go of a drive Windows asks to eject before answering, and watches again once the
