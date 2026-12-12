@@ -101,7 +101,7 @@ fn engines(word: bool, libreoffice: bool, onlyoffice: bool) -> Vec<Engine> {
 }
 
 /// A warning about `engine` as found on this computer, for the engine list: ONLYOFFICE
-/// with a font list older than a font folder (PDF-16). Checked when called, never in the
+/// with a font file missing from its font list (PDF-16). Checked when called, never in the
 /// background.
 pub fn engine_warning(engine: Engine) -> Option<Text> {
     match engine {
