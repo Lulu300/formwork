@@ -12,6 +12,7 @@ Current phase: **4.10** (approved 2026-12-11): the ten open points of 2026-12-11
 - The decisions taken while the points were studied (2026-12-11) are quoted word for word in `docs/work/V4.10.md` and in the briefs that build on them.
 - 2026-12-11, WP-136 and the 4.9 reading of `pdf_engine: onlyoffice` (asked: profile or front matter naming the engine unreadable by 4.9), chosen option: "Hors profil (Recommandé)" — "ONLYOFFICE se choisit dans la CLI, le MCP et les réglages de l'app. Un profil ou un front matter qui le nomme est refusé avec un message clair (comme `theme` aujourd'hui). Le réglage de l'app est stocké de sorte qu'une 4.9 garde les autres réglages. Simple, aucune casse."
 - 2026-12-11, after STUDY-135, the method for WP-138, chosen option: "Deux passes (Recommandé)" — "x2t exporte une première fois avec des numéros provisoires de la bonne largeur, Formwork lit les pages réelles dans le PDF, écrit les vrais numéros et réexporte. Environ 150–200 lignes, aucune dépendance nouvelle."
+- 2026-12-12, leaving the coordinator to run the phase: "Je dois m'absenter, continue jusqu'au moment au la release est prete a etre publiée". The coordinator runs the remaining packages, the gate review and WP-141, and stops before publishing.
 - Publishing 4.10.0 is **not** pre-approved.
 
 ## Phase packages
