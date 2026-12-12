@@ -21,7 +21,8 @@ use crate::package::{Package, REL_STYLES};
 
 /// Stores, in the text parts of `package`, the result of each field Formwork can work
 /// out, so that ONLYOFFICE and a first opening show it, reading the document as it is:
-/// the body must be in it already. A field of the kinds above that Formwork cannot work out stays as it is, with an FLD-04 warning per field code.
+/// the body must be in it already. A field of the kinds above that Formwork cannot work
+/// out stays as it is, with an FLD-04 warning per field code.
 /// A `STYLEREF` whose style occurs more than once depends on the page: it keeps its
 /// field and its stored result, silently.
 pub(crate) fn write_results(package: &mut Package) -> Result<Vec<Warning>, Error> {
@@ -81,7 +82,8 @@ pub(crate) fn flatten_for_libreoffice(package: &mut Package) -> Result<Output<bo
 }
 
 /// Applies to each text part of `package` the edits `edit` finds, given the sources, the
-/// fields of the part and its text. Gives whether a part changed, with the warnings `edit` gave.
+/// fields of the part and its text. Gives whether a part changed, with the warnings `edit`
+/// gave.
 fn each_part(
     package: &mut Package,
     mut edit: impl FnMut(&Sources, &[Field], &str, &mut Vec<Warning>) -> Vec<Edit>,
