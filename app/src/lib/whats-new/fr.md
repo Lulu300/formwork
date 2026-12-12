@@ -14,6 +14,14 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.10.0
+
+- L'application suit maintenant tout de suite les changements faits ailleurs : profils, aperçus, fichier Markdown ouvert et dossiers épinglés se mettent à jour sans redémarrage.
+- ONLYOFFICE et Euro-Office peuvent maintenant produire le PDF, avec les bons numéros de page dans la table des matières et les polices nouvellement installées prises en compte. Ils se choisissent dans les Réglages.
+- Les listes déroulantes se convertissent dans toutes les langues d'un profil, comme les cases à cocher le faisaient déjà.
+- Les propriétés du document (société, responsable, auteur...) ont maintenant leurs propres champs, avec les valeurs du modèle par défaut.
+- Sur Mac, les PDF faits avec LibreOffice utilisent les polices du Mac, et les en-têtes qui affichent un champ montrent le bon texte.
+
 ## 4.9.0
 
 - Les modèles dont le tableau des versions est prévu pour le bouton + de Word fonctionnent maintenant : Formwork remplit une ligne par entrée, et le bouton + ajoute toujours une ligne avec un sélecteur de date qui marche.

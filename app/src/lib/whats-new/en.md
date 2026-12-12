@@ -14,6 +14,14 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.10.0
+
+- The app now follows changes made elsewhere at once: profiles, previews, the open Markdown file and pinned folders refresh with no restart.
+- ONLYOFFICE and Euro-Office can now make the PDF, with the right page numbers in the table of contents and newly installed fonts picked up. Choose them in Settings.
+- Drop-down lists convert in every language of a profile, as checkbox lists already did.
+- Document properties (company, manager, author...) now have their own fields, with the template's values as defaults.
+- On the Mac, PDFs made with LibreOffice use the Mac's fonts, and headers that show a field display the right text.
+
 ## 4.9.0
 
 - Templates with a version table made for Word's + button now work: Formwork fills one row per entry, and the + button still adds a row with a working date picker.
