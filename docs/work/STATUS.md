@@ -2,47 +2,23 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Last release: **4.9.0 on 2026-12-11** (tag `v4.9.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Last release: **4.10.0 on 2026-12-12** (tag `v4.10.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-Current phase: **4.10** (approved 2026-12-11): the ten open points of 2026-12-11. Their measurements, design and the user's words are in `docs/work/V4.10.md`; each brief cites its point. A release 4.10.0 ends the phase; publishing needs the user's go.
+Current phase: **none**. Phase 4.10 ended with the 4.10.0 release; the next phase is not chosen yet. A new coordinator session asks the user which of the open points below to take (or something else), writes `docs/work/V4.11.md` and the briefs, and starts from there.
 
-## User decisions
+## Open points for the next phase
 
-- 2026-12-11, approving the phase (all ten open points then listed): "Dis-moi, il y a pas mal de choses qui ont été mises dans le dans des choses à faire pour la prochaine phase. Est-ce que tu peux me préparer tout pour qu'on puisse démarrer ça dès maintenant, s'il te plaît?"
-- The decisions taken while the points were studied (2026-12-11) are quoted word for word in `docs/work/V4.10.md` and in the briefs that build on them.
-- 2026-12-11, WP-136 and the 4.9 reading of `pdf_engine: onlyoffice` (asked: profile or front matter naming the engine unreadable by 4.9), chosen option: "Hors profil (Recommandé)" — "ONLYOFFICE se choisit dans la CLI, le MCP et les réglages de l'app. Un profil ou un front matter qui le nomme est refusé avec un message clair (comme `theme` aujourd'hui). Le réglage de l'app est stocké de sorte qu'une 4.9 garde les autres réglages. Simple, aucune casse."
-- 2026-12-11, after STUDY-135, the method for WP-138, chosen option: "Deux passes (Recommandé)" — "x2t exporte une première fois avec des numéros provisoires de la bonne largeur, Formwork lit les pages réelles dans le PDF, écrit les vrais numéros et réexporte. Environ 150–200 lignes, aucune dépendance nouvelle."
-- 2026-12-12, leaving the coordinator to run the phase: "Je dois m'absenter, continue jusqu'au moment au la release est prete a etre publiée". The coordinator runs the remaining packages, the gate review and WP-141, and stops before publishing.
-- 2026-12-12, after the coordinator showed the what's-new texts and the two checks not run: "Parfait, si tout se passe comme prevu tu peux publier quand c'est fini". Publishing 4.10.0 is approved once the rebuilt packages pass their checks.
+From the 4.10 packages, their verifiers and the gate review (2026-12-12). None blocks 4.10.0.
 
-## Phase packages
-
-Waves: packages of one wave run in parallel; a wave starts when the packages it needs are merged. Dispatch the Windows `lint` after each wave of merges that touches Rust, and `linux.yml` after merges that touch `app/src-tauri` (until FIX-58 is merged).
-
-| Package | Wave | Status | Model | Point | What | Needs |
-|---|---|---|---|---|---|---|
-| FIX-58 | 1 | done | Sonnet | 1, 2, 3 | Linux app clippy job in `ci.yml`, no-language highlight load counter, two long lines | — |
-| FIX-59 | 1 | done | Sonnet | 4 | LibreOffice on macOS uses the Mac's fonts (`FONTCONFIG_FILE`) | — |
-| WP-131a | 1 | done | Opus | 6 | Live refresh: `notify` watcher, events contract, profile list, previews, picker, default profile | — |
-| WP-132 | 1 | done | Sonnet | 7 | Option aliases for drop-down fields | — |
-| WP-133 | 1 | done | Opus | 9 | Bound fields out of sync (TPL-38), SharePoint part repair (TPL-39) | — |
-| STUDY-135 | 1 | done | Opus | 8 | ONLYOFFICE TOC page numbers: running app (debugging port) or two-pass export; the user then chooses | — |
-| WP-131b | 2 | done | Sonnet | 6 | Live refresh: profile editor (changed elsewhere, Reload), work screen and Markdown file, pinned folders | WP-131a |
-| WP-134 | 2 | done | Opus | 5 | Evaluate `IF`, `STYLEREF`, `REF`, `DOCPROPERTY`: cached results, flattened in the LibreOffice copy (FLD-04) | WP-133 |
-| WP-136 | 2 | done | Opus | 8 | ONLYOFFICE and Euro-Office PDF engine through `x2t` (PDF-13 to PDF-15) | FIX-59 |
-| WP-139a | 2 | done | Opus | 10 | Document property fields, template defaults, fields linked to a property (TPL-40) | WP-132, WP-133 |
-| WP-137 | 3 | done | Sonnet | 8 | ONLYOFFICE font watch: stale font list, refresh by starting the app hidden (PDF-16) | WP-136 |
-| WP-138 | 3 | done | Opus | 8 | ONLYOFFICE TOC page numbers by two-pass export (user's choice after STUDY-135), PDF-17 | WP-136 |
-| WP-139b | 3 | done | Sonnet | 10 | Document property fields in the app: form group, link switch, starter | WP-139a |
-| FIX-60 | 3 | done | Sonnet | — | The FIX-58 no-language highlight test is flaky (seen by the WP-134 verifier) | — |
-| FIX-61 | 3 | done | Sonnet | — | `dependencies` CI job: allow the ISC and CC0-1.0 licences of `notify` (WP-131a) | — |
-| Gate review | 4 | done | Opus | — | GO on 2026-12-12 (main 2b6914f5, 1825 tests): no blocker; code findings go to FIX-62, CHANGELOG grouping and Library API gaps to WP-141 | all above |
-| FIX-62 | 4 | done | Sonnet | — | Gate findings: ONLYOFFICE Markdown→PDF bound copies, previews through the shared export, dedup, one engine search, TOC main part, notices for `lopdf` | gate |
-| WP-141 | 4 | in progress | Sonnet | — | 4.10.0 validation, what's new (en, fr), docs and version | FIX-62 |
-
-Pitfall IDs are assigned up front so parallel packages do not collide: PDF-12 (FIX-59), TPL-38 and TPL-39 (WP-133), FLD-04 (WP-134), PDF-13 to PDF-15 (WP-136), PDF-16 (WP-137), PDF-17 (WP-138), TPL-40 (WP-139a). Several packages add messages to `core::message`; the coordinator resolves those conflicts at merge.
-
-Approved contract changes: `Engine::OnlyOffice` and its `PdfEngine` value (WP-136); the field link key and the extended and cover page `prop:` names (WP-139a).
+1. **Markdown→Word bound copies** (WP-133): a Word document made from Markdown leaves unnamed bound copies with the template's text (fill only writes the store and named controls, `fill.rs`); Word and LibreOffice redraw them on open, and the PDF copy syncs them since FIX-62, but the DOCX itself still holds the sample text.
+2. **TPL-39 check without an app fix** (WP-133): `check_template` lists a broken SharePoint part with `fix: None`; every output is repaired anyway.
+3. **Windows folder watch** (WP-131a): a watched folder may block renaming or deleting its parent or ejecting a USB drive while the app runs (documented as a known limit). Possible mitigation: unwatch when the window loses focus.
+4. **Outside changes during a long own write** (WP-131a) are dropped until the next window focus; a CLI change of the profile folder in `config.json` is followed only after a restart or a change in Settings.
+5. **ONLYOFFICE**: a DOCX given directly to the engine keeps its stored field results (WP-134); the first PDF after an unchanged font refresh still warns PDF-16 once; Linux needs `xvfb-run` for the refresh.
+6. **CLI and MCP font folders** (WP-137): they use the default folders only; extra folders added in the app's Settings are app-only.
+7. **Load-sensitive tests**: `a_helper_that_does_not_exit_after_its_results_is_stopped` (formwork-ops) and `theme_previews_and_page_come_from_the_cache_without_a_helper` (cli, 60 s limit) each failed once at load 43–47 and pass alone.
+8. **Checks not run for 4.10.0** (WP-141, `screencapture` fails on the Mac): the "updated" window shown once, and on screen that a 4.9 app keeps language and theme with a 4.10 `settings.json` naming ONLYOFFICE (the app started and left the file untouched; a test covers its shape).
+9. **App idle memory**: 4.10.0 is within noise of 4.9.0 measured the same day (+0 to 3 MB idle); re-measure both on a quiet machine.
 
 ## Accepted, not fixed
 

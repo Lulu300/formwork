@@ -1,8 +1,22 @@
 # Status history
 
-Finished work and the phase log up to 2026-12-11 (4.9.0). The current state is in `docs/work/STATUS.md`.
+Finished work and the phase log up to 2026-12-12 (4.10.0). The current state is in `docs/work/STATUS.md`.
 
 ## Phase log
+
+4.10.0 phase (2026-12-11 to 2026-12-12), "the ten open points of 2026-12-11" (`docs/work/V4.10.md`), approved on 2026-12-11 ("Dis-moi, il y a pas mal de choses qui ont été mises dans le dans des choses à faire pour la prochaine phase. Est-ce que tu peux me préparer tout pour qu'on puisse démarrer ça dès maintenant, s'il te plaît?"). Packages, each merged after a verifier PASS:
+- **Live refresh** (WP-131a Opus, WP-131b): a `notify` watcher (no polling) for profiles, previews, pinned folders and the open Markdown file; the editor's "changed elsewhere" with Reload; typed values kept when the file changes. WP-131b round 1 FIX: `loadForm` compared the new fields with themselves. Real-app check through a debug bundle (not `tauri dev`).
+- **Drop-down aliases** (WP-132): option aliases serve `cc:` drop-down lists and cross kinds.
+- **Bound fields out of sync and the SharePoint part** (WP-133 Opus): TPL-38 sync on read and in the PDF copy, TPL-39 repair.
+- **Field results** (WP-134 Opus): `IF`, `STYLEREF`, `REF`, `DOCPROPERTY` worked out after the fill; the LibreOffice copy flattens nested `IF` and character-style `STYLEREF` (FLD-04). Reuses WP-139a's property reader.
+- **ONLYOFFICE and Euro-Office engine** (WP-136 Opus, WP-137, WP-138 Opus, STUDY-135 Opus): `x2t` export (PDF-13 to PDF-15), chosen outside profiles (user: "Hors profil (Recommandé)"; the app stores `newer_pdf_engine`); font watch with a hidden refresh and a stamp file, none on Linux without `xvfb-run` (PDF-16); TOC page numbers by two-pass export (user: "Deux passes (Recommandé)"), one 120 s deadline, PDF-17.
+- **Document property fields** (WP-139a Opus, WP-139b): core, extended and cover-page `prop:` fields with template defaults, linking through the variant key `linked_properties` (coordinator-approved instead of a per-field key, which 4.9 would drop), TPL-40; the app's "Document properties" group and link switch.
+- **Fixes**: FIX-58 (Linux app clippy job in `ci.yml`), FIX-59 (LibreOffice on macOS uses the Mac's fonts, PDF-12), FIX-60 (the FIX-58 test made deterministic), FIX-61 (ISC and CC0-1.0 licences of `notify`), FIX-62 (gate findings: ONLYOFFICE Markdown→PDF bound copies, previews through the shared export, one engine search, TOC main part, notices for `lopdf`).
+- **Gate** (Opus, 2026-12-12, main 2b6914f5, 1825 tests): GO, no blocker.
+- **Pitfall IDs added**: PDF-12, TPL-38, TPL-39, FLD-04, PDF-13 to PDF-17, TPL-40.
+- **Release** (WP-141): validation, what's-new texts, docs, version; Word on the VM opened the linked-property output with alerts on, no repair prompt.
+
+Release 4.10.0 was published on GitHub Releases on 2026-12-12 after the user's go ("Parfait, si tout se passe comme prevu tu peux publier quand c'est fini"). Packages with the dist profile on 7e5a11bb: macos.yml 1125, windows.yml 1126, linux.yml 1127 (a first build on 7a1bf958, runs 1122 to 1124, was redone after a what's-new wording fix); tag `v4.10.0` on 0aaf3783 (the dated CHANGELOG on top of the built tree); 16 assets, `latest.json` with six platforms; four `.sig` verified against the public key and checksums checked before publishing. Windows `lint` green after each wave (1106, 1114, 1115, 1116, 1119). CI artifacts of the phase deleted after publishing.
 
 4.9.0 phase (2026-12-10 to 2026-12-11), "maintenance and repeating version table", approved on 2026-12-10 ("Parfait, peux-tu lancer les taches 1,2,4 et 5, je vais demander à un autre agent de faire le point 3"); point 3, app idle memory, went to a separate agent of the user's (FIX-55, FIX-56). Packages, each merged after a verifier PASS:
 - **Repeating version table** (WP-128, Opus): version table rows in a Word repeating section are detected, written (one item per `history` entry, date picker filled), read back (a picked date included) and inspected; copies of a cell's control lose title, tag and data binding; an empty `history` keeps one empty row (user: "Garder une ligne vide (Recommended)"). New pitfall TPL-37. Word checks on the VM (COM) and the Mac.
