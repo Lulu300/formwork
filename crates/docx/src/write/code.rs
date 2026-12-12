@@ -34,13 +34,14 @@ pub fn syntect_themes() -> &'static ThemeSet {
 /// The bundled `syntect` syntax set, loaded on demand and shared while cached (COD-01).
 pub fn syntect_syntaxes() -> Arc<SyntaxSet> {
     let mut guard = SYNTAXES.lock().unwrap_or_else(PoisonError::into_inner);
-    guard
-        .get_or_insert_with(|| {
-            #[cfg(test)]
-            LOADS.with(|loads| loads.set(loads.get() + 1));
-            Arc::new(SyntaxSet::load_defaults_newlines())
-        })
-        .clone()
+    guard.get_or_insert_with(load_syntaxes).clone()
+}
+
+/// Builds the bundled syntax set; the one place that counts loads in tests.
+fn load_syntaxes() -> Arc<SyntaxSet> {
+    #[cfg(test)]
+    LOADS.with(|loads| loads.set(loads.get() + 1));
+    Arc::new(SyntaxSet::load_defaults_newlines())
 }
 
 /// Drops the cached `syntect` syntax set so long-lived hosts release its memory when idle;
@@ -177,11 +178,15 @@ mod tests {
     #[test]
     fn highlighting_without_a_language_loads_no_syntaxes() {
         // `LOADS` counts this thread's loads only, so other tests filling the shared cache
-        // cannot disturb it. The opposite case (a language loads them) is not asserted: it
-        // would race with those tests, which may have filled the cache already.
+        // cannot disturb it. Another thread refilling the cache after the release can only
+        // hide a regression, never fake one.
         let loads = LOADS.with(std::cell::Cell::get);
+        release_syntaxes();
         let plain = highlight("a\nb", None, theme(DEFAULT_THEME).unwrap());
         assert_eq!(plain.len(), 2);
         assert_eq!(LOADS.with(std::cell::Cell::get), loads);
+        // The counter does see a load made on this thread.
+        load_syntaxes();
+        assert_eq!(LOADS.with(std::cell::Cell::get), loads + 1);
     }
 }
