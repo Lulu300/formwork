@@ -169,6 +169,7 @@ pub(super) fn profile() -> Profile {
         page_numbers: Default::default(),
         align_proofing: false,
         option_aliases: Default::default(),
+        linked_properties: Default::default(),
     }
 }
 

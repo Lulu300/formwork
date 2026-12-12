@@ -160,9 +160,8 @@ fn tpl_36_a_copied_template_brings_the_source_texts_and_keeps_the_variant_settin
     let message = copied.warnings.last().unwrap().message.to_string();
     assert!(message.contains("the same as in FR"), "{message}");
     let report = &copied.value.report;
-    let found: Vec<&str> = report.found.iter().map(|f| f.key.as_str()).collect();
     assert_eq!(
-        found,
+        common::place_keys(&report.found),
         ["title", "version", "nom-et-role", "date"],
         "{report:?}"
     );

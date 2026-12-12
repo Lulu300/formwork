@@ -11,7 +11,7 @@ use formwork_core::{ProfilePackage, Warning};
 use super::{NAMESPACES, field, p, part, run, template_with};
 use crate::package::Package;
 use crate::template::xml::{Element, parse};
-use crate::{inspect, libreoffice_copy, markdown_to_docx};
+use crate::{add_property_fields, inspect, libreoffice_copy, markdown_to_docx};
 
 /// A paragraph in the paragraph style `style`.
 fn styled(style: &str, content: &str) -> String {
@@ -228,4 +228,42 @@ fn fld_04_libreoffice_gets_the_nested_if_and_character_style_as_text() {
     );
     assert_eq!(xml.matches(" IF ").count(), 2, "only the unknown IF stays");
     assert!(!xml.contains("Code Name"));
+}
+
+#[test]
+fn fld_04_tpl_40_a_property_field_shows_the_value_the_linked_property_ends_with() {
+    // The cover shows the company in a control linked to the property; the header
+    // compares the property with a value.
+    let control = r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Company"/><w:tag w:val="company"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Company name</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    let document = document().replace(&p("Sample text"), &format!("{control}{}", p("Sample text")));
+    let header = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr {NAMESPACES}><w:p>{}</w:p></w:hdr>"#,
+        nested(
+            " IF \"",
+            " DOCPROPERTY Company ",
+            "\" = \"Contoso\" \"Ours\" \"Other\" ",
+            "Other"
+        )
+    );
+    let mut package = Package::open(&template_with(&document)).unwrap();
+    package.set_part("word/styles.xml", styles().into_bytes());
+    package.set_part("word/header1.xml", header.into_bytes());
+    let template = package.save().unwrap();
+    let mut profile = inspect(&template).unwrap().value;
+    add_property_fields(&mut profile, &template).unwrap();
+    profile.linked_properties = vec!["Company".into()];
+    let package = ProfilePackage::new(profile, template).unwrap();
+    let markdown = "---\ntitle: Access test\ncompany: Contoso\n---\n\n# Intro\n";
+    let output = markdown_to_docx(
+        markdown,
+        Path::new("."),
+        &package,
+        &[],
+        true,
+        None,
+        &NoRenderer,
+    )
+    .unwrap();
+    let (_, texts) = header_texts(&output.value);
+    assert_eq!(texts, ["Ours"]);
 }

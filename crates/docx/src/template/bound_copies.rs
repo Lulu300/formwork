@@ -171,7 +171,7 @@ fn bound_nodes(texts: &[(String, String)]) -> Result<Vec<Node>, Error> {
 /// Formwork can compare with its store and write. A checkbox, a picture, a date picker
 /// (Word stores the date in its own form, not as shown), a gallery, a control holding
 /// other controls or several paragraphs is not.
-fn holds_plain_text(sdt: &Element, xml: &str) -> bool {
+pub(super) fn holds_plain_text(sdt: &Element, xml: &str) -> bool {
     let (Some(pr), Some(content)) = (sdt.child("w:sdtPr"), sdt.child("w:sdtContent")) else {
         return false;
     };

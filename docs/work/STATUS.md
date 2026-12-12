@@ -10,6 +10,8 @@ Current phase: **4.10** (approved 2026-12-11): the ten open points of 2026-12-11
 
 - 2026-12-11, approving the phase (all ten open points then listed): "Dis-moi, il y a pas mal de choses qui ont été mises dans le dans des choses à faire pour la prochaine phase. Est-ce que tu peux me préparer tout pour qu'on puisse démarrer ça dès maintenant, s'il te plaît?"
 - The decisions taken while the points were studied (2026-12-11) are quoted word for word in `docs/work/V4.10.md` and in the briefs that build on them.
+- 2026-12-11, WP-136 and the 4.9 reading of `pdf_engine: onlyoffice` (asked: profile or front matter naming the engine unreadable by 4.9), chosen option: "Hors profil (Recommandé)" — "ONLYOFFICE se choisit dans la CLI, le MCP et les réglages de l'app. Un profil ou un front matter qui le nomme est refusé avec un message clair (comme `theme` aujourd'hui). Le réglage de l'app est stocké de sorte qu'une 4.9 garde les autres réglages. Simple, aucune casse."
+- 2026-12-11, after STUDY-135, the method for WP-138, chosen option: "Deux passes (Recommandé)" — "x2t exporte une première fois avec des numéros provisoires de la bonne largeur, Formwork lit les pages réelles dans le PDF, écrit les vrais numéros et réexporte. Environ 150–200 lignes, aucune dépendance nouvelle."
 - Publishing 4.10.0 is **not** pre-approved.
 
 ## Phase packages
@@ -20,21 +22,21 @@ Waves: packages of one wave run in parallel; a wave starts when the packages it 
 |---|---|---|---|---|---|---|
 | FIX-58 | 1 | done | Sonnet | 1, 2, 3 | Linux app clippy job in `ci.yml`, no-language highlight load counter, two long lines | — |
 | FIX-59 | 1 | done | Sonnet | 4 | LibreOffice on macOS uses the Mac's fonts (`FONTCONFIG_FILE`) | — |
-| WP-131a | 1 | in progress | Opus | 6 | Live refresh: `notify` watcher, events contract, profile list, previews, picker, default profile | — |
+| WP-131a | 1 | done | Opus | 6 | Live refresh: `notify` watcher, events contract, profile list, previews, picker, default profile | — |
 | WP-132 | 1 | done | Sonnet | 7 | Option aliases for drop-down fields | — |
 | WP-133 | 1 | done | Opus | 9 | Bound fields out of sync (TPL-38), SharePoint part repair (TPL-39) | — |
-| STUDY-135 | 1 | in progress | Opus | 8 | ONLYOFFICE TOC page numbers: running app (debugging port) or two-pass export; the user then chooses | — |
-| WP-131b | 2 | ready | Sonnet | 6 | Live refresh: profile editor (changed elsewhere, Reload), work screen and Markdown file, pinned folders | WP-131a |
-| WP-134 | 2 | ready | Opus | 5 | Evaluate `IF`, `STYLEREF`, `REF`, `DOCPROPERTY`: cached results, flattened in the LibreOffice copy (FLD-04) | WP-133 |
+| STUDY-135 | 1 | done | Opus | 8 | ONLYOFFICE TOC page numbers: running app (debugging port) or two-pass export; the user then chooses | — |
+| WP-131b | 2 | in progress | Sonnet | 6 | Live refresh: profile editor (changed elsewhere, Reload), work screen and Markdown file, pinned folders | WP-131a |
+| WP-134 | 2 | in progress | Opus | 5 | Evaluate `IF`, `STYLEREF`, `REF`, `DOCPROPERTY`: cached results, flattened in the LibreOffice copy (FLD-04) | WP-133 |
 | WP-136 | 2 | in progress | Opus | 8 | ONLYOFFICE and Euro-Office PDF engine through `x2t` (PDF-13 to PDF-15) | FIX-59 |
-| WP-139a | 2 | ready | Opus | 10 | Document property fields, template defaults, fields linked to a property (TPL-40) | WP-132, WP-133 |
+| WP-139a | 2 | done | Opus | 10 | Document property fields, template defaults, fields linked to a property (TPL-40) | WP-132, WP-133 |
 | WP-137 | 3 | ready | Sonnet | 8 | ONLYOFFICE font watch: stale font list, refresh by starting the app hidden (PDF-16) | WP-136 |
-| WP-138 | 3 | todo | — | 8 | ONLYOFFICE TOC page numbers, the way the user chooses after STUDY-135; brief written then | STUDY-135, WP-136 |
+| WP-138 | 3 | ready | Opus | 8 | ONLYOFFICE TOC page numbers by two-pass export (user's choice after STUDY-135), PDF-17 | WP-136 |
 | WP-139b | 3 | ready | Sonnet | 10 | Document property fields in the app: form group, link switch, starter | WP-139a |
 | Gate review | 4 | todo | Opus | — | Integration and contracts review of the phase (PLAN.md "Phase gate") | all above |
 | WP-141 | 4 | todo | Sonnet | — | 4.10.0 validation, what's new (en, fr), docs and version; brief written after the gate review, shaped like `WP-130.md` | gate |
 
-Pitfall IDs are assigned up front so parallel packages do not collide: PDF-12 (FIX-59), TPL-38 and TPL-39 (WP-133), FLD-04 (WP-134), PDF-13 to PDF-15 (WP-136), PDF-16 (WP-137), TPL-40 (WP-139a). Several packages add messages to `core::message`; the coordinator resolves those conflicts at merge.
+Pitfall IDs are assigned up front so parallel packages do not collide: PDF-12 (FIX-59), TPL-38 and TPL-39 (WP-133), FLD-04 (WP-134), PDF-13 to PDF-15 (WP-136), PDF-16 (WP-137), PDF-17 (WP-138), TPL-40 (WP-139a). Several packages add messages to `core::message`; the coordinator resolves those conflicts at merge.
 
 Approved contract changes: `Engine::OnlyOffice` and its `PdfEngine` value (WP-136); the field link key and the extended and cover page `prop:` names (WP-139a).
 

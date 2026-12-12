@@ -141,8 +141,7 @@ fn tpl_28_add_en_plain_and_add_en_marked() {
     // The marks of the file are used as they are: found by tag, nothing re-marked, and no
     // noise suggestion for the places the fields already use.
     assert!(report.marked.is_empty(), "{report:?}");
-    let found: Vec<&str> = report.found.iter().map(|f| f.key.as_str()).collect();
-    assert_eq!(found, TEXT_KEYS);
+    assert_eq!(common::place_keys(&report.found), TEXT_KEYS);
     assert!(
         report.lost.is_empty() && report.new.is_empty(),
         "{report:?}"
@@ -183,8 +182,10 @@ fn tpl_28_replace_with_a_plain_or_a_marked_version() {
         "{report:?}"
     );
     // Every field is found, the checkbox group by its label.
-    let found: Vec<&str> = report.found.iter().map(|f| f.key.as_str()).collect();
-    assert_eq!(found, [TEXT_KEYS.as_slice(), &["accessibilite"]].concat());
+    assert_eq!(
+        common::place_keys(&report.found),
+        [TEXT_KEYS.as_slice(), &["accessibilite"]].concat()
+    );
     assert_eq!(original_of(&store, "fr"), Some(version.clone()));
     assert_eq!(tags(&template_of(&store, "fr")).len(), 4);
     // The way back puts the old template and its original back, byte for byte.
@@ -214,7 +215,7 @@ fn tpl_28_replace_with_a_plain_or_a_marked_version() {
         report.lost.is_empty() && report.new.is_empty(),
         "{report:?}"
     );
-    assert_eq!(report.found.len(), 5, "{report:?}");
+    assert_eq!(common::place_keys(&report.found).len(), 5, "{report:?}");
     assert_eq!(original_of(&store, "fr"), Some(fs::read(&marked).unwrap()));
 }
 

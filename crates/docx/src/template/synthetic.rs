@@ -18,6 +18,7 @@ mod math;
 mod no_styles;
 mod page_numbers;
 mod places;
+mod property_links;
 mod read_back;
 mod toc_break;
 

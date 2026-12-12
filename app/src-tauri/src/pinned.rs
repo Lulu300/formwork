@@ -150,6 +150,12 @@ fn is_listed(name: &str) -> bool {
         && formwork_ops::format_of(Path::new(name)).is_ok()
 }
 
+/// Whether `dir` can be read within the timeout of the folder column, e.g. before
+/// watching it (`watch`).
+pub fn answers(dir: &Path) -> bool {
+    read_entries(dir, READ_TIMEOUT).is_ok()
+}
+
 /// What reading a folder gave: its entries, or why it cannot be read.
 type Reading = Result<Vec<Entry>, Access>;
 
@@ -336,7 +342,9 @@ pub fn save_pinned_folders(
     file: State<'_, SettingsFile>,
     folders: Vec<PinnedFolder>,
 ) -> Result<(), CommandError> {
-    ui.value(json_file::write(&path(file.home()), &folders))
+    ui.value(json_file::write(&path(file.home()), &folders))?;
+    crate::watch::retarget();
+    Ok(())
 }
 
 /// The state of each pinned folder, for the badges of the folder column. The folders are

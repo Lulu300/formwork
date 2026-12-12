@@ -105,11 +105,21 @@ pub fn list_profiles(
     Ok(listed)
 }
 
-/// Detects the fields, version table and body start of a template (`formwork inspect`).
+/// Detects the fields, version table and body start of a template (`formwork inspect`),
+/// with one field per standard document property, as a new profile gets them
+/// ([`formwork_docx::add_property_fields`]).
 ///
 /// The proposed profile has an empty `id`, `name` and `template`.
 pub fn inspect_template(path: &Path) -> Result<Output<Profile>, Error> {
-    formwork_docx::inspect(&read(path)?)
+    proposal(&read(path)?)
+}
+
+/// What a new profile made from `template` starts with: what [`formwork_docx::inspect`]
+/// finds, and a field per standard document property, the template's values as defaults.
+pub(crate) fn proposal(template: &[u8]) -> Result<Output<Profile>, Error> {
+    let mut inspected = formwork_docx::inspect(template)?;
+    formwork_docx::add_property_fields(&mut inspected.value, template)?;
+    Ok(inspected)
 }
 
 /// The language of a template file, as a new variant made from it gets it: its default
@@ -118,8 +128,9 @@ pub fn template_language(path: &Path) -> Result<String, Error> {
     Ok(template_lang(&read(path)?))
 }
 
-/// Creates a profile family from a template: inspects it, names the proposal and installs
-/// it as the only variant, in the language of `info` or of the template. The file is kept as
+/// Creates a profile family from a template: inspects it, names the proposal (with a field
+/// per standard document property, [`inspect_template`]) and installs it as the only
+/// variant, in the language of `info` or of the template. The file is kept as
 /// the variant's original and the profile works with a marked copy (TPL-28).
 ///
 /// An installed profile with the same id fails with [`Error::ProfileExists`] unless
@@ -137,7 +148,7 @@ pub fn new_profile(
     let Output {
         value: proposal,
         mut warnings,
-    } = formwork_docx::inspect(&bytes)?;
+    } = proposal(&bytes)?;
     let profile = Profile {
         id: id.to_string(),
         name: name.to_string(),
@@ -155,8 +166,9 @@ pub fn new_profile(
 /// e.g. a mapping edited after [`inspect_template`] or a format 1 mapping from MCP. The
 /// variant language is `info.lang`, else the template's. An installed profile with the
 /// same id fails with [`Error::ProfileExists`] unless `force` is set. A template without
-/// styles gets them, with a TPL-15 warning, as in [`new_profile`]. Returns the saved
-/// family and the warnings.
+/// styles gets them, with a TPL-15 warning, as in [`new_profile`], and the profile a field
+/// per standard document property that no field targets yet
+/// ([`formwork_docx::add_property_fields`]). Returns the saved family and the warnings.
 pub fn save_profile(
     store: &ProfileStore,
     template: &Path,
@@ -171,7 +183,8 @@ pub fn save_profile(
 
 /// Installs a new profile started from the built-in `default` and edited before its first
 /// save (D14): `family` as given, each of its variants with the built-in template whatever
-/// its language, and no previews (it renders its own). Nothing is written when a field is
+/// its language and a field per standard document property that no field targets yet
+/// ([`formwork_docx::add_property_fields`]), and no previews (it renders its own). Nothing is written when a field is
 /// wrong; an installed profile with the same id fails with [`Error::ProfileExists`] unless
 /// `force` is set. Returns the saved family.
 pub fn save_blank_profile(
@@ -182,12 +195,19 @@ pub fn save_blank_profile(
     ensure_new(store, &family.id, force)?;
     let mut package = built_in_default()?;
     let template = package.family.default_profile()?.template;
+    let bytes = (template.as_ref())
+        .and_then(|path| package.templates.get(path))
+        .cloned()
+        .ok_or_else(|| Error::Profile("the built-in profile has no template".into()))?;
     for variant in family.variants.values_mut() {
         variant.template.clone_from(&template);
     }
-    for key in family.variants.keys() {
-        if let Some(profile) = family.profile(key) {
+    let keys: Vec<String> = family.variants.keys().cloned().collect();
+    for key in keys {
+        if let Some(mut profile) = family.profile(&key) {
             check_fields(&profile)?;
+            formwork_docx::add_property_fields(&mut profile, &bytes)?;
+            family.set_profile(&key, profile);
         }
     }
     package.family = family;
@@ -581,16 +601,18 @@ fn check_fields(profile: &Profile) -> Result<(), Error> {
 }
 
 /// Saves `profile` with the template bytes as a new family of one variant, after adding
-/// the styles a template without any lacks (TPL-15).
+/// the styles a template without any lacks (TPL-15) and the fields of the standard
+/// document properties no field targets.
 fn install_new(
     store: &ProfileStore,
     source: &Path,
     template: Vec<u8>,
-    profile: Profile,
+    mut profile: Profile,
     info: &FamilyInfo,
 ) -> Result<Output<ProfileFamily>, Error> {
     // The language comes from the template as the user made it, before styles are added.
     let given = template.clone();
+    formwork_docx::add_property_fields(&mut profile, &given)?;
     let lang = match info.lang.as_deref().filter(|lang| !lang.trim().is_empty()) {
         Some(lang) => primary_subtag(lang),
         None => template_lang(&template),

@@ -19,7 +19,7 @@ pub(crate) const CORE_STORE_ID: &str = "{6C3C8BC8-F283-45AE-878A-BAB7291924A1}";
 /// Part name of the core properties.
 const CORE_PART: &str = "docProps/core.xml";
 /// Store id Word gives the extended properties part.
-const EXTENDED_STORE_ID: &str = "{6668398D-A668-4E3E-A5EB-62B293D839F1}";
+pub(crate) const EXTENDED_STORE_ID: &str = "{6668398D-A668-4E3E-A5EB-62B293D839F1}";
 /// Part name of the extended properties.
 const EXTENDED_PART: &str = "docProps/app.xml";
 /// Relationship type of the properties of a custom XML part.
@@ -45,20 +45,12 @@ impl Stores {
     /// Reads the custom XML parts of the main document, each under the id its properties
     /// part gives, and the core and extended properties.
     pub fn load(package: &Package) -> Result<Self, Error> {
-        static ITEM_ID: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r#"itemID="([^"]+)""#).expect("valid regex"));
-        let main = package.main_document()?;
         let mut items = Vec::new();
-        for rel in package.relationships_of_type(&main, REL_CUSTOM_XML)? {
-            let props = package.relationships_of_type(&rel.target, REL_CUSTOM_XML_PROPS)?;
-            let id = props
-                .first()
-                .and_then(|p| package.part_str(&p.target))
-                .and_then(|xml| Some(ITEM_ID.captures(xml)?[1].to_uppercase()));
-            if let (Some(id), Some(xml)) = (id, package.part_str(&rel.target)) {
+        for (id, part) in custom_stores(package)? {
+            if let Some(xml) = package.part_str(&part) {
                 items.push(Store {
                     id,
-                    part: rel.target,
+                    part,
                     xml: xml.to_owned(),
                     changed: false,
                 });
@@ -114,6 +106,34 @@ impl Stores {
             package.set_part(&store.part, store.xml.into_bytes());
         }
     }
+}
+
+/// The custom XML parts of the main document, each with the store id its properties part
+/// gives, upper case. A part without one is left out.
+fn custom_stores(package: &Package) -> Result<Vec<(String, String)>, Error> {
+    static ITEM_ID: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"itemID="([^"]+)""#).expect("valid regex"));
+    let main = package.main_document()?;
+    let mut stores = Vec::new();
+    for rel in package.relationships_of_type(&main, REL_CUSTOM_XML)? {
+        let props = package.relationships_of_type(&rel.target, REL_CUSTOM_XML_PROPS)?;
+        let id = props
+            .first()
+            .and_then(|p| package.part_str(&p.target))
+            .and_then(|xml| Some(ITEM_ID.captures(xml)?[1].to_uppercase()));
+        if let Some(id) = id {
+            stores.push((id, rel.target));
+        }
+    }
+    Ok(stores)
+}
+
+/// The custom XML part whose store id is `store_id`, if the package holds one.
+pub(crate) fn store_part(package: &Package, store_id: &str) -> Result<Option<String>, Error> {
+    Ok(custom_stores(package)?
+        .into_iter()
+        .find(|(id, _)| id.eq_ignore_ascii_case(store_id))
+        .map(|(_, part)| part))
 }
 
 /// The steps of `xpath`, each as the local name and the 1-based position it selects:

@@ -469,6 +469,13 @@ pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
     template::inspect::inspect(template)
 }
 
+/// Gives a new profile with the Word template `template` one optional field per standard
+/// document property that no field targets yet, and gives each `prop:` field without a
+/// default the value the template sets for its property (SPEC §6.1, "Property fields").
+pub fn add_property_fields(profile: &mut Profile, template: &[u8]) -> Result<(), Error> {
+    template::inspect::add_property_fields(profile, template)
+}
+
 /// What `template` already does for each layout rule of `profile`, as a conversion sees
 /// it: after style learning (TPL-16) and heading extension (HDG-08), with where it says so
 /// and the paragraphs outside the body that a heading rule reaches too (SPEC §10, LAY-02).

@@ -106,6 +106,7 @@ pub fn profile(id: &str, name: &str, start: BodyStart) -> Profile {
         page_numbers: Default::default(),
         align_proofing: false,
         option_aliases: Default::default(),
+        linked_properties: Default::default(),
     }
 }
 

@@ -14,14 +14,9 @@ use formwork_core::{Error, Output, Warning, message};
 
 use super::checkbox::glyph;
 use super::fill::{text_parts, warn_once};
-use super::props::{self, core_entry, set_content, text_part};
+use super::props::{self, Standard, set_content, text_part};
 use super::xml::{Edit, Element, collapse, is_checkbox, parse, run_with_text, splice};
 use crate::package::{Package, REL_STYLES};
-
-/// Part name of the extended properties (`Company`, `Manager`).
-const EXTENDED_PART: &str = "docProps/app.xml";
-/// The extended properties a `DOCPROPERTY` field can show.
-const EXTENDED: [&str; 2] = ["Company", "Manager"];
 
 /// Stores, in the text parts of `package`, the result of each field Formwork can work
 /// out, so that ONLYOFFICE and a first opening show it. `body` is the body Formwork
@@ -463,21 +458,17 @@ impl<'p> Sources<'p> {
         })
     }
 
-    /// The value of the document property `name`: a core property (empty when not set),
-    /// `Company` or `Manager`, else a custom property. `None` for a custom property the
-    /// document does not have, which Word shows as an error.
+    /// The value of the document property `name`: a core or extended property (empty
+    /// when not set), else a custom property. `None` for a custom property the document
+    /// does not have, which Word shows as an error, and for a cover page property, which
+    /// Word shows only through the content controls bound to it, never in a field.
     fn property(&self, name: &str) -> Option<String> {
-        if let Some(extended) = EXTENDED.iter().find(|p| p.eq_ignore_ascii_case(name)) {
-            let xml = self.package.part_str(EXTENDED_PART).unwrap_or_default();
-            let root = parse(xml).ok()?;
-            let value = root
-                .descendants()
-                .into_iter()
-                .find(|e| e.name.rsplit(':').next() == Some(*extended) && e.children.is_empty());
-            return Some(value.map(|e| e.text(xml)).unwrap_or_default());
+        let standard = Standard::of(name);
+        if matches!(standard, Some(Standard::CoverPage(_))) {
+            return None;
         }
         let value = props::property(self.package, name).ok()?;
-        match core_entry(name) {
+        match standard {
             Some(_) => Some(value.unwrap_or_default()),
             None => value,
         }

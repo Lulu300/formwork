@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use formwork_core::front_matter::{parse_date, word_to_ldml};
 use formwork_core::profile::{
-    Body, BodyStart, Field, HistoryColumn, HistoryOrder, Target, VersionTable,
+    Body, BodyStart, Field, FieldDefault, HistoryColumn, HistoryOrder, Target, VersionTable,
 };
 use formwork_core::slug::slug;
 use formwork_core::{Error, Output, Profile, Warning, message};
@@ -106,6 +106,7 @@ pub(super) fn scan(template: &[u8]) -> Result<(Output<Profile>, Vec<ScannedPart>
         page_numbers: Default::default(),
         align_proofing: false,
         option_aliases: Default::default(),
+        linked_properties: Default::default(),
     };
 
     let main_xml = props::text_part(&package, &parts[0])?;
@@ -296,6 +297,73 @@ fn add_properties(
             profile.add_field(key_of(&name), field);
         }
     }
+}
+
+/// The standard document properties a new profile gets a field for (SPEC §6.1): the
+/// `prop:` name, the field key and the front matter key it reads.
+const PROPERTY_FIELDS: [(&str, &str, &str); 15] = [
+    ("Title", "title", "title"),
+    ("Subject", "subject", "subtitle"),
+    ("Author", "author", "author"),
+    ("Keywords", "keywords", "keywords"),
+    ("Description", "description", "description"),
+    ("Category", "category", "category"),
+    ("Status", "status", "status"),
+    ("Company", "company", "company"),
+    ("Manager", "manager", "manager"),
+    ("Abstract", "abstract", "abstract"),
+    ("PublishDate", "publish-date", "publish-date"),
+    ("CompanyAddress", "company-address", "company-address"),
+    ("CompanyPhone", "company-phone", "company-phone"),
+    ("CompanyFax", "company-fax", "company-fax"),
+    ("CompanyEmail", "company-email", "company-email"),
+];
+
+/// The properties every conversion resets from the document (TPL-12): what a template
+/// sets there describes the template, so it is no field default.
+const RESET_PROPERTIES: [&str; 3] = ["Title", "Subject", "Author"];
+
+/// Adds to `profile`, a new profile with the Word template `template`, one optional field
+/// per standard document property that no field targets yet, under its key, or `key-2`…
+/// reading that key when the key is taken ([`Profile::add_field`]). Then each `prop:`
+/// field without a default takes the value the template sets for its property, unless
+/// every conversion resets that property (TPL-12).
+pub(crate) fn add_property_fields(profile: &mut Profile, template: &[u8]) -> Result<(), Error> {
+    for (name, key, source) in PROPERTY_FIELDS {
+        let standard = props::Standard::of(name);
+        let targeted = (profile.fields.values()).any(|field| {
+            matches!(&field.target, Some(Target::Property(p)) if props::Standard::of(p) == standard)
+        });
+        if targeted {
+            continue;
+        }
+        let field = Field {
+            target: Some(Target::Property(name.to_owned())),
+            source: (source != key).then(|| source.to_owned()),
+            format: (name == "PublishDate").then(|| "yyyy-MM-dd".to_owned()),
+            ..Field::default()
+        };
+        profile.add_field(key.to_owned(), field);
+    }
+    let package = Package::open(template)?;
+    for field in profile.fields.values_mut() {
+        let Some(Target::Property(name)) = &field.target else {
+            continue;
+        };
+        let standard = props::Standard::of(name);
+        let reset = standard.is_some()
+            && RESET_PROPERTIES
+                .map(props::Standard::of)
+                .contains(&standard);
+        if field.default.is_some() || reset {
+            continue;
+        }
+        let value = props::property(&package, name)?;
+        if let Some(value) = value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
+            field.default = Some(FieldDefault::Fixed(value));
+        }
+    }
+    Ok(())
 }
 
 /// One placeholder found by [`PLACEHOLDER`].
