@@ -18,6 +18,7 @@ mod themes;
 mod thumbnails;
 mod update_note;
 mod updates;
+mod watch;
 mod webview;
 
 pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
@@ -127,6 +128,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         updates::install_update,
         updates::open_release_page,
         update_note::update_note,
+        watch::watch_open_file,
     ]
 }
 
@@ -162,6 +164,7 @@ pub fn run() {
             let previews = home.join("cache").join("previews");
             let theme_files = themes::theme_files(&home);
             let home = home.clone();
+            let store = store.clone();
             move |app| {
                 // A tour shows the screens as they are, with no note of an update, and
                 // leaves the version that ran last alone.
@@ -186,6 +189,8 @@ pub fn run() {
                         window.set_size(tauri::LogicalSize::new(width, height))?;
                     }
                 }
+                // Off the start-up path: the watch reads the folders on its own thread.
+                watch::start(app.handle(), home.clone(), store);
                 let scope = app.asset_protocol_scope();
                 scope.allow_directory(previews, true)?;
                 Ok(scope.allow_directory(theme_files, true)?)

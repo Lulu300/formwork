@@ -1,6 +1,8 @@
 // Typed calls to the app commands (src-tauri/src/commands.rs), which wrap `formwork-ops`.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import type { DarkVariant, Theme } from "./appearance";
 import type { Format } from "./convert";
@@ -1444,6 +1446,45 @@ export const documentSummary = (path: string) => invoke<DocumentSummary>("docume
 
 /** Whether `path` is a folder. */
 export const isFolder = (path: string) => invoke<boolean>("is_folder", { path });
+
+// Live changes (src-tauri/src/watch.rs): what the CLI, the MCP server or another window
+// wrote while the app runs.
+
+/** The profiles whose package changed (`watch:profiles`); empty for all of them. */
+export interface ProfilesChanged {
+  ids: string[];
+}
+
+/** A variant whose cached preview images changed; `lang` is `null` for every language. */
+export interface PreviewChange {
+  id: string;
+  lang: string | null;
+}
+
+/** The variants whose cached preview images changed (`watch:previews`); empty for all of them. */
+export interface PreviewsChanged {
+  previews: PreviewChange[];
+}
+
+/** Calls `handler` on each change of the profile folder made outside the app. */
+export const onProfilesChanged = (handler: (change: ProfilesChanged) => void): Promise<UnlistenFn> =>
+  listen<ProfilesChanged>("watch:profiles", (event) => handler(event.payload));
+
+/** Calls `handler` on each change of the preview cache made outside the app. */
+export const onPreviewsChanged = (handler: (change: PreviewsChanged) => void): Promise<UnlistenFn> =>
+  listen<PreviewsChanged>("watch:previews", (event) => handler(event.payload));
+
+/** Calls `handler` each time the window gets the focus back after losing it. */
+export async function onFocusBack(handler: () => void): Promise<UnlistenFn> {
+  let blurred = false;
+  return getCurrentWindow().onFocusChanged(({ payload: focus }) => {
+    if (!focus) blurred = true;
+    else if (blurred) {
+      blurred = false;
+      handler();
+    }
+  });
+}
 
 /** A rejected command as a `CommandError`; any other error is of kind `other`. */
 export function commandError(error: unknown): CommandError {

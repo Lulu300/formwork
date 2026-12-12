@@ -134,6 +134,7 @@ pub fn save_theme_profile(
     family: serde_json::Value,
     force: Option<bool>,
 ) -> Result<Output<ProfileFamily>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     let family = ui.value(crate::profiles::parsed_family(family))?;
     ui.output(install_theme_profile(
         &store,
@@ -179,6 +180,7 @@ pub fn set_theme(
     id: String,
     base: ThemeId,
 ) -> Result<Output<ProfileFamily>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.output(formwork_ops::set_theme(&store, &id, Some(base), None))
 }
 
@@ -190,6 +192,7 @@ pub fn remove_theme(
     store: State<'_, ProfileStore>,
     id: String,
 ) -> Result<Output<ProfileFamily>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.output(formwork_ops::remove_theme(&store, &id))
 }
 
@@ -203,6 +206,7 @@ pub fn set_theme_file(
     slot: ThemeSlot,
     file: Option<PathBuf>,
 ) -> Result<Output<ProfileFamily>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.output(formwork_ops::set_theme_file(
         &store,
         &id,
@@ -241,6 +245,7 @@ pub fn add_theme_variant(
     lang: String,
     copy_from: Option<String>,
 ) -> Result<Output<ProfileFamily>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.output(formwork_ops::add_theme_variant(
         &store,
         &id,
@@ -264,6 +269,7 @@ pub fn theme_preview(
     lang: String,
 ) -> Result<Output<crate::thumbnails::AppPreview<Preview>>, CommandError> {
     let _job = crate::memory::track_job(false);
+    let _own = crate::watch::own_write(crate::watch::PREVIEW_WRITE);
     let request = requests.start("preview", &family, &lang);
     let family = ui.value(crate::profiles::parsed_family(family))?;
     let rendered = ui.output(render_draft(

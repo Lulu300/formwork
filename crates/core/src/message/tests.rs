@@ -1036,6 +1036,22 @@ fn english_texts_are_unchanged() {
             r#"row 2 of the version table shows "jeudi", which does not read as a date; the date its date picker holds, "2026-12-03", is used"#,
         ),
         (
+            tpl_38_synced("Version", r#""1.2""#, r#""1.3""#),
+            r#"the copies of the bound field Version disagree: "1.3" where it was edited, "1.2" elsewhere; "1.3" is used in every copy and in its data store"#,
+        ),
+        (
+            tpl_38_conflict("Version", r#""1.3", "1.4""#, r#""1.3""#),
+            r#"the bound field Version was edited to different values: "1.3", "1.4"; Formwork cannot tell which is right and uses the first, "1.3", in every copy and in its data store"#,
+        ),
+        (
+            tpl_39_repaired("customXml/item1.xml"),
+            "the SharePoint properties part customXml/item1.xml had lost its p:properties root, as an ONLYOFFICE save leaves it, so LibreOffice could not open the file; it is wrapped back in p:properties",
+        ),
+        (
+            tpl_39_broken("customXml/item1.xml"),
+            "the template's SharePoint properties part customXml/item1.xml has lost its p:properties root, as an ONLYOFFICE save leaves it: LibreOffice cannot open such a file and Word's PDF export stalls on it. Formwork repairs it in every document it makes from the template",
+        ),
+        (
             tpl_30_undeclared_prefix("Client (ns3)"),
             "content controls of the template are bound to data by a path with a prefix their binding does not declare: Client (ns3); LibreOffice before 24.2 cannot open the documents made from it. Formwork leaves the bindings as they are: declare the prefix, or remove the binding, in the tool that made it",
         ),

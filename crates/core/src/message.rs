@@ -1220,6 +1220,22 @@ catalog! {
         en: "row {row} of the version table shows {text}, which does not read as a date; the date its date picker holds, {picked}, is used",
         fr: "La ligne {row} du tableau des versions affiche {text}, qui ne se lit pas comme une date ; la date de son sélecteur de date, {picked}, est utilisée",
     }
+    tpl_38_synced(field, old, new) "TPL-38.synced" {
+        en: "the copies of the bound field {field} disagree: {new} where it was edited, {old} elsewhere; {new} is used in every copy and in its data store",
+        fr: "Les copies du champ lié {field} ne concordent pas : {new} là où il a été modifié, {old} ailleurs ; {new} est utilisé dans chaque copie et dans sa source de données",
+    }
+    tpl_38_conflict(field, values, kept) "TPL-38.conflict" {
+        en: "the bound field {field} was edited to different values: {values}; Formwork cannot tell which is right and uses the first, {kept}, in every copy and in its data store",
+        fr: "Le champ lié {field} a été modifié avec des valeurs différentes : {values} ; Formwork ne peut pas savoir laquelle est la bonne et utilise la première, {kept}, dans chaque copie et dans sa source de données",
+    }
+    tpl_39_repaired(parts) "TPL-39.repaired" {
+        en: "the SharePoint properties part {parts} had lost its p:properties root, as an ONLYOFFICE save leaves it, so LibreOffice could not open the file; it is wrapped back in p:properties",
+        fr: "La partie de propriétés SharePoint {parts} avait perdu sa racine p:properties, comme la laisse un enregistrement ONLYOFFICE, donc LibreOffice ne pouvait pas ouvrir le fichier ; elle est replacée dans p:properties",
+    }
+    tpl_39_broken(parts) "TPL-39.broken" {
+        en: "the template's SharePoint properties part {parts} has lost its p:properties root, as an ONLYOFFICE save leaves it: LibreOffice cannot open such a file and Word's PDF export stalls on it. Formwork repairs it in every document it makes from the template",
+        fr: "La partie de propriétés SharePoint {parts} du modèle a perdu sa racine p:properties, comme la laisse un enregistrement ONLYOFFICE : LibreOffice ne peut pas ouvrir un tel fichier et l’export PDF de Word s’y bloque. Formwork la répare dans chaque document qu’il fait avec ce modèle",
+    }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
         fr: "La source Markdown des blocs inchangés n’a pas pu être gardée à côté des blocs modifiés ; tout le corps est en Markdown canonique",

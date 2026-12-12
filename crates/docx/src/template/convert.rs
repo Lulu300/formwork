@@ -585,7 +585,7 @@ impl Prepared {
 /// Prepares `template` for a conversion with `profile`, as [`Prepared`] says, with the
 /// heading `numbering` rule applied after style learning (LAY-18). `levels` are the heading
 /// levels the document uses: those deeper than the numbered chain take its look (HDG-08).
-/// The warnings are those of TPL-15, BRK-03, TPL-09 and HDG-08.
+/// The warnings are those of TPL-15, TPL-39, BRK-03, TPL-09 and HDG-08.
 pub(crate) fn prepare(
     template: &[u8],
     profile: &Profile,
@@ -597,6 +597,7 @@ pub(crate) fn prepare(
     let mut warnings: Vec<Warning> = ensure_styles_part(&mut docx, profile)?
         .into_iter()
         .collect();
+    warnings.extend(docx.repair_properties()?);
     let main = docx.main_document()?;
     let template = text_part(&docx, &main)?;
     let h1 = start_heading_ids(&docx, profile)?;

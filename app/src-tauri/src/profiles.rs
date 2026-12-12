@@ -133,6 +133,7 @@ pub fn save_blank_profile(
     family: serde_json::Value,
     force: Option<bool>,
 ) -> Result<ProfileFamily, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     let family = ui.value(parsed_family(family))?;
     ui.value(formwork_ops::save_blank_profile(
         &store,
@@ -154,6 +155,7 @@ pub fn save_new_profile(
     info: Option<FamilyInfo>,
     force: Option<bool>,
 ) -> Result<Output<ProfileFamily>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     let mut profile: Profile = ui.value(parsed(profile))?;
     if profile.name.trim().is_empty() {
         profile.name = formwork_ops::profile_name(&profile.id, None, &profile.id);
@@ -176,6 +178,7 @@ pub fn save_profile(
     store: State<'_, ProfileStore>,
     family: serde_json::Value,
 ) -> Result<Output<ProfileFamily>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     let family = ui.value(parsed_family(family))?;
     let id = family.id.clone();
     ui.output(formwork_ops::save_mapping(
@@ -198,6 +201,7 @@ pub fn add_variant(
     copy_from: Option<String>,
     template: Option<PathBuf>,
 ) -> Result<Output<AddedVariant>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.output(formwork_ops::add_variant(
         &store,
         &id,
@@ -215,6 +219,7 @@ pub fn remove_variant(
     id: String,
     lang: String,
 ) -> Result<Output<ProfileFamily>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.output(formwork_ops::remove_variant(&store, &id, &lang))
 }
 
@@ -230,6 +235,7 @@ pub fn replace_template(
     file: PathBuf,
     dry_run: Option<bool>,
 ) -> Result<Output<Replaced>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     let mut replaced = ui.output(formwork_ops::replace_template(
         &store,
         &id,
@@ -253,6 +259,7 @@ pub fn copy_template(
     from: String,
     dry_run: bool,
 ) -> Result<Output<Replaced>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     let mut copied = ui.output(formwork_ops::copy_template(
         &store,
         &id,
@@ -286,6 +293,7 @@ pub fn edit_template_texts(
     lang: String,
     edits: Vec<TextEdit>,
 ) -> Result<Output<EditedTexts>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.output(formwork_ops::edit_template_texts(
         &store,
         &id,
@@ -326,6 +334,7 @@ pub fn accept_template(
     id: String,
     lang: String,
 ) -> Result<(), CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.value(formwork_ops::accept_template(&store, &id, Some(&lang)))
 }
 
@@ -338,6 +347,7 @@ pub fn restore_template(
     id: String,
     lang: String,
 ) -> Result<Output<ProfileFamily>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.output(formwork_ops::restore_template(&store, &id, Some(&lang)))
 }
 
@@ -361,6 +371,7 @@ pub fn bake_template(
     dry_run: Option<bool>,
     out: Option<PathBuf>,
 ) -> Result<Output<BakeOutcome>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     let request = BakeRequest {
         lang: Some(lang),
         dry_run: dry_run.unwrap_or(false),
@@ -386,6 +397,7 @@ pub fn export_template(
     original: bool,
     out: PathBuf,
 ) -> Result<Output<()>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::OUTPUT_WRITE);
     let version = if original {
         TemplateVersion::Original
     } else {
@@ -411,6 +423,7 @@ pub fn mark_template(
     lang: String,
     dry_run: bool,
 ) -> Result<Output<MarkReport>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.output(formwork_ops::mark_template(
         &store,
         &id,
@@ -480,6 +493,7 @@ pub fn remove_profile(
     home: State<'_, FormworkHome>,
     id: String,
 ) -> Result<(), CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.value(formwork_ops::remove_profile(&store, &id))?;
     // The previews of a profile are a convenience: they never fail the removal.
     let _ = formwork_ops::prune_stale_previews(&store, &home.0);
@@ -507,6 +521,7 @@ pub fn import_profiles(
     file: PathBuf,
     choices: BTreeMap<String, ImportChoice>,
 ) -> Result<Output<Vec<ImportedProfile>>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     ui.output(formwork_ops::import_profiles(&store, &file, &choices))
 }
 
@@ -520,6 +535,7 @@ pub fn profile_previews(
     id: String,
     lang: String,
 ) -> Result<Output<Option<crate::thumbnails::AppPreview<CurrentPreview>>>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PREVIEW_WRITE);
     let loaded = ui.output(formwork_ops::current_previews(
         &store,
         &home.0,
@@ -549,6 +565,7 @@ pub fn render_preview(
     lang: String,
     engine: Option<PdfEngine>,
 ) -> Result<Output<crate::thumbnails::AppPreview<Preview>>, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
     let _job = crate::memory::track_job(false);
     let rendered = ui.output(formwork_ops::render_preview(
         &store,

@@ -201,7 +201,9 @@ impl From<&Error> for PdfError {
 ///   reports the failure in `pdf_error` (D18). When only a PDF is asked for, a Markdown
 ///   input goes through a temporary DOCX (none for a theme PDF) and a failure is an error
 ///   that leaves nothing behind. A DOCX never gives a theme PDF: asking for one, or a DOCX
-///   whose front matter asks for one (`formwork: pdf: theme`), is a PDF failure.
+///   whose front matter asks for one (`formwork: pdf: theme`), is a PDF failure. A DOCX
+///   whose SharePoint properties part lost its root, or whose bound fields disagree, is
+///   exported through a repaired copy (TPL-38, TPL-39); the input is never changed.
 /// - **Web page.** One self-contained file from the theme (`formwork_html_writer`), with
 ///   the shipped fonts it uses inside, embedded by the `formwork` CLI at `diagram_cli`
 ///   ([`crate::web_page`]); without one, the page names its fonts (SMP-07). It is rendered in memory before anything is written,
@@ -661,6 +663,33 @@ fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'stat
         value: engine.value.id(),
         warnings: engine.warnings,
     })
+}
+
+/// Exports the DOCX `input` to the PDF `pdf`, as [`export_to`] does, through a copy when
+/// it needs one: its SharePoint properties part repaired and its bound fields in sync
+/// (SPEC §11, TPL-38, TPL-39). The copy's warnings go to `warnings`, those the Markdown
+/// conversion of the same file gave already left out. The input itself is never changed.
+fn export_docx(
+    input: &Path,
+    pdf: &Path,
+    choice: PdfEngine,
+    warnings: &mut Vec<Warning>,
+) -> Result<Output<&'static str>, Error> {
+    let copy = formwork_docx::pdf_copy(&read(input)?)?;
+    for warning in copy.warnings {
+        if !warnings.contains(&warning) {
+            warnings.push(warning);
+        }
+    }
+    let Some(bytes) = copy.value else {
+        return export_to(input, pdf, choice);
+    };
+    let work = temp_folder()?;
+    let source = work
+        .path()
+        .join(input.file_name().unwrap_or("document.docx".as_ref()));
+    write(&source, &bytes)?;
+    export_to(&source, pdf, choice)
 }
 
 /// Records the outcome of the PDF export asked of `asked` in `converted`. A failure next
@@ -1251,7 +1280,7 @@ fn docx_to_markdown(
             PdfEngine::Theme => Err(Error::Usage(message::usage_theme_from_docx(
                 request.input.display(),
             ))),
-            _ => export_to(&request.input, pdf, choice),
+            _ => export_docx(&request.input, pdf, choice, &mut warnings),
         };
         let document_written = paths.document.is_some();
         record_pdf(

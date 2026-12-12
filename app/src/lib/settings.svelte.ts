@@ -41,6 +41,16 @@ export async function loadSettings(): Promise<void> {
 }
 
 /**
+ * Reads again which default profile the settings file names, and whether it is still
+ * installed, as at load: after a profile was added or removed outside the app.
+ */
+export async function reloadDefaultProfile(): Promise<void> {
+  const loaded = await api.settings();
+  appSettings.settings.default_profile = loaded.settings.default_profile;
+  appSettings.missing_profile = loaded.missing_profile;
+}
+
+/**
  * Changes some settings and saves them at once. Saving replaces the file, so an unreadable
  * file or a default profile that is gone is no longer reported. A new language applies at
  * once, to the profile notes too.

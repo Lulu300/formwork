@@ -7,7 +7,6 @@
 <script lang="ts">
   import { open as chooseFile } from "@tauri-apps/plugin-dialog";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, untrack } from "svelte";
 
   import * as api from "$lib/api";
@@ -70,16 +69,9 @@
 
   onMount(() => {
     homeView.shown = true;
-    // Skip the initial focus triggered when the window first shows right after mount, since
-    // the mount effect above already reads the lists once.
-    let blurred = false;
-    const stopFocus = getCurrentWindow().onFocusChanged(({ payload: focus }) => {
-      if (!focus) blurred = true;
-      else if (blurred) {
-        blurred = false;
-        readAgain();
-      }
-    });
+    // Not on the first focus, when the window shows right after mount: the mount effect
+    // above already reads the lists once.
+    const stopFocus = api.onFocusBack(readAgain);
     return () => {
       homeView.shown = false;
       void stopFocus.then((stop) => stop());

@@ -19,7 +19,8 @@ use crate::templates::{ReplacedField, TemplateReport, place_name, template_warni
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct TemplateCheck {
     /// The problems, in check order: the body start, the styles in another proofing
-    /// language (TPL-14, which only informs), the field places, then what the test
+    /// language (TPL-14, which only informs), a broken SharePoint properties part
+    /// (TPL-39), the field places, then what the test
     /// conversion and its reading back found. None: the template works.
     pub problems: Vec<CheckProblem>,
     /// The fields the last replace matched at the same position (TPL-22), to review;
@@ -186,7 +187,8 @@ pub fn check_template(
 
 /// Checks the Word template of the variant `key` of `package`, without Word or
 /// LibreOffice: where the body starts (TPL-21); the styles a conversion leaves in another
-/// proofing language (TPL-14); the place of each field (TPL-20), and the
+/// proofing language (TPL-14); a SharePoint properties part an ONLYOFFICE save broke,
+/// which each output gets repaired (TPL-39); the place of each field (TPL-20), and the
 /// fields `report` disabled for want of one; then a test conversion of the sample
 /// document a preview draws, which fills every field and the version table, and the
 /// result read back and compared with it (TPL-23). One problem per field at most.
@@ -207,6 +209,11 @@ pub(crate) fn check_variant(
     // Styles in another proofing language and undeclared binding prefixes: only inform,
     // the template works in Word (TPL-14, TPL-30).
     for warning in template_warnings(template, profile, key)? {
+        check.problems.push(CheckProblem { warning, fix: None });
+    }
+    // A SharePoint properties part an ONLYOFFICE save broke: each output gets it repaired,
+    // and the test conversion's TPL-39 is not listed again (TPL-39).
+    if let Some(warning) = formwork_docx::broken_properties_warning(template)? {
         check.problems.push(CheckProblem { warning, fix: None });
     }
 

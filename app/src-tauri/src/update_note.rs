@@ -54,8 +54,8 @@ pub fn had_home(home: &Path) -> bool {
 
 /// Whether this start follows an update: `current` is newer than `last`, the version that
 /// ran last, or no version was recorded while the Formwork folder already held files of an
-/// earlier version (`had_home`), which is an update from 4.7.0. A first install, the same version and an
-/// older one have no note.
+/// earlier version (`had_home`), which is an update from 4.7.0. A first install, the same
+/// version and an older one have no note.
 pub fn note(last: Option<&Version>, current: &Version, had_home: bool) -> Option<UpdateNote> {
     let updated = match last {
         Some(last) => current > last,
@@ -74,8 +74,8 @@ pub struct PendingNote(Mutex<Option<UpdateNote>>);
 impl PendingNote {
     /// Reads the version that ran last in the Formwork folder `home`, records `current` in
     /// its place and keeps the note of this start. `had_home` tells whether the folder
-    /// held files of an earlier version before the app started. Best effort: a state that cannot be written only
-    /// shows the note again at the next start.
+    /// held files of an earlier version before the app started. Best effort: a state that
+    /// cannot be written only shows the note again at the next start.
     pub fn at_start(home: &Path, current: &Version, had_home: bool) -> Self {
         let path = state_file(home);
         let mut state: AppState = json_file::read(&path).unwrap_or_default();

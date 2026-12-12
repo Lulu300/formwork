@@ -11,10 +11,14 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - Option aliases now serve drop-down lists as they serve checkbox groups: `access: Limitée` picks "Restricted" in the English variant with no TPL-25 warning, aliases are shared between checkbox groups and drop-down lists of a family, and a replace that turns one into the other carries them over (TPL-22).
-- PDF: a third engine, ONLYOFFICE, exports through the `x2t` converter of an installed ONLYOFFICE Desktop Editors or Euro-Office, on macOS, Windows and Linux (`--pdf-engine onlyoffice`, MCP `pdf_engine`, the app's Settings, the profile option). `auto` tries it after Word and LibreOffice. The app must have been opened once, for its font list (PDF-13); a font installed only as a variable font warns (PDF-14), and so does a table of contents, whose page numbers this engine does not fill in (PDF-15).
+- Bound fields out of sync: when Formwork converts a DOCX to Markdown or exports it to PDF, a field bound to data (`w:dataBinding`) whose copies and stored value disagree, as LibreOffice and ONLYOFFICE leave them, gets the edited value in every copy and in its store (the stored value when it alone was edited), with a warning naming the field and both values; two different edits warn with both and the first one is used. The Markdown reads that value, and the PDF engine gets a copy with it; the file itself is never changed (TPL-38).
+- SharePoint properties part repaired: a SharePoint `p:properties` custom XML part that an ONLYOFFICE save left without its root, which LibreOffice refuses to open, is wrapped back in `p:properties` in each document Formwork makes from a template that holds it and in the copy of a DOCX handed to a PDF engine, with a warning; `profile template check` and MCP `check_template` list such a template part as a problem (TPL-39).
+- App: profiles and preview images saved by the CLI, the MCP server or another window show at once, without a restart: the app follows OS file events (no polling), and a default profile removed elsewhere falls back to `default` as at load.
+- PDF: a third engine, ONLYOFFICE, exports through the `x2t` converter of an installed ONLYOFFICE Desktop Editors or Euro-Office, on macOS, Windows and Linux. It is chosen with `--pdf-engine onlyoffice`, MCP `pdf_engine` or the app's Settings, never in a profile or a front matter, so that Formwork 4.9 reads every profile and document 4.10 writes. `auto` tries it after Word and LibreOffice. The app must have been opened once, for its font list (PDF-13); a font installed only as a variable font warns (PDF-14), and so does a table of contents, whose page numbers this engine does not fill in (PDF-15).
 
 ### Library API
 
+- `formwork-docx`: no breaking change. Added `pdf_copy` and `broken_properties_warning`; `OpenedDocx::open` syncs bound fields in memory and `docx_to_markdown_opened` gives their TPL-38 warnings.
 - `formwork-core`: `PdfEngine::Onlyoffice` (a new variant of an exhaustive enum). `formwork-pdf`: `Engine::OnlyOffice`; `export` returns warnings for it.
 
 ## [4.9.0] - 2026-12-11
