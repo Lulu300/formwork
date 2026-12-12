@@ -347,6 +347,18 @@ export function reloadValues(
 }
 
 /**
+ * The values once a form is loaded: with the `previous` fields, the document changed on
+ * disk (`reloadValues`); without, the profile or variant changed (`switchValues`).
+ */
+export function loadedValues(
+  previous: FormField[] | null,
+  loaded: FormField[],
+  values: Record<string, string>,
+): Record<string, string> {
+  return previous ? reloadValues(previous, loaded, values) : switchValues(loaded, values);
+}
+
+/**
  * The values a conversion sends: those of the form's fields that differ from what the form
  * showed for the document. Left as shown, the title the heading gives, the version the cover
  * shows and a choice shown in this variant's language are not sent, so the write-back leaves

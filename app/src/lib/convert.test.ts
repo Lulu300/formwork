@@ -31,6 +31,7 @@ import {
   profileStamp,
   rerunFolder,
   resultFiles,
+  loadedValues,
   reloadValues,
   switchValues,
   usedFields,
@@ -545,5 +546,16 @@ describe("a file changed on disk", () => {
       author: "Lulu",
       client: "ACME",
     });
+  });
+});
+
+describe("the values after a form is loaded", () => {
+  it("updates an untouched field from the changed file, as the work screen does", () => {
+    const shown = [field("title", { value: "Old" }), field("version", { value: "1" })];
+    const values = { ...switchValues(shown, {}), version: "9" };
+    const changed = [field("title", { value: "New" }), field("version", { value: "2" })];
+    expect(loadedValues(shown, changed, values)).toEqual({ title: "New", version: "9" });
+    // A new profile or variant, not a changed file, keeps all the values.
+    expect(loadedValues(null, changed, values)).toEqual({ title: "Old", version: "9" });
   });
 });

@@ -47,7 +47,7 @@
     themeKey,
     pdfFailure,
     profileStamp,
-    reloadValues,
+    loadedValues,
     rerunFolder,
     resultFiles,
     switchValues,
@@ -359,8 +359,10 @@
     try {
       const loaded = await api.form(path, profile.id, profile.lang);
       if (!fresh()) return false;
+      // The fields shown before the file changed, taken before `form` is replaced.
+      const previous = changed ? (form?.fields ?? null) : null;
       form = loaded;
-      values = changed && form ? reloadValues(form.fields, loaded.fields, values) : switchValues(loaded.fields, values);
+      values = loadedValues(previous, loaded.fields, values);
     } catch (e) {
       if (!fresh()) return false;
       loadError = describe(e);
@@ -610,10 +612,11 @@
           <p>{t("work.themeFields")}</p>
         </section>
       {:else if format === "md"}
+        {#if loadError}
+          <Banner tone="error">{loadError}</Banner>
+        {/if}
         {#if form}
           <FieldsSection {input} {fields} {labels} bind:values {missing} bind:writeBack />
-        {:else if loadError}
-          <Banner tone="error">{loadError}</Banner>
         {/if}
       {:else}
         <section class="word-note">
