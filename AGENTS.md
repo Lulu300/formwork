@@ -56,6 +56,7 @@ Coordinator:
 - A verifier runs "Done means", reads the diff and checks the acceptance criteria. It does not re-explore the code.
 - A brief that builds on a user decision quotes it word for word, with its date, under "User decisions". The verifier checks the result against that section.
 - The coordinator commits only briefs, docs and `STATUS.md` on `main`. Code and tests go through a WP or FIX branch and a verifier, even for a one-line fix.
+- After merging a package that touches `app/`, run `cargo clippy -p formwork-app --all-targets -- -D warnings` and `cargo test -p formwork-app` on `main`: the workspace default members leave the app out, so a cross-package break there passes the plain `cargo clippy`.
 - Verifiers run on the Mac only. After each wave of merges that touches Rust, dispatch the Windows lint (`windows.yml`, `jobs: lint`), so that Windows-only breakage shows before the release.
 - Timings and memory figures for a release come from a quiet machine. Note the load average with them, and measure again when it is above the number of cores.
 - One coordinator session covers one phase. When the phase ends (gate or release):
