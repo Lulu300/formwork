@@ -637,7 +637,15 @@ fn english_texts_are_unchanged() {
         ),
         (
             pdf_15_toc_not_updated(),
-            "ONLYOFFICE does not update the table of contents: its page numbers stay as the document stores them, empty in a document Formwork wrote; choose Word or LibreOffice for page numbers",
+            "ONLYOFFICE could not work out the page numbers of the table of contents: they stay as the document stores them, empty in a document Formwork wrote; choose Word or LibreOffice for page numbers",
+        ),
+        (
+            pdf_15_fields_not_updated(),
+            "ONLYOFFICE does not update page references outside the table of contents, nor tables of figures: they show the numbers the document stores; choose Word or LibreOffice to update them",
+        ),
+        (
+            pdf_17_toc_pages_moved(),
+            "the page numbers of the table of contents still moved pages after three ONLYOFFICE passes: some entries may be one page off; choose Word or LibreOffice for exact page numbers",
         ),
         (
             prf_08_theme_pdf("acme", "es", "word"),

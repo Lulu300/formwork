@@ -1,6 +1,5 @@
-//! What the ONLYOFFICE engine checks in a document before the export: a table of contents,
-//! whose page numbers `x2t` leaves as stored (PDF-15), and the fonts installed only as
-//! variable fonts, whose bold `x2t` prints as regular (PDF-14).
+//! What the ONLYOFFICE engine checks in a document before the export: the fonts installed
+//! only as variable fonts, whose bold `x2t` prints as regular (PDF-14).
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
@@ -19,12 +18,6 @@ pub(super) fn warnings(docx: &Path, font_list: &Path) -> Vec<Warning> {
         return Vec::new();
     };
     let mut warnings = Vec::new();
-    if parts
-        .iter()
-        .any(|(name, xml)| name == "word/document.xml" && has_toc(xml))
-    {
-        warnings.push(Warning::new(message::pdf_15_toc_not_updated()));
-    }
     let families = font_families(&parts);
     if let Ok(list) = fs::read_to_string(font_list) {
         let variable_only = variable_only(&list, &families, |path, index| {
@@ -52,14 +45,6 @@ fn xml_parts(docx: &Path) -> Option<Vec<(String, String)>> {
         }
     }
     Some(parts)
-}
-
-/// Whether the body `xml` holds a `TOC` field, simple or complex.
-fn has_toc(xml: &str) -> bool {
-    static TOC: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?:<w:instrText\b[^>]*>|\bw:instr=")\s*TOC\b"#).expect("valid regex")
-    });
-    TOC.is_match(xml)
 }
 
 /// The font families the parts name for Latin text: `w:rFonts` `w:ascii` and `w:hAnsi`, and
@@ -154,7 +139,7 @@ fn is_variable(data: &[u8], index: u32) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::io::Write;
 
     use super::*;
@@ -222,8 +207,8 @@ window["__fonts_ranges"] = [
         data
     }
 
-    /// Writes a DOCX with `parts` into `dir`.
-    fn docx(dir: &Path, parts: &[(&str, &str)]) -> std::path::PathBuf {
+    /// Writes a DOCX with `parts` into `dir`, as `a.docx`.
+    pub(in crate::onlyoffice) fn docx(dir: &Path, parts: &[(&str, &str)]) -> std::path::PathBuf {
         let path = dir.join("a.docx");
         let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
         for (name, content) in parts {
@@ -233,33 +218,6 @@ window["__fonts_ranges"] = [
         }
         zip.finish().unwrap();
         path
-    }
-
-    const BODY_WITH_TOC: &str = r#"<w:document><w:body><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o "1-3" \h \z \u </w:instrText></w:r></w:p></w:body></w:document>"#;
-
-    /// PDF-15: a document with a table of contents warns; one without does not.
-    #[test]
-    fn pdf_15_a_document_with_a_toc_warns() {
-        let dir = tempfile::tempdir().unwrap();
-        let list = dir.path().join("AllFonts.js");
-        fs::write(&list, LIST).unwrap();
-        let with = docx(dir.path(), &[("word/document.xml", BODY_WITH_TOC)]);
-        let keys: Vec<_> = warnings(&with, &list)
-            .into_iter()
-            .map(|warning| warning.text.key())
-            .collect();
-        assert_eq!(keys, ["PDF-15.toc-not-updated"]);
-
-        let without = docx(
-            dir.path(),
-            &[("word/document.xml", "<w:document><w:body/></w:document>")],
-        );
-        assert!(warnings(&without, &list).is_empty());
-        assert!(warnings(&dir.path().join("missing.docx"), &list).is_empty());
-        assert!(has_toc(
-            r#"<w:fldSimple w:instr=" TOC \o &quot;1-3&quot;">"#
-        ));
-        assert!(!has_toc("<w:instrText> PAGEREF _Toc1 \\h </w:instrText>"));
     }
 
     #[test]

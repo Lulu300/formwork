@@ -1,8 +1,10 @@
 //! The ONLYOFFICE engine: the `x2t` converter of an installed ONLYOFFICE Desktop Editors or
 //! Euro-Office, run headless with a task file. It needs the font list the desktop app
-//! writes on its first start (PDF-13), and updates no field (PDF-15).
+//! writes on its first start (PDF-13), and updates no field: the TOC page numbers come
+//! from exporting in passes (PDF-15, PDF-17).
 
 mod document;
+mod toc;
 
 use std::env;
 use std::ffi::OsString;
@@ -210,9 +212,9 @@ pub(crate) fn label(install: &Install) -> String {
     }
 }
 
-/// Exports `docx` to `pdf` with `x2t`. Returns the warnings about what the PDF misses: a
-/// table of contents that is not updated (PDF-15), a font installed only as a variable
-/// font (PDF-14).
+/// Exports `docx` to `pdf` with `x2t`, once per pass the TOC page numbers need. Returns
+/// the warnings about what the PDF misses: page numbers left as stored (PDF-15) or that
+/// may be off (PDF-17), a font installed only as a variable font (PDF-14).
 pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
     let install = find().ok_or_else(|| Error::Pdf(message::pdf_not_found(Engine::OnlyOffice)))?;
     let font_list = install
@@ -220,18 +222,24 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
         .clone()
         .filter(|list| list.is_file())
         .ok_or_else(|| no_font_list(&install))?;
-    let warnings = document::warnings(docx, &font_list);
+    let mut warnings = document::warnings(docx, &font_list);
 
     let workspace = Workspace::new(&env::temp_dir(), Engine::OnlyOffice)?;
-    workspace.copy_in(docx)?;
     let temp = workspace.path().join("x2t");
     fs::create_dir(&temp)?;
     let task = workspace.path().join("task.xml");
     let xml = task_xml(&workspace.input(), &workspace.output(), &font_list, &temp);
     fs::write(&task, xml)?;
+    let convert = || run(&install.x2t, &task, &workspace.log());
+    warnings.extend(toc::export(docx, &workspace, convert)?);
+    workspace.deliver(pdf, Engine::OnlyOffice)?;
+    Ok(warnings)
+}
 
-    let mut command = Command::new(&install.x2t);
-    appimage::user_environment(&mut command).arg(&task);
+/// Runs `x2t` on the task file `task`, its console output in `log`.
+fn run(x2t: &Path, task: &Path, log: &Path) -> Result<(), Error> {
+    let mut command = Command::new(x2t);
+    appimage::user_environment(&mut command).arg(task);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -239,17 +247,14 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    match process::run(command, &workspace.log(), process::TIMEOUT)? {
-        Run::Exited { success: true, .. } => workspace.deliver(pdf, Engine::OnlyOffice)?,
-        Run::Exited { output, .. } => return Err(crate::failed(Engine::OnlyOffice, &output)),
-        Run::TimedOut => {
-            return Err(Error::Pdf(message::pdf_timeout(
-                Engine::OnlyOffice,
-                process::TIMEOUT.as_secs(),
-            )));
-        }
+    match process::run(command, log, process::TIMEOUT)? {
+        Run::Exited { success: true, .. } => Ok(()),
+        Run::Exited { output, .. } => Err(crate::failed(Engine::OnlyOffice, &output)),
+        Run::TimedOut => Err(Error::Pdf(message::pdf_timeout(
+            Engine::OnlyOffice,
+            process::TIMEOUT.as_secs(),
+        ))),
     }
-    Ok(warnings)
 }
 
 /// The error of a suite whose app never started, so it has no font list (PDF-13).
