@@ -520,6 +520,10 @@ catalog! {
         en: "`pdf_engine: {value}` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
         fr: "`pdf_engine: {value}` sous `formwork` est ignoré : un document demande le PDF de son thème avec `pdf: theme`",
     }
+    fmt_12_onlyoffice_engine() "FMT-12.onlyoffice-engine" {
+        en: "`pdf_engine: onlyoffice` under `formwork` is ignored: Formwork 4.9 cannot read it in a document; choose ONLYOFFICE for the conversion (`--pdf-engine onlyoffice`, MCP `pdf_engine` or the app's Settings)",
+        fr: "`pdf_engine: onlyoffice` sous `formwork` est ignoré : Formwork 4.9 ne sait pas le lire dans un document ; choisissez ONLYOFFICE pour la conversion (`--pdf-engine onlyoffice`, `pdf_engine` du MCP ou les Réglages de l’app)",
+    }
     fmt_07_no_months(lang) "FMT-07.no-months" {
         en: "no month names for language {lang}; English used",
         fr: "Pas de noms de mois pour la langue {lang} ; l’anglais est utilisé",
@@ -911,6 +915,10 @@ catalog! {
     prf_09_theme_engine(id, lang) "PRF-09.theme-engine" {
         en: "profile {id}: options.pdf_engine of its {lang} variant asks for the theme, which a profile option cannot do; it is ignored and goes at the next save; set `theme: { pdf: default }` on the variant instead",
         fr: "Profil {id} : options.pdf_engine de sa variante {lang} demande le thème, ce qu’une option de profil ne peut pas faire ; elle est ignorée et disparaîtra au prochain enregistrement ; indiquez plutôt `theme: { pdf: default }` dans la variante",
+    }
+    prf_09_onlyoffice_engine(id, lang) "PRF-09.onlyoffice-engine" {
+        en: "profile {id}: options.pdf_engine of its {lang} variant is onlyoffice, which a profile option cannot be since Formwork 4.9 cannot read it; it is ignored and goes at the next save; choose ONLYOFFICE for the conversion (`--pdf-engine onlyoffice`, MCP `pdf_engine` or the app's Settings)",
+        fr: "Profil {id} : options.pdf_engine de sa variante {lang} vaut onlyoffice, ce qu’une option de profil ne peut pas valoir car Formwork 4.9 ne sait pas le lire ; elle est ignorée et disparaîtra au prochain enregistrement ; choisissez ONLYOFFICE pour la conversion (`--pdf-engine onlyoffice`, `pdf_engine` du MCP ou les Réglages de l’app)",
     }
     prf_10_near_limit(id, size, limit) "PRF-10.near-limit" {
         en: "profile {id}: its theme files and kept originals take {size} MB of the {limit} MB a profile keeps; past that, Formwork 4.0 leaves files out",

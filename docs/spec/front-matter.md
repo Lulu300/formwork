@@ -22,7 +22,7 @@ formwork:                       # per-document tool options (override profile op
 
 Reserved keys: `title subtitle author date version status lang profile toc history formwork`. All other keys are custom and can be mapped. Unknown keys survive the round trip.
 
-Besides the options, `formwork:` holds two document choices (4.1): `theme`, a built-in theme to convert with instead of a profile (§12), and `pdf`, the part that makes the PDF (`theme` or `word`, §11). Formwork 4.0 drops both with FMT-05 and reads the rest. `pdf_engine: theme` (or `typst`) is ignored + warning (FMT-12). Formwork never rewrites the front matter for them.
+Besides the options, `formwork:` holds two document choices (4.1): `theme`, a built-in theme to convert with instead of a profile (§12), and `pdf`, the part that makes the PDF (`theme` or `word`, §11). Formwork 4.0 drops both with FMT-05 and reads the rest. `pdf_engine: theme` (or `typst`) is ignored + warning (FMT-12), and so is `pdf_engine: onlyoffice` (4.10), which Formwork 4.9 cannot read: that engine is chosen for the conversion. Formwork never rewrites the front matter for them.
 
 **Value resolution order:** explicit value (app form, `--set`, MCP argument) → front matter → profile default → empty. The document's value always wins over a default, whatever its kind: fixed text, conversion day or file day (V3 D8).
 

@@ -186,8 +186,7 @@ export function pdfChoice(
   if (settingsEngine) return settingsEngine;
   if (!theme) return undefined;
   const own = variant?.options.pdf_engine;
-  const known: (WordEngine | undefined)[] = ["word", "libreoffice", "onlyoffice", "auto"];
-  return documentEngine ?? (known.includes(own as WordEngine) ? (own as WordEngine) : "auto");
+  return documentEngine ?? (own === "word" || own === "libreoffice" || own === "auto" ? own : "auto");
 }
 
 /**

@@ -435,7 +435,9 @@ pub enum PdfEngine {
     Word,
     /// LibreOffice.
     Libreoffice,
-    /// The `x2t` converter of ONLYOFFICE Desktop Editors or Euro-Office (4.10).
+    /// The `x2t` converter of ONLYOFFICE Desktop Editors or Euro-Office (4.10): a choice of
+    /// the conversion, never a profile option or a front matter, where Formwork 4.9 cannot
+    /// read it (PRF-09, FMT-12).
     Onlyoffice,
     /// The theme of the profile, or a built-in theme, rendered through Typst (V4-D12): a
     /// choice of the conversion or of the document, never a profile option, since

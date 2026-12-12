@@ -167,8 +167,6 @@ describe("PDF source (V4-D12)", () => {
     const office: Variant = { body: null, fields: {}, options: { pdf_engine: "libreoffice" }, theme: { pdf: "default" } };
     expect(themeKey(office, null)).toBe(true);
     expect(pdfChoice("word", null, true, office)).toBe("libreoffice");
-    const onlyoffice: Variant = { ...office, options: { pdf_engine: "onlyoffice" } };
-    expect(pdfChoice("word", null, true, onlyoffice)).toBe("onlyoffice");
     const plain: Variant = { body: null, fields: {}, options: {} };
     expect(themeKey(plain, "theme")).toBe(true);
     expect(pdfChoice("word", null, true, plain)).toBe("auto");

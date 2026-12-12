@@ -804,6 +804,10 @@ fn english_texts_are_unchanged() {
             "profile acme: options.pdf_engine of its fr variant asks for the theme, which a profile option cannot do; it is ignored and goes at the next save; set `theme: { pdf: default }` on the variant instead",
         ),
         (
+            prf_09_onlyoffice_engine("acme", "fr"),
+            "profile acme: options.pdf_engine of its fr variant is onlyoffice, which a profile option cannot be since Formwork 4.9 cannot read it; it is ignored and goes at the next save; choose ONLYOFFICE for the conversion (`--pdf-engine onlyoffice`, MCP `pdf_engine` or the app's Settings)",
+        ),
+        (
             prf_10_near_limit("acme", 52, 64),
             "profile acme: its theme files and kept originals take 52 MB of the 64 MB a profile keeps; past that, Formwork 4.0 leaves files out",
         ),
@@ -818,6 +822,10 @@ fn english_texts_are_unchanged() {
         (
             fmt_12_theme_engine("typst"),
             "`pdf_engine: typst` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
+        ),
+        (
+            fmt_12_onlyoffice_engine(),
+            "`pdf_engine: onlyoffice` under `formwork` is ignored: Formwork 4.9 cannot read it in a document; choose ONLYOFFICE for the conversion (`--pdf-engine onlyoffice`, MCP `pdf_engine` or the app's Settings)",
         ),
         (
             prf_07_unsafe_entry("acme", "../logo.svg"),

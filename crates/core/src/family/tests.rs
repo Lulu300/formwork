@@ -1096,6 +1096,47 @@ fn prf_09_a_theme_engine_option_is_dropped_on_load_and_refused_in_a_mapping() {
     }
 }
 
+/// Formwork 4.9 cannot read `pdf_engine: onlyoffice` in a profile: a file written by hand
+/// loads with the option unset and a PRF-09 warning, its next save drops it, new input that
+/// sets it is an error, and no profile file Formwork writes holds it.
+#[test]
+fn prf_09_an_onlyoffice_engine_option_is_refused_and_never_written() {
+    let yaml = FAMILY_YAML.replace(
+        "    body: { start: after-toc }\n",
+        "    body: { start: after-toc }\n    options: { pdf_engine: onlyoffice, math: false }\n",
+    );
+    let zip = zip_of(&[
+        ("profile.yaml", yaml.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+        ("templates/en.docx", &docx_in("en-GB")),
+    ]);
+    let package = FamilyPackage::from_bytes(&zip).unwrap();
+    let warnings: Vec<_> = package.warnings.iter().map(|w| w.text.clone()).collect();
+    assert_eq!(warnings, [message::prf_09_onlyoffice_engine("corp", "fr")]);
+    let saved = package.yaml().unwrap();
+    assert!(
+        !saved.contains("pdf_engine") && saved.contains("math: false"),
+        "{saved}"
+    );
+
+    for mapping in ["options: { pdf_engine: onlyoffice }\n", &yaml] {
+        let error = Mapping::from_yaml(mapping).unwrap_err().to_string();
+        assert!(
+            error.contains("cannot set options.pdf_engine to onlyoffice"),
+            "{error}"
+        );
+    }
+    let mut family = package.family.clone();
+    family.variants.get_mut("fr").unwrap().options.pdf_engine = Some(PdfEngine::Onlyoffice);
+    let mut written = package.clone();
+    written.family = family;
+    let error = written.yaml().unwrap_err().to_string();
+    assert!(
+        error.contains("variant fr of profile corp cannot set"),
+        "{error}"
+    );
+}
+
 /// A variant mapping keeps the unknown keys of its theme override, which then warn.
 #[test]
 fn smp_04_a_variant_mapping_keeps_the_unknown_keys_of_its_theme() {
