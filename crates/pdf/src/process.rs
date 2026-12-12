@@ -72,7 +72,7 @@ pub(crate) fn run(mut command: Command, log: &Path, limit: Duration) -> io::Resu
 ///
 /// The engine stays in Formwork's process group, so that Ctrl-C in a terminal stops it
 /// too. Its descendants (soffice.bin) are found from the process tree instead.
-fn kill_tree(child: &mut Child) {
+pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     {
         // All of them first: a killed parent hands its children to init.

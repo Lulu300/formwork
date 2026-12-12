@@ -19,6 +19,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - App: the open profile editor, the work screen's Markdown file and the pinned folders follow outside changes live; an editor with unsaved changes says "This profile was changed elsewhere" with Reload instead of being overwritten, and saving over a newer profile asks first.
 - App: the conversion form groups the document property fields under "Document properties", and the profile editor links a property field to its content controls with a switch, or says why it cannot (TPL-40).
 - PDF: a third engine, ONLYOFFICE, exports through the `x2t` converter of an installed ONLYOFFICE Desktop Editors or Euro-Office, on macOS, Windows and Linux. It is chosen with `--pdf-engine onlyoffice`, MCP `pdf_engine` or the app's Settings, never in a profile or a front matter, so that Formwork 4.9 reads every profile and document 4.10 writes. `auto` tries it after Word and LibreOffice. The app must have been opened once, for its font list (PDF-13); a font installed only as a variable font warns (PDF-14). It fills in the page numbers of the table of contents, which `x2t` does not update, by exporting twice: once with placeholders as wide as the numbers, then with the page each TOC link of that PDF points to, as the section numbers it (Roman front matter, restart at 1), and checks the result; a third pass runs when the numbers moved pages, and a PDF still off warns (PDF-17). A TOC whose entries are not links keeps its stored numbers with a warning, as do page references outside the TOC and tables of figures (PDF-15).
+- PDF: ONLYOFFICE sees the fonts installed since it last started: Formwork compares the font folders with the app's font list when the engine list is shown and before an ONLYOFFICE PDF, and starts the app hidden to list the fonts again when a folder is newer (PDF-16). Settings has a switch and extra font folders.
 
 ### Library API
 
@@ -26,6 +27,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - `formwork-docx`: added `libreoffice_copy`. `formwork-pdf`: added `engine_for`.
 - `formwork-docx`: no breaking change. Added `pdf_copy` and `broken_properties_warning`; `OpenedDocx::open` syncs bound fields in memory and `docx_to_markdown_opened` gives their TPL-38 warnings.
 - `formwork-core`: `PdfEngine::Onlyoffice` (a new variant of an exhaustive enum). `formwork-pdf`: `Engine::OnlyOffice`; `export` returns warnings for it.
+- `formwork-pdf`: added `engine_warning`, `set_font_watch` and `default_font_folders` (the ONLYOFFICE font watch, PDF-16).
 
 ## [4.9.0] - 2026-12-11
 

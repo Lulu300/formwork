@@ -719,6 +719,10 @@ export interface Settings {
   organization: string | null;
   /** Whether the app looks for a newer version a few seconds after it starts. */
   check_updates: boolean;
+  /** Whether the font folders are checked against the ONLYOFFICE font list (PDF-16). */
+  watch_fonts: boolean;
+  /** The font folders watched besides the default ones of the OS. */
+  font_folders: string[];
 }
 
 /** The settings and what loading them found (`settings::LoadedSettings`). */
@@ -739,6 +743,8 @@ export interface FoundEngine {
   engine: PdfEngine;
   /** e.g. `16.89`, when the engine's files tell it. */
   version: string | null;
+  /** What is wrong with the engine, in the UI language: ONLYOFFICE with a stale font list (PDF-16). */
+  warning: string | null;
 }
 
 /** The PDF engines found on this computer (`commands::PdfEngines`). */
@@ -1201,6 +1207,9 @@ export const settings = () => invoke<LoadedSettings>("settings");
 
 /** Saves the app settings, replacing the file. */
 export const saveSettings = (settings: Settings) => invoke<void>("save_settings", { settings });
+
+/** The font folders of this OS that the font watch always includes. */
+export const defaultFontFolders = () => invoke<string[]>("default_font_folders");
 
 /** The PDF engines found on this computer with their versions, looked up again on each call. */
 export const detectPdfEngines = () => invoke<PdfEngines>("detect_pdf_engines");

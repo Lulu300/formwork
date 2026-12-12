@@ -24,6 +24,8 @@ export const DEFAULT_SETTINGS: api.Settings = {
   after_conversion: "show_result",
   organization: null,
   check_updates: true,
+  watch_fonts: true,
+  font_folders: [],
 };
 
 /** The settings in effect, and what loading them found. Change them with `changeSettings`. */

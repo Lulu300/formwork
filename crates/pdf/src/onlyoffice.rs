@@ -4,6 +4,7 @@
 //! from exporting in passes (PDF-15, PDF-17).
 
 mod document;
+mod fonts;
 mod toc;
 
 use std::env;
@@ -135,6 +136,22 @@ pub(crate) fn search() -> Option<Install> {
     X2T.refresh(scan)
 }
 
+/// The PDF-16 warning for the engine list: the font list of the ONLYOFFICE found is older than
+/// a font folder.
+pub(crate) fn list_warning() -> Option<message::Text> {
+    fonts::list_warning(&find()?)
+}
+
+/// Turns the font watch on or off and adds the folders it watches (PDF-16).
+pub(crate) fn set_font_watch(enabled: bool, extra: Vec<PathBuf>) {
+    fonts::set_watch(enabled, extra);
+}
+
+/// The default font folders of this OS.
+pub(crate) fn default_font_folders() -> Vec<PathBuf> {
+    fonts::default_folders_here()
+}
+
 /// Looks for `x2t`: `$X2T`, else the default install folders of this OS.
 fn scan() -> Option<Install> {
     locate(env::var_os("X2T"), THIS_OS, &roots())
@@ -213,9 +230,10 @@ pub(crate) fn label(install: &Install) -> String {
     }
 }
 
-/// Exports `docx` to `pdf` with `x2t`, once per pass the TOC page numbers need. Returns
-/// the warnings about what the PDF misses: page numbers left as stored (PDF-15) or that
-/// may be off (PDF-17), a font installed only as a variable font (PDF-14).
+/// Exports `docx` to `pdf` with `x2t`, once per pass the TOC page numbers need, after
+/// refreshing a stale font list. Returns the warnings about what the PDF misses: page
+/// numbers left as stored (PDF-15) or that may be off (PDF-17), a font installed only as a
+/// variable font (PDF-14), a font list older than the font folders (PDF-16).
 pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
     let install = find().ok_or_else(|| Error::Pdf(message::pdf_not_found(Engine::OnlyOffice)))?;
     let font_list = install
@@ -224,6 +242,7 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
         .filter(|list| list.is_file())
         .ok_or_else(|| no_font_list(&install))?;
     let mut warnings = document::warnings(docx, &font_list);
+    warnings.extend(fonts::refresh(&install, &font_list));
 
     let workspace = Workspace::new(&env::temp_dir(), Engine::OnlyOffice)?;
     let temp = workspace.path().join("x2t");
@@ -231,7 +250,7 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
     let task = workspace.path().join("task.xml");
     let xml = task_xml(&workspace.input(), &workspace.output(), &font_list, &temp);
     fs::write(&task, xml)?;
-    // One time limit for the whole export, whatever the number of passes (PDF-05).
+    // One time limit for all the passes, which start after the font-list refresh (PDF-05).
     let deadline = Instant::now() + process::TIMEOUT;
     let convert = || run(&install.x2t, &task, &workspace.log(), deadline);
     warnings.extend(toc::export(docx, &workspace, convert)?);

@@ -939,7 +939,9 @@ fn default_settings() -> Value {
         "on_existing": "fail",
         "after_conversion": "show_result",
         "organization": null,
-        "check_updates": true
+        "check_updates": true,
+        "watch_fonts": true,
+        "font_folders": []
     })
 }
 
@@ -1019,7 +1021,9 @@ fn settings_are_saved_and_read_back() {
         "on_existing": "keep_both",
         "after_conversion": "open_folder",
         "organization": "ACME",
-        "check_updates": false
+        "check_updates": false,
+        "watch_fonts": false,
+        "font_folders": ["/extra/fonts"]
     });
     app.invoke("save_settings", json!({ "settings": settings }))
         .expect("save");
@@ -1195,14 +1199,19 @@ fn pdf_engines_are_detected_with_their_versions() {
     let found = app
         .invoke("detect_pdf_engines", json!({}))
         .expect("engines");
-    let expected: Vec<_> = formwork_pdf::available()
-        .into_iter()
-        .map(|engine| json!({ "engine": engine.id(), "version": formwork_pdf::version(engine) }))
-        .collect();
-    assert_eq!(found["found"], json!(expected));
+    let engines = formwork_pdf::available();
+    let list = found["found"].as_array().expect("list");
+    assert_eq!(list.len(), engines.len());
+    for (item, engine) in list.iter().zip(&engines) {
+        assert_eq!(item["engine"], engine.id());
+        assert_eq!(item["version"], json!(formwork_pdf::version(*engine)));
+        // PDF-16: the stale font list of ONLYOFFICE is the only engine warning.
+        let warned = formwork_pdf::engine_warning(*engine).is_some();
+        assert_eq!(item["warning"].is_string(), warned, "{item}");
+    }
     // The install help comes only when no engine is found.
     let help = &found["install_help"];
-    assert_eq!(help.is_null(), !expected.is_empty(), "{help}");
+    assert_eq!(help.is_null(), !engines.is_empty(), "{help}");
 }
 
 #[test]

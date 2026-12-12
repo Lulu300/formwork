@@ -384,16 +384,26 @@ pub fn save_settings(
     file: State<'_, SettingsFile>,
     settings: Settings,
 ) -> Result<(), CommandError> {
+    settings.apply_font_watch();
     ui.value(file.save(&settings))
+}
+
+/// The font folders of this OS that the font watch always includes, for Settings.
+#[tauri::command]
+pub fn default_font_folders() -> Vec<PathBuf> {
+    formwork_pdf::default_font_folders()
 }
 
 /// A PDF engine found on this computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FoundEngine {
-    /// `word` or `libreoffice`.
+    /// `word`, `libreoffice` or `onlyoffice`.
     pub engine: &'static str,
     /// Its version, e.g. `16.89`, when its files tell it.
     pub version: Option<String>,
+    /// What is wrong with it, in the UI language: ONLYOFFICE with a font list older than the
+    /// font folders (PDF-16).
+    pub warning: Option<String>,
 }
 
 /// The PDF engines found on this computer, and what to do when there is none.
@@ -423,14 +433,16 @@ impl PdfEngines {
 /// them, and the install help when there is none. Looked up on each call, for "Redetect".
 #[tauri::command(async)]
 pub fn detect_pdf_engines(ui: State<'_, UiLanguage>) -> PdfEngines {
+    let language = ui.get();
     let found = formwork_pdf::available()
         .into_iter()
         .map(|engine| FoundEngine {
             engine: engine.id(),
             version: formwork_pdf::version(engine),
+            warning: formwork_pdf::engine_warning(engine).map(|text| text.render(language)),
         })
         .collect();
-    PdfEngines::new(found, ui.get())
+    PdfEngines::new(found, language)
 }
 
 /// The version of the app, e.g. `3.0.0`.
@@ -1122,6 +1134,7 @@ mod tests {
         let word = FoundEngine {
             engine: "word",
             version: None,
+            warning: None,
         };
         assert_eq!(PdfEngines::new(vec![word], Language::En).install_help, None);
     }
