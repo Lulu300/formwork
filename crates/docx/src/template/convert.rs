@@ -357,7 +357,7 @@ pub(crate) fn markdown_to_docx(
     };
     warnings.extend(fields.warnings);
     if !save {
-        warnings.extend(field_results::write_results(&mut docx, &body.xml)?);
+        warnings.extend(field_results::write_results(&mut docx)?);
         warnings.extend(take_replaced());
         return Ok(Output {
             value: Vec::new(),
@@ -406,7 +406,7 @@ pub(crate) fn markdown_to_docx(
     warnings.extend(bound_copies::sync(&mut docx)?.warnings);
     // Once every field is filled and every copy synced, so the results read the values
     // the document shows.
-    warnings.extend(field_results::write_results(&mut docx, &body.xml)?);
+    warnings.extend(field_results::write_results(&mut docx)?);
     if let Some(typographer) = &typographer {
         set_hyphenation(&mut docx, typographer.hyphenation())?;
     }

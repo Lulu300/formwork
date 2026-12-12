@@ -20,19 +20,18 @@ use super::xml::{Edit, Element, collapse, is_checkbox, parse, run_with_text, spl
 use crate::package::{Package, REL_STYLES};
 
 /// Stores, in the text parts of `package`, the result of each field Formwork can work
-/// out, so that ONLYOFFICE and a first opening show it. `body` is the body Formwork
-/// writes after filling, which `STYLEREF` and `REF` read too. A field of the kinds above
-/// that Formwork cannot work out stays as it is, with an FLD-04 warning per field code.
+/// out, so that ONLYOFFICE and a first opening show it, reading the document as it is:
+/// the body must be in it already. A field of the kinds above that Formwork cannot work out stays as it is, with an FLD-04 warning per field code.
 /// A `STYLEREF` whose style occurs more than once depends on the page: it keeps its
 /// field and its stored result, silently.
-pub(crate) fn write_results(package: &mut Package, body: &str) -> Result<Vec<Warning>, Error> {
-    Ok(store_results(package, body)?.warnings)
+pub(crate) fn write_results(package: &mut Package) -> Result<Vec<Warning>, Error> {
+    Ok(store_results(package)?.warnings)
 }
 
 /// [`write_results`], giving also whether a stored result changed: none does in a DOCX
 /// Formwork made, whose results are already right.
-pub(crate) fn store_results(package: &mut Package, body: &str) -> Result<Output<bool>, Error> {
-    each_part(package, body, |sources, fields, xml, warnings| {
+pub(crate) fn store_results(package: &mut Package) -> Result<Output<bool>, Error> {
+    each_part(package, |sources, fields, xml, warnings| {
         let mut edits = Vec::new();
         for (index, field) in fields.iter().enumerate() {
             match sources.outcome(fields, index) {
@@ -52,7 +51,7 @@ pub(crate) fn store_results(package: &mut Package, body: &str) -> Result<Output<
 /// `STYLEREF` of each page. Gives whether a part changed, and an FLD-04 warning for each
 /// such `IF` it cannot work out.
 pub(crate) fn flatten_for_libreoffice(package: &mut Package) -> Result<Output<bool>, Error> {
-    each_part(package, "", |sources, fields, xml, warnings| {
+    each_part(package, |sources, fields, xml, warnings| {
         let mut edits = Vec::new();
         for (index, field) in fields.iter().enumerate() {
             let Shape::Complex { begin, end, .. } = field.shape else {
@@ -82,11 +81,9 @@ pub(crate) fn flatten_for_libreoffice(package: &mut Package) -> Result<Output<bo
 }
 
 /// Applies to each text part of `package` the edits `edit` finds, given the sources, the
-/// fields of the part and its text. `body` is the body to come, as [`write_results`]
-/// takes it. Gives whether a part changed, with the warnings `edit` gave.
+/// fields of the part and its text. Gives whether a part changed, with the warnings `edit` gave.
 fn each_part(
     package: &mut Package,
-    body: &str,
     mut edit: impl FnMut(&Sources, &[Field], &str, &mut Vec<Warning>) -> Vec<Edit>,
 ) -> Result<Output<bool>, Error> {
     let names = text_parts(package)?;
@@ -105,7 +102,7 @@ fn each_part(
             warnings,
         });
     }
-    let sources = Sources::load(package, texts, body)?;
+    let sources = Sources::load(package, texts)?;
     let mut changed = Vec::new();
     for (name, part) in names.into_iter().zip(&sources.parts) {
         let fields = fields(&part.root, &part.xml);
@@ -282,13 +279,11 @@ impl Part {
     }
 }
 
-/// What the fields read: the text parts, the body to come, the styles and properties.
+/// What the fields read: the text parts, the styles and properties.
 struct Sources<'p> {
     package: &'p Package,
     /// The main document, then its headers and footers.
     parts: Vec<Part>,
-    /// The body Formwork writes after filling, empty when the main document holds it.
-    body: Part,
     /// The styles part.
     styles: Option<Part>,
 }
@@ -302,8 +297,8 @@ struct Style {
 }
 
 impl<'p> Sources<'p> {
-    /// The sources of the text parts `parts`, in [`text_parts`] order, and of `body`.
-    fn load(package: &'p Package, parts: Vec<String>, body: &str) -> Result<Self, Error> {
+    /// The sources of the text parts `parts`, in [`text_parts`] order.
+    fn load(package: &'p Package, parts: Vec<String>) -> Result<Self, Error> {
         let parts = parts.into_iter().map(Part::new).collect::<Result<_, _>>()?;
         let styles = match package.main_related(REL_STYLES)? {
             Some(name) => Some(Part::new(text_part(package, &name)?)?),
@@ -312,14 +307,8 @@ impl<'p> Sources<'p> {
         Ok(Self {
             package,
             parts,
-            body: Part::new(body.to_owned())?,
             styles,
         })
-    }
-
-    /// The main document with the body.
-    fn documents(&self) -> [&Part; 2] {
-        [&self.parts[0], &self.body]
     }
 
     /// The outcome of field `index` of `fields`, the fields of one part.
@@ -379,13 +368,10 @@ impl<'p> Sources<'p> {
             return None;
         }
         let style = self.style(code.args.first()?)?;
-        let mut texts = self.documents().into_iter().flat_map(|part| {
-            let paragraphs = part.root.descendants().into_iter();
-            paragraphs
-                .filter(|e| e.name == "w:p")
-                .flat_map(|p| style_texts(p, &part.xml, &style))
-                .collect::<Vec<_>>()
-        });
+        let main = &self.parts[0];
+        let mut texts = (main.root.descendants().into_iter())
+            .filter(|e| e.name == "w:p")
+            .flat_map(|p| style_texts(p, &main.xml, &style));
         match (texts.next(), texts.next()) {
             (Some(text), None) => Some(Outcome::Value(text)),
             (Some(_), Some(_)) => Some(Outcome::Varies),
@@ -442,7 +428,7 @@ impl<'p> Sources<'p> {
 
     /// The text of the bookmark `name`, when it lies inside one paragraph.
     fn bookmark_text(&self, name: &str) -> Option<String> {
-        self.parts.iter().chain([&self.body]).find_map(|part| {
+        self.parts.iter().find_map(|part| {
             let (xml, root) = (&part.xml, &part.root);
             let elements = root.descendants();
             let start = elements.iter().find(|e| {

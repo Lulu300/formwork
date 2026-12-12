@@ -244,7 +244,7 @@ pub fn libreoffice_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
 pub fn onlyoffice_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
     // The main document holds the body.
     changed_copy(docx, |package| {
-        template::field_results::store_results(package, "")
+        template::field_results::store_results(package)
     })
 }
 
