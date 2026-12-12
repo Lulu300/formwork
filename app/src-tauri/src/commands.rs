@@ -550,7 +550,7 @@ pub fn change_profiles_dir(
     mode: FolderMode,
     choices: BTreeMap<String, OnConflict>,
 ) -> Result<Output<FolderChange>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
+    let _own = crate::watch::own_write(crate::watch::Writes::every_profile());
     // Nothing holds the old folder open while it moves; the new one is watched after.
     crate::watch::pause();
     let changed = ui.output(change_folder(
@@ -599,7 +599,7 @@ pub fn remove_all_profiles(
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
 ) -> Result<Vec<String>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
+    let _own = crate::watch::own_write(crate::watch::Writes::every_profile());
     let removed = ui.value(formwork_ops::remove_all_profiles(&store))?;
     // The previews of a profile are a convenience: they never fail the removal.
     let _ = formwork_ops::prune_stale_previews(&store, &home.0);
@@ -619,7 +619,10 @@ pub fn convert(
     cli: State<'_, DiagramCli>,
     mut request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::OUTPUT_WRITE);
+    // The input too: its front matter may be written back.
+    let outputs = formwork_ops::output_paths(&store, &request).unwrap_or_default();
+    let written = outputs.into_iter().chain([request.input.clone()]);
+    let _own = crate::watch::own_write(crate::watch::Writes::files(written));
     let _job = crate::memory::track_job(true);
     request.diagram_cli = cli.0.clone();
     let converted = ui.converted(formwork_ops::convert(&store, &request))?;
@@ -695,25 +698,25 @@ pub fn export_pdf(
     on_existing: Option<OnExisting>,
     output_dir: Option<PathBuf>,
 ) -> Result<Output<Converted>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::OUTPUT_WRITE);
     let _job = crate::memory::track_job(false);
     if !history::pdf_failed(&history::read(file.home()), &docx) {
         ui.value(openable.check_docx(&docx))?;
     }
     let on_existing = on_existing.unwrap_or_default();
-    let result = match output_dir {
+    // `export_pdf` converts the same request, without `output_dir`.
+    let request = ConvertRequest {
+        input: docx.clone(),
+        output_dir,
+        to: vec![Format::Pdf],
+        pdf_engine: engine,
+        on_existing,
+        ..ConvertRequest::default()
+    };
+    let pdf = formwork_ops::output_paths(&store, &request).unwrap_or_default();
+    let _own = crate::watch::own_write(crate::watch::Writes::files(pdf));
+    let result = match request.output_dir {
         None => formwork_ops::export_pdf(&store, &docx, engine, on_existing),
-        Some(dir) => formwork_ops::convert(
-            &store,
-            &ConvertRequest {
-                input: docx.clone(),
-                output_dir: Some(dir),
-                to: vec![Format::Pdf],
-                pdf_engine: engine,
-                on_existing,
-                ..ConvertRequest::default()
-            },
-        ),
+        Some(_) => formwork_ops::convert(&store, &request),
     };
     finish_pdf_export(&ui, &openable, file.home(), &docx, result)
 }
@@ -817,7 +820,7 @@ pub fn new_document(
     lang: String,
     out: PathBuf,
 ) -> Result<Output<PathBuf>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::OUTPUT_WRITE);
+    let _own = crate::watch::own_write(crate::watch::Writes::files([out.clone()]));
     ui.output(write_starter(&store, &openable, &id, &lang, &out))
 }
 
