@@ -24,6 +24,7 @@ Waves: packages of one wave run in parallel; a wave starts when the packages it 
 | WP-144 | 1 | done | Opus | 5 | ONLYOFFICE: field results in the copy for every input; stale font list by listed files; Linux refresh without `xvfb-run` if possible | — |
 | WP-145 | 1 | done | Sonnet | 6 | Font watch settings in `config.json`, used by the CLI and MCP | — |
 | FIX-64 | 1 | done | Sonnet | 7 | Two load-sensitive tests made independent of load | — |
+| FIX-65 | 1 | in progress | Sonnet | — | Linux app clippy red on main after wave 1 (run #1136) | wave 1 |
 | Gate review | 2 | todo | Opus | — | Integration and contracts review of the phase (PLAN.md "Phase gate") | all above |
 | WP-146 | 2 | todo | Sonnet | 8, 9 | 4.11.0 validation (screen checks of the "updated" window and of older apps reading 4.11 settings; idle memory of 4.9.0, 4.10.0, 4.11.0 on a quiet machine; on the Windows VM, WP-143: renaming the parent of a watched folder with the window minimized, and ejecting a drive if one can be attached), what's new (en, fr), docs, version; brief written after the gate review, shaped like `WP-141.md` | gate |
 
