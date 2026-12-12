@@ -542,7 +542,9 @@ fn variant_settings_keep_the_parts_they_leave_out() {
         };
         // The message names every setting, the last ones added included.
         assert!(
-            message.contains("page_numbers, align_proofing, theme, option_aliases)"),
+            message.contains(
+                "page_numbers, align_proofing, theme, option_aliases, linked_properties)"
+            ),
             "{message}"
         );
     }
@@ -633,6 +635,31 @@ fn tpl_14_align_proofing_is_a_variant_key_written_only_when_set() {
             .apply(&on)
             .align_proofing
     );
+}
+
+/// `linked_properties` (TPL-40) is a variant key, written only when set, so that Formwork
+/// 4.9 keeps it as a key it does not know and converts without the links (PRF-06).
+#[test]
+fn tpl_40_linked_properties_is_a_variant_key_written_only_when_set() {
+    let package = layout_package();
+    assert_eq!(package.yaml().unwrap(), LAYOUT_YAML);
+    let mut linked = package.clone();
+    linked.family.variants["fr"].linked_properties = vec!["Title".into(), "Company".into()];
+    let yaml = linked.yaml().unwrap();
+    assert!(
+        yaml.contains("linked_properties:\n    - Title\n    - Company\n"),
+        "{yaml}"
+    );
+    let again = FamilyPackage::from_bytes(&linked.to_bytes().unwrap()).unwrap();
+    assert_eq!(again, linked);
+    let profile = again.resolve(Some("fr")).unwrap().value.profile;
+    assert_eq!(profile.linked_properties, ["Title", "Company"]);
+    // A variant mapping sets them; one that leaves them out keeps them.
+    let Mapping::Variant(settings) = Mapping::from_yaml("body: {start: marker}\n").unwrap() else {
+        panic!("one variant");
+    };
+    let kept = settings.apply(&linked.family.variants["fr"]);
+    assert_eq!(kept.linked_properties, ["Title", "Company"]);
 }
 
 /// Formwork 3.0.x has no `layout` and reads a variant without `deny_unknown_fields`, so it

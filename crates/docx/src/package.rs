@@ -505,12 +505,48 @@ impl Package {
             self.set_part(&name, xml.into_bytes());
             return Ok(());
         }
-        let n = (1..)
+        let n = self.free_custom_xml_number();
+        self.add_custom_xml(
+            n,
+            xml,
+            &format!("{{F0A1B2C3-0000-4000-8000-{n:012}}}"),
+            NAMESPACE,
+        )
+    }
+
+    /// The first `n` whose `customXml/item{n}.xml` is free.
+    fn free_custom_xml_number(&self) -> usize {
+        (1..)
             .find(|n| self.part(&format!("customXml/item{n}.xml")).is_none())
-            .unwrap_or(1);
+            .unwrap_or(1)
+    }
+
+    /// Adds `xml` as a new custom XML part of the main document, with the data item
+    /// properties Word expects: its store id `item_id` and its `schema`. Returns the name
+    /// of the new part.
+    pub(crate) fn add_data_store(
+        &mut self,
+        xml: String,
+        item_id: &str,
+        schema: &str,
+    ) -> Result<String, Error> {
+        let n = self.free_custom_xml_number();
+        self.add_custom_xml(n, xml, item_id, schema)?;
+        Ok(format!("customXml/item{n}.xml"))
+    }
+
+    /// Adds `customXml/item{n}.xml` holding `xml`, linked from the main document, and its
+    /// properties part naming `item_id` and `schema`.
+    fn add_custom_xml(
+        &mut self,
+        n: usize,
+        xml: String,
+        item_id: &str,
+        schema: &str,
+    ) -> Result<(), Error> {
         let item = format!("customXml/item{n}.xml");
         let props_xml = format!(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ds:datastoreItem ds:itemID="{{F0A1B2C3-0000-4000-8000-{n:012}}}" xmlns:ds="{DS_NAMESPACE}"><ds:schemaRefs><ds:schemaRef ds:uri="{NAMESPACE}"/></ds:schemaRefs></ds:datastoreItem>"#
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ds:datastoreItem ds:itemID="{item_id}" xmlns:ds="{DS_NAMESPACE}"><ds:schemaRefs><ds:schemaRef ds:uri="{schema}"/></ds:schemaRefs></ds:datastoreItem>"#
         );
         let main = self.main_document()?;
         self.add_part(

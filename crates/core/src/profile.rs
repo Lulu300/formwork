@@ -69,6 +69,11 @@ pub struct Profile {
     /// The option labels of other languages of the `choice:` fields (TPL-22).
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub option_aliases: OptionAliases,
+    /// The standard document properties linked to the fields that show them (TPL-40): the
+    /// content controls of the fields that read the same front matter key as the
+    /// property's `prop:` field are bound to the property, so Word keeps both in sync.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked_properties: Vec<String>,
 }
 
 /// The option labels of other languages of the `choice:` fields of a variant, by field

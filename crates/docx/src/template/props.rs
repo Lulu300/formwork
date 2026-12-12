@@ -1,4 +1,7 @@
 //! Document properties and the fields that show them (TPL-12), and the proofing language (TPL-14).
+//! The standard properties live in three stores: the core properties, the extended ones
+//! and Word's cover page properties, a custom XML part; any other name is a custom
+//! property.
 
 use std::time::SystemTime;
 
@@ -9,6 +12,7 @@ use formwork_core::profile::StyleRole;
 use formwork_core::{Error, FrontMatter, Profile, Warning, message};
 
 use super::bake::{Align, align_languages};
+use super::binding::{CORE_STORE_ID, EXTENDED_STORE_ID, store_part};
 use super::xml::{Edit, Element, field_kind, fields, parse, run_with_text, splice};
 use crate::package::{Package, REL_BASE, REL_STYLES};
 use crate::write::xml::esc;
@@ -45,6 +49,83 @@ fn core_entry(name: &str) -> Option<&'static (&'static str, &'static str, Option
     CORE.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(name))
 }
 
+/// The extended properties Formwork reads, writes and binds, by element name.
+const EXTENDED: [&str; 2] = ["Company", "Manager"];
+/// Namespace of the extended properties.
+const EXTENDED_NAMESPACE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
+/// Store id Word gives its cover page properties, a custom XML part.
+pub(crate) const COVER_STORE_ID: &str = "{55AF091B-3C7A-41E3-B477-F2FDAA23CFDA}";
+/// Namespace of the cover page properties.
+const COVER_NAMESPACE: &str = "http://schemas.microsoft.com/office/2006/coverPageProps";
+/// The cover page properties, by element name, in the order Word writes them.
+const COVER: [&str; 6] = [
+    "PublishDate",
+    "Abstract",
+    "CompanyAddress",
+    "CompanyPhone",
+    "CompanyFax",
+    "CompanyEmail",
+];
+
+/// A standard document property: one that Word stores in a part of its own, which a
+/// content control can be bound to (Insert > Quick Parts > Document Property).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Standard {
+    /// A core property, by its element (`dc:title`).
+    Core(&'static str),
+    /// An extended property, by its element name (`Company`).
+    Extended(&'static str),
+    /// A cover page property, by its element name (`Abstract`).
+    CoverPage(&'static str),
+}
+
+impl Standard {
+    /// The standard property `name` stands for, case aside (`title`, `Company`,
+    /// `PublishDate`); `None` for a custom property.
+    pub(crate) fn of(name: &str) -> Option<Self> {
+        if let Some((_, element, _)) = core_entry(name) {
+            return Some(Self::Core(element));
+        }
+        let find = |names: &[&'static str]| {
+            (names.iter().copied()).find(|element| element.eq_ignore_ascii_case(name))
+        };
+        find(&EXTENDED)
+            .map(Self::Extended)
+            .or_else(|| find(&COVER).map(Self::CoverPage))
+    }
+
+    /// The data binding Word writes for a content control that shows this property: its
+    /// store id, prefix mappings and XPath. The mappings declare every prefix the path
+    /// uses (TPL-30).
+    pub(crate) fn binding(self) -> (&'static str, String, String) {
+        let declare = |uri: &str| format!("xmlns:ns0='{uri}' ");
+        match self {
+            Self::Core(element) => {
+                let (prefix, local) = element.split_once(':').unwrap_or(("cp", element));
+                let prefix = if prefix == "dc" { "ns0" } else { "ns1" };
+                let mappings = format!(
+                    "{}xmlns:ns1='{}' ",
+                    declare(CORE_NAMESPACES[1].1),
+                    CORE_NAMESPACES[0].1
+                );
+                let xpath = format!("/ns1:coreProperties[1]/{prefix}:{local}[1]");
+                (CORE_STORE_ID, mappings, xpath)
+            }
+            Self::Extended(element) => (
+                EXTENDED_STORE_ID,
+                declare(EXTENDED_NAMESPACE),
+                format!("/ns0:Properties[1]/ns0:{element}[1]"),
+            ),
+            Self::CoverPage(element) => (
+                COVER_STORE_ID,
+                declare(COVER_NAMESPACE),
+                format!("/ns0:CoverPageProperties[1]/ns0:{element}[1]"),
+            ),
+        }
+    }
+}
+
 /// The property a field displays: the argument of `DOCPROPERTY`, or the core property of
 /// `TITLE`, `AUTHOR`… `None` for other fields.
 pub(crate) fn displayed_property(instr: &str) -> Option<String> {
@@ -65,12 +146,97 @@ fn capitalize(name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Sets a core property (`Title`, `Subject`…) or a custom text property.
+/// Sets a standard property (`Title`, `Company`, `Abstract`…, [`Standard`]) or a custom
+/// text property, creating its part if needed.
 pub(crate) fn set_property(package: &mut Package, name: &str, value: &str) -> Result<(), Error> {
-    match core_entry(name) {
-        Some((_, element, _)) => set_core(package, &[(element, Some(value.to_owned()))]),
+    match Standard::of(name) {
+        Some(Standard::Core(element)) => set_core(package, &[(element, Some(value.to_owned()))]),
+        Some(Standard::Extended(element)) => {
+            let part = extended_part(package)?;
+            set_root_child(package, &part, element, value)
+        }
+        Some(Standard::CoverPage(element)) => {
+            let part = cover_part(package)?;
+            set_root_child(package, &part, element, value)
+        }
         None => set_custom(package, name, value),
     }
+}
+
+/// Relationship type of the extended properties part.
+fn rel_extended() -> String {
+    format!("{REL_BASE}/extended-properties")
+}
+
+/// The extended properties part, created empty when missing.
+fn extended_part(package: &mut Package) -> Result<String, Error> {
+    if let Some(rel) = package.relationships_of_type("", &rel_extended())?.first() {
+        return Ok(rel.target.clone());
+    }
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="{EXTENDED_NAMESPACE}" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"></Properties>"#
+    );
+    let part = "docProps/app.xml";
+    package.add_part(
+        part,
+        "application/vnd.openxmlformats-officedocument.extended-properties+xml",
+        "",
+        &rel_extended(),
+        xml.into_bytes(),
+    )?;
+    Ok(part.to_owned())
+}
+
+/// The cover page properties part, created as Word writes it, every property empty, when
+/// missing.
+fn cover_part(package: &mut Package) -> Result<String, Error> {
+    if let Some(part) = store_part(package, COVER_STORE_ID)? {
+        return Ok(part);
+    }
+    let elements: String = COVER.iter().map(|name| format!("<{name}/>")).collect();
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><CoverPageProperties xmlns="{COVER_NAMESPACE}">{elements}</CoverPageProperties>"#
+    );
+    package.add_data_store(xml, COVER_STORE_ID, COVER_NAMESPACE)
+}
+
+/// Sets the text of the child `local` of the root element of `part`, adding the child
+/// last, in the root's namespace, when missing.
+fn set_root_child(
+    package: &mut Package,
+    part: &str,
+    local: &str,
+    value: &str,
+) -> Result<(), Error> {
+    let xml = text_part(package, part)?;
+    let root = parse(&xml)?;
+    let properties = root
+        .children
+        .first()
+        .ok_or_else(|| Error::Docx(format!("{part} has no root element")))?;
+    let text = esc(value);
+    let edit = match root_child(properties, local) {
+        Some(child) => set_content(child, &xml, &text),
+        None => {
+            let name = match properties.name.split_once(':') {
+                Some((prefix, _)) => format!("{prefix}:{local}"),
+                None => local.to_owned(),
+            };
+            let child = format!("<{name}>{text}</{name}>");
+            if properties.inner.start == properties.span.end {
+                set_content(properties, &xml, &child)
+            } else {
+                (properties.inner.end..properties.inner.end, child)
+            }
+        }
+    };
+    package.set_part(part, splice(&xml, vec![edit]).into_bytes());
+    Ok(())
+}
+
+/// The child of `properties` whose local name is `local`.
+fn root_child<'e>(properties: &'e Element, local: &str) -> Option<&'e Element> {
+    (properties.children.iter()).find(|child| child.name.rsplit(':').next() == Some(local))
 }
 
 /// Edits that show `value` in every field of `xml` that displays property `name`.
@@ -221,28 +387,33 @@ fn set_core(package: &mut Package, values: &[(&str, Option<String>)]) -> Result<
     Ok(())
 }
 
-/// The value of a core property (`Title`, `Status`…) or a custom property, as the package
-/// holds it; `None` when it is not set.
+/// The value of a standard property (`Title`, `Company`, `Abstract`…) or a custom
+/// property, as the package holds it; `None` when it is not set.
 pub(crate) fn property(package: &Package, name: &str) -> Result<Option<String>, Error> {
-    let core = core_entry(name);
-    let rel_type = match core {
-        Some(_) => REL_CORE.to_owned(),
-        None => rel_custom(),
+    let standard = Standard::of(name);
+    let first_target = |rel_type: &str| -> Result<Option<String>, Error> {
+        let rels = package.relationships_of_type("", rel_type)?;
+        Ok(rels.into_iter().next().map(|rel| rel.target))
     };
-    let Some(rel) = package
-        .relationships_of_type("", &rel_type)?
-        .into_iter()
-        .next()
-    else {
+    let part = match standard {
+        Some(Standard::Core(_)) => first_target(REL_CORE)?,
+        Some(Standard::Extended(_)) => first_target(&rel_extended())?,
+        Some(Standard::CoverPage(_)) => store_part(package, COVER_STORE_ID)?,
+        None => first_target(&rel_custom())?,
+    };
+    let Some(part) = part else {
         return Ok(None);
     };
-    let xml = text_part(package, &rel.target)?;
+    let xml = text_part(package, &part)?;
     let root = parse(&xml)?;
     let Some(properties) = root.children.first() else {
         return Ok(None);
     };
-    let value = match core {
-        Some((_, element, _)) => properties.child(element),
+    let value = match standard {
+        Some(Standard::Core(element)) => properties.child(element),
+        Some(Standard::Extended(element) | Standard::CoverPage(element)) => {
+            root_child(properties, element)
+        }
         None => properties
             .children_named("property")
             .find(|p| p.attr(&xml, "name").as_deref() == Some(name))

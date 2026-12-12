@@ -1224,6 +1224,22 @@ catalog! {
         en: "the template's SharePoint properties part {parts} has lost its p:properties root, as an ONLYOFFICE save leaves it: LibreOffice cannot open such a file and Word's PDF export stalls on it. Formwork repairs it in every document it makes from the template",
         fr: "La partie de propriétés SharePoint {parts} du modèle a perdu sa racine p:properties, comme la laisse un enregistrement ONLYOFFICE : LibreOffice ne peut pas ouvrir un tel fichier et l’export PDF de Word s’y bloque. Formwork la répare dans chaque document qu’il fait avec ce modèle",
     }
+    tpl_40_custom(property) "TPL-40.custom" {
+        en: "the property {property} is linked, but it is a custom property, which Word cannot bind to content controls (only DOCPROPERTY fields show it); its places are filled without the link",
+        fr: "La propriété {property} est liée, mais c’est une propriété personnalisée, que Word ne peut pas lier à des contrôles de contenu (seuls des champs DOCPROPERTY l’affichent) ; ses emplacements sont remplis sans le lien",
+    }
+    tpl_40_no_field(property) "TPL-40.no-field" {
+        en: "the property {property} is linked, but no enabled field targets prop:{property}; there is nothing to link",
+        fr: "La propriété {property} est liée, mais aucun champ actif ne cible prop:{property} ; il n’y a rien à lier",
+    }
+    tpl_40_no_control(property, key) "TPL-40.no-control" {
+        en: "the property {property} is linked, but the value of `{key}` shows in no content control (a text: place cannot be bound; marking the template makes its places content controls); it is filled without the link",
+        fr: "La propriété {property} est liée, mais la valeur de `{key}` ne s’affiche dans aucun contrôle de contenu (un emplacement text: ne peut pas être lié ; marquer le modèle fait de ses emplacements des contrôles de contenu) ; elle est remplie sans le lien",
+    }
+    tpl_40_control(property, control) "TPL-40.control" {
+        en: "the content control {control} cannot be linked to the property {property}: it is bound to other data or holds no plain text (a date picker, a checkbox, other controls); it is filled without the link",
+        fr: "Le contrôle de contenu {control} ne peut pas être lié à la propriété {property} : il est lié à d’autres données ou ne contient pas de texte simple (un sélecteur de date, une case à cocher, d’autres contrôles) ; il est rempli sans le lien",
+    }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
         fr: "La source Markdown des blocs inchangés n’a pas pu être gardée à côté des blocs modifiés ; tout le corps est en Markdown canonique",

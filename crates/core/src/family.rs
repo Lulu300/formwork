@@ -182,6 +182,10 @@ pub struct Variant {
     /// The option labels of other languages of the `choice:` fields (TPL-22).
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub option_aliases: OptionAliases,
+    /// The document properties linked to the fields that show them (TPL-40). A key of its
+    /// own, which Formwork 4.9 and older keep as an unknown key and convert without.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked_properties: Vec<String>,
     /// Variant keys this Formwork does not know, kept as read and written last (PRF-06).
     #[serde(flatten, skip_deserializing)]
     pub unknown: UnknownKeys,
@@ -205,6 +209,7 @@ impl Variant {
             align_proofing: false,
             theme: None,
             option_aliases: OptionAliases::new(),
+            linked_properties: Vec::new(),
             unknown: UnknownKeys::new(),
         }
     }
@@ -433,6 +438,8 @@ pub struct VariantSettings {
     pub theme: Option<Option<VariantTheme>>,
     /// The option labels of other languages of the `choice:` fields.
     pub option_aliases: Option<OptionAliases>,
+    /// The document properties linked to the fields that show them.
+    pub linked_properties: Option<Vec<String>>,
     /// Keys this Formwork does not know, from a whole family read by [`Mapping::from_yaml`]:
     /// each replaces the installed key of that name.
     #[serde(skip)]
@@ -472,6 +479,7 @@ impl VariantSettings {
                 None => installed.theme,
             },
             option_aliases: self.option_aliases.unwrap_or(installed.option_aliases),
+            linked_properties: (self.linked_properties).unwrap_or(installed.linked_properties),
         }
     }
 
@@ -533,6 +541,7 @@ impl From<Variant> for VariantSettings {
             align_proofing: Some(variant.align_proofing),
             theme: variant.theme.map(Some),
             option_aliases: Some(variant.option_aliases),
+            linked_properties: Some(variant.linked_properties),
             unknown: variant.unknown,
         }
     }
@@ -603,6 +612,7 @@ impl ProfileFamily {
             page_numbers: variant.page_numbers,
             align_proofing: variant.align_proofing,
             option_aliases: variant.option_aliases,
+            linked_properties: variant.linked_properties,
         })
     }
 
@@ -672,6 +682,7 @@ impl ProfileFamily {
             page_numbers,
             align_proofing,
             option_aliases,
+            linked_properties,
             ..
         } = profile;
         self.name = name;
@@ -698,6 +709,7 @@ impl ProfileFamily {
                 align_proofing,
                 theme,
                 option_aliases,
+                linked_properties,
                 unknown,
             },
         );

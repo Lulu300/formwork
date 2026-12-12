@@ -10,7 +10,7 @@ use formwork_core::front_matter::{self, date_forms, field_date_format, is_free_t
 use formwork_core::message;
 use formwork_core::profile::{
     DateDefault, DefaultDates, Field, FieldDefault, HistoryColumn, HistoryOrder, ProfilePackage,
-    ProfileStore, VersionTable,
+    ProfileStore, Target, VersionTable,
 };
 use formwork_core::version::{Bump, bump};
 use formwork_core::{Error, FrontMatter, Output, Profile};
@@ -31,7 +31,8 @@ use crate::previews::{Words, record_first_version, sample_value};
 /// and a comment above it in the variant's language (French, else English): the field's
 /// name, whether it is required, and the accepted date forms, the options, or "free
 /// text". A field with a date default (`{date: conversion}`, `{date: file}`) gets its line
-/// commented out, so that the default applies. A variant with a version table gets a
+/// commented out, so that the default applies, and so does an optional document property
+/// (`prop:`) without a default, which then keeps the template's value. A variant with a version table gets a
 /// `history` list of two entries with the keys of its columns, and a comment on each key;
 /// without one, the version is the first one. A variant with a theme also lists the fields
 /// only its theme outputs show, and one without a Word template has at least `title`,
@@ -175,13 +176,18 @@ fn starter_markdown(variant: &ProfilePackage, today: &str) -> Result<String, Err
         } else if source == "version" {
             comment.push_str(&format!(". {}", help.version));
         }
-        // Commented out, so that the date of the conversion or of the file applies.
-        let line = match date_default {
-            Some(date) => {
-                let default = match date {
-                    DateDefault::Conversion => help.default_conversion,
-                    DateDefault::File => help.default_file,
-                };
+        // Commented out, so that the date of the conversion or of the file applies, or the
+        // property keeps the template's value rather than the sample's.
+        let unset_property = matches!(field.target, Some(Target::Property(_)))
+            && item.default.is_none()
+            && !item.required;
+        let commented = match date_default {
+            Some(DateDefault::Conversion) => Some(help.default_conversion),
+            Some(DateDefault::File) => Some(help.default_file),
+            None => unset_property.then_some(help.unset_property),
+        };
+        let line = match commented {
+            Some(default) => {
                 comment.push_str(&format!(". {default}"));
                 format!("# {}", lines(&line))
             }
@@ -329,6 +335,9 @@ struct Help {
     /// After the name of a field with a date default, whose line is commented out.
     default_conversion: &'static str,
     default_file: &'static str,
+    /// After the name of a document property field without a default, whose line is
+    /// commented out.
+    unset_property: &'static str,
     /// The changes of the second sample version.
     second_version: &'static str,
     /// The first comment line above `history`.
@@ -357,6 +366,8 @@ const ENGLISH_HELP: Help = Help {
                          give a date",
     default_file: "Without this line, the date the Markdown file was last changed. Remove \
                    the `#` to give a date",
+    unset_property: "Without this line, the document property stays as the template sets \
+                     it. Remove the `#` to set it",
     second_version: "Updates",
     history: "Version table: one entry per version, oldest first. The highest version, \
               here or in the `version` key, is the document's version.",
@@ -381,6 +392,8 @@ const FRENCH_HELP: Help = Help {
                          donner une date",
     default_file: "Sans cette ligne, la date de dernière modification du fichier Markdown. \
                    Retirez le `#` pour donner une date",
+    unset_property: "Sans cette ligne, la propriété du document reste celle du modèle. \
+                     Retirez le `#` pour la définir",
     second_version: "Mises à jour",
     history: "Tableau des versions : une entrée par version, de la plus ancienne à la plus \
               récente. La version la plus élevée, ici ou dans la clé `version`, est celle du \
