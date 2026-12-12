@@ -19,7 +19,7 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
 - Sous Windows, une application réduite ne retient plus vos dossiers, et une clé USB peut être éjectée.
 - Les changements faits ailleurs s'affichent tout de suite, même pendant que l'application enregistre.
 - Un modèle abîmé par SharePoint ou ONLYOFFICE a maintenant un bouton « Réparer ».
-- Les PDF d'ONLYOFFICE montrent le bon texte dans les champs d'en-tête, et les nouvelles polices sont prises en compte sans délai (sous Linux, il suffit de `Xvfb`).
+- Les PDF d'ONLYOFFICE montrent le bon texte dans les champs d'en-tête, et les nouvelles polices sont prises en compte sans délai (sous Linux, il suffit de Xvfb).
 - La CLI et l'assistant IA (MCP) utilisent maintenant les mêmes dossiers de polices que l'application.
 
 ## 4.10.0
