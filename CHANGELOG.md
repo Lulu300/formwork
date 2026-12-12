@@ -29,6 +29,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - `formwork-docx`: no breaking change. Added `pdf_copy` and `broken_properties_warning`; `OpenedDocx::open` syncs bound fields in memory and `docx_to_markdown_opened` gives their TPL-38 warnings.
 - `formwork-core`: `PdfEngine::Onlyoffice` (a new variant of an exhaustive enum). `formwork-pdf`: `Engine::OnlyOffice`; `export` returns warnings for it.
 - `formwork-pdf`: added `engine_warning`, `set_font_watch` and `default_font_folders` (the ONLYOFFICE font watch, PDF-16).
+- `formwork-pdf`: added `export_with`, which exports with an engine already chosen (`export` is `engine_for` then `export_with`).
 
 ## [4.9.0] - 2026-12-11
 
