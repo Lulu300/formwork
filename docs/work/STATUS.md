@@ -21,7 +21,7 @@ Waves: packages of one wave run in parallel; a wave starts when the packages it 
 | FIX-63 | 1 | in progress | Sonnet | 1 | Markdown→Word: every bound copy gets the filled value (silent sync) | — |
 | WP-142 | 1 | done | Sonnet | 2 | Template check: "Repair" fix for a broken SharePoint part (TPL-39) | — |
 | WP-143 | 1 | in progress | Opus | 3, 4 | Watcher: Windows release when minimized and on eject; own writes by name; `config.json` profile folder | — |
-| WP-144 | 1 | in progress | Opus | 5 | ONLYOFFICE: field results in the copy for every input; stale font list by listed files; Linux refresh without `xvfb-run` if possible | — |
+| WP-144 | 1 | done | Opus | 5 | ONLYOFFICE: field results in the copy for every input; stale font list by listed files; Linux refresh without `xvfb-run` if possible | — |
 | WP-145 | 1 | done | Sonnet | 6 | Font watch settings in `config.json`, used by the CLI and MCP | — |
 | FIX-64 | 1 | done | Sonnet | 7 | Two load-sensitive tests made independent of load | — |
 | Gate review | 2 | todo | Opus | — | Integration and contracts review of the phase (PLAN.md "Phase gate") | all above |
