@@ -1,10 +1,12 @@
 //! The app settings (SPEC §14): `settings.json` in the Formwork folder. Only the app reads
-//! them; the CLI and the MCP server never do (they watch the default font folders).
+//! them, except the font watch settings, which `config.json` also holds so that the CLI and
+//! the MCP server use them too.
 
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
+use formwork_core::home::Config;
 use formwork_ops::{
     DEFAULT_PROFILE_ID, Error, Format, Language, OnExisting, PdfEngine, ProfileStore, message,
 };
@@ -227,6 +229,9 @@ impl SettingsFile {
                 missing_folders.push(folder.clone());
             }
         }
+        if !unreadable {
+            self.share_font_watch(&mut settings);
+        }
         settings.apply_font_watch();
         LoadedSettings {
             settings,
@@ -234,6 +239,23 @@ impl SettingsFile {
             unreadable,
             missing_profile,
             missing_folders,
+        }
+    }
+
+    /// Makes `config.json` the home of the font watch settings: its values win when it
+    /// has them; else the ones of `settings.json` move there, once. A `config.json` that
+    /// cannot be read or written is left alone.
+    fn share_font_watch(&self, settings: &mut Settings) {
+        let Ok(mut config) = Config::load(self.home()) else {
+            return;
+        };
+        if config.watch_fonts.is_none() && config.font_folders.is_none() {
+            config.watch_fonts = Some(settings.watch_fonts);
+            config.font_folders = Some(settings.font_folders.clone());
+            let _ = config.save(self.home());
+        } else {
+            settings.watch_fonts = config.watch_fonts.unwrap_or(settings.watch_fonts);
+            settings.font_folders = config.font_folders.unwrap_or_default();
         }
     }
 
@@ -246,7 +268,18 @@ impl SettingsFile {
     /// Replaces the file with `settings`, atomically: a crash leaves the old file or the
     /// new one, never half of it. An engine Formwork 4.9 cannot read goes apart
     /// ([`StoredSettings`]).
+    ///
+    /// The font watch settings go to `config.json` too, for the CLI and the MCP server.
     pub fn save(&self, settings: &Settings) -> Result<(), Error> {
+        self.write(settings)?;
+        let mut config = Config::load(self.home())?;
+        config.watch_fonts = Some(settings.watch_fonts);
+        config.font_folders = Some(settings.font_folders.clone());
+        config.save(self.home())
+    }
+
+    /// Writes `settings.json` only.
+    fn write(&self, settings: &Settings) -> Result<(), Error> {
         json_file::write(&self.0, &StoredSettings::from(settings))
     }
 
@@ -256,7 +289,7 @@ impl SettingsFile {
         if !force && out.exists() {
             return Err(Error::OutputExists(out.to_path_buf()));
         }
-        Self::at(out.to_path_buf()).save(&self.load(store).settings)
+        Self::at(out.to_path_buf()).write(&self.load(store).settings)
     }
 
     /// Replaces the settings with those of the file `from`. Folders that do not exist

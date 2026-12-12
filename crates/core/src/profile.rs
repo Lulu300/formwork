@@ -1288,6 +1288,7 @@ options:
         fs::create_dir(&shared).unwrap();
         home::Config {
             profiles_dir: Some(shared.clone()),
+            ..home::Config::default()
         }
         .save(home.path())
         .unwrap();

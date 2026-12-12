@@ -676,6 +676,7 @@ fn main() -> ExitCode {
 /// Runs one command and prints its result.
 fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
     let store = profile_store();
+    formwork_ops::apply_font_watch();
     let code = match command {
         Command::Mcp => {
             mcp::serve()?;

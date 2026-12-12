@@ -1050,6 +1050,36 @@ fn settings_are_saved_and_read_back() {
 }
 
 #[test]
+fn the_font_watch_moves_once_from_settings_json_to_config_json() {
+    let app = TestApp::new();
+    let home = app.home.root();
+    let old = settings_with(json!({ "watch_fonts": false, "font_folders": ["/old"] }));
+    fs::write(home.join("settings.json"), old.to_string()).expect("4.10 settings");
+    fs::write(home.join("config.json"), r#"{"future": 1}"#).expect("config");
+
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["settings"]["font_folders"], json!(["/old"]));
+    let config: Value =
+        serde_json::from_slice(&fs::read(home.join("config.json")).expect("config")).unwrap();
+    assert_eq!(config["watch_fonts"], false);
+    assert_eq!(config["font_folders"], json!(["/old"]));
+    assert_eq!(config["future"], 1);
+
+    // Once moved, config.json decides; settings.json is still written for 4.10.
+    fs::write(home.join("config.json"), r#"{"font_folders": ["/shared"]}"#).unwrap();
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["settings"]["font_folders"], json!(["/shared"]));
+    app.invoke("save_settings", json!({ "settings": old }))
+        .expect("save");
+    let stored: Value =
+        serde_json::from_slice(&fs::read(home.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(stored["font_folders"], json!(["/old"]));
+    let config: Value =
+        serde_json::from_slice(&fs::read(home.join("config.json")).unwrap()).unwrap();
+    assert_eq!(config["font_folders"], json!(["/old"]));
+}
+
+#[test]
 fn an_unreadable_settings_file_gives_the_defaults_until_the_next_change() {
     let app = TestApp::new();
     let file = app.home.root().join("settings.json");
