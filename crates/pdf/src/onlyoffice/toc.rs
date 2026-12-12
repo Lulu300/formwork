@@ -263,9 +263,10 @@ impl Scan {
                 }
             } else if let Some(instruction) = token.get(3) {
                 let instruction = unescape(instruction.as_str());
-                if page_ref(&instruction).is_some() || is_toc(&instruction) && toc.is_some() {
+                let main = is_main_toc(&instruction) && toc.is_none();
+                if page_ref(&instruction).is_some() || is_toc(&instruction) && !main {
                     other_page_refs = true;
-                } else if is_main_toc(&instruction) {
+                } else if main {
                     // A simple TOC field holds no entries Formwork can number.
                     toc = Some((links, false));
                 }
@@ -328,8 +329,8 @@ impl Toc {
     /// numbering of an entry cannot be told.
     ///
     /// A section that restarts the numbering starts on the page of its first TOC heading,
-    /// when nothing shows before that heading in the section: a page holds no other place
-    /// whose page the PDF tells.
+    /// when nothing shows before that heading in the section: the PDF tells the page of
+    /// the TOC headings only.
     fn new(
         xml: &str,
         raw: Vec<RawEntry>,
@@ -367,8 +368,8 @@ impl Toc {
                     let first = entry_sections.iter().position(|&s| s == restart)?;
                     let boundary = sections[restart - 1].end;
                     let paragraph =
-                        tag_before(xml, places[first], "w:p").map_or(0, |p| p.max(boundary));
-                    if shows_something(&xml[boundary..paragraph.max(boundary)]) {
+                        tag_before(xml, places[first], "w:p").map_or(boundary, |p| p.max(boundary));
+                    if shows_something(&xml[boundary..paragraph]) {
                         return None;
                     }
                     Numbering {
