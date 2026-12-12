@@ -97,6 +97,7 @@ fn header() -> String {
         (" STYLEREF Twice ", "Kept result"),
         (r#" REF Client \h "#, "old client"),
         (r#" DOCPROPERTY "Client" "#, "old property"),
+        (" STYLEREF \"heading 1\" ", "stale heading"),
     ]
     .iter()
     .map(|(code, result)| format!("<w:p>{}</w:p>", field(code, &run(result))))
@@ -200,6 +201,8 @@ fn fld_04_results_are_stored_and_an_unknown_field_warns_once() {
             "Kept result",
             "Northwind",
             "Client name",
+            // The style occurs once, in the Markdown body.
+            "Intro",
             "CC",
         ]
     );
@@ -223,7 +226,7 @@ fn fld_04_libreoffice_gets_the_nested_if_and_character_style_as_text() {
     assert_eq!(texts[..3], ["Access: Internal", "Access test", "Falcon"]);
     assert_eq!(
         xml.matches("STYLEREF").count(),
-        2,
+        3,
         "paragraph styles stay fields"
     );
     assert_eq!(xml.matches(" IF ").count(), 2, "only the unknown IF stays");
@@ -251,6 +254,7 @@ fn fld_04_onlyoffice_gets_the_results_of_a_docx_edited_elsewhere() {
             "Kept result",
             "Northwind",
             "Client name",
+            "Sample heading",
             "CC",
         ]
     );
