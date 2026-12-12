@@ -13,6 +13,8 @@ import {
   importChoices,
   importCount,
   isOn,
+  keptLinks,
+  linkBlock,
   languageCounts,
   languageName,
   newRow,
@@ -465,5 +467,44 @@ describe("splitting a field over its places (TPL-29)", () => {
     ]);
     expect(rows.map((r) => [r.state, r.format])).toEqual(Array(3).fill(["required", "dd/MM/yyyy"]));
     expect(new Set(rows.map((r) => r.uid)).size).toBe(3);
+  });
+});
+
+describe("linking a property field (TPL-40)", () => {
+  const rows = (fields: Record<string, api.ProfileField>) => toRows(fields);
+  const FIELDS: Record<string, api.ProfileField> = {
+    title: { target: "cc:formwork:title" },
+    "title-2": { source: "title", target: "prop:Title" },
+    company: { target: "prop:Company" },
+    mood: { target: "prop:Mood" },
+    keywords: { target: "prop:Keywords", disabled: true },
+  };
+  const all = rows(FIELDS);
+  const row = (key: string) => all.find((candidate) => candidate.key === key)!;
+
+  it("links a standard property whose key shows in a content control", () => {
+    expect(linkBlock(row("title-2"), all)).toBeNull();
+  });
+
+  it("says why a property cannot be linked", () => {
+    expect(linkBlock(row("mood"), all)).toBe("custom");
+    expect(linkBlock(row("keywords"), all)).toBe("disabled");
+    expect(linkBlock(row("company"), all)).toBe("control");
+  });
+
+  it("keeps only the links of enabled standard property fields", () => {
+    expect(keptLinks(["title", "Company", "Keywords", "Mood"], all)).toEqual([
+      "title",
+      "Company",
+    ]);
+  });
+
+  it("lists a changed link as an unsaved change", () => {
+    const saved = {
+      variants: { fr: { fields: {}, options: {} } },
+    } as unknown as api.ProfileFamily;
+    const edited = structuredClone(saved);
+    edited.variants.fr.linked_properties = ["Title"];
+    expect(changes(saved, edited)).toEqual([{ kind: "links", lang: "fr" }]);
   });
 });

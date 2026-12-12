@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Conversion, Converted, FormField, Output, ProfileFamily, Variant } from "./api";
+import type { Conversion, Converted, FormField, Output, ProfileFamily, ProfileField, Variant } from "./api";
 import {
   allowedOnly,
   allowedOutputs,
@@ -33,6 +33,7 @@ import {
   resultFiles,
   loadedValues,
   reloadValues,
+  splitProperties,
   switchValues,
   usedFields,
   toggleOutput,
@@ -531,6 +532,57 @@ describe("convert again", () => {
     const unknown = last({ theme: "report", lang: "und" });
     expect(rerunProfile(unknown, { lang: "de", source: "front_matter" }).lang).toBe("de");
     expect(rerunProfile(unknown, null).lang).toBe("");
+  });
+});
+
+describe("the document properties group (4.10)", () => {
+  const form = (key: string, extra: Partial<FormField> = {}): FormField => ({
+    key,
+    required: false,
+    value: null,
+    format: null,
+    default: null,
+    options: [],
+    word: true,
+    ...extra,
+  });
+  const profileFields: Record<string, ProfileField> = {
+    title: { target: "cc:formwork:title" },
+    subtitle: { target: "cc:formwork:subtitle" },
+    "title-2": { source: "title", target: "prop:Title" },
+    company: { target: "prop:Company", default: "ACME" },
+    subject: { source: "subtitle", target: "prop:Subject" },
+    summary: { target: "cc:formwork:summary" },
+  };
+  const fields = Object.keys(profileFields).map((key) => form(key));
+
+  it("puts the property fields in a group, apart from the main ones", () => {
+    const { main, properties } = splitProperties(fields, profileFields);
+    expect(main.map((field) => field.key)).toEqual([
+      "title",
+      "subtitle",
+      "summary",
+    ]);
+    expect(properties.map((field) => field.key)).toEqual(["company"]);
+  });
+
+  it("leaves out a property field that reads the key of another form field", () => {
+    const { main, properties } = splitProperties(fields, profileFields);
+    expect([...main, ...properties].map((field) => field.key)).not.toContain(
+      "title-2",
+    );
+    expect(properties.map((field) => field.key)).not.toContain("subject");
+  });
+
+  it("a file changed on disk updates untouched property fields and keeps typed ones", () => {
+    const before = [form("company", { value: "ACME" }), form("manager", { value: "Ann" }), form("title-2", { value: "T" })];
+    const after = [form("company", { value: "Beta" }), form("manager", { value: "Bob" }), form("title-2", { value: "U" })];
+    const values = { company: "ACME", manager: "Me", "title-2": "T" };
+    expect(loadedValues(before, after, values)).toEqual({ company: "Beta", manager: "Me", "title-2": "U" });
+  });
+
+  it("shows everything in the main part without a variant", () => {
+    expect(splitProperties(fields, undefined).main).toHaveLength(fields.length);
   });
 });
 

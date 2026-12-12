@@ -372,6 +372,62 @@ export function targetName(target: string): string {
   return targetKind(target) === "text" ? name.replace(/#\d+$/, "") : name;
 }
 
+/** The standard document properties (SPEC §6.1): the only ones a field can be linked to (TPL-40). */
+const STANDARD_PROPERTIES = [
+  "title",
+  "subject",
+  "author",
+  "creator",
+  "keywords",
+  "comments",
+  "description",
+  "category",
+  "status",
+  "company",
+  "manager",
+  "publishdate",
+  "abstract",
+  "companyaddress",
+  "companyphone",
+  "companyfax",
+  "companyemail",
+];
+
+/** The standard property a row writes to (`prop:Title` → `Title`), `null` for any other row. */
+export function standardProperty(row: Pick<FieldRow, "target">): string | null {
+  if (targetKind(row.target) !== "prop") return null;
+  const name = targetName(row.target);
+  return STANDARD_PROPERTIES.includes(name.toLowerCase()) ? name : null;
+}
+
+/** Why a property field cannot be linked: a custom property, a disabled field, or a value shown in no content control. */
+export type LinkBlock = "custom" | "disabled" | "control";
+
+/**
+ * Why the `prop:` row cannot be linked to its property, `null` when it can (TPL-40): the
+ * controls are those of the enabled fields reading the same Markdown key.
+ */
+export function linkBlock(row: FieldRow, rows: FieldRow[]): LinkBlock | null {
+  if (!standardProperty(row)) return "custom";
+  if (row.state === "disabled") return "disabled";
+  const source = row.base.source ?? row.key;
+  const shown = rows.some(
+    (other) =>
+      other.state !== "disabled" &&
+      targetKind(other.target) === "cc" &&
+      (other.base.source ?? other.key) === source,
+  );
+  return shown ? null : "control";
+}
+
+/** The names of `linked` that an enabled standard property row still writes to, in their order. */
+export function keptLinks(linked: string[], rows: FieldRow[]): string[] {
+  const live = rows
+    .filter((row) => row.state !== "disabled")
+    .map((row) => standardProperty(row)?.toLowerCase());
+  return linked.filter((name) => live.includes(name.toLowerCase()));
+}
+
 /** The version formats (SPEC §10), with the first version each gives. */
 export const VERSION_FORMATS = [
   { format: "x.y", first: "1.0" },
@@ -468,7 +524,7 @@ export type Change =
   | { kind: "name" | "organization" | "kind" | "outputName" | "defaultLang" }
   | { kind: "field"; name: string; lang: string | null; parts: FieldPart[] }
   | { kind: "fieldAdded" | "fieldRemoved"; name: string; lang: string | null }
-  | { kind: "typography" | "proofing" | Switchable; lang: string };
+  | { kind: "typography" | "proofing" | "links" | Switchable; lang: string };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const text = (value: string | undefined) => value?.trim() ?? "";
@@ -527,6 +583,7 @@ export function changes(saved: api.ProfileFamily, edited: api.ProfileFamily): Ch
       if (isOn(before.options, option) !== isOn(after.options, option)) out.push({ kind: option, lang });
     }
     if (!!before.align_proofing !== !!after.align_proofing) out.push({ kind: "proofing", lang });
+    if (!same(before.linked_properties ?? [], after.linked_properties ?? [])) out.push({ kind: "links", lang });
   }
   return out;
 }

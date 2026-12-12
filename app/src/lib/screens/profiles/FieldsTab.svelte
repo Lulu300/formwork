@@ -194,6 +194,14 @@
     if (added !== undefined) await show(added);
   }
 
+  /** Whether the row's property is linked to its content controls (TPL-40). */
+  const linked = (row: FieldRow) =>
+    (editor.family.variants[lang]?.linked_properties ?? []).some(
+      (name) => name.toLowerCase() === targetName(row.target).toLowerCase(),
+    );
+
+  const link = (row: FieldRow, on: boolean) => editor.setLinked(lang, targetName(row.target), on);
+
   function removeRow(uid: number) {
     editor.rows[lang] = rows.filter((row) => row.uid !== uid);
     opened = null;
@@ -257,7 +265,18 @@
           </span>
         </button>
         {#if open}
-          <FieldEditor {row} {word} {places} taken={taken(row.uid)} {labels} {lang} onremove={() => removeRow(row.uid)} />
+          <FieldEditor
+            {row}
+            {rows}
+            linked={linked(row)}
+            onlink={(on) => link(row, on)}
+            {word}
+            {places}
+            taken={taken(row.uid)}
+            {labels}
+            {lang}
+            onremove={() => removeRow(row.uid)}
+          />
           {@const parts = splitPlaces(row, places)}
           {#if parts.length > 1}
             <div class="split">

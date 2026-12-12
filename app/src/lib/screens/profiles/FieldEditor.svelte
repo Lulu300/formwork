@@ -14,10 +14,14 @@
     VERSION_FORMATS,
     formatKind,
     fromLdml,
+    linkBlock,
+    standardProperty,
     targetKind,
+    targetName,
     uniqueKey,
   } from "$lib/profiles";
   import { debounced } from "$lib/ui/debounce";
+  import Switch from "$lib/ui/Switch.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
   import TagInput from "$lib/ui/TagInput.svelte";
@@ -28,6 +32,11 @@
 
   interface Props {
     row: FieldRow;
+    /** Every row of the variant: a link needs a content control that shows the same value. */
+    rows: FieldRow[];
+    /** The row's property is linked to its content controls (`linked_properties`, TPL-40). */
+    linked: boolean;
+    onlink: (on: boolean) => void;
     places: api.ProfilePlace[];
     /** The other keys of the variant: a key generated from the label avoids them. */
     taken: string[];
@@ -38,7 +47,7 @@
     onremove: () => void;
   }
 
-  let { row, word, places, taken, labels, lang, onremove }: Props = $props();
+  let { row, rows, linked, onlink, word, places, taken, labels, lang, onremove }: Props = $props();
 
   const id = $props.id();
   /** A new field's key follows its label until the key is typed (D7). */
@@ -77,6 +86,17 @@
     { value: "fixed", label: t("fields.defaultFixed") },
     { value: "none", label: t("fields.defaultNone") },
   ]);
+  const property = $derived(standardProperty(row));
+  const block = $derived(targetKind(row.target) === "prop" ? linkBlock(row, rows) : null);
+  const blockText = $derived(
+    block === "custom"
+      ? t("fields.linkCustom", { name: targetName(row.target) })
+      : block === "disabled"
+        ? t("fields.linkDisabled")
+        : t("fields.linkNoControl", { key: row.base.source ?? row.key }),
+  );
+  /** Another field reads the same Markdown key: the form shows it once (SPEC §6.1, property fields). */
+  const twin = $derived(row.base.source !== undefined && row.base.source !== row.key ? row.base.source : null);
   const freeText = $derived(kind === "date" && row.format === FREE_TEXT);
   /** A free-text `date` shows empty in Formwork 4.0.3 and earlier (SPEC §6.2). */
   const readsDate = $derived((row.base.source ?? row.key) === "date");
@@ -133,6 +153,7 @@
       </div>
     </div>
     <p class="hint">{t("fields.yamlHint")} <code>{yaml}</code></p>
+    {#if twin}<p class="hint">{t("fields.twinHint", { key: twin })}</p>{/if}
 
     {#if word}
       <span class="caption" id="{id}-place">{t("fields.place")}</span>
@@ -194,7 +215,23 @@
       <TagInput id="{id}-options" bind:values={row.options} placeholder={t("fields.optionsPlaceholder")} />
     {/if}
 
-    <button type="button" class="remove" onclick={onremove}>{t("fields.remove")}</button>
+    {#if targetKind(row.target) === "prop"}
+      <span class="caption">{t("fields.link")}</span>
+      {#if block !== null}
+        <p class="hint">{blockText}</p>
+      {/if}
+      {#if block === null || linked}
+        <Switch checked={linked} onchange={onlink} hint={t("fields.linkHint")}>
+          {t("fields.linkSwitch", { name: targetName(row.target) })}
+        </Switch>
+      {/if}
+    {/if}
+
+    {#if property}
+      <p class="hint">{t("fields.keepProperty")}</p>
+    {:else}
+      <button type="button" class="remove" onclick={onremove}>{t("fields.remove")}</button>
+    {/if}
   </div>
 </div>
 
