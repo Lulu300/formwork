@@ -872,6 +872,10 @@ catalog! {
         en: "a font folder is newer than the font list of ONLYOFFICE, and starting the app did not refresh it in time: fonts installed since it last started may be missing from the PDF; open the app once, then convert again",
         fr: "Un dossier de polices est plus récent que la liste de polices d’ONLYOFFICE, et le démarrage de l’app ne l’a pas actualisée à temps : les polices installées depuis son dernier démarrage peuvent manquer dans le PDF ; ouvrez l’app une fois, puis convertissez de nouveau",
     }
+    pdf_16_no_hidden_start() "PDF-16.no-hidden-start" {
+        en: "a font folder is newer than the font list of ONLYOFFICE, and Formwork cannot start the app without a window here: fonts installed since it last started may be missing from the PDF; install xvfb-run, or open the app once, then convert again",
+        fr: "Un dossier de polices est plus récent que la liste de polices d’ONLYOFFICE, et Formwork ne peut pas démarrer l’app sans fenêtre ici : les polices installées depuis son dernier démarrage peuvent manquer dans le PDF ; installez xvfb-run, ou ouvrez l’app une fois, puis convertissez de nouveau",
+    }
     prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
         en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",
         fr: "Fichier de profil {path} ignoré : son identifiant est {id}, le fichier doit donc s’appeler {file}",

@@ -109,38 +109,51 @@ fn newest_change(dir: &Path) -> Option<SystemTime> {
     below.chain([own]).max()
 }
 
-/// Whether a folder of `folders` is newer than the font list `list`. A missing list is not
-/// stale: it has its own error (PDF-13).
-fn is_stale(list: &Path, folders: &[PathBuf]) -> bool {
-    let Ok(listed) = fs::metadata(list).and_then(|meta| meta.modified()) else {
+/// Whether a folder of `folders` is newer than the font list `list` and than `marker`, the
+/// time of the last refresh that left the list as it was: the app rewrites its list only
+/// when the set of fonts changed. A missing list is not stale: it has its own error (PDF-13).
+fn is_stale(list: &Path, marker: &Path, folders: &[PathBuf]) -> bool {
+    let Some(listed) = modified(list) else {
         return false;
     };
+    let seen = listed.max(modified(marker).unwrap_or(SystemTime::UNIX_EPOCH));
     folders
         .iter()
         .filter_map(|folder| newest_change(folder))
-        .any(|changed| changed > listed)
+        .any(|changed| changed > seen)
+}
+
+/// The Formwork-owned file whose change time records a refresh of `install`'s font list that
+/// changed nothing. It is in the temp folder, never in the app's folders.
+fn marker(install: &Install) -> PathBuf {
+    let suite = install.suite.to_string().to_lowercase();
+    std::env::temp_dir().join(format!("formwork-fonts-{suite}.stamp"))
 }
 
 /// The warning for the engine list when `install`'s font list is stale (PDF-16).
 pub(crate) fn list_warning(install: &Install) -> Option<message::Text> {
     let list = install.font_list.as_deref()?;
-    is_stale(list, &watched()).then(message::pdf_16_stale_list)
+    is_stale(list, &marker(install), &watched()).then(message::pdf_16_stale_list)
 }
 
 /// Refreshes the font list of `install` before an export when a font folder is newer than
 /// it: starts the suite's app hidden, waits for the new list, and closes the instance it
-/// started. With the app already running, or no new list in time, the export goes on with
-/// the old list and the result is the PDF-16 warning.
+/// started. With the app already running, no way to start it hidden, or no new list in
+/// time, the export goes on with the old list and the result is a PDF-16 warning. A start
+/// that leaves the list unchanged is recorded, so that the next check is not stale again.
 pub(crate) fn refresh(install: &Install, list: &Path) -> Option<Warning> {
-    if !is_stale(list, &watched()) {
+    let marker = marker(install);
+    if !is_stale(list, &marker, &watched()) {
         return None;
     }
     let app = app_executable(install);
     if app_running(&app) {
         return Some(Warning::new(message::pdf_16_app_running()));
     }
+    let Some(mut command) = hidden_launch(&app, THIS_OS, std::env::var_os("PATH")) else {
+        return Some(Warning::new(message::pdf_16_no_hidden_start()));
+    };
     let before = modified(list);
-    let mut command = hidden_launch(&app);
     appimage::user_environment(&mut command)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -152,37 +165,34 @@ pub(crate) fn refresh(install: &Install, list: &Path) -> Option<Warning> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = command.spawn().ok()?;
+    let Ok(mut child) = command.spawn() else {
+        return Some(Warning::new(message::pdf_16_not_refreshed()));
+    };
     let listed = wait_for_list(&mut child, list, before);
     process::kill_tree(&mut child);
-    (!listed).then(|| Warning::new(message::pdf_16_not_refreshed()))
+    if listed {
+        return None;
+    }
+    let _ = fs::write(&marker, "");
+    Some(Warning::new(message::pdf_16_not_refreshed()))
 }
 
-/// The command that starts `app` without a window or a stolen focus. The Qt `offscreen`
-/// platform does that on macOS and Windows. On Linux the app insists on an X display, so
-/// `xvfb-run` gives it a private one; without it the app opens a window in the session for
-/// a few seconds.
-fn hidden_launch(app: &Path) -> Command {
-    let xvfb = (THIS_OS == Os::Linux)
-        .then(|| {
-            let path = std::env::var_os("PATH").unwrap_or_default();
-            std::env::split_paths(&path)
-                .map(|dir| dir.join("xvfb-run"))
-                .find(|program| program.is_file())
-        })
-        .flatten();
-    match xvfb {
-        Some(xvfb) => {
-            let mut command = Command::new(xvfb);
-            command.arg("-a").arg(app);
-            command
-        }
-        None => {
-            let mut command = Command::new(app);
-            command.env("QT_QPA_PLATFORM", "offscreen");
-            command
-        }
+/// The command that starts `app` on `os` without a window or a stolen focus, or `None`
+/// when that is not possible. The Qt `offscreen` platform does it on macOS and Windows. On
+/// Linux the app insists on an X display, so `xvfb-run`, found in `path`, gives it a
+/// private one; without it, no start is made rather than opening a window.
+fn hidden_launch(app: &Path, os: Os, path: Option<std::ffi::OsString>) -> Option<Command> {
+    if os != Os::Linux {
+        let mut command = Command::new(app);
+        command.env("QT_QPA_PLATFORM", "offscreen");
+        return Some(command);
     }
+    let xvfb = std::env::split_paths(&path?)
+        .map(|dir| dir.join("xvfb-run"))
+        .find(|program| program.is_file())?;
+    let mut command = Command::new(xvfb);
+    command.arg("-a").arg(app);
+    Some(command)
 }
 
 /// The change time of `path`, if it can be read.
@@ -358,23 +368,63 @@ mod tests {
         let now = SystemTime::now();
         let ago = |seconds| now - Duration::from_secs(seconds);
         let folders = [fonts.clone(), dir.path().join("missing")];
+        let marker = dir.path().join("marker");
 
         touch(&fonts, ago(300));
         touch(&fonts.join("vendor"), ago(300));
         touch(&nested, ago(300));
         touch(&list, ago(100));
-        assert!(!is_stale(&list, &folders));
+        assert!(!is_stale(&list, &marker, &folders));
 
         touch(&nested, ago(10));
-        assert!(is_stale(&list, &folders), "a subfolder changed");
+        assert!(is_stale(&list, &marker, &folders), "a subfolder changed");
         touch(&nested, ago(300));
         touch(&fonts, ago(10));
-        assert!(is_stale(&list, &folders), "the folder changed");
+        assert!(is_stale(&list, &marker, &folders), "the folder changed");
 
         touch(&list, ago(1));
-        assert!(!is_stale(&list, &folders), "the list was written after");
-        assert!(!is_stale(&dir.path().join("none.js"), &folders), "no list");
-        assert!(!is_stale(&list, &[]), "no folder");
+        assert!(
+            !is_stale(&list, &marker, &folders),
+            "the list was written after"
+        );
+        assert!(
+            !is_stale(&dir.path().join("none.js"), &marker, &folders),
+            "no list"
+        );
+        assert!(!is_stale(&list, &marker, &[]), "no folder");
+
+        // A refresh that left the list as it was is recorded: the folder is no longer newer.
+        touch(&list, ago(100));
+        touch(&fonts, ago(10));
+        assert!(is_stale(&list, &marker, &folders));
+        fs::write(&marker, "").unwrap();
+        touch(&marker, ago(5));
+        assert!(!is_stale(&list, &marker, &folders), "unchanged refresh");
+        touch(&fonts, ago(2));
+        assert!(is_stale(&list, &marker, &folders), "a later change");
+    }
+
+    /// PDF-16: Linux starts the app hidden only inside `xvfb-run`; it never opens a window.
+    #[test]
+    fn pdf_16_linux_without_xvfb_run_makes_no_start() {
+        let app = Path::new("/opt/app/DesktopEditors");
+        assert!(hidden_launch(app, Os::Linux, None).is_none());
+        let empty = tempfile::tempdir().unwrap();
+        let path = std::env::join_paths([empty.path()]).unwrap();
+        assert!(hidden_launch(app, Os::Linux, Some(path)).is_none());
+
+        let bin = tempfile::tempdir().unwrap();
+        fs::write(bin.path().join("xvfb-run"), "").unwrap();
+        let path = std::env::join_paths([bin.path()]).unwrap();
+        let command = hidden_launch(app, Os::Linux, Some(path)).unwrap();
+        assert_eq!(command.get_program(), bin.path().join("xvfb-run"));
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            ["-a", "/opt/app/DesktopEditors"]
+        );
+
+        let command = hidden_launch(app, Os::Mac, None).unwrap();
+        assert_eq!(command.get_program(), app);
     }
 
     #[test]
