@@ -254,20 +254,25 @@ fn check_control(sdt: &Element, xml: &str, checked: bool) -> Vec<Edit> {
         state.span.clone(),
         format!(r#"<w14:checked w14:val="{}"/>"#, u8::from(checked)),
     ));
+    let glyph = glyph(sdt, xml, checked);
+    if let Some(t) = sdt.child("w:sdtContent").and_then(|c| c.find("w:t")) {
+        edits.push((t.span.clone(), text_element(&glyph.to_string())));
+    }
+    edits
+}
+
+/// The glyph a checkbox content control shows when `checked` or not: the one its
+/// `w14:checkedState` or `w14:uncheckedState` names, else Word's ☒ or ☐.
+pub(super) fn glyph(sdt: &Element, xml: &str, checked: bool) -> char {
     let (glyph_element, default) = if checked {
         ("w14:checkedState", '\u{2612}')
     } else {
         ("w14:uncheckedState", '\u{2610}')
     };
-    let glyph = sdt
-        .find(glyph_element)
+    sdt.find(glyph_element)
         .and_then(|e| e.attr(xml, "w14:val"))
         .and_then(|hex| char::from_u32(u32::from_str_radix(&hex, 16).ok()?))
-        .unwrap_or(default);
-    if let Some(t) = sdt.child("w:sdtContent").and_then(|c| c.find("w:t")) {
-        edits.push((t.span.clone(), text_element(&glyph.to_string())));
-    }
-    edits
+        .unwrap_or(default)
 }
 
 #[cfg(test)]

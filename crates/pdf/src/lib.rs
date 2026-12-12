@@ -99,9 +99,7 @@ pub fn version(engine: Engine) -> Option<String> {
 /// and each run stops after 120 s. Nothing is left behind in the temp folder but the lock
 /// files and the LibreOffice profile skeleton (PDF-04).
 pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
-    // An engine installed since the last search is found by a new one.
-    let engine = choose(choice, &found(), &AUTO_ORDER)
-        .or_else(|_| choose(choice, &available(), &AUTO_ORDER))?;
+    let engine = engine_for(choice)?;
     let _lock = process::lock(engine)?;
     match engine {
         Engine::Word => word::export(docx, pdf)?,
@@ -111,6 +109,13 @@ pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engin
         value: engine,
         warnings: Vec::new(),
     })
+}
+
+/// The engine [`export`] uses for `choice` on this computer, e.g. to prepare the DOCX for
+/// it.
+pub fn engine_for(choice: PdfEngine) -> Result<Engine, Error> {
+    // An engine installed since the last search is found by a new one.
+    choose(choice, &found(), &AUTO_ORDER).or_else(|_| choose(choice, &available(), &AUTO_ORDER))
 }
 
 /// The error of `engine` failing with `detail`, its message or console output.
