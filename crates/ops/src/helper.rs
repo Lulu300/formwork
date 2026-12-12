@@ -37,6 +37,13 @@ pub(crate) fn spawn(cli: &Path, command: &str) -> io::Result<Child> {
     }
 }
 
+/// How long a page or theme-PDF job may take, from the start of the helper to its result:
+/// a 100-page document takes about half a second (WP-51), so this only stops a stuck
+/// helper. An unoptimised build on a loaded machine is far slower, hence the wide margin
+/// there (FIX-64).
+pub(crate) const TIME_LIMIT: Duration =
+    Duration::from_secs(if cfg!(debug_assertions) { 600 } else { 60 });
+
 /// How long a helper that sent its whole answer may take to exit before it is stopped.
 pub(crate) const TIME_TO_EXIT: Duration = Duration::from_secs(1);
 
