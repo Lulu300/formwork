@@ -31,6 +31,8 @@ import {
   profileStamp,
   rerunFolder,
   resultFiles,
+  loadedValues,
+  reloadValues,
   splitProperties,
   switchValues,
   usedFields,
@@ -534,7 +536,7 @@ describe("convert again", () => {
 });
 
 describe("the document properties group (4.10)", () => {
-  const form = (key: string): FormField => ({
+  const form = (key: string, extra: Partial<FormField> = {}): FormField => ({
     key,
     required: false,
     value: null,
@@ -542,6 +544,7 @@ describe("the document properties group (4.10)", () => {
     default: null,
     options: [],
     word: true,
+    ...extra,
   });
   const profileFields: Record<string, ProfileField> = {
     title: { target: "cc:formwork:title" },
@@ -551,7 +554,7 @@ describe("the document properties group (4.10)", () => {
     subject: { source: "subtitle", target: "prop:Subject" },
     summary: { target: "cc:formwork:summary" },
   };
-  const fields = Object.keys(profileFields).map(form);
+  const fields = Object.keys(profileFields).map((key) => form(key));
 
   it("puts the property fields in a group, apart from the main ones", () => {
     const { main, properties } = splitProperties(fields, profileFields);
@@ -571,7 +574,40 @@ describe("the document properties group (4.10)", () => {
     expect(properties.map((field) => field.key)).not.toContain("subject");
   });
 
+  it("a file changed on disk updates untouched property fields and keeps typed ones", () => {
+    const before = [form("company", { value: "ACME" }), form("manager", { value: "Ann" }), form("title-2", { value: "T" })];
+    const after = [form("company", { value: "Beta" }), form("manager", { value: "Bob" }), form("title-2", { value: "U" })];
+    const values = { company: "ACME", manager: "Me", "title-2": "T" };
+    expect(loadedValues(before, after, values)).toEqual({ company: "Beta", manager: "Me", "title-2": "U" });
+  });
+
   it("shows everything in the main part without a variant", () => {
     expect(splitProperties(fields, undefined).main).toHaveLength(fields.length);
+  });
+});
+
+describe("a file changed on disk", () => {
+  it("takes the new document values except in the fields the user typed", () => {
+    const before = [field("title", { value: "Old" }), field("version", { value: "1" }), field("author")];
+    const after = [field("title", { value: "New" }), field("version", { value: "2" }), field("client", { value: "ACME" })];
+    // The user typed a version; the title still shows the document's.
+    const values = { title: "Old", version: "9", author: "Lulu" };
+    expect(reloadValues(before, after, values)).toEqual({
+      title: "New",
+      version: "9",
+      author: "Lulu",
+      client: "ACME",
+    });
+  });
+});
+
+describe("the values after a form is loaded", () => {
+  it("updates an untouched field from the changed file, as the work screen does", () => {
+    const shown = [field("title", { value: "Old" }), field("version", { value: "1" })];
+    const values = { ...switchValues(shown, {}), version: "9" };
+    const changed = [field("title", { value: "New" }), field("version", { value: "2" })];
+    expect(loadedValues(shown, changed, values)).toEqual({ title: "New", version: "9" });
+    // A new profile or variant, not a changed file, keeps all the values.
+    expect(loadedValues(null, changed, values)).toEqual({ title: "Old", version: "9" });
   });
 });

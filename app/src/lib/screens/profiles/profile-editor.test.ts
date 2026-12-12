@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "$lib/api";
 import { renderInBackground } from "$lib/profiles.svelte";
+import { alerts, answer } from "$lib/ui/alerts.svelte";
 import { toasts } from "$lib/ui/toasts.svelte";
 import { bakePlan } from "./bake";
 import { ProfileEditor } from "./profile-editor.svelte";
@@ -34,6 +35,7 @@ vi.mock("$lib/api", async (original) => ({
   pendingTemplates: vi.fn(),
   restoreTemplate: vi.fn(),
   saveProfile: vi.fn(),
+  listProfiles: vi.fn(async () => ({ value: [], warnings: [] })),
   replaceTemplate: vi.fn(),
   copyTemplate: vi.fn(),
   editTemplateTexts: vi.fn(),
@@ -526,5 +528,67 @@ describe("the check of a replaced template", () => {
       ["signature", "cc:formwork:signature#1"],
       ["signature-2", "cc:formwork:signature#2"],
     ]);
+  });
+});
+
+describe("a profile changed outside the app", () => {
+  /** The installed profile as another process saved it. */
+  const elsewhere = (name: string) => ({ ...acme(), name, modified: "2026-12-12T10:00:00Z" });
+
+  beforeEach(() => {
+    installed = { ...acme(), modified: "2026-12-11T10:00:00Z" };
+    vi.mocked(api.saveProfile).mockReset();
+  });
+
+  it("reloads in place when nothing is unsaved", () => {
+    const editor = new ProfileEditor("acme");
+    expect(editor.outside(elsewhere("Renamed"))).toBe(false);
+    expect(editor.family.name).toBe("Renamed");
+    expect(editor.elsewhere).toBeNull();
+    // The same profile again is no change.
+    expect(editor.outside(elsewhere("Renamed"))).toBe(false);
+    expect(editor.elsewhere).toBeNull();
+  });
+
+  it("keeps the unsaved changes and offers Reload", () => {
+    const editor = new ProfileEditor("acme");
+    editor.family.name = "Mine";
+    editor.outside(elsewhere("Theirs"));
+    expect(editor.family.name).toBe("Mine");
+    expect(editor.elsewhere).toBe("changed");
+    editor.reload();
+    expect(editor.family.name).toBe("Theirs");
+    expect(editor.elsewhere).toBeNull();
+    expect(editor.dirty).toBe(false);
+  });
+
+  it("asks before saving over a newer profile", async () => {
+    const editor = new ProfileEditor("acme");
+    editor.family.name = "Mine";
+    vi.mocked(api.listProfiles).mockResolvedValue({ value: [elsewhere("Theirs")], warnings: [] });
+    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    const declined = editor.save();
+    await vi.waitFor(() => expect(alerts.current).not.toBeNull());
+    answer(false);
+    expect(await declined).toBeNull();
+    expect(api.saveProfile).not.toHaveBeenCalled();
+
+    const accepted = editor.save();
+    await vi.waitFor(() => expect(alerts.current).not.toBeNull());
+    answer(true);
+    expect(await accepted).toHaveProperty("saved");
+    expect(api.saveProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes a removed profile only when nothing is unsaved", () => {
+    const clean = new ProfileEditor("acme");
+    expect(clean.outside(undefined)).toBe(true);
+    expect(clean.elsewhere).toBe("removed");
+
+    const edited = new ProfileEditor("acme");
+    edited.family.name = "Mine";
+    expect(edited.outside(undefined)).toBe(false);
+    expect(edited.elsewhere).toBe("removed");
+    expect(edited.family.name).toBe("Mine");
   });
 });

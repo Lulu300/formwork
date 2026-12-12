@@ -15,11 +15,14 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - SharePoint properties part repaired: a SharePoint `p:properties` custom XML part that an ONLYOFFICE save left without its root, which LibreOffice refuses to open, is wrapped back in `p:properties` in each document Formwork makes from a template that holds it and in the copy of a DOCX handed to a PDF engine, with a warning; `profile template check` and MCP `check_template` list such a template part as a problem (TPL-39).
 - App: profiles and preview images saved by the CLI, the MCP server or another window show at once, without a restart: the app follows OS file events (no polling), and a default profile removed elsewhere falls back to `default` as at load.
 - Fields for every document property, and properties linked to fields: a new profile gets one optional field per standard property (title, subject, author, keywords, description, category, status, company, manager, abstract, publish date, company address, phone, fax and email), with the template's values as defaults, which the Markdown starter writes. `prop:` now writes and reads the extended (`Company`, `Manager`) and cover page properties (`Abstract`, `PublishDate`…). A variant's `linked_properties` binds a property to the content controls of its field, as Word's Quick Parts do, so that Word keeps the property and every place in sync; a link Formwork cannot make (a custom property, a value shown in no content control) warns and fills as before (TPL-40).
+- Word fields worked out: the `IF`, `STYLEREF`, `REF` and `DOCPROPERTY` fields of a template (nested ones included, such as an access level shown by `IF "{ STYLEREF … }" = "☒ …"`) get their result stored in each DOCX Formwork makes, so ONLYOFFICE shows it too, and the LibreOffice PDF shows an `IF` over another field, or a character-style `STYLEREF`, as Word does. A `STYLEREF` whose style occurs more than once depends on the page and is left to the app; a field Formwork cannot work out stays as it is, with a warning (FLD-04).
+- App: the open profile editor, the work screen's Markdown file and the pinned folders follow outside changes live; an editor with unsaved changes says "This profile was changed elsewhere" with Reload instead of being overwritten, and saving over a newer profile asks first.
 - App: the conversion form groups the document property fields under "Document properties", and the profile editor links a property field to its content controls with a switch, or says why it cannot (TPL-40).
 
 ### Library API
 
 - `formwork-core`: `Profile` has the new field `linked_properties`. `formwork-docx`: added `add_property_fields`.
+- `formwork-docx`: added `libreoffice_copy`. `formwork-pdf`: added `engine_for`.
 - `formwork-docx`: no breaking change. Added `pdf_copy` and `broken_properties_warning`; `OpenedDocx::open` syncs bound fields in memory and `docx_to_markdown_opened` gives their TPL-38 warnings.
 
 ## [4.9.0] - 2026-12-11

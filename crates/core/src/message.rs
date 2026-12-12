@@ -500,6 +500,10 @@ catalog! {
         en: "Document starts with its own table of contents; the template may add one",
         fr: "Le document commence par sa propre table des matières ; le modèle peut en ajouter une",
     }
+    fld_04_not_worked_out(code) "FLD-04.not-worked-out" {
+        en: "Formwork cannot work out the field `{code}`: it stays as it is, and LibreOffice or ONLYOFFICE may show another result than Word",
+        fr: "Formwork ne peut pas calculer le champ `{code}` : il reste tel quel, et LibreOffice ou ONLYOFFICE peuvent afficher un autre résultat que Word",
+    }
     fmt_03_blank_lines() "FMT-03.blank-lines" {
         en: "blank lines before the front matter were ignored",
         fr: "Les lignes vides avant l’en-tête YAML ont été ignorées",

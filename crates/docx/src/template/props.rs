@@ -743,7 +743,7 @@ fn insert_first(parent: &Element, xml: &str, content: &str) -> Edit {
 }
 
 /// An edit that replaces the content of `parent`, expanding `<x/>` if needed.
-fn set_content(parent: &Element, xml: &str, content: &str) -> Edit {
+pub(crate) fn set_content(parent: &Element, xml: &str, content: &str) -> Edit {
     if parent.inner.start == parent.span.end {
         let tag = xml[parent.span.start..parent.span.end - 2].trim_end();
         (

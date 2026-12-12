@@ -47,6 +47,7 @@
     themeKey,
     pdfFailure,
     profileStamp,
+    loadedValues,
     rerunFolder,
     resultFiles,
     splitProperties,
@@ -320,6 +321,27 @@
     return () => void unlisten.then((stop) => stop());
   });
 
+  // The Markdown file is watched while it is open: when it changes on disk, the form is
+  // read again and the values typed stay. The Word input and the built-in theme read the
+  // front matter only at conversion, so nothing is watched for them.
+  const watched = $derived(session && format === "md" && !session.profile.theme ? session.file.path : null);
+  $effect(() => {
+    const path = watched;
+    if (!path) return;
+    const failed = () => undefined;
+    void api.watchOpenFile(path).catch(failed);
+    const unlisten = api.onFileChanged((change) => {
+      const current = work.session;
+      if (change.path !== path || !current) return;
+      if (change.exists) void loadForm(path, current.profile, true);
+      else loadError = t("work.fileGone", { name: fileName(path) });
+    });
+    return () => {
+      void api.watchOpenFile(null).catch(failed);
+      void unlisten.then((stop) => stop());
+    };
+  });
+
   /** The text shown for a failed command. */
   function describe(failure: unknown): string {
     return t("error.prefix", { message: api.commandError(failure).message });
@@ -327,9 +349,10 @@
 
   /**
    * Loads the form of a Markdown input; none for a Word input or a built-in theme, which
-   * reads the front matter only. `false` when a newer load replaced this one.
+   * reads the front matter only. `false` when a newer load replaced this one. With
+   * `changed`, the file changed on disk: the fields the user did not type take its new values.
    */
-  async function loadForm(path: string, profile: WorkProfile): Promise<boolean> {
+  async function loadForm(path: string, profile: WorkProfile, changed = false): Promise<boolean> {
     loadError = null;
     const fresh = loads.start();
     if (inputFormat(path) !== "md" || profile.theme) {
@@ -339,8 +362,10 @@
     try {
       const loaded = await api.form(path, profile.id, profile.lang);
       if (!fresh()) return false;
+      // The fields shown before the file changed, taken before `form` is replaced.
+      const previous = changed ? (form?.fields ?? null) : null;
       form = loaded;
-      values = switchValues(loaded.fields, values);
+      values = loadedValues(previous, loaded.fields, values);
     } catch (e) {
       if (!fresh()) return false;
       loadError = describe(e);
@@ -590,10 +615,19 @@
           <p>{t("work.themeFields")}</p>
         </section>
       {:else if format === "md"}
-        {#if form}
-          <FieldsSection {input} fields={shown.main} properties={shown.properties} {labels} bind:values {missing} bind:writeBack />
-        {:else if loadError}
+        {#if loadError}
           <Banner tone="error">{loadError}</Banner>
+        {/if}
+        {#if form}
+          <FieldsSection
+            {input}
+            fields={shown.main}
+            properties={shown.properties}
+            {labels}
+            bind:values
+            {missing}
+            bind:writeBack
+          />
         {/if}
       {:else}
         <section class="word-note">

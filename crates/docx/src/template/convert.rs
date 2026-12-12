@@ -19,8 +19,8 @@ use super::fill::{self, Context};
 use super::learn::learn_styles;
 use super::props::text_part;
 use super::{
-    BODY_BOOKMARK, body_range, heading_break, headings, locate_body, read_back, start_heading_ids,
-    toc, toc_break, version_table, xml,
+    BODY_BOOKMARK, body_range, field_results, heading_break, headings, locate_body, read_back,
+    start_heading_ids, toc, toc_break, version_table, xml,
 };
 use crate::markdown::{
     Lint, formulas, has_manual_number, parse_linted, parse_with_math, refused_diagrams,
@@ -298,6 +298,8 @@ pub(crate) fn markdown_to_docx(
         },
     )?;
     warnings.extend(filled.warnings);
+    // Once every field is filled, so the results read the values the document shows.
+    warnings.extend(field_results::write_results(&mut docx, &body.xml)?);
 
     let mut document = text_part(&docx, &main)?;
     if let Some(rebuilt) =
