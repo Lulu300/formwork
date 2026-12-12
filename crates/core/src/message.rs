@@ -860,6 +860,18 @@ catalog! {
         en: "ONLYOFFICE does not update the table of contents: its page numbers stay as the document stores them, empty in a document Formwork wrote; choose Word or LibreOffice for page numbers",
         fr: "ONLYOFFICE ne met pas à jour la table des matières : ses numéros de page restent ceux que le document contient, vides dans un document écrit par Formwork ; choisissez Word ou LibreOffice pour avoir les numéros",
     }
+    pdf_16_stale_list() "PDF-16.stale-list" {
+        en: "a font folder is newer than the font list of ONLYOFFICE: fonts installed since it last started are missing from its PDFs; Formwork starts the app hidden to refresh the list before a PDF, or open the app once",
+        fr: "Un dossier de polices est plus récent que la liste de polices d’ONLYOFFICE : les polices installées depuis son dernier démarrage manquent dans ses PDF ; Formwork démarre l’app en arrière-plan pour actualiser la liste avant un PDF, ou ouvrez l’app une fois",
+    }
+    pdf_16_app_running() "PDF-16.app-running" {
+        en: "a font folder is newer than the font list of ONLYOFFICE, and the app is running, so Formwork left it alone: fonts installed since it last started may be missing from the PDF; quit the app and convert again",
+        fr: "Un dossier de polices est plus récent que la liste de polices d’ONLYOFFICE, et l’app est ouverte, donc Formwork n’y a pas touché : les polices installées depuis son dernier démarrage peuvent manquer dans le PDF ; quittez l’app et convertissez de nouveau",
+    }
+    pdf_16_not_refreshed() "PDF-16.not-refreshed" {
+        en: "a font folder is newer than the font list of ONLYOFFICE, and starting the app did not refresh it in time: fonts installed since it last started may be missing from the PDF; open the app once, then convert again",
+        fr: "Un dossier de polices est plus récent que la liste de polices d’ONLYOFFICE, et le démarrage de l’app ne l’a pas actualisée à temps : les polices installées depuis son dernier démarrage peuvent manquer dans le PDF ; ouvrez l’app une fois, puis convertissez de nouveau",
+    }
     prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
         en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",
         fr: "Fichier de profil {path} ignoré : son identifiant est {id}, le fichier doit donc s’appeler {file}",

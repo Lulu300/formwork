@@ -101,6 +101,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         commands::settings,
         commands::save_settings,
         commands::detect_pdf_engines,
+        commands::default_font_folders,
         commands::app_version,
         command_line::command_line,
         commands::export_settings,

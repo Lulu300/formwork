@@ -99,6 +99,28 @@ fn engines(word: bool, libreoffice: bool, onlyoffice: bool) -> Vec<Engine> {
     .collect()
 }
 
+/// A warning about `engine` as found on this computer, for the engine list: ONLYOFFICE
+/// with a font list older than a font folder (PDF-16). Checked when called, never in the
+/// background.
+pub fn engine_warning(engine: Engine) -> Option<Text> {
+    match engine {
+        Engine::OnlyOffice => onlyoffice::list_warning(),
+        Engine::Word | Engine::LibreOffice => None,
+    }
+}
+
+/// Turns the ONLYOFFICE font watch (PDF-16) on or off, and adds `extra` to the font folders
+/// it watches. On with no extra folder until called; the CLI and the MCP server never call
+/// it.
+pub fn set_font_watch(enabled: bool, extra: Vec<std::path::PathBuf>) {
+    onlyoffice::set_font_watch(enabled, extra);
+}
+
+/// The font folders of this OS that the font watch always includes.
+pub fn default_font_folders() -> Vec<std::path::PathBuf> {
+    onlyoffice::default_font_folders()
+}
+
 /// What to do when no engine is found (`pdf.no-engine`): install LibreOffice from its
 /// download page or with the install command of this OS.
 pub fn no_engine_help() -> Text {
@@ -116,7 +138,7 @@ pub fn version(engine: Engine) -> Option<String> {
 /// Exports `docx` to `pdf` with the engine `choice` names, replacing `pdf` if it exists.
 ///
 /// Returns the engine used, with the warnings about what its PDF misses (ONLYOFFICE:
-/// PDF-14, PDF-15). Only one export runs at a time per engine, across processes, and each
+/// PDF-14, PDF-15, PDF-16). Only one export runs at a time per engine, across processes, and each
 /// run stops after 120 s. Nothing is left behind in the temp folder but the lock files and
 /// the LibreOffice profile skeleton (PDF-04).
 pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {

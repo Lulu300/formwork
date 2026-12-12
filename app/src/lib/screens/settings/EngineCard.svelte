@@ -99,6 +99,8 @@
         >
           <Badge tone={found === null ? "neutral" : present ? "jade" : "warn"}>{engineState(engine.id)}</Badge>
         </RadioRow>
+        {@const warning = found?.find((item) => item.engine === engine.id)?.warning}
+        {#if warning}<div class="notice"><Banner tone="warn">{warning}</Banner></div>{/if}
       {/each}
     </div>
   {/key}
