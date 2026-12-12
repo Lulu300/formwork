@@ -145,7 +145,12 @@ pub fn version(engine: Engine) -> Option<String> {
 /// folder but the lock files and
 /// the LibreOffice profile skeleton (PDF-04).
 pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
-    let engine = engine_for(choice)?;
+    export_with(docx, pdf, engine_for(choice)?)
+}
+
+/// [`export`] with the engine already chosen by [`engine_for`], for a caller that needs to
+/// know it before the export, so that the engines are searched once.
+pub fn export_with(docx: &Path, pdf: &Path, engine: Engine) -> Result<Output<Engine>, Error> {
     let _lock = process::lock(engine)?;
     let warnings = match engine {
         Engine::Word => word::export(docx, pdf).map(|()| Vec::new())?,

@@ -11,6 +11,7 @@ use formwork_core::theme::{Part, ThemeId};
 use formwork_core::typography::Typography;
 use formwork_core::{EmbeddedMetadata, Error, FamilyPackage, Output, ProfilePackage, Warning};
 use formwork_docx::PreparedMarkdown;
+use formwork_pdf::Engine;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -652,12 +653,13 @@ fn pdf_source(
 /// Exports `docx` to the PDF `pdf`. The engine writes into a temporary folder, so `pdf` is
 /// only written once the export succeeded; the file is then moved, or copied when it
 /// cannot be (e.g. from another volume). LibreOffice gets a copy in which the fields it
-/// shows wrong are their results (FLD-04). Returns the engine id.
-fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'static str>, Error> {
+/// shows wrong are their results (FLD-04). Returns the engine used.
+fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
     let work = temp_folder()?;
     let mut source = docx.to_path_buf();
     let mut warnings = Vec::new();
-    if formwork_pdf::engine_for(choice)? == formwork_pdf::Engine::LibreOffice {
+    let engine = formwork_pdf::engine_for(choice)?;
+    if engine == Engine::LibreOffice {
         let copy = formwork_docx::libreoffice_copy(&read(docx)?)?;
         warnings = copy.warnings;
         if let Some(bytes) = copy.value {
@@ -668,13 +670,13 @@ fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'stat
         }
     }
     let exported = work.path().join("export.pdf");
-    let engine = formwork_pdf::export(&source, &exported, choice)?;
+    let engine = formwork_pdf::export_with(&source, &exported, engine)?;
     if std::fs::rename(&exported, pdf).is_err() {
         write(pdf, &read(&exported)?)?;
     }
     warnings.extend(engine.warnings);
     Ok(Output {
-        value: engine.value.id(),
+        value: engine.value,
         warnings,
     })
 }
@@ -683,17 +685,15 @@ fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'stat
 /// it needs one: its SharePoint properties part repaired and its bound fields in sync
 /// (SPEC §11, TPL-38, TPL-39). The copy's warnings go to `warnings`, those the Markdown
 /// conversion of the same file gave already left out. The input itself is never changed.
-fn export_docx(
+pub(crate) fn export_docx(
     input: &Path,
     pdf: &Path,
     choice: PdfEngine,
     warnings: &mut Vec<Warning>,
-) -> Result<Output<&'static str>, Error> {
+) -> Result<Output<Engine>, Error> {
     let copy = formwork_docx::pdf_copy(&read(input)?)?;
     for warning in copy.warnings {
-        if !warnings.contains(&warning) {
-            warnings.push(warning);
-        }
+        add_once(warnings, warning);
     }
     let Some(bytes) = copy.value else {
         return export_to(input, pdf, choice);
@@ -704,6 +704,14 @@ fn export_docx(
         .join(input.file_name().unwrap_or("document.docx".as_ref()));
     write(&source, &bytes)?;
     export_to(&source, pdf, choice)
+}
+
+/// The outcome of a DOCX export with the id of its engine, as [`record_pdf`] takes it.
+fn named(export: Result<Output<Engine>, Error>) -> Result<Output<&'static str>, Error> {
+    export.map(|engine| Output {
+        value: engine.value.id(),
+        warnings: engine.warnings,
+    })
 }
 
 /// Records the outcome of the PDF export asked of `asked` in `converted`. A failure next
@@ -721,9 +729,7 @@ fn record_pdf(
         Ok(engine) => {
             // The conversion that made the DOCX may have given the same warnings.
             for warning in engine.warnings {
-                if !warnings.contains(&warning) {
-                    warnings.push(warning);
-                }
+                add_once(warnings, warning);
             }
             converted.pdf = Some(pdf.to_path_buf());
             converted.pdf_engine = Some(engine.value.to_owned());
@@ -1133,15 +1139,15 @@ fn from_markdown(
             // A written document or web page stays when the PDF fails (D18).
             let document_written = paths.document.is_some() || converted.html.is_some();
             if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
-                let export = match (&paths.document, &docx) {
-                    (Some(document), _) => export_to(document, pdf, choice),
+                let export = named(match (&paths.document, &docx) {
+                    (Some(document), _) => export_docx(document, pdf, choice, &mut warnings),
                     (None, docx) => {
                         let work = temp_folder()?;
                         let source = work.path().join("document.docx");
                         write(&source, docx.as_deref().expect("a Word PDF has its DOCX"))?;
-                        export_to(&source, pdf, choice)
+                        export_docx(&source, pdf, choice, &mut warnings)
                     }
-                };
+                });
                 record_pdf(
                     export,
                     choice,
@@ -1207,7 +1213,7 @@ fn from_markdown(
 
 /// Adds `warning` unless `warnings` has it. Two outputs of one conversion that each show
 /// English words (SMP-19) give one warning that names the words of both.
-fn add_once(warnings: &mut Vec<Warning>, warning: Warning) {
+pub(crate) fn add_once(warnings: &mut Vec<Warning>, warning: Warning) {
     if warnings.contains(&warning) {
         return;
     }
@@ -1299,7 +1305,7 @@ fn docx_to_markdown(
             PdfEngine::Theme => Err(Error::Usage(message::usage_theme_from_docx(
                 request.input.display(),
             ))),
-            _ => export_docx(&request.input, pdf, choice, &mut warnings),
+            _ => named(export_docx(&request.input, pdf, choice, &mut warnings)),
         };
         let document_written = paths.document.is_some();
         record_pdf(

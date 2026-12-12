@@ -10,6 +10,16 @@ use super::*;
 use crate::Engine;
 use crate::onlyoffice::document::tests::docx;
 
+/// The usual name of the main document part.
+const DOCUMENT: &str = "word/document.xml";
+
+/// The package relationships that name `target` as the main document part.
+fn rels(target: &str) -> String {
+    format!(
+        r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="{target}" Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/></Relationships>"#
+    )
+}
+
 /// A table of contents as Formwork writes it, one entry per bookmark in `bookmarks`, with
 /// the instruction `instruction`; each entry is a link when `links` is true.
 fn toc(bookmarks: &[&str], instruction: &str, links: bool) -> String {
@@ -155,8 +165,8 @@ fn toc_pdf(path: &Path, targets: &[u32]) {
 }
 
 /// The results the TOC entries of the DOCX `docx` store, in order.
-fn stored(docx: &Path) -> Vec<String> {
-    let xml = read_part(docx, DOCUMENT).unwrap();
+fn stored(docx: &Path, main: &str) -> Vec<String> {
+    let xml = read_part(docx, main).unwrap();
     let pattern = Regex::new(r#"PAGEREF[^<]*</w:instrText></w:r><w:r>(?:<w:rPr><w:b/></w:rPr>)?<w:fldChar w:fldCharType="separate"/></w:r>(.*?)<w:r>(?:<w:rPr><w:b/></w:rPr>)?<w:fldChar w:fldCharType="end"/>"#).unwrap();
     let text = Regex::new(r"<w:t>([^<]*)</w:t>").unwrap();
     pattern
@@ -173,10 +183,23 @@ fn stored(docx: &Path) -> Vec<String> {
 /// writes, at each pass, a PDF whose TOC links point to the next pages of `passes`.
 /// Returns the warning IDs, the number of passes and the results of the last copy.
 fn export_with(xml: &str, passes: &[&[u32]]) -> (Vec<&'static str>, usize, Vec<String>) {
+    export_named(DOCUMENT, xml, passes)
+}
+
+/// [`export_with`] for a DOCX whose main document part is named `main`.
+fn export_named(
+    main: &str,
+    xml: &str,
+    passes: &[&[u32]],
+) -> (Vec<&'static str>, usize, Vec<String>) {
     let dir = tempfile::tempdir().unwrap();
     let docx = docx(
         dir.path(),
-        &[(DOCUMENT, xml), ("word/styles.xml", "<w:styles/>")],
+        &[
+            ("_rels/.rels", &rels(&format!("/{main}"))),
+            (main, xml),
+            ("word/styles.xml", "<w:styles/>"),
+        ],
     );
     let workspace = Workspace::new(dir.path(), Engine::OnlyOffice).unwrap();
     let pass = Cell::new(0);
@@ -194,7 +217,7 @@ fn export_with(xml: &str, passes: &[&[u32]]) -> (Vec<&'static str>, usize, Vec<S
         Some("<w:styles/>")
     );
     let ids = warnings.iter().map(|warning| warning.id).collect();
-    (ids, pass.get(), stored(&workspace.input()))
+    (ids, pass.get(), stored(&workspace.input(), main))
 }
 
 /// Three headings after a table of contents, in one section.
@@ -361,4 +384,22 @@ fn pdf_15_fallbacks_keep_the_stored_numbers() {
 
     let plain = document(&(heading("a") + &text("No table of contents")));
     assert_eq!(export_with(&plain, &[&[3]]), (vec![], 1, vec![]));
+}
+
+/// PDF-15: the main part is read from the package relationships, whatever its name; a
+/// package that names none keeps its stored numbers with a warning.
+#[test]
+fn the_main_part_is_the_one_the_relationships_name() {
+    let (ids, passes, results) = export_named("word/main.xml", &three_headings(), &[&[3, 5, 12]]);
+    assert_eq!((ids, passes), (vec![], 2));
+    assert_eq!(results, ["3", "5", "12"]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let no_rels = docx(dir.path(), &[(DOCUMENT, &three_headings())]);
+    let workspace = Workspace::new(dir.path(), Engine::OnlyOffice).unwrap();
+    let warnings = export(&no_rels, &workspace, || Ok(())).unwrap();
+    assert_eq!(
+        warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
+        ["PDF-15"]
+    );
 }

@@ -6,6 +6,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- PDF: a PDF that ONLYOFFICE makes from Markdown shows the filled value in the header and footer copies of a bound field that have no tag or title, not the template's sample text, and a LibreOffice profile preview no longer shows a nested `IF` field of a header twice (TPL-38, FLD-04).
 - PDF: on macOS, the LibreOffice engine uses the fonts installed on the Mac (system, `/Library/Fonts`, `~/Library/Fonts`), so Arial and a template font no longer fall back to Liberation or Linux Libertine (PDF-12).
 
 ### Added

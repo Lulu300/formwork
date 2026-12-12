@@ -6,10 +6,13 @@ use crate::common;
 
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 use common::{
-    CORP, Home, default_profile, libreoffice_available, plain_docx, reviewed_docx, template,
+    CORP, Home, bound_title_profile, bound_title_template, default_profile, libreoffice_available,
+    plain_docx, reviewed_docx, template,
 };
+use formwork_core::FamilyPackage;
 use formwork_core::theme::{ThemePdf, VariantTheme};
 use formwork_ops::{
     ConvertRequest, Converted, Error, Format, OnExisting, Output, PdfEngine, PdfError, Theme,
@@ -455,4 +458,40 @@ fn output_names_the_document_else_the_pdf_and_must_match_its_extension() {
         );
     }
     assert_eq!(files(&home), ["report.docx", "spec.md"]);
+}
+
+/// TPL-38: ONLYOFFICE ignores data bindings, so the PDF of a Markdown conversion goes
+/// through the same copy as a DOCX's, where the header copy that Formwork's fill leaves
+/// untouched shows the title too, and Formwork's own fill gives no warning. Opt-in with
+/// `FORMWORK_TEST_ONLYOFFICE=1`; needs Poppler's `pdftotext`.
+#[test]
+fn tpl_38_a_markdown_pdf_from_onlyoffice_shows_the_bound_header_copy() {
+    let has_pdftotext = Command::new("pdftotext").arg("-v").output().is_ok();
+    if std::env::var_os("FORMWORK_TEST_ONLYOFFICE").is_none_or(|v| v != "1") || !has_pdftotext {
+        eprintln!("skipped: set FORMWORK_TEST_ONLYOFFICE=1 and install pdftotext");
+        return;
+    }
+    let home = Home::new();
+    let store = home.store();
+    let package = FamilyPackage::single(bound_title_profile(), "en".into(), bound_title_template());
+    store.save(&package).unwrap();
+    let input = home.write(
+        "doc.md",
+        "---\nprofile: bound\ntitle: Real title\n---\n\nBody\n",
+    );
+    let mut asked = request(&input, &[Format::Pdf]);
+    asked.pdf_engine = Some(PdfEngine::Onlyoffice);
+    let out = convert(&store, &asked).unwrap();
+    assert_eq!(out.value.pdf_engine.as_deref(), Some("onlyoffice"));
+    let ids: Vec<&str> = out.warnings.iter().map(|w| w.id).collect();
+    assert!(!ids.contains(&"TPL-38"), "{ids:?}");
+    let text = Command::new("pdftotext")
+        .arg(home.work().join("doc.pdf"))
+        .arg("-")
+        .output()
+        .unwrap()
+        .stdout;
+    let text = String::from_utf8(text).unwrap();
+    assert!(!text.contains("Sample title"), "{text}");
+    assert_eq!(text.matches("Real title").count(), 2, "{text}");
 }
