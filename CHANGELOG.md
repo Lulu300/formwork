@@ -4,6 +4,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- App: the template check offers "Repair" for a SharePoint properties part an ONLYOFFICE save broke, which repairs the profile's stored template once instead of in every output (TPL-39).
+
 ### Changed
 
 - CLI, MCP and app: the ONLYOFFICE font watch switch and the added font folders are stored in `config.json`, so the CLI and the MCP server use the same ones as the app (PDF-16). The app moves its values there on first start.

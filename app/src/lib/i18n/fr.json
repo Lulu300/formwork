@@ -135,6 +135,7 @@
   "check.fixField": "Replacer le champ",
   "check.fixFieldLabel": "Replacer le champ {name}",
   "check.fixBodyStart": "Changer le début du corps",
+  "check.fixProperties": "Réparer",
   "check.fixProofing": "Tout vérifier en {language}",
   "check.fixedProofing": "Activé : enregistré avec le profil",
   "check.pendingHint": "L’ancien modèle est gardé jusqu’à votre choix.",

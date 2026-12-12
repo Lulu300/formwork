@@ -63,6 +63,19 @@ describe("replace check panel", () => {
     expect(body).toContain("Template texts…");
   });
 
+  it("tpl_39 offers to repair a broken SharePoint part", () => {
+    const broken: api.CheckProblem = {
+      id: "TPL-39",
+      message: "the SharePoint properties part customXml/item1.xml lost its root",
+      location: null,
+      fix: { kind: "repair_properties" },
+    };
+    const check = { problems: [broken], matched: [], preview: true, pending: false };
+    const body = panel(pendingCheck("fr", check, {}, false));
+    expect(body).toContain("TPL-39");
+    expect(body).toContain("Repair");
+  });
+
   it("tpl_14 offers one proofing language for styles proofed in another language, then says it is on", () => {
     const other: api.CheckProblem = {
       id: "TPL-14",

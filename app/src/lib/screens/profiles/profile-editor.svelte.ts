@@ -761,6 +761,15 @@ export class ProfileEditor {
     if (this.checked === pending) this.checked = { ...pending, check };
   }
 
+  /** Repairs the broken SharePoint part in the checked variant's stored template, then checks it again (TPL-39). */
+  async repairProperties(): Promise<void> {
+    const pending = this.checked;
+    if (this.id === null || !pending) return;
+    await api.repairTemplate(this.id, pending.lang);
+    await reloadProfiles();
+    await this.recheck();
+  }
+
   /** Keeps the new template: its previous one is deleted. Another language still pending shows next. */
   async acceptTemplate(): Promise<void> {
     const pending = this.checked;

@@ -316,6 +316,19 @@ pub fn check_template(
     Ok(check.in_language(ui.get()))
 }
 
+/// Repairs the broken SharePoint properties part in the stored template of the variant
+/// `lang` (TPL-39); returns whether the template changed.
+#[tauri::command(async)]
+pub fn repair_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+) -> Result<bool, CommandError> {
+    let _own = crate::watch::own_write(crate::watch::PROFILE_WRITE);
+    ui.value(formwork_ops::repair_template(&store, &id, Some(&lang)))
+}
+
 /// The languages of a profile whose new template is not accepted yet.
 #[tauri::command(async)]
 pub fn pending_templates(

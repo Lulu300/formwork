@@ -254,6 +254,17 @@ pub fn broken_properties_warning(template: &[u8]) -> Result<Option<Warning>, Err
     Ok((!names.is_empty()).then(|| Warning::new(message::tpl_39_broken(names.join(", ")))))
 }
 
+/// `template` with its broken SharePoint properties part wrapped back in its root, as each
+/// document made from it gets it (TPL-39); every other part is as it was. `None` when no
+/// part is broken.
+pub fn repaired_properties(template: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+    let mut package = package::Package::open(template)?;
+    package
+        .repair_properties()?
+        .map(|_| package.save())
+        .transpose()
+}
+
 /// Converts a DOCX to Markdown and images (SPEC §8, `formwork convert`).
 ///
 /// `markdown_path` is where the caller will write the Markdown: it gives the image
