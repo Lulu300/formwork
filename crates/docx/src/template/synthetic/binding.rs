@@ -175,6 +175,19 @@ fn two_copies_output() -> (Vec<u8>, ProfilePackage) {
     (output.save().unwrap(), package)
 }
 
+#[test]
+fn tpl_38_a_markdown_conversion_fills_a_bound_copy_without_tag_or_title() {
+    let mappings = "xmlns:ns0='urn:example:meta'";
+    let unnamed = format!(
+        r#"<w:p><w:sdt><w:sdtPr><w:dataBinding w:prefixMappings="{mappings}" w:xpath="/ns0:meta[1]/ns0:subtitle[1]" w:storeItemID="{STORE_ID}"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Sample text</w:t></w:r></w:sdtContent></w:sdt></w:p>"#
+    );
+    let (output, warnings) = convert(with_header_paragraph(&template(STORE_ID), &unnamed));
+    assert_eq!(warnings, []);
+    let header = part(&output, HEADER);
+    assert!(header.contains(">Module facturation</w:t>") && !header.contains("Sample text"));
+    assert!(part(&output, ITEM).contains("<subtitle>Module facturation</subtitle>"));
+}
+
 const OLD: &str = ">Module facturation<";
 const HEADER: &str = "word/header1.xml";
 const DOCUMENT: &str = "word/document.xml";

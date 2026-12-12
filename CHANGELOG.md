@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Templates: a Word document made from Markdown holds the filled value in every bound copy, headers and footers included, also those without a tag or title, not the template's sample text, so ONLYOFFICE, a preview tool or a text search shows it (TPL-38).
+
 ## [4.10.0] - 2026-12-12
 
 ### Fixed
