@@ -19,6 +19,7 @@ import {
   copyRow,
   type FieldRow,
   fileStem,
+  keptLinks,
   type OptionsMapping,
   remarkedLanguages,
   splitRow,
@@ -183,7 +184,12 @@ export class ProfileEditor {
     }
     for (const [lang, rows] of Object.entries(this.rows)) {
       const variant = family.variants[lang];
-      if (variant) variant.fields = fieldsOf(rows);
+      if (!variant) continue;
+      variant.fields = fieldsOf(rows);
+      // A link whose property field was disabled or retargeted no longer applies.
+      const kept = keptLinks(variant.linked_properties ?? [], rows);
+      if (kept.length > 0) variant.linked_properties = kept;
+      else delete variant.linked_properties;
     }
     if (family.theme) family.theme = pruned(family.theme);
     clearedTexts(this.saved, family);
@@ -749,6 +755,18 @@ export class ProfileEditor {
     if (!variant) return;
     if (on) variant.align_proofing = true;
     else delete variant.align_proofing;
+  }
+
+  /** Links the property `name` of the variant `lang` to its content controls, or unlinks it (TPL-40); saved with the profile. */
+  setLinked(lang: string, name: string, on: boolean): void {
+    const variant = this.family.variants[lang];
+    if (!variant) return;
+    const others = (variant.linked_properties ?? []).filter(
+      (linked) => linked.toLowerCase() !== name.toLowerCase(),
+    );
+    variant.linked_properties = on ? [...others, name] : others;
+    if (variant.linked_properties.length === 0)
+      delete variant.linked_properties;
   }
 
   // The theme part of an installed profile

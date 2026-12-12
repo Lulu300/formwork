@@ -15,6 +15,7 @@ import type {
   PdfError,
   PdfMaker,
   ProfileFamily,
+  ProfileField,
   Variant,
   WordEngine,
 } from "./api";
@@ -297,6 +298,40 @@ export function resultFiles(converted: Converted): ResultFile[] {
 }
 
 // Form values
+
+/**
+ * The fields the form shows in its main part and in its "Document properties" group (4.10).
+ * The group takes the fields whose place is a document property; one that only repeats
+ * another field's Markdown key (`title-2` reading `title`) is left out, since that field is
+ * in the form already. The title and subtitle stay in the main part.
+ */
+export function splitProperties(
+  fields: FormField[],
+  profileFields: Record<string, ProfileField> | undefined,
+  main: string[] = ["title", "subtitle"],
+): { main: FormField[]; properties: FormField[] } {
+  const keys = new Set(fields.map((field) => field.key));
+  const isProperty = (field: FormField) =>
+    profileFields?.[field.key]?.target?.startsWith("prop:") ?? false;
+  const repeats = (field: FormField) => {
+    const source = profileFields?.[field.key]?.source;
+    return (
+      isProperty(field) &&
+      source !== undefined &&
+      source !== field.key &&
+      keys.has(source)
+    );
+  };
+  return {
+    main: fields.filter(
+      (field) => main.includes(field.key) || !isProperty(field),
+    ),
+    properties: fields.filter(
+      (field) =>
+        !main.includes(field.key) && isProperty(field) && !repeats(field),
+    ),
+  };
+}
 
 /** The keys of the required fields that have neither a value nor a profile default. */
 export function missingFields(fields: FormField[], values: Record<string, string>): string[] {

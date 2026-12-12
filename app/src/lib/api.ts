@@ -343,6 +343,8 @@ export interface Variant {
    * takes the document's, except code and no-proof styles. Off when absent.
    */
   align_proofing?: boolean;
+  /** Standard properties (`Title`, `Company`…) bound to the content controls of their field (4.10, TPL-40); absent when none. */
+  linked_properties?: string[];
   /** This language's theme override (`formwork_core::theme::VariantTheme`); `pdf: "default"` makes its PDF come from the theme. */
   theme?: VariantTheme;
   /** The option labels of other languages of the check box fields, by field key: label → option (TPL-22). */

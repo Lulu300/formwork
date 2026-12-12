@@ -483,6 +483,22 @@ describe("the check of a replaced template", () => {
     expect(editor.family.variants.fr).not.toHaveProperty("align_proofing");
   });
 
+  it("tpl_40 links a property in the draft, and drops the link once its field is disabled", async () => {
+    installed.variants.fr.fields = {
+      title: { target: "cc:formwork:title" },
+      "title-2": { source: "title", target: "prop:Title" },
+    };
+    const editor = new ProfileEditor("acme");
+    editor.setLinked("fr", "Title", true);
+    expect(editor.changes).toEqual([{ kind: "links", lang: "fr" }]);
+    expect(editor.edited.variants.fr.linked_properties).toEqual(["Title"]);
+    editor.rows.fr[1].state = "disabled";
+    expect(editor.edited.variants.fr).not.toHaveProperty("linked_properties");
+    editor.rows.fr[1].state = "optional";
+    editor.setLinked("fr", "Title", false);
+    expect(editor.family.variants.fr).not.toHaveProperty("linked_properties");
+  });
+
   it("tpl_29 splits a field over its places, the new fields following it", () => {
     installed.variants.fr.fields = { signature: { label: "Signature", target: "text:Prénom NOM et rôle" } };
     const editor = new ProfileEditor("acme");

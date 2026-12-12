@@ -46,6 +46,7 @@
       }
       case "typography":
       case "proofing":
+      case "links":
       case "math":
       case "mermaid":
       case "layout":

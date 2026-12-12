@@ -49,6 +49,7 @@
     profileStamp,
     rerunFolder,
     resultFiles,
+    splitProperties,
     switchValues,
     toggleWanted,
     usedFields,
@@ -167,6 +168,8 @@
   /** The fields of the form the outputs use: those without a Word place only for a theme output. */
   const fields = $derived(form ? usedFields(form.fields, makesThemeOutput(outputs, source)) : []);
   const missing = $derived(missingFields(fields, values));
+  /** The form's main fields and its document properties group (4.10). */
+  const shown = $derived(splitProperties(fields, family?.variants[session?.profile.lang ?? ""]?.fields));
   const labels = $derived(
     Object.fromEntries(
       fields.map((field) => [
@@ -588,7 +591,7 @@
         </section>
       {:else if format === "md"}
         {#if form}
-          <FieldsSection {input} {fields} {labels} bind:values {missing} bind:writeBack />
+          <FieldsSection {input} fields={shown.main} properties={shown.properties} {labels} bind:values {missing} bind:writeBack />
         {:else if loadError}
           <Banner tone="error">{loadError}</Banner>
         {/if}
