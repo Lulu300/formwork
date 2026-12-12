@@ -263,8 +263,8 @@ catalog! {
         fr: "Moteur PDF {engine} introuvable sur cet ordinateur ; choisissez un autre moteur ou auto",
     }
     pdf_no_engine(command) "pdf.no-engine" {
-        en: "no PDF engine found: Formwork looks for Microsoft Word and LibreOffice; install LibreOffice from https://www.libreoffice.org/download/ or with “{command}”, or set SOFFICE to its soffice program",
-        fr: "Aucun moteur PDF trouvé : Formwork cherche Microsoft Word et LibreOffice ; installez LibreOffice depuis https://www.libreoffice.org/download/ ou avec « {command} », ou indiquez son programme soffice dans SOFFICE",
+        en: "no PDF engine found: Formwork looks for Microsoft Word, LibreOffice and ONLYOFFICE; install LibreOffice from https://www.libreoffice.org/download/ or with “{command}”, or set SOFFICE to its soffice program",
+        fr: "Aucun moteur PDF trouvé : Formwork cherche Microsoft Word, LibreOffice et ONLYOFFICE ; installez LibreOffice depuis https://www.libreoffice.org/download/ ou avec « {command} », ou indiquez son programme soffice dans SOFFICE",
     }
     pdf_automation() "pdf.automation" {
         en: "Formwork is not allowed to control Microsoft Word; allow the app that runs it (Terminal, Formwork…) in System Settings › Privacy & Security › Automation",
@@ -313,6 +313,10 @@ catalog! {
     pdf_libreoffice_profile() "pdf.libreoffice-profile" {
         en: "LibreOffice could not export the PDF: its new private profile has no Basic library",
         fr: "LibreOffice n’a pas pu exporter le PDF : son nouveau profil privé n’a pas de bibliothèque Basic",
+    }
+    pdf_no_font_list(suite, path) "pdf.no-font-list" {
+        en: "{suite} has no font list yet ({path}), which its converter needs: open {suite} once so that it lists the fonts of this computer, then try again",
+        fr: "{suite} n’a pas encore de liste des polices ({path}), dont son convertisseur a besoin : ouvrez {suite} une fois pour qu’il liste les polices de cet ordinateur, puis réessayez",
     }
 
     // ---- `Error::Usage`: requests that cannot run as asked ----
@@ -519,6 +523,10 @@ catalog! {
     fmt_12_theme_engine(value) "FMT-12.theme-engine" {
         en: "`pdf_engine: {value}` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
         fr: "`pdf_engine: {value}` sous `formwork` est ignoré : un document demande le PDF de son thème avec `pdf: theme`",
+    }
+    fmt_12_onlyoffice_engine() "FMT-12.onlyoffice-engine" {
+        en: "`pdf_engine: onlyoffice` under `formwork` is ignored: Formwork 4.9 cannot read it in a document; choose ONLYOFFICE for the conversion (`--pdf-engine onlyoffice`, MCP `pdf_engine` or the app's Settings)",
+        fr: "`pdf_engine: onlyoffice` sous `formwork` est ignoré : Formwork 4.9 ne sait pas le lire dans un document ; choisissez ONLYOFFICE pour la conversion (`--pdf-engine onlyoffice`, `pdf_engine` du MCP ou les Réglages de l’app)",
     }
     fmt_07_no_months(lang) "FMT-07.no-months" {
         en: "no month names for language {lang}; English used",
@@ -844,6 +852,14 @@ catalog! {
         en: "the PDF engine {engine} has no effect: this conversion makes no PDF",
         fr: "Le moteur PDF {engine} n’a aucun effet : cette conversion ne fait pas de PDF",
     }
+    pdf_14_variable_font(family) "PDF-14.variable-font" {
+        en: "the font {family} is installed only as a variable font, whose bold ONLYOFFICE prints as regular; install its static fonts, or choose another PDF engine",
+        fr: "La police {family} n’est installée qu’en police variable, dont ONLYOFFICE imprime le gras comme du normal ; installez ses polices statiques, ou choisissez un autre moteur PDF",
+    }
+    pdf_15_toc_not_updated() "PDF-15.toc-not-updated" {
+        en: "ONLYOFFICE does not update the table of contents: its page numbers stay as the document stores them, empty in a document Formwork wrote; choose Word or LibreOffice for page numbers",
+        fr: "ONLYOFFICE ne met pas à jour la table des matières : ses numéros de page restent ceux que le document contient, vides dans un document écrit par Formwork ; choisissez Word ou LibreOffice pour avoir les numéros",
+    }
     prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
         en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",
         fr: "Fichier de profil {path} ignoré : son identifiant est {id}, le fichier doit donc s’appeler {file}",
@@ -903,6 +919,10 @@ catalog! {
     prf_09_theme_engine(id, lang) "PRF-09.theme-engine" {
         en: "profile {id}: options.pdf_engine of its {lang} variant asks for the theme, which a profile option cannot do; it is ignored and goes at the next save; set `theme: { pdf: default }` on the variant instead",
         fr: "Profil {id} : options.pdf_engine de sa variante {lang} demande le thème, ce qu’une option de profil ne peut pas faire ; elle est ignorée et disparaîtra au prochain enregistrement ; indiquez plutôt `theme: { pdf: default }` dans la variante",
+    }
+    prf_09_onlyoffice_engine(id, lang) "PRF-09.onlyoffice-engine" {
+        en: "profile {id}: options.pdf_engine of its {lang} variant is onlyoffice, which a profile option cannot be since Formwork 4.9 cannot read it; it is ignored and goes at the next save; choose ONLYOFFICE for the conversion (`--pdf-engine onlyoffice`, MCP `pdf_engine` or the app's Settings)",
+        fr: "Profil {id} : options.pdf_engine de sa variante {lang} vaut onlyoffice, ce qu’une option de profil ne peut pas valoir car Formwork 4.9 ne sait pas le lire ; elle est ignorée et disparaîtra au prochain enregistrement ; choisissez ONLYOFFICE pour la conversion (`--pdf-engine onlyoffice`, `pdf_engine` du MCP ou les Réglages de l’app)",
     }
     prf_10_near_limit(id, size, limit) "PRF-10.near-limit" {
         en: "profile {id}: its theme files and kept originals take {size} MB of the {limit} MB a profile keeps; past that, Formwork 4.0 leaves files out",

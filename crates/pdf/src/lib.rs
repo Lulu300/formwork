@@ -1,4 +1,5 @@
-//! PDF export through the engine chain: Microsoft Word, then LibreOffice. The PDF of a
+//! PDF export through the engine chain: Microsoft Word, then LibreOffice, then ONLYOFFICE
+//! (or Euro-Office). The PDF of a
 //! theme is made from Markdown by the theme engine, not exported from a DOCX. Also draws
 //! the pages of a PDF as images, for profile previews.
 //! See SPEC §11 (`docs/spec/pdf.md`) and docs/pitfalls/PDF.md.
@@ -16,6 +17,7 @@ use formwork_core::{Error, Output};
 
 mod found;
 mod libreoffice;
+mod onlyoffice;
 mod process;
 mod raster;
 mod skeleton;
@@ -36,6 +38,8 @@ pub enum Engine {
     Word,
     /// LibreOffice, run headless.
     LibreOffice,
+    /// The `x2t` converter of ONLYOFFICE Desktop Editors or Euro-Office, run headless.
+    OnlyOffice,
 }
 
 impl fmt::Display for Engine {
@@ -43,41 +47,56 @@ impl fmt::Display for Engine {
         f.write_str(match self {
             Engine::Word => "Word",
             Engine::LibreOffice => "LibreOffice",
+            Engine::OnlyOffice => "ONLYOFFICE",
         })
     }
 }
 
 impl Engine {
-    /// The engine in file names and results: `word` or `libreoffice`.
+    /// The engine in file names and results: `word`, `libreoffice` or `onlyoffice`.
     pub fn id(self) -> &'static str {
         match self {
             Engine::Word => "word",
             Engine::LibreOffice => "libreoffice",
+            Engine::OnlyOffice => "onlyoffice",
         }
     }
 }
 
 /// The order `auto` tries the engines in: Word, whose PDF is the one of the template, then
-/// LibreOffice.
-const AUTO_ORDER: [Engine; 2] = [Engine::Word, Engine::LibreOffice];
+/// LibreOffice, then ONLYOFFICE, which updates no table of contents (PDF-15).
+const AUTO_ORDER: [Engine; 3] = [Engine::Word, Engine::LibreOffice, Engine::OnlyOffice];
 
 /// The engines found on this computer, looked up now, so that an engine installed or
 /// removed since the last call is seen. Exports reuse the answer.
 pub fn available() -> Vec<Engine> {
-    engines(word::search(), libreoffice::search().is_some())
+    engines(
+        word::search(),
+        libreoffice::search().is_some(),
+        onlyoffice::search().is_some(),
+    )
 }
 
 /// The engines the last search found, for an export.
 fn found() -> Vec<Engine> {
-    engines(word::is_installed(), libreoffice::find().is_some())
+    engines(
+        word::is_installed(),
+        libreoffice::find().is_some(),
+        onlyoffice::find().is_some(),
+    )
 }
 
-/// The engines, in the order of [`Engine`], that `word` and `libreoffice` say are found.
-fn engines(word: bool, libreoffice: bool) -> Vec<Engine> {
-    [(Engine::Word, word), (Engine::LibreOffice, libreoffice)]
-        .into_iter()
-        .filter_map(|(engine, found)| found.then_some(engine))
-        .collect()
+/// The engines, in the order of [`Engine`], that `word`, `libreoffice` and `onlyoffice`
+/// say are found.
+fn engines(word: bool, libreoffice: bool, onlyoffice: bool) -> Vec<Engine> {
+    [
+        (Engine::Word, word),
+        (Engine::LibreOffice, libreoffice),
+        (Engine::OnlyOffice, onlyoffice),
+    ]
+    .into_iter()
+    .filter_map(|(engine, found)| found.then_some(engine))
+    .collect()
 }
 
 /// What to do when no engine is found (`pdf.no-engine`): install LibreOffice from its
@@ -87,27 +106,30 @@ pub fn no_engine_help() -> Text {
 }
 
 /// The version of `engine` on this computer, e.g. `16.89`, where it can be read from its
-/// files without starting it: on macOS for both engines, and on Linux for the
-/// libreoffice.org packages. `None` otherwise.
+/// files without starting it: on macOS for every engine, and on Linux for the
+/// libreoffice.org packages. `None` otherwise. For ONLYOFFICE it also names the suite
+/// found, e.g. `ONLYOFFICE 10.0.0` or `Euro-Office 9.3.8`, with or without a version.
 pub fn version(engine: Engine) -> Option<String> {
     version::of(engine)
 }
 
 /// Exports `docx` to `pdf` with the engine `choice` names, replacing `pdf` if it exists.
 ///
-/// Returns the engine used. Only one export runs at a time per engine, across processes,
-/// and each run stops after 120 s. Nothing is left behind in the temp folder but the lock
-/// files and the LibreOffice profile skeleton (PDF-04).
+/// Returns the engine used, with the warnings about what its PDF misses (ONLYOFFICE:
+/// PDF-14, PDF-15). Only one export runs at a time per engine, across processes, and each
+/// run stops after 120 s. Nothing is left behind in the temp folder but the lock files and
+/// the LibreOffice profile skeleton (PDF-04).
 pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
     let engine = engine_for(choice)?;
     let _lock = process::lock(engine)?;
-    match engine {
-        Engine::Word => word::export(docx, pdf)?,
-        Engine::LibreOffice => libreoffice::export(docx, pdf)?,
-    }
+    let warnings = match engine {
+        Engine::Word => word::export(docx, pdf).map(|()| Vec::new())?,
+        Engine::LibreOffice => libreoffice::export(docx, pdf).map(|()| Vec::new())?,
+        Engine::OnlyOffice => onlyoffice::export(docx, pdf)?,
+    };
     Ok(Output {
         value: engine,
-        warnings: Vec::new(),
+        warnings,
     })
 }
 
@@ -142,12 +164,21 @@ fn choose(choice: PdfEngine, available: &[Engine], auto_order: &[Engine]) -> Res
         PdfEngine::Theme => return Err(Error::Unsupported(message::unsupported_theme_engine())),
         PdfEngine::Word => Engine::Word,
         PdfEngine::Libreoffice => Engine::LibreOffice,
+        PdfEngine::Onlyoffice => Engine::OnlyOffice,
     };
     if available.contains(&named) {
         Ok(named)
     } else {
         Err(Error::Pdf(message::pdf_not_found(named)))
     }
+}
+
+/// `path` as XML text.
+fn xml_text(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 #[cfg(test)]
@@ -191,6 +222,31 @@ mod tests {
             choose(PdfEngine::Auto, &both, &AUTO_ORDER).unwrap(),
             Engine::Word
         );
+    }
+
+    /// ONLYOFFICE comes last: it updates no table of contents (PDF-15).
+    #[test]
+    fn auto_tries_onlyoffice_last_and_it_can_be_named() {
+        let all = [Engine::OnlyOffice, Engine::LibreOffice, Engine::Word];
+        assert_eq!(
+            choose(PdfEngine::Auto, &all[..2], &AUTO_ORDER).unwrap(),
+            Engine::LibreOffice
+        );
+        let onlyoffice = [Engine::OnlyOffice];
+        assert_eq!(
+            choose(PdfEngine::Auto, &onlyoffice, &AUTO_ORDER).unwrap(),
+            Engine::OnlyOffice
+        );
+        assert_eq!(
+            choose(PdfEngine::Onlyoffice, &all, &AUTO_ORDER).unwrap(),
+            Engine::OnlyOffice
+        );
+        assert_eq!(
+            key(choose(PdfEngine::Onlyoffice, &all[1..], &AUTO_ORDER)),
+            "pdf.not-found"
+        );
+        assert_eq!(Engine::OnlyOffice.to_string(), "ONLYOFFICE");
+        assert_eq!(Engine::OnlyOffice.id(), "onlyoffice");
     }
 
     #[test]

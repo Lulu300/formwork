@@ -225,13 +225,14 @@ impl SettingsFile {
     /// Reads the settings of the file; a file that is not settings JSON is an
     /// [`ErrorKind::InvalidData`] error.
     fn read(&self) -> io::Result<Settings> {
-        json_file::read(&self.0)
+        json_file::read::<StoredSettings>(&self.0).map(Settings::from)
     }
 
     /// Replaces the file with `settings`, atomically: a crash leaves the old file or the
-    /// new one, never half of it.
+    /// new one, never half of it. An engine Formwork 4.9 cannot read goes apart
+    /// ([`StoredSettings`]).
     pub fn save(&self, settings: &Settings) -> Result<(), Error> {
-        json_file::write(&self.0, settings)
+        json_file::write(&self.0, &StoredSettings::from(settings))
     }
 
     /// Writes the settings in effect to `out`, for another computer or a backup. An
@@ -278,5 +279,41 @@ fn read_export(path: &Path) -> Result<Settings, String> {
     if !holds_a_setting {
         return Err("it holds no Formwork setting".into());
     }
-    serde_json::from_value(value).map_err(|error| error.to_string())
+    serde_json::from_value::<StoredSettings>(value)
+        .map(Settings::from)
+        .map_err(|error| error.to_string())
+}
+
+/// [`Settings`] as `settings.json` holds them. Formwork 4.9 reads that file too, and fails
+/// on a `pdf_engine` it does not know, which would reset every setting: so a later engine
+/// (`onlyoffice`) goes under `newer_pdf_engine`, which 4.9 ignores, and `pdf_engine` stays
+/// unset, which 4.9 reads as Automatic.
+#[derive(Serialize, Deserialize)]
+struct StoredSettings {
+    #[serde(flatten)]
+    settings: Settings,
+    /// The engine Formwork 4.9 cannot read, when the user chose one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    newer_pdf_engine: Option<PdfEngine>,
+}
+
+impl From<&Settings> for StoredSettings {
+    fn from(settings: &Settings) -> Self {
+        let mut settings = settings.clone();
+        let newer_pdf_engine = settings
+            .pdf_engine
+            .take_if(|engine| *engine == PdfEngine::Onlyoffice);
+        Self {
+            settings,
+            newer_pdf_engine,
+        }
+    }
+}
+
+impl From<StoredSettings> for Settings {
+    fn from(stored: StoredSettings) -> Self {
+        let mut settings = stored.settings;
+        settings.pdf_engine = stored.newer_pdf_engine.or(settings.pdf_engine);
+        settings
+    }
 }

@@ -274,7 +274,11 @@ export function newestOnly(): { start: () => () => boolean } {
 }
 
 /** The name of each PDF engine, as the UI shows it. */
-export const ENGINE_NAMES: Record<PdfEngine, string> = { word: "Word", libreoffice: "LibreOffice" };
+export const ENGINE_NAMES: Record<PdfEngine, string> = {
+  word: "Word",
+  libreoffice: "LibreOffice",
+  onlyoffice: "ONLYOFFICE",
+};
 
 /** One file a conversion wrote. */
 export interface ResultFile {

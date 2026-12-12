@@ -638,7 +638,7 @@ fn pdf_source(
         PdfEngine::Theme => PdfSource::Theme,
         _ if package.template.is_some() => PdfSource::Word(engine),
         PdfEngine::Auto => PdfSource::Theme,
-        PdfEngine::Word | PdfEngine::Libreoffice => {
+        PdfEngine::Word | PdfEngine::Libreoffice | PdfEngine::Onlyoffice => {
             warnings.push(Warning::new(message::prf_08_theme_pdf(
                 id,
                 &package.lang,

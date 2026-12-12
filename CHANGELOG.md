@@ -18,12 +18,14 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Word fields worked out: the `IF`, `STYLEREF`, `REF` and `DOCPROPERTY` fields of a template (nested ones included, such as an access level shown by `IF "{ STYLEREF … }" = "☒ …"`) get their result stored in each DOCX Formwork makes, so ONLYOFFICE shows it too, and the LibreOffice PDF shows an `IF` over another field, or a character-style `STYLEREF`, as Word does. A `STYLEREF` whose style occurs more than once depends on the page and is left to the app; a field Formwork cannot work out stays as it is, with a warning (FLD-04).
 - App: the open profile editor, the work screen's Markdown file and the pinned folders follow outside changes live; an editor with unsaved changes says "This profile was changed elsewhere" with Reload instead of being overwritten, and saving over a newer profile asks first.
 - App: the conversion form groups the document property fields under "Document properties", and the profile editor links a property field to its content controls with a switch, or says why it cannot (TPL-40).
+- PDF: a third engine, ONLYOFFICE, exports through the `x2t` converter of an installed ONLYOFFICE Desktop Editors or Euro-Office, on macOS, Windows and Linux. It is chosen with `--pdf-engine onlyoffice`, MCP `pdf_engine` or the app's Settings, never in a profile or a front matter, so that Formwork 4.9 reads every profile and document 4.10 writes. `auto` tries it after Word and LibreOffice. The app must have been opened once, for its font list (PDF-13); a font installed only as a variable font warns (PDF-14), and so does a table of contents, whose page numbers this engine does not fill in (PDF-15).
 
 ### Library API
 
 - `formwork-core`: `Profile` has the new field `linked_properties`. `formwork-docx`: added `add_property_fields`.
 - `formwork-docx`: added `libreoffice_copy`. `formwork-pdf`: added `engine_for`.
 - `formwork-docx`: no breaking change. Added `pdf_copy` and `broken_properties_warning`; `OpenedDocx::open` syncs bound fields in memory and `docx_to_markdown_opened` gives their TPL-38 warnings.
+- `formwork-core`: `PdfEngine::Onlyoffice` (a new variant of an exhaustive enum). `formwork-pdf`: `Engine::OnlyOffice`; `export` returns warnings for it.
 
 ## [4.9.0] - 2026-12-11
 

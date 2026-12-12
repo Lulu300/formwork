@@ -968,6 +968,37 @@ fn settings_are_the_defaults_without_a_file() {
     );
 }
 
+/// ONLYOFFICE, which Formwork 4.9 cannot read in `settings.json`, is stored apart: 4.9 sees
+/// Automatic and keeps every other setting, and this version reads ONLYOFFICE back.
+#[test]
+fn an_onlyoffice_engine_setting_leaves_the_file_readable_by_4_9() {
+    let app = TestApp::new();
+    let settings = settings_with(json!({ "pdf_engine": "onlyoffice", "language": "fr" }));
+    app.invoke("save_settings", json!({ "settings": settings }))
+        .expect("save");
+    let file: Value =
+        serde_json::from_slice(&fs::read(app.home.root().join("settings.json")).expect("file"))
+            .expect("JSON");
+    let mut as_4_9 = file.clone();
+    as_4_9
+        .as_object_mut()
+        .expect("object")
+        .remove("newer_pdf_engine");
+    assert_eq!(as_4_9, settings_with(json!({ "language": "fr" })));
+    assert_eq!(file["newer_pdf_engine"], "onlyoffice");
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["settings"], settings);
+
+    // Another engine leaves no `newer_pdf_engine`.
+    let word = settings_with(json!({ "pdf_engine": "word" }));
+    app.invoke("save_settings", json!({ "settings": word }))
+        .expect("save");
+    let file: Value =
+        serde_json::from_slice(&fs::read(app.home.root().join("settings.json")).expect("file"))
+            .expect("JSON");
+    assert_eq!(file, word);
+}
+
 #[test]
 fn settings_are_saved_and_read_back() {
     let app = TestApp::new();

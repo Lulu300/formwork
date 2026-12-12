@@ -765,7 +765,9 @@ impl ProfileFamily {
     /// Fails unless the family has a variant, its default language names one, and each
     /// variant can produce something: a Word template with its body location, or the
     /// family's theme. A theme override needs that theme, and the theme PDF default lives
-    /// under the variant's `theme`, never in `options.pdf_engine`, which 4.0 refuses.
+    /// under the variant's `theme`, never in `options.pdf_engine`, which 4.0 refuses; nor
+    /// does `options.pdf_engine` name ONLYOFFICE, which 4.9 refuses. So every profile file
+    /// Formwork writes reads in 4.9.
     fn check(&self) -> Result<(), Error> {
         if self.variants.is_empty() {
             return Err(Error::Profile(format!(
@@ -790,11 +792,10 @@ impl ProfileFamily {
                 Variant { theme: Some(_), .. } if !has_theme => {
                     "has a theme override, but the profile has no theme"
                 }
-                _ if variant.options.pdf_engine == Some(PdfEngine::Theme) => {
-                    "asks for the theme in options.pdf_engine; set `theme: { pdf: default }` \
-                     on the variant instead"
-                }
-                _ => continue,
+                _ => match engine_option_problem(&variant.options) {
+                    Some(problem) => problem,
+                    None => continue,
+                },
             };
             return Err(Error::Profile(format!(
                 "variant {lang} of profile {} {problem}",
@@ -854,7 +855,7 @@ impl Mapping {
                     theme.unknown = unknown.keys;
                 }
                 if let Some(options) = &settings.options {
-                    refuse_theme_engine(options, None)?;
+                    refuse_engine_option(options, None)?;
                 }
                 Ok(Self::Variant(settings))
             }
@@ -862,29 +863,47 @@ impl Mapping {
     }
 
     /// A whole family read from an edited `profile.yaml`; an option that asks for the theme
-    /// PDF is refused, as new input.
+    /// PDF or ONLYOFFICE is refused, as new input.
     fn family(yaml: &str) -> Result<Self, Error> {
         let family = read_family(yaml.as_bytes(), serde_saphyr::from_slice(yaml.as_bytes()))
             .map_err(|e| Error::Profile(format!("{PROFILE_YAML}: {e}")))?;
         for (lang, variant) in &family.variants {
-            refuse_theme_engine(&variant.options, Some(lang))?;
+            refuse_engine_option(&variant.options, Some(lang))?;
         }
         Ok(Self::Family(family))
     }
 }
 
-/// Fails when `options` ask for the theme PDF (`pdf_engine: theme`, or `typst` as 3.x and
-/// 4.0 spelled it): Formwork 4.0 refuses it in a profile, and the theme PDF default of a
-/// language is `theme: { pdf: default }`. `lang` names the variant.
-fn refuse_theme_engine(options: &Options, lang: Option<&str>) -> Result<(), Error> {
-    if options.pdf_engine != Some(PdfEngine::Theme) {
-        return Ok(());
+/// Why `options` cannot hold their `pdf_engine`, if they cannot: the theme PDF
+/// (`pdf_engine: theme`, or `typst` as 3.x and 4.0 spelled it), which Formwork 4.0 refuses
+/// in a profile and whose default is `theme: { pdf: default }`; or ONLYOFFICE, which
+/// Formwork 4.9 refuses and which the conversion chooses instead.
+fn engine_option_problem(options: &Options) -> Option<&'static str> {
+    match options.pdf_engine? {
+        PdfEngine::Theme => Some(
+            "cannot ask for the theme in options.pdf_engine (typst or theme); set \
+             `theme: { pdf: default }` on the variant instead",
+        ),
+        PdfEngine::Onlyoffice => Some(
+            "cannot set options.pdf_engine to onlyoffice, which Formwork 4.9 cannot read in a \
+             profile; choose ONLYOFFICE for the conversion instead (`--pdf-engine onlyoffice`, \
+             MCP `pdf_engine` or the app's Settings)",
+        ),
+        PdfEngine::Auto | PdfEngine::Word | PdfEngine::Libreoffice => None,
     }
-    let whose = lang.map_or_else(String::new, |lang| format!(" of the {lang} variant"));
-    Err(Error::Profile(format!(
-        "options.pdf_engine{whose} cannot ask for the theme (typst or theme); set \
-         `theme: {{ pdf: default }}` on the variant instead"
-    )))
+}
+
+/// Fails when `options` hold a `pdf_engine` a profile cannot ([`engine_option_problem`]).
+/// `lang` names the variant.
+fn refuse_engine_option(options: &Options, lang: Option<&str>) -> Result<(), Error> {
+    let Some(problem) = engine_option_problem(options) else {
+        return Ok(());
+    };
+    let variant = lang.map_or_else(
+        || "the variant".to_owned(),
+        |lang| format!("the {lang} variant"),
+    );
+    Err(Error::Profile(format!("{variant} {problem}")))
 }
 
 /// Reads a family `theme` record on its own, as `formwork profile show` prints the value
@@ -1248,12 +1267,12 @@ impl FamilyPackage {
                 let data = checked_template(&path, template(&path)?)?;
                 let lang = template_lang(&data);
                 let mut package = Self::single(profile, lang, data);
-                package.warnings = drop_theme_engine_options(&mut package.family);
+                package.warnings = drop_engine_options(&mut package.family);
                 Ok(package)
             }
             Some(FORMAT_VERSION | THEME_FORMAT_VERSION) => {
                 let mut family = read_family(yaml, extras).map_err(parse_error)?;
-                let warnings = drop_theme_engine_options(&mut family);
+                let warnings = drop_engine_options(&mut family);
                 family.check()?;
                 let mut templates = BTreeMap::new();
                 for path in family.variants.values().filter_map(|v| v.template.as_ref()) {
@@ -1498,17 +1517,20 @@ fn is_original(name: &str) -> bool {
     name.starts_with(&format!("{ORIGINALS}/"))
 }
 
-/// Leaves unset each variant option `pdf_engine` that asks for the theme, which Formwork
-/// 3.x and 4.0 saved as `typst` from an edited mapping, with a PRF-09 warning each: a
-/// profile option cannot choose the theme PDF, and 4.0 refuses `theme` there. The next save
-/// drops it.
-fn drop_theme_engine_options(family: &mut ProfileFamily) -> Vec<Warning> {
+/// Leaves unset each variant option `pdf_engine` a profile cannot hold, with a PRF-09
+/// warning each: the theme, which Formwork 3.x and 4.0 saved as `typst` from an edited
+/// mapping and 4.0 refuses there, or ONLYOFFICE, which 4.9 refuses, in a file written by
+/// hand. The next save drops it.
+fn drop_engine_options(family: &mut ProfileFamily) -> Vec<Warning> {
     let mut warnings = Vec::new();
     for (lang, variant) in &mut family.variants {
-        if variant.options.pdf_engine == Some(PdfEngine::Theme) {
-            variant.options.pdf_engine = None;
-            warnings.push(Warning::new(message::prf_09_theme_engine(&family.id, lang)));
-        }
+        let text = match variant.options.pdf_engine {
+            Some(PdfEngine::Theme) => message::prf_09_theme_engine(&family.id, lang),
+            Some(PdfEngine::Onlyoffice) => message::prf_09_onlyoffice_engine(&family.id, lang),
+            _ => continue,
+        };
+        variant.options.pdf_engine = None;
+        warnings.push(Warning::new(text));
     }
     warnings
 }

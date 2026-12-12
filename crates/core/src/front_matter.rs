@@ -820,7 +820,8 @@ struct FormworkBlock {
 /// Reads `formwork:`: the typed [`Options`], through YAML written back, the theme and the
 /// PDF part. Unknown keys are dropped with a warning (FMT-05). A `pdf_engine` that asks for
 /// the theme (`theme`, or `typst` as 4.0 spelled it) is dropped with a warning (FMT-12):
-/// Formwork 4.0 cannot read `theme` there, and the document asks with `pdf: theme`.
+/// Formwork 4.0 cannot read `theme` there, and the document asks with `pdf: theme`. So is
+/// `onlyoffice`, which 4.9 cannot read there: the conversion chooses that engine.
 fn formwork_block(value: Value, warnings: &mut Vec<Warning>) -> Result<FormworkBlock, Error> {
     let Value::Map(mut entries) = value else {
         return Err(bad("`formwork` must be a mapping"));
@@ -842,9 +843,15 @@ fn formwork_block(value: Value, warnings: &mut Vec<Warning>) -> Result<FormworkB
     };
     entries.retain(|(key, value)| match value {
         Value::Scalar(engine)
-            if key == "pdf_engine" && ["theme", "typst"].contains(&engine.as_str()) =>
+            if key == "pdf_engine"
+                && ["theme", "typst", "onlyoffice"].contains(&engine.as_str()) =>
         {
-            warnings.push(Warning::new(message::fmt_12_theme_engine(engine)));
+            let text = if engine == "onlyoffice" {
+                message::fmt_12_onlyoffice_engine()
+            } else {
+                message::fmt_12_theme_engine(engine)
+            };
+            warnings.push(Warning::new(text));
             false
         }
         _ => true,
@@ -2317,6 +2324,20 @@ mod tests {
             assert_eq!((fm.formwork.pdf_engine, fm.pdf), (None, None));
             assert_eq!(fm.formwork.math, Some(false));
         }
+    }
+
+    /// Formwork 4.9 cannot read `pdf_engine: onlyoffice`: the conversion chooses it.
+    #[test]
+    fn fmt_12_an_onlyoffice_pdf_engine_is_dropped_with_a_warning() {
+        let out = parsed("---\nformwork:\n  pdf_engine: onlyoffice\n  math: false\n---\n");
+        assert_eq!(out.warnings.len(), 1);
+        assert_eq!(out.warnings[0].text, message::fmt_12_onlyoffice_engine());
+        let fm = &out.value.0;
+        assert_eq!(
+            (fm.formwork.pdf_engine, fm.formwork.math),
+            (None, Some(false))
+        );
+        assert!(!fm.render().contains("pdf_engine"));
     }
 
     #[test]

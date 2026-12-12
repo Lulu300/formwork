@@ -240,7 +240,7 @@ async fn converts_markdown_then_docx() {
     let md = ok(
         &client,
         "convert_docx",
-        json!({ "path": path(&output), "output": path(&back), "pdf_engine": "word" }),
+        json!({ "path": path(&output), "output": path(&back), "pdf_engine": "onlyoffice" }),
     )
     .await;
     assert_eq!(md["warnings"][0]["id"], "PDF-10");

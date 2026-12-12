@@ -4,15 +4,29 @@
 use std::fs;
 use std::path::Path;
 
-use crate::{Engine, libreoffice};
+use crate::{Engine, libreoffice, onlyoffice};
 
 /// The version of `engine` on this computer, where its files tell it: the app bundle on
 /// macOS, the install folder of the libreoffice.org packages on Linux. `None` elsewhere,
-/// and when the engine is not installed.
+/// and when the engine is not installed. ONLYOFFICE names its suite too, with or without
+/// a version.
 pub(crate) fn of(engine: Engine) -> Option<String> {
     match engine {
         Engine::Word => word(),
         Engine::LibreOffice => libreoffice::find().and_then(|soffice| libreoffice(&soffice)),
+        Engine::OnlyOffice => onlyoffice::find().map(|install| onlyoffice::label(&install)),
+    }
+}
+
+/// The version of the ONLYOFFICE or Euro-Office app whose converter is `x2t`: its app
+/// bundle on macOS (`<app>/Contents/Resources/converter/x2t`), `None` elsewhere.
+pub(crate) fn onlyoffice(x2t: &Path) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return bundle_version(&x2t.parent()?.parent()?.parent()?.join("Info.plist"));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = x2t;
+        None
     }
 }
 
