@@ -162,6 +162,13 @@ Typst's bibliography crates are linked but never called: `hayagriva`, `citationb
 and `biblatex` (MIT OR Apache-2.0). `roman-numerals-rs` (0BSD OR CC0-1.0) is used under
 0BSD.
 
+### notify (CC0-1.0, ISC)
+
+The app watches the Markdown file and the pinned folders with `notify` 8.2.2 (CC0-1.0, a
+public-domain dedication with a fallback licence) and, on Linux, its crates `inotify`
+0.11.5 and `inotify-sys` 0.1.8 (ISC, a licence close to MIT). https://crates.io/crates/notify.
+Their licences are in `THIRD_PARTY_NOTICES.txt`.
+
 ### MPL-2.0 crates
 
 merman's CSS parsing pulls in `cssparser` 0.38.0, `cssparser-macros` 0.7.1 (build time
