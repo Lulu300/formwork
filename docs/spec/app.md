@@ -60,6 +60,8 @@ The look is described under "V3 look" below. The UI is in English and French and
   - `watch:pinned` `{ folders, dirs }`: the pinned folders where something changed and the folders under them whose listing changed, `dirs` empty past 50 (read every level again); hidden files and folders and Word lock files do not count.
   - `watch:file` `{ path, exists }`: the open file (`watch_open_file`) was written, replaced or removed.
 
+  The open views follow too. The profile editor reloads a profile changed elsewhere in place when nothing is unsaved; with unsaved changes it keeps them and shows "This profile was changed elsewhere" with "Reload", and saving over a profile that is newer on disk asks first. A profile removed elsewhere closes the editor when nothing is unsaved, else the editor stays with a banner saying so. The work screen reads the open Markdown file again when it changes on disk (`watch_open_file`, `watch:file`): the fields the user typed in keep their values, the others take the file's new ones, and a file that is gone says so. A change of the chosen profile reloads the form as before. The home page reads the pinned folders and their lists again on `watch:pinned`.
+
   Reading again when the window gets the focus stays the fallback: the profile list is read again then, and so are the lists and badges of the home page (Convert, home). It is what follows a profile folder or a pinned folder on a network share, which gives no events for changes made by other computers, and a folder that did not answer within 4 s when the watch started, which is not watched. The preview cache, in the Formwork folder, relies on events alone.
 
 **V3 Convert** (the "Mosaïque" design, `docs/work/archive/V3.md` D17–D19, D22, D23):

@@ -62,6 +62,17 @@ export async function reloadProfiles(): Promise<void> {
   forgetFailedRenders(() => true);
 }
 
+const outsideListeners = new Set<(changed: Set<string>) => void>();
+
+/**
+ * Calls `listener` with the ids of the profiles that changed outside the app, once the list
+ * is read again (`refreshProfiles`), e.g. for the open editor. Returns how to stop.
+ */
+export function onProfilesChangedOutside(listener: (changed: Set<string>) => void): () => void {
+  outsideListeners.add(listener);
+  return () => void outsideListeners.delete(listener);
+}
+
 /**
  * Reads the profile list again after a change made outside the app: the CLI, the MCP
  * server or another window (`watch:profiles`), or on window focus, for profile folders
@@ -80,6 +91,7 @@ export async function refreshProfiles(ids: string[] = []): Promise<void> {
   }
   for (const removed of before.keys()) changed.add(removed);
   if (changed.size === 0) return;
+  for (const listener of outsideListeners) listener(changed);
   forgetFailedRenders((id) => changed.has(id));
   const { default_profile } = appSettings.settings;
   const settingsNamed = [default_profile, appSettings.missing_profile];

@@ -3,7 +3,8 @@
      pinned folder. A dropped or chosen Markdown or Word file opens through `openFile`; a
      dropped folder is pinned; another file gets a message. "New Markdown document" picks a
      profile and writes a starter (SPEC §6.2). The lists are read again when
-     the window gets the focus and when the Convert tab is shown again. -->
+     the window gets the focus, when a pinned folder changes and when the Convert tab is shown
+     again. -->
 <script lang="ts">
   import { open as chooseFile } from "@tauri-apps/plugin-dialog";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -72,9 +73,13 @@
     // Not on the first focus, when the window shows right after mount: the mount effect
     // above already reads the lists once.
     const stopFocus = api.onFocusBack(readAgain);
+    // The pinned folders also tell when their files change (`watch:pinned`); the focus
+    // stays the fallback for folders that give no events.
+    const stopPinned = api.onPinnedChanged(readAgain);
     return () => {
       homeView.shown = false;
       void stopFocus.then((stop) => stop());
+      void stopPinned.then((stop) => stop());
     };
   });
 

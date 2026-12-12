@@ -1474,6 +1474,24 @@ export const onProfilesChanged = (handler: (change: ProfilesChanged) => void): P
 export const onPreviewsChanged = (handler: (change: PreviewsChanged) => void): Promise<UnlistenFn> =>
   listen<PreviewsChanged>("watch:previews", (event) => handler(event.payload));
 
+/** The open file changed on disk (`watch:file`). */
+export interface FileChanged {
+  path: string;
+  /** It is still there: written or replaced, not removed. */
+  exists: boolean;
+}
+
+/** Calls `handler` on each change of the pinned folders made outside the app. */
+export const onPinnedChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("watch:pinned", () => handler());
+
+/** Calls `handler` on each change of the file watched with `watchOpenFile`. */
+export const onFileChanged = (handler: (change: FileChanged) => void): Promise<UnlistenFn> =>
+  listen<FileChanged>("watch:file", (event) => handler(event.payload));
+
+/** Watches the file open on the work screen, `null` when none is open. */
+export const watchOpenFile = (path: string | null) => invoke<void>("watch_open_file", { path });
+
 /** Calls `handler` each time the window gets the focus back after losing it. */
 export async function onFocusBack(handler: () => void): Promise<UnlistenFn> {
   let blurred = false;
