@@ -136,8 +136,8 @@ pub(crate) fn search() -> Option<Install> {
     X2T.refresh(scan)
 }
 
-/// The PDF-16 warning for the engine list: the font list of the ONLYOFFICE found is older than
-/// a font folder.
+/// The PDF-16 warning for the engine list: a font file is missing from the font list of the
+/// ONLYOFFICE found.
 pub(crate) fn list_warning() -> Option<message::Text> {
     fonts::list_warning(&find()?)
 }
@@ -233,7 +233,7 @@ pub(crate) fn label(install: &Install) -> String {
 /// Exports `docx` to `pdf` with `x2t`, once per pass the TOC page numbers need, after
 /// refreshing a stale font list. Returns the warnings about what the PDF misses: page
 /// numbers left as stored (PDF-15) or that may be off (PDF-17), a font installed only as a
-/// variable font (PDF-14), a font list older than the font folders (PDF-16).
+/// variable font (PDF-14), a font missing from the font list (PDF-16).
 pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
     let install = find().ok_or_else(|| Error::Pdf(message::pdf_not_found(Engine::OnlyOffice)))?;
     let font_list = install

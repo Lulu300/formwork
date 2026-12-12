@@ -233,15 +233,36 @@ pub fn pdf_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
 /// `None` when no field changes. The file itself is never changed. Warns FLD-04 for such
 /// an `IF` Formwork cannot work out.
 pub fn libreoffice_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
+    changed_copy(docx, template::field_results::flatten_for_libreoffice)
+}
+
+/// The copy of `docx` to hand ONLYOFFICE for a PDF (SPEC §11, FLD-04): its converter
+/// computes no field, so the copy stores the result of each field Formwork can work out.
+/// `None` when every stored result is already right, as in a DOCX Formwork made from
+/// Markdown. The file itself is never changed. Warns FLD-04 for each field code Formwork
+/// cannot work out.
+pub fn onlyoffice_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
+    // The main document holds the body.
+    changed_copy(docx, |package| {
+        template::field_results::store_results(package, "")
+    })
+}
+
+/// The copy of `docx` that `change` makes, with its warnings; `None` when it changes
+/// nothing.
+fn changed_copy(
+    docx: &[u8],
+    change: impl FnOnce(&mut package::Package) -> Result<Output<bool>, Error>,
+) -> Result<Output<Option<Vec<u8>>>, Error> {
     let mut package = package::Package::open(docx)?;
-    let flattened = template::field_results::flatten_for_libreoffice(&mut package)?;
-    let copy = match flattened.value {
+    let changed = change(&mut package)?;
+    let copy = match changed.value {
         true => Some(package.save()?),
         false => None,
     };
     Ok(Output {
         value: copy,
-        warnings: flattened.warnings,
+        warnings: changed.warnings,
     })
 }
 

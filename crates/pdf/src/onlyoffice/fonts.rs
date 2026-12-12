@@ -1,9 +1,11 @@
 //! The font watch of the ONLYOFFICE engine (PDF-16): `x2t` knows only the fonts the desktop
-//! app listed in `AllFonts.js` at its last start. When a font folder is newer than that
+//! app listed in `AllFonts.js` at its last start. When a font file is missing from that
 //! list, Formwork starts the app hidden before a PDF, so that it lists the fonts again.
 //! The check runs when asked, never in the background.
 
+use std::collections::HashSet;
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, PoisonError};
@@ -96,65 +98,112 @@ fn watched() -> Vec<PathBuf> {
     folders
 }
 
-/// The newest change time among `dir` and the folders under it. A folder changes when a
-/// font file is added to it or removed from it.
-fn newest_change(dir: &Path) -> Option<SystemTime> {
-    let own = fs::metadata(dir).and_then(|meta| meta.modified()).ok()?;
-    let below = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .filter_map(|entry| newest_change(&entry.path()));
-    below.chain([own]).max()
+/// The file, beside `AllFonts.js`, where the app records every file it scanned at its last
+/// font refresh. `AllFonts.js` itself leaves out faces it already has from another file.
+const SCAN_LOG: &str = "fonts.log";
+
+/// The extensions of the font files the check looks for, lower case.
+const FONT_EXTENSIONS: [&str; 6] = ["ttf", "ttc", "otf", "otc", "pfb", "pfa"];
+
+/// Appends the font files in `dir` and the folders under it to `found`.
+fn font_files(dir: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            font_files(&path, found);
+        } else if path.extension().is_some_and(|extension| {
+            let extension = extension.to_string_lossy().to_lowercase();
+            FONT_EXTENSIONS.contains(&extension.as_str())
+        }) {
+            found.push(path);
+        }
+    }
 }
 
-/// Whether a folder of `folders` is newer than the font list `list` and than `marker`, the
-/// time of the last refresh that left the list as it was: the app rewrites its list only
-/// when the set of fonts changed. A missing list is not stale: it has its own error (PDF-13).
-fn is_stale(list: &Path, marker: &Path, folders: &[PathBuf]) -> bool {
-    let Some(listed) = modified(list) else {
-        return false;
-    };
-    let seen = listed.max(modified(marker).unwrap_or(SystemTime::UNIX_EPOCH));
-    folders
-        .iter()
-        .filter_map(|folder| newest_change(folder))
-        .any(|changed| changed > seen)
+/// `path` as the scan log of `os` is compared with it: on Windows, which ignores case and
+/// takes either slash, in lower case with backslashes.
+fn path_key(os: Os, path: &str) -> String {
+    match os {
+        Os::Windows => path.to_lowercase().replace('/', "\\"),
+        Os::Mac | Os::Linux => path.to_owned(),
+    }
 }
 
-/// The Formwork-owned file whose change time records a refresh of `install`'s font list that
-/// changed nothing. It is in the temp folder, never in the app's folders.
-fn marker(install: &Install) -> PathBuf {
+/// The font files in `folders` that the scan log beside the font list `list` does not
+/// name, nor `known`, the files a past refresh left out of it. A file named through a
+/// link counts as named. Without a scan log, every font file is unlisted: a start of the
+/// app writes the log.
+fn unlisted(list: &Path, known: Option<&Path>, folders: &[PathBuf]) -> Vec<PathBuf> {
+    let read =
+        |path: &Path| String::from_utf8_lossy(&fs::read(path).unwrap_or_default()).into_owned();
+    let log = read(&list.with_file_name(SCAN_LOG));
+    let known = known.map(read).unwrap_or_default();
+    let listed: HashSet<String> = log
+        .lines()
+        .chain(known.lines())
+        .map(|line| path_key(THIS_OS, line))
+        .collect();
+    let is_listed = |path: &Path| listed.contains(&path_key(THIS_OS, &path.to_string_lossy()));
+    let mut files = Vec::new();
+    for folder in folders {
+        font_files(folder, &mut files);
+    }
+    files.retain(|file| {
+        !is_listed(file) && !fs::canonicalize(file).is_ok_and(|real| is_listed(&real))
+    });
+    files
+}
+
+/// Whether a font file of `folders` is missing from the font list `list` and from `known`
+/// (see [`unlisted`]). A folder that merely changed, a font file touched or a file that is
+/// no font, does not make the list stale. A missing list is not stale: it has its own
+/// error (PDF-13).
+fn is_stale(list: &Path, known: &Path, folders: &[PathBuf]) -> bool {
+    list.is_file() && !unlisted(list, Some(known), folders).is_empty()
+}
+
+/// The Formwork-owned file that names the font files a refresh of `install`'s font list
+/// left out of it, such as those of a folder the app does not scan, so that they do not
+/// make the list stale again. It is in the temp folder, never in the app's folders.
+fn known_unlisted(install: &Install) -> PathBuf {
     let suite = install.suite.to_string().to_lowercase();
-    std::env::temp_dir().join(format!("formwork-fonts-{suite}.stamp"))
+    std::env::temp_dir().join(format!("formwork-fonts-{suite}-unlisted.txt"))
 }
 
 /// The warning for the engine list when `install`'s font list is stale (PDF-16).
 pub(crate) fn list_warning(install: &Install) -> Option<message::Text> {
     let list = install.font_list.as_deref()?;
-    is_stale(list, &marker(install), &watched()).then(message::pdf_16_stale_list)
+    is_stale(list, &known_unlisted(install), &watched()).then(message::pdf_16_stale_list)
 }
 
-/// Refreshes the font list of `install` before an export when a font folder is newer than
+/// Refreshes the font list of `install` before an export when a font file is missing from
 /// it: starts the suite's app hidden, waits for the new list, and closes the instance it
 /// started. With the app already running, no way to start it hidden, or no new list in
-/// time, the export goes on with the old list and the result is a PDF-16 warning. A start
-/// that leaves the list unchanged is recorded, so that the next check is not stale again.
+/// time, the export goes on with the old list and the result is a PDF-16 warning. The
+/// files still missing after the start are recorded, so that the next check is not stale
+/// again.
 pub(crate) fn refresh(install: &Install, list: &Path) -> Option<Warning> {
-    let marker = marker(install);
-    if !is_stale(list, &marker, &watched()) {
+    let known = known_unlisted(install);
+    let folders = watched();
+    if !is_stale(list, &known, &folders) {
         return None;
     }
     let app = app_executable(install);
     if app_running(&app) {
         return Some(Warning::new(message::pdf_16_app_running()));
     }
-    let Some(mut command) = hidden_launch(&app, THIS_OS, std::env::var_os("PATH")) else {
+    let Some(start) = hidden_start(THIS_OS, std::env::var_os("PATH")) else {
         return Some(Warning::new(message::pdf_16_no_hidden_start()));
     };
-    let before = modified(list);
-    appimage::user_environment(&mut command)
+    let display = match start {
+        HiddenStart::Offscreen => None,
+        HiddenStart::Xvfb(xvfb) => match PrivateDisplay::start(&xvfb) {
+            Some(display) => Some(display),
+            None => return Some(Warning::new(message::pdf_16_not_refreshed())),
+        },
+    };
+    let mut command = app_command(&app, display.as_ref().map(|display| display.name.as_str()));
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -165,34 +214,121 @@ pub(crate) fn refresh(install: &Install, list: &Path) -> Option<Warning> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    let before = written(list);
     let Ok(mut child) = command.spawn() else {
         return Some(Warning::new(message::pdf_16_not_refreshed()));
     };
-    let listed = wait_for_list(&mut child, list, before);
+    let refreshed = wait_for_list(&mut child, list, before);
     process::kill_tree(&mut child);
-    if listed {
-        return None;
-    }
-    let _ = fs::write(&marker, "");
-    Some(Warning::new(message::pdf_16_not_refreshed()))
+    drop(display);
+    let left: String = unlisted(list, None, &folders)
+        .iter()
+        .map(|file| format!("{}\n", file.display()))
+        .collect();
+    let _ = fs::write(&known, left);
+    (!refreshed).then(|| Warning::new(message::pdf_16_not_refreshed()))
 }
 
-/// The command that starts `app` on `os` without a window or a stolen focus, or `None`
-/// when that is not possible. The Qt `offscreen` platform does it on macOS and Windows. On
-/// Linux the app insists on an X display, so `xvfb-run`, found in `path`, gives it a
-/// private one; without it, no start is made rather than opening a window.
-fn hidden_launch(app: &Path, os: Os, path: Option<std::ffi::OsString>) -> Option<Command> {
+/// How the app can start without a window or a stolen focus.
+#[derive(Debug, PartialEq, Eq)]
+enum HiddenStart {
+    /// The Qt `offscreen` platform, on macOS and Windows.
+    Offscreen,
+    /// A private X server, this `Xvfb` program: on Linux the app insists on an X display,
+    /// and its Qt platform choice is ignored.
+    Xvfb(PathBuf),
+}
+
+/// How the app starts hidden on `os`, given the program folders `path`, or `None` when it
+/// cannot: on Linux without `Xvfb`, no start is made rather than opening a window.
+fn hidden_start(os: Os, path: Option<std::ffi::OsString>) -> Option<HiddenStart> {
     if os != Os::Linux {
-        let mut command = Command::new(app);
-        command.env("QT_QPA_PLATFORM", "offscreen");
-        return Some(command);
+        return Some(HiddenStart::Offscreen);
     }
-    let xvfb = std::env::split_paths(&path?)
-        .map(|dir| dir.join("xvfb-run"))
-        .find(|program| program.is_file())?;
-    let mut command = Command::new(xvfb);
-    command.arg("-a").arg(app);
-    Some(command)
+    std::env::split_paths(&path?)
+        .map(|dir| dir.join("Xvfb"))
+        .find(|program| program.is_file())
+        .map(HiddenStart::Xvfb)
+}
+
+/// The command that starts `app` hidden: on the X display `display` when it has one,
+/// never the user's, else on the Qt `offscreen` platform.
+fn app_command(app: &Path, display: Option<&str>) -> Command {
+    let mut command = Command::new(app);
+    appimage::user_environment(&mut command);
+    match display {
+        Some(display) => command
+            .env("DISPLAY", display)
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("XAUTHORITY"),
+        None => command.env("QT_QPA_PLATFORM", "offscreen"),
+    };
+    command
+}
+
+/// A private X server for the hidden start on Linux, stopped when dropped.
+struct PrivateDisplay {
+    server: Child,
+    /// Its display, e.g. `:2`.
+    name: String,
+}
+
+impl PrivateDisplay {
+    /// Starts `xvfb` on a free display, which it picks and reports on its output
+    /// (`-displayfd`), reachable only from this computer. `None` when it does not start.
+    fn start(xvfb: &Path) -> Option<Self> {
+        let mut server = appimage::user_environment(&mut Command::new(xvfb))
+            .args([
+                "-displayfd",
+                "1",
+                "-nolisten",
+                "tcp",
+                "-screen",
+                "0",
+                "1280x800x24",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut number = String::new();
+        let read = server
+            .stdout
+            .take()
+            .map(|out| BufReader::new(out).read_line(&mut number));
+        let number = number.trim();
+        let display = Self {
+            name: format!(":{number}"),
+            server,
+        };
+        let started = matches!(read, Some(Ok(1..)))
+            && !number.is_empty()
+            && number.bytes().all(|byte| byte.is_ascii_digit());
+        // When it did not start, dropping it stops it.
+        started.then_some(display)
+    }
+}
+
+impl Drop for PrivateDisplay {
+    /// Stops the server gently, so that it removes its socket and lock file, then for
+    /// good if it lingers.
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        let _ = Command::new("kill")
+            .args(["-s", "TERM", &self.server.id().to_string()])
+            .stderr(Stdio::null())
+            .status();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if self.server.try_wait().ok().flatten().is_some() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = self.server.kill();
+        let _ = self.server.wait();
+    }
 }
 
 /// The change time of `path`, if it can be read.
@@ -200,14 +336,21 @@ fn modified(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|meta| meta.modified()).ok()
 }
 
-/// Waits until `list` is newer than `before` and its folder has been quiet for [`QUIET`].
-/// False on timeout or when the app exits first.
+/// The last change time of the font list `list` and of the scan log beside it.
+fn written(list: &Path) -> Option<SystemTime> {
+    modified(list).max(modified(&list.with_file_name(SCAN_LOG)))
+}
+
+/// Waits until the font list `list` or its scan log is newer than `before` and their
+/// folder has been quiet for [`QUIET`]. Whether they were written, when [`REFRESH_TIMEOUT`]
+/// ends or the app exits first.
 fn wait_for_list(child: &mut Child, list: &Path, before: Option<SystemTime>) -> bool {
     let folder = list.parent().unwrap_or(Path::new(""));
     let deadline = Instant::now() + REFRESH_TIMEOUT;
+    let written = || written(list) > before;
     let mut quiet_since: Option<(SystemTime, Instant)> = None;
     while Instant::now() < deadline {
-        if modified(list) > before {
+        if written() {
             let changed = newest_file_change(folder);
             match quiet_since {
                 Some((last, since)) if Some(last) == changed => {
@@ -219,11 +362,11 @@ fn wait_for_list(child: &mut Child, list: &Path, before: Option<SystemTime>) -> 
             }
         }
         if child.try_wait().ok().flatten().is_some() {
-            return modified(list) > before;
+            break;
         }
         thread::sleep(POLL);
     }
-    false
+    written()
 }
 
 /// The newest change time of the files in `dir`.
@@ -356,75 +499,114 @@ mod tests {
         assert_eq!(default_folders(Os::Linux, None, None, None).len(), 2);
     }
 
-    /// PDF-16: a font folder, or a folder under it, newer than the font list makes it stale.
+    /// PDF-16: only a font file missing from the app's scan log makes the font list stale;
+    /// a touched font file or a new file that is no font does not.
     #[test]
-    fn pdf_16_a_folder_newer_than_the_font_list_is_stale() {
+    fn pdf_16_a_font_file_missing_from_the_scan_log_makes_the_list_stale() {
         let dir = tempfile::tempdir().unwrap();
         let fonts = dir.path().join("fonts");
         let nested = fonts.join("vendor/deep");
         fs::create_dir_all(&nested).unwrap();
+        let listed = nested.join("Listed.ttf");
+        fs::write(&listed, "").unwrap();
         let list = dir.path().join("AllFonts.js");
         fs::write(&list, "").unwrap();
-        let now = SystemTime::now();
-        let ago = |seconds| now - Duration::from_secs(seconds);
+        let log = format!("ONLYOFFICE_FONTS_VERSION_15\n{}\n", listed.display());
+        fs::write(dir.path().join(SCAN_LOG), log).unwrap();
         let folders = [fonts.clone(), dir.path().join("missing")];
-        let marker = dir.path().join("marker");
+        let known = dir.path().join("known.txt");
+        assert!(!is_stale(&list, &known, &folders));
 
-        touch(&fonts, ago(300));
-        touch(&fonts.join("vendor"), ago(300));
-        touch(&nested, ago(300));
-        touch(&list, ago(100));
-        assert!(!is_stale(&list, &marker, &folders));
+        // Touched files and a new file that is no font.
+        let later = SystemTime::now() + Duration::from_secs(60);
+        touch(&listed, later);
+        fs::write(nested.join("README.txt"), "").unwrap();
+        touch(&nested, later);
+        assert!(!is_stale(&list, &known, &folders), "nothing new to list");
 
-        touch(&nested, ago(10));
-        assert!(is_stale(&list, &marker, &folders), "a subfolder changed");
-        touch(&nested, ago(300));
-        touch(&fonts, ago(10));
-        assert!(is_stale(&list, &marker, &folders), "the folder changed");
-
-        touch(&list, ago(1));
+        // A new font file, its extension in any case.
+        let new = fonts.join("New.OTF");
+        fs::write(&new, "").unwrap();
+        assert!(is_stale(&list, &known, &folders), "a new font");
+        assert_eq!(unlisted(&list, None, &folders), std::slice::from_ref(&new));
         assert!(
-            !is_stale(&list, &marker, &folders),
-            "the list was written after"
-        );
-        assert!(
-            !is_stale(&dir.path().join("none.js"), &marker, &folders),
+            !is_stale(&dir.path().join("none.js"), &known, &folders),
             "no list"
         );
-        assert!(!is_stale(&list, &marker, &[]), "no folder");
+        assert!(!is_stale(&list, &known, &[]), "no folder");
 
-        // A refresh that left the list as it was is recorded: the folder is no longer newer.
-        touch(&list, ago(100));
-        touch(&fonts, ago(10));
-        assert!(is_stale(&list, &marker, &folders));
-        fs::write(&marker, "").unwrap();
-        touch(&marker, ago(5));
-        assert!(!is_stale(&list, &marker, &folders), "unchanged refresh");
-        touch(&fonts, ago(2));
-        assert!(is_stale(&list, &marker, &folders), "a later change");
+        // A refresh that left it out of the list recorded it.
+        fs::write(&known, format!("{}\n", new.display())).unwrap();
+        assert!(!is_stale(&list, &known, &folders), "known to stay out");
+
+        // Without a scan log, the app has to write one.
+        fs::remove_file(dir.path().join(SCAN_LOG)).unwrap();
+        assert!(is_stale(&list, &known, &folders));
     }
 
-    /// PDF-16: Linux starts the app hidden only inside `xvfb-run`; it never opens a window.
+    /// PDF-16: a font file reached through a link counts as listed by its target.
+    #[cfg(unix)]
     #[test]
-    fn pdf_16_linux_without_xvfb_run_makes_no_start() {
-        let app = Path::new("/opt/app/DesktopEditors");
-        assert!(hidden_launch(app, Os::Linux, None).is_none());
+    fn pdf_16_a_linked_font_file_is_listed_by_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        let fonts = dir.path().join("fonts");
+        fs::create_dir_all(&real).unwrap();
+        fs::create_dir_all(&fonts).unwrap();
+        let target = real.join("Target.ttf");
+        fs::write(&target, "").unwrap();
+        std::os::unix::fs::symlink(&target, fonts.join("Link.ttf")).unwrap();
+        let list = dir.path().join("AllFonts.js");
+        fs::write(&list, "").unwrap();
+        let target = fs::canonicalize(&target).unwrap();
+        fs::write(dir.path().join(SCAN_LOG), format!("{}\n", target.display())).unwrap();
+        assert_eq!(unlisted(&list, None, &[fonts]), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn windows_paths_are_compared_without_case_or_slash() {
+        assert_eq!(
+            path_key(Os::Windows, "C:/Windows/Fonts\\ARIAL.TTF"),
+            path_key(Os::Windows, "c:\\WINDOWS\\fonts\\arial.ttf")
+        );
+        assert_ne!(
+            path_key(Os::Linux, "/a/B.ttf"),
+            path_key(Os::Linux, "/a/b.ttf")
+        );
+    }
+
+    /// PDF-16: Linux starts the app hidden only on a private `Xvfb` display; without it,
+    /// it makes no start rather than open a window.
+    #[test]
+    fn pdf_16_linux_starts_the_app_on_a_private_xvfb_display() {
+        assert_eq!(hidden_start(Os::Linux, None), None);
         let empty = tempfile::tempdir().unwrap();
         let path = std::env::join_paths([empty.path()]).unwrap();
-        assert!(hidden_launch(app, Os::Linux, Some(path)).is_none());
+        assert_eq!(hidden_start(Os::Linux, Some(path)), None);
 
         let bin = tempfile::tempdir().unwrap();
-        fs::write(bin.path().join("xvfb-run"), "").unwrap();
-        let path = std::env::join_paths([bin.path()]).unwrap();
-        let command = hidden_launch(app, Os::Linux, Some(path)).unwrap();
-        assert_eq!(command.get_program(), bin.path().join("xvfb-run"));
+        fs::write(bin.path().join("Xvfb"), "").unwrap();
+        let path = std::env::join_paths([empty.path(), bin.path()]).unwrap();
         assert_eq!(
-            command.get_args().collect::<Vec<_>>(),
-            ["-a", "/opt/app/DesktopEditors"]
+            hidden_start(Os::Linux, Some(path)),
+            Some(HiddenStart::Xvfb(bin.path().join("Xvfb")))
         );
+        for os in [Os::Mac, Os::Windows] {
+            assert_eq!(hidden_start(os, None), Some(HiddenStart::Offscreen));
+        }
 
-        let command = hidden_launch(app, Os::Mac, None).unwrap();
-        assert_eq!(command.get_program(), app);
+        let app = Path::new("/opt/app/DesktopEditors");
+        let env = |command: &Command| {
+            command
+                .get_envs()
+                .map(|(name, value)| (name.to_owned(), value.map(ToOwned::to_owned)))
+                .collect::<Vec<_>>()
+        };
+        let on_display = env(&app_command(app, Some(":7")));
+        assert!(on_display.contains(&("DISPLAY".into(), Some(":7".into()))));
+        assert!(on_display.contains(&("WAYLAND_DISPLAY".into(), None)));
+        let offscreen = env(&app_command(app, None));
+        assert!(offscreen.contains(&("QT_QPA_PLATFORM".into(), Some("offscreen".into()))));
     }
 
     #[test]

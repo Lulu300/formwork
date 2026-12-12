@@ -2,6 +2,16 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- PDF: an ONLYOFFICE PDF of a DOCX edited in another app or made by hand shows the `IF`, `STYLEREF`, `REF` and `DOCPROPERTY` results Formwork works out, not the stale ones the file stores (FLD-04); a font folder that merely changed no longer makes the font list stale nor delays the PDF by 20 s with a warning, since Formwork now looks for font files the app has not listed; on Linux the hidden font refresh needs `Xvfb` instead of `xvfb-run` (PDF-16).
+
+### Library API
+
+- `formwork-docx`: added `onlyoffice_copy`.
+
 ## [4.10.0] - 2026-12-12
 
 ### Fixed

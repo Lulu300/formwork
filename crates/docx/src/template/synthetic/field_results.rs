@@ -11,7 +11,7 @@ use formwork_core::{ProfilePackage, Warning};
 use super::{NAMESPACES, field, p, part, run, template_with};
 use crate::package::Package;
 use crate::template::xml::{Element, parse};
-use crate::{add_property_fields, inspect, libreoffice_copy, markdown_to_docx};
+use crate::{add_property_fields, inspect, libreoffice_copy, markdown_to_docx, onlyoffice_copy};
 
 /// A paragraph in the paragraph style `style`.
 fn styled(style: &str, content: &str) -> String {
@@ -228,6 +228,43 @@ fn fld_04_libreoffice_gets_the_nested_if_and_character_style_as_text() {
     );
     assert_eq!(xml.matches(" IF ").count(), 2, "only the unknown IF stays");
     assert!(!xml.contains("Code Name"));
+}
+
+#[test]
+fn fld_04_onlyoffice_gets_the_results_of_a_docx_edited_elsewhere() {
+    // A DOCX that Formwork did not make, e.g. saved by another editor: every stored result
+    // is stale.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edited.docx");
+    std::fs::write(&path, template()).unwrap();
+    let on_disk = std::fs::read(&path).unwrap();
+    let copy = onlyoffice_copy(&on_disk).unwrap();
+    let fld: Vec<&Warning> = copy.warnings.iter().filter(|w| w.id == "FLD-04").collect();
+    assert_eq!(fld.len(), 1, "{:?}", copy.warnings);
+    let (_, texts) = header_texts(&copy.value.expect("stale results were stored"));
+    assert_eq!(
+        texts,
+        [
+            "Access: Internal",
+            "TITRE",
+            "Falcon",
+            "Kept result",
+            "Northwind",
+            "Client name",
+            "CC",
+        ]
+    );
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        on_disk,
+        "the file is unchanged"
+    );
+
+    // A DOCX made from Markdown stores the right results already: no copy.
+    let (docx, _) = convert();
+    let copy = onlyoffice_copy(&docx).unwrap();
+    assert!(copy.value.is_none());
+    assert_eq!(copy.warnings.len(), 1, "the unknown IF still warns");
 }
 
 #[test]

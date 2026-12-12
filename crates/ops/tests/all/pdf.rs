@@ -466,9 +466,7 @@ fn output_names_the_document_else_the_pdf_and_must_match_its_extension() {
 /// `FORMWORK_TEST_ONLYOFFICE=1`; needs Poppler's `pdftotext`.
 #[test]
 fn tpl_38_a_markdown_pdf_from_onlyoffice_shows_the_bound_header_copy() {
-    let has_pdftotext = Command::new("pdftotext").arg("-v").output().is_ok();
-    if std::env::var_os("FORMWORK_TEST_ONLYOFFICE").is_none_or(|v| v != "1") || !has_pdftotext {
-        eprintln!("skipped: set FORMWORK_TEST_ONLYOFFICE=1 and install pdftotext");
+    if !onlyoffice_and_pdftotext() {
         return;
     }
     let home = Home::new();
@@ -485,13 +483,52 @@ fn tpl_38_a_markdown_pdf_from_onlyoffice_shows_the_bound_header_copy() {
     assert_eq!(out.value.pdf_engine.as_deref(), Some("onlyoffice"));
     let ids: Vec<&str> = out.warnings.iter().map(|w| w.id).collect();
     assert!(!ids.contains(&"TPL-38"), "{ids:?}");
+    let text = pdf_text(&home.work().join("doc.pdf"));
+    assert!(!text.contains("Sample title"), "{text}");
+    assert_eq!(text.matches("Real title").count(), 2, "{text}");
+}
+
+/// FLD-04: `x2t` computes no field, so a DOCX edited elsewhere whose header stores a stale
+/// `IF` result goes to ONLYOFFICE through a copy with the result Formwork works out; the
+/// input stays as it is. Opt-in as above.
+#[test]
+fn fld_04_an_onlyoffice_pdf_of_a_docx_shows_the_field_results_formwork_works_out() {
+    if !onlyoffice_and_pdftotext() {
+        return;
+    }
+    let home = Home::new();
+    let docx = common::stale_field_docx();
+    let input = home.write("edited.docx", &docx);
+    let mut asked = request(&input, &[Format::Pdf]);
+    asked.pdf_engine = Some(PdfEngine::Onlyoffice);
+    let out = convert(&home.store(), &asked).unwrap();
+    assert_eq!(out.value.pdf_engine.as_deref(), Some("onlyoffice"));
+    let text = pdf_text(&home.work().join("edited.pdf"));
+    assert!(
+        text.contains("Right label") && !text.contains("Stale label"),
+        "{text}"
+    );
+    assert_eq!(fs::read(&input).unwrap(), docx);
+}
+
+/// Whether the ONLYOFFICE tests run here: `FORMWORK_TEST_ONLYOFFICE=1` and Poppler's
+/// `pdftotext`. Says how to run them when they do not.
+fn onlyoffice_and_pdftotext() -> bool {
+    let has_pdftotext = Command::new("pdftotext").arg("-v").output().is_ok();
+    if std::env::var_os("FORMWORK_TEST_ONLYOFFICE").is_none_or(|v| v != "1") || !has_pdftotext {
+        eprintln!("skipped: set FORMWORK_TEST_ONLYOFFICE=1 and install pdftotext");
+        return false;
+    }
+    true
+}
+
+/// The text of the PDF `pdf`, as `pdftotext` reads it.
+fn pdf_text(pdf: &Path) -> String {
     let text = Command::new("pdftotext")
-        .arg(home.work().join("doc.pdf"))
+        .arg(pdf)
         .arg("-")
         .output()
         .unwrap()
         .stdout;
-    let text = String::from_utf8(text).unwrap();
-    assert!(!text.contains("Sample title"), "{text}");
-    assert_eq!(text.matches("Real title").count(), 2, "{text}");
+    String::from_utf8(text).unwrap()
 }

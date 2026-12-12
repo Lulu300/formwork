@@ -5,8 +5,9 @@
 //! Word computes these fields as it lays out a document. ONLYOFFICE shows the result a
 //! file stores, and LibreOffice shows an `IF` whose condition holds another field, or a
 //! character-style `STYLEREF`, wrong. So Formwork stores each result it can work out in
-//! the DOCX it makes ([`write_results`]), and turns the fields LibreOffice gets wrong into
-//! plain text in the copy it hands LibreOffice for a PDF ([`flatten_for_libreoffice`]).
+//! the DOCX it makes ([`write_results`]) and in the copy of any DOCX it hands ONLYOFFICE
+//! for a PDF ([`store_results`]), and turns the fields LibreOffice gets wrong into plain
+//! text in the copy it hands LibreOffice ([`flatten_for_libreoffice`]).
 
 use std::ops::Range;
 
@@ -25,7 +26,13 @@ use crate::package::{Package, REL_STYLES};
 /// A `STYLEREF` whose style occurs more than once depends on the page: it keeps its
 /// field and its stored result, silently.
 pub(crate) fn write_results(package: &mut Package, body: &str) -> Result<Vec<Warning>, Error> {
-    let edited = each_part(package, body, |sources, fields, xml, warnings| {
+    Ok(store_results(package, body)?.warnings)
+}
+
+/// [`write_results`], giving also whether a stored result changed: none does in a DOCX
+/// Formwork made, whose results are already right.
+pub(crate) fn store_results(package: &mut Package, body: &str) -> Result<Output<bool>, Error> {
+    each_part(package, body, |sources, fields, xml, warnings| {
         let mut edits = Vec::new();
         for (index, field) in fields.iter().enumerate() {
             match sources.outcome(fields, index) {
@@ -35,8 +42,7 @@ pub(crate) fn write_results(package: &mut Package, body: &str) -> Result<Vec<War
             }
         }
         outermost(edits)
-    })?;
-    Ok(edited.warnings)
+    })
 }
 
 /// Turns, in the text parts of `package`, each field LibreOffice gets wrong into the

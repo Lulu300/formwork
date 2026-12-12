@@ -653,14 +653,19 @@ fn pdf_source(
 /// Exports `docx` to the PDF `pdf`. The engine writes into a temporary folder, so `pdf` is
 /// only written once the export succeeded; the file is then moved, or copied when it
 /// cannot be (e.g. from another volume). LibreOffice gets a copy in which the fields it
-/// shows wrong are their results (FLD-04). Returns the engine used.
+/// shows wrong are their results, ONLYOFFICE one that stores the result of each field
+/// Formwork can work out (FLD-04). Returns the engine used.
 fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
     let work = temp_folder()?;
     let mut source = docx.to_path_buf();
     let mut warnings = Vec::new();
     let engine = formwork_pdf::engine_for(choice)?;
-    if engine == Engine::LibreOffice {
-        let copy = formwork_docx::libreoffice_copy(&read(docx)?)?;
+    let copy = match engine {
+        Engine::LibreOffice => Some(formwork_docx::libreoffice_copy(&read(docx)?)?),
+        Engine::OnlyOffice => Some(formwork_docx::onlyoffice_copy(&read(docx)?)?),
+        Engine::Word => None,
+    };
+    if let Some(copy) = copy {
         warnings = copy.warnings;
         if let Some(bytes) = copy.value {
             source = work
