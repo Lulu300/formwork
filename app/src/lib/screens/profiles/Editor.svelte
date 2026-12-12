@@ -15,7 +15,7 @@
   import { nav } from "$lib/nav.svelte";
   import { type RenderFailure, fieldCounts, profileDetails } from "$lib/profiles";
   import { type Parts } from "$lib/parts";
-  import { renderOf, renders } from "$lib/profiles.svelte";
+  import { findProfile, onProfilesChangedOutside, renderOf, renders } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon, { type IconName } from "$lib/ui/Icon.svelte";
@@ -129,6 +129,19 @@
   $effect(() => {
     if (editor.hasTheme) loadCatalog(uiLanguage());
   });
+
+  // The profile changed by the CLI, the MCP server or another window: the editor reloads it,
+  // or keeps the unsaved changes and says so. A removed profile closes the editor unless it
+  // holds unsaved input.
+  onMount(() =>
+    onProfilesChangedOutside((changed) => {
+      if (editor.id === null || !changed.has(editor.id)) return;
+      if (editor.outside(findProfile(editor.id))) {
+        showToast({ message: t("editor.removedClosed", { name: editor.family.name }) });
+        void leave();
+      }
+    }),
+  );
 
   // A template replaced earlier and not kept yet shows its check again (TPL-23).
   onMount(() => void attempt(() => editor.loadPending()));
@@ -304,6 +317,16 @@
         </div>
       {/if}
       {#if error}<Banner tone="error">{error}</Banner>{/if}
+      {#if editor.elsewhere}
+        <Banner tone="warn" centred>
+          {t(editor.elsewhere === "removed" ? "editor.removedElsewhere" : "editor.elsewhere")}
+          {#snippet action()}
+            {#if editor.elsewhere === "changed"}
+              <Button onclick={() => editor.reload()}>{t("editor.reload")}</Button>
+            {/if}
+          {/snippet}
+        </Banner>
+      {/if}
       <ReplaceCheck {editor} {attempt} />
       <TemplateNote {editor} toFields={section === "fields" ? null : () => (section = "fields")} />
       <WarningList warnings={editor.warnings} />

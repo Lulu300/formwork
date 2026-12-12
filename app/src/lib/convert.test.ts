@@ -31,6 +31,7 @@ import {
   profileStamp,
   rerunFolder,
   resultFiles,
+  reloadValues,
   switchValues,
   usedFields,
   toggleOutput,
@@ -529,5 +530,20 @@ describe("convert again", () => {
     const unknown = last({ theme: "report", lang: "und" });
     expect(rerunProfile(unknown, { lang: "de", source: "front_matter" }).lang).toBe("de");
     expect(rerunProfile(unknown, null).lang).toBe("");
+  });
+});
+
+describe("a file changed on disk", () => {
+  it("takes the new document values except in the fields the user typed", () => {
+    const before = [field("title", { value: "Old" }), field("version", { value: "1" }), field("author")];
+    const after = [field("title", { value: "New" }), field("version", { value: "2" }), field("client", { value: "ACME" })];
+    // The user typed a version; the title still shows the document's.
+    const values = { title: "Old", version: "9", author: "Lulu" };
+    expect(reloadValues(before, after, values)).toEqual({
+      title: "New",
+      version: "9",
+      author: "Lulu",
+      client: "ACME",
+    });
   });
 });

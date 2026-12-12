@@ -330,6 +330,23 @@ export function switchValues(fields: FormField[], values: Record<string, string>
 }
 
 /**
+ * The values once the document changed on disk: a field the user typed in keeps its value,
+ * one left as the document showed it takes the document's new value, and the values of
+ * fields the form lacks stay for a switch back.
+ */
+export function reloadValues(
+  before: FormField[],
+  after: FormField[],
+  values: Record<string, string>,
+): Record<string, string> {
+  const shown = new Map(before.map((field) => [field.key, field.value ?? ""]));
+  const typed = Object.fromEntries(
+    Object.entries(values).filter(([key, value]) => !shown.has(key) || shown.get(key) !== value),
+  );
+  return { ...values, ...prefill(after, typed) };
+}
+
+/**
  * The values a conversion sends: those of the form's fields that differ from what the form
  * showed for the document. Left as shown, the title the heading gives, the version the cover
  * shows and a choice shown in this variant's language are not sent, so the write-back leaves

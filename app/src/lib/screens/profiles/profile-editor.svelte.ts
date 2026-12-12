@@ -11,6 +11,7 @@
 
 import * as api from "$lib/api";
 import { installOrAsk } from "$lib/dialogs";
+import { confirm } from "$lib/ui/alerts.svelte";
 import type { MessageKey } from "$lib/i18n";
 import {
   aliasOptions,
@@ -112,6 +113,10 @@ export class ProfileEditor {
   wordsFor = $state<string | null>(null);
   /** The language whose "Template texts" window is open, from a card or the check; `null` when closed. */
   textsFor = $state<string | null>(null);
+  /** What happened to the profile outside the app since it was read: changed, or removed. */
+  elsewhere = $state<"changed" | "removed" | null>(null);
+  /** The profile as changed elsewhere, which "Reload" takes. */
+  private newer: api.ProfileFamily | null = null;
   /** The rows of the variant before its last new template, by key: what undoing a match brings back. */
   private beforeTemplate: Record<string, FieldRow> = {};
   /** The option aliases of the variant before its last new template. */
@@ -241,6 +246,43 @@ export class ProfileEditor {
     if (!this.isNew) return true;
     if (this.naming > 0 || !this.family.id.trim()) return false;
     return this.start === "theme" ? this.hasTheme && this.languages.length > 0 : this.template !== null || this.blank;
+  }
+
+  /**
+   * Follows a change of the installed profile made outside the app: `stored` is the profile
+   * as listed now, `undefined` when it was removed. Without unsaved changes the editor
+   * reloads in place; with them it keeps them and tells (`elsewhere`) until `reload`.
+   * Returns whether the editor can go: the profile is removed and nothing is unsaved.
+   */
+  outside(stored: api.ProfileFamily | undefined): boolean {
+    if (this.isNew || this.missing) return false;
+    if (!stored) {
+      this.elsewhere = "removed";
+      return !this.dirty;
+    }
+    if (stored.modified === this.saved.modified && this.elsewhere !== "removed") return false;
+    this.newer = clone(stored);
+    if (this.dirty) this.elsewhere = "changed";
+    else this.reload();
+    return false;
+  }
+
+  /** Takes the profile as changed elsewhere, dropping the unsaved changes. */
+  reload(): void {
+    if (this.newer) this.load(this.newer);
+    this.newer = null;
+    this.elsewhere = null;
+  }
+
+  /**
+   * Whether saving would replace a newer profile, which the user then confirms; read from
+   * the installed profiles, not from the list, which may not have caught up.
+   */
+  private async replacesNewer(): Promise<boolean> {
+    if (this.isNew || this.elsewhere === "removed") return false;
+    const listed = await api.listProfiles().catch(() => undefined);
+    const stored = listed?.value.find((profile) => profile.id === this.id);
+    return stored !== undefined && stored.modified !== this.saved.modified;
   }
 
   /** Takes `family` as the saved and edited profile, its rows included. */
@@ -401,6 +443,14 @@ export class ProfileEditor {
     }
     const remarked = this.isNew ? [] : remarkedLanguages(this.saved, edited);
     try {
+      if (await this.replacesNewer()) {
+        const replace = await confirm({
+          title: t("editor.overwriteTitle"),
+          message: t("editor.overwriteQuestion"),
+          confirmLabel: t("overwrite.confirm"),
+        });
+        if (!replace) return null;
+      }
       const baked = await this.makeBakes();
       const saved = this.isNew ? await this.install(edited) : await api.saveProfile(edited);
       if (!saved) return null;
@@ -412,6 +462,8 @@ export class ProfileEditor {
       // A baked template needs its preview made again (D11).
       for (const lang of baked.langs) renderInBackground(saved.value.id, lang);
       this.load(saved.value);
+      this.elsewhere = null;
+      this.newer = null;
       // A fix may have solved a problem of the pending check.
       await this.recheck().catch(() => undefined);
       return { saved: saved.value };
