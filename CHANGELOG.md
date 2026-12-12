@@ -2,7 +2,7 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [4.11.0] - unreleased
 
 ### Added
 
@@ -21,6 +21,9 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Library API
 
 - `formwork-docx`: added `onlyoffice_copy`.
+- `formwork-core`: `Config` has the new public fields `watch_fonts`, `font_folders` and `extra` (the keys of `config.json` it does not know, kept when it is written), so a struct literal of `Config` now needs `..Default::default()`; added `home::font_watch`.
+- `formwork-docx`: added `repaired_properties`.
+- `formwork-ops`: added `repair_template` and `apply_font_watch`; `CheckFix::RepairProperties` (a new variant of an exhaustive enum).
 
 ## [4.10.0] - 2026-12-12
 

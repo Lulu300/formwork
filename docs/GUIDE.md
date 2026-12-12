@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.10. For installation and a first conversion, start with the [README](../README.md#install); the 4.10.0 installers are `Formwork-4.10.0-macos-universal.pkg` (macOS), `Formwork-4.10.0-windows-x64-setup.exe` (Windows), `formwork_4.10.0_amd64.deb` and `formwork-4.10.0-linux-x64.tar.gz` (Linux), and `Formwork-4.10.0-linux-x86_64.AppImage` (Linux, see the [README](../README.md#install) for its CLI). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.11. For installation and a first conversion, start with the [README](../README.md#install); the 4.11.0 installers are `Formwork-4.11.0-macos-universal.pkg` (macOS), `Formwork-4.11.0-windows-x64-setup.exe` (Windows), `formwork_4.11.0_amd64.deb` and `formwork-4.11.0-linux-x64.tar.gz` (Linux), and `Formwork-4.11.0-linux-x86_64.AppImage` (Linux, see the [README](../README.md#install) for its CLI). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -377,7 +377,7 @@ Formwork can make the PDF through the `x2t` converter of an installed ONLYOFFICE
 
 - **Open the app once first.** `x2t` needs the font list the desktop app writes at its start; without it the export stops with an error that names the suite (PDF-13).
 - **Page numbers of the table of contents.** `x2t` updates no field, so Formwork exports twice (a third time when the numbers moved pages): first with placeholders as wide as the numbers, then with the page each TOC link of that PDF points to, Roman front matter and restarts included. A PDF whose numbers still disagree, a TOC whose entries are not links, page references in the text and tables of figures keep their stored numbers, with a warning (PDF-15, PDF-17).
-- **New fonts.** ONLYOFFICE knows only the fonts its app listed at its last start. When a font file in a font folder is missing from that list, Formwork starts the app hidden to list the fonts again, then quits it (PDF-16); a folder that merely changed starts nothing, and the switch in Settings turns this off. On Linux this needs `Xvfb` (package `xvfb`), which gives the app a private display; without it the PDF uses the old list and warns. A font installed only as a variable font prints its bold as regular, with a warning (PDF-14).
+- **New fonts.** ONLYOFFICE knows only the fonts its app listed at its last start. When a font file in a font folder is missing from that list, Formwork starts the app hidden to list the fonts again, then quits it (PDF-16); a folder that merely changed starts nothing, and the switch in Settings turns this off. The CLI and the MCP server share these two settings (the switch and the added font folders) with the app through `config.json`, in the Formwork folder, and read them at start. On Linux this needs `Xvfb` (package `xvfb`), which gives the app a private display; without it the PDF uses the old list and warns. A font installed only as a variable font prints its bold as regular, with a warning (PDF-14).
 
 ### check
 
@@ -621,7 +621,7 @@ Six sections. Each change is saved and applies at once.
 
 The app follows changes made outside it, with no polling and no restart: profiles and their previews saved by the CLI, the MCP server or another window, the profile open in the editor, the Markdown file of the work screen and the pinned folders. An editor with unsaved changes says "This profile was changed elsewhere" and offers Reload instead of overwriting your edits, and saving over a newer profile asks first. On Windows, while the app window is shown, a folder it watches (the profile folder, a pinned folder, the folder of the open file) may block renaming or deleting its parent folder; minimize the window first, which stops the watch until it shows again. A drive can be ejected at any time: the app lets go of it.
 
-The settings live in `settings.json` in the Formwork folder, next to `history.json` (the conversions) and `pinned.json` (the pinned folders). Only the app reads them. The profile folder setting lives in `config.json`, which the CLI and the MCP server read too.
+The settings live in `settings.json` in the Formwork folder, next to `history.json` (the conversions) and `pinned.json` (the pinned folders). Only the app reads them. The profile folder setting and the ONLYOFFICE font watch settings (the switch and the added font folders) live in `config.json`, which the CLI and the MCP server read too (the app keeps the font settings in `settings.json` as well, so that an older app keeps them).
 
 What the app adds to the CLI: French warnings and errors (the CLI and MCP stay in English), the home page, the forms, the profile editor, and the settings above.
 
