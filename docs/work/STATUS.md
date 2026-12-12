@@ -33,6 +33,10 @@ No new pitfall ID is planned; a package that needs one asks the coordinator. Sev
 
 Approved contract changes: a new `CheckFix` variant (WP-142); `own_write` taking what it writes (WP-143); `Config` gains `watch_fonts` and `font_folders` (WP-145).
 
+## Next phase (approved, not started)
+
+**4.12: app feedback of 2026-12-12**, approved by the user the same day: "Pour tout le reste je suis d'accord, il faut inscrire tout ça, ce sera pour la prochaine phase". The eleven points, the user's words and the findings are in `docs/work/V4.12.md`. A new coordinator session starts it after the 4.11.0 release: it writes the briefs from `V4.12.md` and asks the user the design questions marked there (multi-select in Word, point 2; the TOC result in Word, point 11, if Word still asks) when it reaches them.
+
 ## Accepted, not fixed
 
 - 4.8.x reading a DOCX made by 4.9.0 with a version table in a repeating section drops those rows from `history`, with a WRD-11 warning (an old-version limit, noted in the README and RELEASE.md).
