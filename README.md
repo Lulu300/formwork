@@ -189,7 +189,7 @@ Install 4.10.0 over 4.9.x with the installer of your system, or, from a 4.9 app,
 - **After the update**, the "Formwork has been updated" window shows once.
 - **New profiles** get one optional field for each document property (title, company, manager...), with the template's values as defaults. Existing profiles get none; add the fields in the editor if you want them.
 - **ONLYOFFICE** is chosen in Settings, the CLI (`--pdf-engine onlyoffice`) or the MCP server, never in a profile or a front matter. 4.9.x keeps the other settings of a `settings.json` that 4.10 wrote.
-- **Windows:** a folder the app watches (profiles, pinned folders, the open file) may block renaming or deleting its parent folder, or ejecting a USB drive, while the app runs.
+- **Windows:** while the app window is shown, a folder it watches (profiles, pinned folders, the open file) may block renaming or deleting its parent folder; minimize the window first. Ejecting a drive works.
 - **Linux:** ONLYOFFICE's font refresh needs `xvfb-run` (package `xvfb`).
 
 ## Upgrading from 4.8

@@ -1503,16 +1503,26 @@ export const onFileChanged = (handler: (change: FileChanged) => void): Promise<U
 /** Watches the file open on the work screen, `null` when none is open. */
 export const watchOpenFile = (path: string | null) => invoke<void>("watch_open_file", { path });
 
-/** Calls `handler` each time the window gets the focus back after losing it. */
+/**
+ * Calls `handler` each time the window gets the focus back after losing it, or shows again
+ * after the watch stopped (`watch:resumed`, Windows): once when both happen.
+ */
 export async function onFocusBack(handler: () => void): Promise<UnlistenFn> {
   let blurred = false;
-  return getCurrentWindow().onFocusChanged(({ payload: focus }) => {
+  const back = () => {
+    if (!blurred) return;
+    blurred = false;
+    handler();
+  };
+  const stopFocus = await getCurrentWindow().onFocusChanged(({ payload: focus }) => {
     if (!focus) blurred = true;
-    else if (blurred) {
-      blurred = false;
-      handler();
-    }
+    else back();
   });
+  const stopResumed = await listen("watch:resumed", back);
+  return () => {
+    stopFocus();
+    stopResumed();
+  };
 }
 
 /** A rejected command as a `CommandError`; any other error is of kind `other`. */

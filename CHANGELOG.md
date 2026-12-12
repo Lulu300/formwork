@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- App: live changes on Windows no longer hold watched folders while the window is minimized or hidden, and let go of a drive as soon as Windows asks to eject it; on every OS, an outside change made while the app writes another profile or file shows at once, and a profile folder changed in `config.json` (`formwork profile dir --set`) is followed without a restart.
+
 ## [4.10.0] - 2026-12-12
 
 ### Fixed

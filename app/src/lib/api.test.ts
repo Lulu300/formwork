@@ -1,9 +1,29 @@
 import { invoke } from "@tauri-apps/api/core";
 import { describe, expect, it, vi } from "vitest";
 
-import { commandError, exportTemplate, homeSnapshot, markTemplate } from "./api";
+import { commandError, exportTemplate, homeSnapshot, markTemplate, onFocusBack } from "./api";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => ({ value: null, warnings: [] })) }));
+
+/** The focus and `watch:resumed` handlers `onFocusBack` registers. */
+const handlers = vi.hoisted(() => ({
+  focus: (_: { payload: boolean }) => {},
+  resumed: () => {},
+}));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    onFocusChanged: async (handler: typeof handlers.focus) => {
+      handlers.focus = handler;
+      return () => {};
+    },
+  }),
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (_: string, handler: () => void) => {
+    handlers.resumed = handler;
+    return () => {};
+  },
+}));
 
 describe("command errors", () => {
   it("keeps the kind and subject of a rejected command", () => {
@@ -39,5 +59,24 @@ describe("home snapshot", () => {
   it("reads the history and the pinned folders with one command", async () => {
     await homeSnapshot(20);
     expect(invoke).toHaveBeenLastCalledWith("home_snapshot", { limit: 20 });
+  });
+});
+
+describe("focus back", () => {
+  it("reads again once when the window shows again and gets the focus", async () => {
+    const handler = vi.fn();
+    await onFocusBack(handler);
+    handlers.focus({ payload: true });
+    expect(handler).not.toHaveBeenCalled();
+
+    handlers.focus({ payload: false });
+    handlers.resumed();
+    handlers.focus({ payload: true });
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    handlers.focus({ payload: false });
+    handlers.focus({ payload: true });
+    handlers.resumed();
+    expect(handler).toHaveBeenCalledTimes(2);
   });
 });

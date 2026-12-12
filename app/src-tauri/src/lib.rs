@@ -19,6 +19,8 @@ mod thumbnails;
 mod update_note;
 mod updates;
 mod watch;
+#[cfg(windows)]
+mod watch_windows;
 mod webview;
 
 pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
@@ -28,7 +30,7 @@ pub use themes::ThemeRequests;
 use updates::PendingUpdate;
 
 use tauri::ipc::Invoke;
-use tauri::{Manager, Runtime, generate_handler};
+use tauri::{Manager, Runtime, WindowEvent, generate_handler};
 
 /// The handler of every command the window may invoke.
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
@@ -189,12 +191,21 @@ pub fn run() {
                     if let Some((width, height)) = commands::tour_window() {
                         window.set_size(tauri::LogicalSize::new(width, height))?;
                     }
+                    // Before the watch starts, which tells it the folders it holds.
+                    #[cfg(windows)]
+                    watch_windows::install(&window);
                 }
                 // Off the start-up path: the watch reads the folders on its own thread.
                 watch::start(app.handle(), home.clone(), store);
                 let scope = app.asset_protocol_scope();
                 scope.allow_directory(previews, true)?;
                 Ok(scope.allow_directory(theme_files, true)?)
+            }
+        })
+        // A folder that answers again, e.g. on a drive plugged in again, is watched.
+        .on_window_event(|_, event| {
+            if let WindowEvent::Focused(true) = event {
+                watch::refresh();
             }
         })
         .manage(store)
