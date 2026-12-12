@@ -10,6 +10,8 @@ repository.workspace = true
 [dependencies]
 formwork-core.workspace = true
 hayro.workspace = true
+# Reads the TOC links of an ONLYOFFICE PDF (PDF-15).
+lopdf.workspace = true
 percent-encoding.workspace = true
 regex.workspace = true
 serde_json.workspace = true
@@ -34,5 +36,4 @@ windows = { version = "0.62", features = [
 [dev-dependencies]
 formwork-docx.workspace = true
 image.workspace = true
-lopdf.workspace = true
 plist = "1.8"

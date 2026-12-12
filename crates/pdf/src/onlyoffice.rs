@@ -1,9 +1,11 @@
 //! The ONLYOFFICE engine: the `x2t` converter of an installed ONLYOFFICE Desktop Editors or
 //! Euro-Office, run headless with a task file. It needs the font list the desktop app
-//! writes on its first start (PDF-13), and updates no field (PDF-15).
+//! writes on its first start (PDF-13), and updates no field: the TOC page numbers come
+//! from exporting in passes (PDF-15, PDF-17).
 
 mod document;
 mod fonts;
+mod toc;
 
 use std::env;
 use std::ffi::OsString;
@@ -11,6 +13,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Instant;
 
 use formwork_core::{Error, Warning, appimage, message};
 
@@ -227,9 +230,10 @@ pub(crate) fn label(install: &Install) -> String {
     }
 }
 
-/// Exports `docx` to `pdf` with `x2t`. Returns the warnings about what the PDF misses: a
-/// table of contents that is not updated (PDF-15), a font installed only as a variable
-/// font (PDF-14), a font list older than the font folders (PDF-16).
+/// Exports `docx` to `pdf` with `x2t`, once per pass the TOC page numbers need, after
+/// refreshing a stale font list. Returns the warnings about what the PDF misses: page
+/// numbers left as stored (PDF-15) or that may be off (PDF-17), a font installed only as a
+/// variable font (PDF-14), a font list older than the font folders (PDF-16).
 pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
     let install = find().ok_or_else(|| Error::Pdf(message::pdf_not_found(Engine::OnlyOffice)))?;
     let font_list = install
@@ -241,15 +245,34 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
     warnings.extend(fonts::refresh(&install, &font_list));
 
     let workspace = Workspace::new(&env::temp_dir(), Engine::OnlyOffice)?;
-    workspace.copy_in(docx)?;
     let temp = workspace.path().join("x2t");
     fs::create_dir(&temp)?;
     let task = workspace.path().join("task.xml");
     let xml = task_xml(&workspace.input(), &workspace.output(), &font_list, &temp);
     fs::write(&task, xml)?;
+    // One time limit for all the passes, which start after the font-list refresh (PDF-05).
+    let deadline = Instant::now() + process::TIMEOUT;
+    let convert = || run(&install.x2t, &task, &workspace.log(), deadline);
+    warnings.extend(toc::export(docx, &workspace, convert)?);
+    workspace.deliver(pdf, Engine::OnlyOffice)?;
+    Ok(warnings)
+}
 
-    let mut command = Command::new(&install.x2t);
-    appimage::user_environment(&mut command).arg(&task);
+/// Runs `x2t` on the task file `task`, its console output in `log`, stopping it at
+/// `deadline`.
+fn run(x2t: &Path, task: &Path, log: &Path, deadline: Instant) -> Result<(), Error> {
+    let timeout = || {
+        Error::Pdf(message::pdf_timeout(
+            Engine::OnlyOffice,
+            process::TIMEOUT.as_secs(),
+        ))
+    };
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(timeout());
+    }
+    let mut command = Command::new(x2t);
+    appimage::user_environment(&mut command).arg(task);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -257,17 +280,11 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    match process::run(command, &workspace.log(), process::TIMEOUT)? {
-        Run::Exited { success: true, .. } => workspace.deliver(pdf, Engine::OnlyOffice)?,
-        Run::Exited { output, .. } => return Err(crate::failed(Engine::OnlyOffice, &output)),
-        Run::TimedOut => {
-            return Err(Error::Pdf(message::pdf_timeout(
-                Engine::OnlyOffice,
-                process::TIMEOUT.as_secs(),
-            )));
-        }
+    match process::run(command, log, left)? {
+        Run::Exited { success: true, .. } => Ok(()),
+        Run::Exited { output, .. } => Err(crate::failed(Engine::OnlyOffice, &output)),
+        Run::TimedOut => Err(timeout()),
     }
-    Ok(warnings)
 }
 
 /// The error of a suite whose app never started, so it has no font list (PDF-13).
@@ -423,6 +440,20 @@ mod tests {
              converter needs: open Euro-Office once so that it lists the fonts of this \
              computer, then try again"
         );
+    }
+
+    /// PDF-05: the passes share one time limit; a pass that starts past it times out
+    /// without running `x2t`.
+    #[test]
+    fn pdf_05_a_pass_past_the_deadline_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("x2t");
+        let Err(Error::Pdf(text)) =
+            run(&missing, &missing, &dir.path().join("log"), Instant::now())
+        else {
+            panic!("not a PDF error");
+        };
+        assert_eq!(text.key(), "pdf.timeout");
     }
 
     #[test]

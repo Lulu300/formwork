@@ -64,7 +64,8 @@ impl Engine {
 }
 
 /// The order `auto` tries the engines in: Word, whose PDF is the one of the template, then
-/// LibreOffice, then ONLYOFFICE, which updates no table of contents (PDF-15).
+/// LibreOffice, then ONLYOFFICE, which updates no field itself: it needs extra passes for
+/// the TOC page numbers and leaves other page references as stored (PDF-15).
 const AUTO_ORDER: [Engine; 3] = [Engine::Word, Engine::LibreOffice, Engine::OnlyOffice];
 
 /// The engines found on this computer, looked up now, so that an engine installed or
@@ -138,8 +139,10 @@ pub fn version(engine: Engine) -> Option<String> {
 /// Exports `docx` to `pdf` with the engine `choice` names, replacing `pdf` if it exists.
 ///
 /// Returns the engine used, with the warnings about what its PDF misses (ONLYOFFICE:
-/// PDF-14, PDF-15, PDF-16). Only one export runs at a time per engine, across processes, and each
-/// run stops after 120 s. Nothing is left behind in the temp folder but the lock files and
+/// PDF-14 to PDF-17). Only one export runs at a time per engine, across processes, and
+/// each export stops after 120 s, all ONLYOFFICE passes included; the ONLYOFFICE font-list
+/// refresh before them has its own limit (PDF-16). Nothing is left behind in the temp
+/// folder but the lock files and
 /// the LibreOffice profile skeleton (PDF-04).
 pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
     let engine = engine_for(choice)?;
@@ -246,7 +249,7 @@ mod tests {
         );
     }
 
-    /// ONLYOFFICE comes last: it updates no table of contents (PDF-15).
+    /// ONLYOFFICE comes last: it updates no field itself (PDF-15).
     #[test]
     fn auto_tries_onlyoffice_last_and_it_can_be_named() {
         let all = [Engine::OnlyOffice, Engine::LibreOffice, Engine::Word];

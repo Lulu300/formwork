@@ -857,8 +857,16 @@ catalog! {
         fr: "La police {family} n’est installée qu’en police variable, dont ONLYOFFICE imprime le gras comme du normal ; installez ses polices statiques, ou choisissez un autre moteur PDF",
     }
     pdf_15_toc_not_updated() "PDF-15.toc-not-updated" {
-        en: "ONLYOFFICE does not update the table of contents: its page numbers stay as the document stores them, empty in a document Formwork wrote; choose Word or LibreOffice for page numbers",
-        fr: "ONLYOFFICE ne met pas à jour la table des matières : ses numéros de page restent ceux que le document contient, vides dans un document écrit par Formwork ; choisissez Word ou LibreOffice pour avoir les numéros",
+        en: "ONLYOFFICE could not work out the page numbers of the table of contents: they stay as the document stores them, empty in a document Formwork wrote; choose Word or LibreOffice for page numbers",
+        fr: "ONLYOFFICE n’a pas pu établir les numéros de page de la table des matières : ils restent ceux que le document contient, vides dans un document écrit par Formwork ; choisissez Word ou LibreOffice pour avoir les numéros",
+    }
+    pdf_15_fields_not_updated() "PDF-15.fields-not-updated" {
+        en: "ONLYOFFICE does not update page references outside the table of contents, nor tables of figures: they show the numbers the document stores; choose Word or LibreOffice to update them",
+        fr: "ONLYOFFICE ne met pas à jour les renvois de page hors de la table des matières, ni les tables des illustrations : ils montrent les numéros que le document contient ; choisissez Word ou LibreOffice pour les mettre à jour",
+    }
+    pdf_17_toc_pages_moved() "PDF-17.toc-pages-moved" {
+        en: "the page numbers of the table of contents still moved pages after three ONLYOFFICE passes: some entries may be one page off; choose Word or LibreOffice for exact page numbers",
+        fr: "Les numéros de page de la table des matières déplacent encore des pages après trois passes d’ONLYOFFICE : certaines entrées peuvent être décalées d’une page ; choisissez Word ou LibreOffice pour des numéros exacts",
     }
     pdf_16_stale_list() "PDF-16.stale-list" {
         en: "a font folder is newer than the font list of ONLYOFFICE: fonts installed since it last started are missing from its PDFs; Formwork starts the app hidden to refresh the list before a PDF, or open the app once",
