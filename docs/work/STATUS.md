@@ -2,41 +2,32 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Last release: **4.10.0 on 2026-12-12** (tag `v4.10.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Last release: **4.11.0 on 2026-12-12** (tag `v4.11.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-Current phase: **4.11** (approved 2026-12-12): the nine open points of 2026-12-12. Their findings, design and the user's words are in `docs/work/V4.11.md`; each brief cites its point. A release 4.11.0 ends the phase.
+Current phase: **none**. Phase 4.11 ended with the 4.11.0 release. The next phase, **4.12**, is approved and not started (below): a new coordinator session starts it.
 
-## User decisions
+## Next phase: 4.12 (approved, not started)
 
-- 2026-12-12, approving the phase (all nine open points then listed): "Dis-moi, peux-tu lancer la nouvelle phase? Je veux qu'on prenne tous les points qui sont encore dans les sujets ouverts, s'il te plaît"
-- 2026-12-12, the Windows watch (point 3), the Linux font refresh (point 5): quoted word for word in `docs/work/V4.11.md` and in WP-143 and WP-144.
-- 2026-12-12, publishing, option chosen: "Publier si tout est vert" — "Je publie la 4.11.0 sans attendre ton feu vert si la validation et la revue de fin de phase passent." Publishing 4.11.0 is pre-approved once WP-146 and the gate review pass.
+**App feedback of 2026-12-12**, approved by the user the same day: "Pour tout le reste je suis d'accord, il faut inscrire tout ça, ce sera pour la prochaine phase". The eleven points, the user's words and the findings are in `docs/work/V4.12.md`:
 
-## Phase packages
+1. Field defaults shown as values in the form (document owner).
+2. Drop-down lists in the form for Word drop-down controls; multi-select (scope); how several values are written in Word is a user question.
+3. Multi-line fields, several values (associated documents).
+4. A calendar for date fields, today as default.
+5. Delete a profile from the list.
+6. Linked property that looked synced but was not (the author of the company profile): verify, fix, test end to end and on screen; the editor says why a link cannot be made.
+7. A Layout setting that right-aligns amount columns even without `---:` (the user: "c'est important qu'on puisse l'avoir ici").
+8. Keep a list with its introduction so Word moves it to the next page.
+9. "Comme le modèle" on every layout setting.
+10. Table settings baked into the template's table style where Word honours them, and a clear bake dialog.
+11. TOC page numbers in Word: try refreshing only the TOC on open, test in Word on the VM; the user decides if Word still asks.
 
-Waves: packages of one wave run in parallel; a wave starts when the packages it needs are merged. Dispatch the Windows `lint` after each wave of merges that touches Rust.
+The new session writes the packages and briefs from `V4.12.md` (split as AGENTS.md says), asks the design questions marked there when it reaches them, and asks whether publishing 4.12.0 is pre-approved.
 
-| Package | Wave | Status | Model | Point | What | Needs |
-|---|---|---|---|---|---|---|
-| FIX-63 | 1 | done | Sonnet | 1 | Markdown→Word: every bound copy gets the filled value (silent sync) | — |
-| WP-142 | 1 | done | Sonnet | 2 | Template check: "Repair" fix for a broken SharePoint part (TPL-39) | — |
-| WP-143 | 1 | done | Opus | 3, 4 | Watcher: Windows release when minimized and on eject; own writes by name; `config.json` profile folder | — |
-| WP-144 | 1 | done | Opus | 5 | ONLYOFFICE: field results in the copy for every input; stale font list by listed files; Linux refresh without `xvfb-run` if possible | — |
-| WP-145 | 1 | done | Sonnet | 6 | Font watch settings in `config.json`, used by the CLI and MCP | — |
-| FIX-64 | 1 | done | Sonnet | 7 | Two load-sensitive tests made independent of load | — |
-| FIX-65 | 1 | done | Sonnet | — | Linux app clippy red on main after wave 1 (run #1136) | wave 1 |
-| Gate review | 2 | done | Opus | — | NO-GO on 2026-12-12 (main 76a0ceb2, 1835 tests) only for the formwork-app build break FIX-65 fixed; GO once FIX-65 merged and the app checks passed on main (clippy, 119 app tests, npm check, 438 vitest). Code findings 2-3 go to FIX-66; doc findings 6-9 (pdf.md font folders sentence, Library API items, TPL-39 row, GUIDE font settings) to WP-146 | all above |
-| FIX-66 | 2 | done | Sonnet | — | Gate findings: field results after the bound-copy sync; a time limit on Xvfb's display number | gate |
-| FIX-67 | 3 | done | Opus | 3 | WP-146 found the Windows watch released on minimize in only about half the runs; fix, then repackage | — |
-| WP-146 | 3 | review | Sonnet | 8, 9 | 4.11.0 validation (screen checks of the "updated" window and of older apps reading 4.11 settings; idle memory of 4.9.0, 4.10.0, 4.11.0 on a quiet machine; on the Windows VM, WP-143: renaming the parent of a watched folder with the window minimized, and ejecting a drive if one can be attached), what's new (en, fr), docs, version; brief written after the gate review, shaped like `WP-141.md` | FIX-66 |
+## Open points (not in 4.12)
 
-No new pitfall ID is planned; a package that needs one asks the coordinator. Several packages change `crates/docx/src/lib.rs`, `crates/ops/src/convert.rs` and `core::message`; the coordinator resolves those conflicts at merge.
-
-Approved contract changes: a new `CheckFix` variant (WP-142); `own_write` taking what it writes (WP-143); `Config` gains `watch_fonts` and `font_folders` (WP-145).
-
-## Next phase (approved, not started)
-
-**4.12: app feedback of 2026-12-12**, approved by the user the same day: "Pour tout le reste je suis d'accord, il faut inscrire tout ça, ce sera pour la prochaine phase". The eleven points, the user's words and the findings are in `docs/work/V4.12.md`. A new coordinator session starts it after the 4.11.0 release: it writes the briefs from `V4.12.md` and asks the user the design questions marked there (multi-select in Word, point 2; the TOC result in Word, point 11, if Word still asks) when it reaches them.
+- Drive ejection on Windows (WP-143) is untested: no removable drive can be attached to the VM.
+- 4.9.0 and 4.10.0 reading 4.11 settings was checked with hand-written 4.11-format files (the 4.11 app migrates without rewriting until a save).
 
 ## Accepted, not fixed
 

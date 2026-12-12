@@ -1,8 +1,21 @@
 # Status history
 
-Finished work and the phase log up to 2026-12-12 (4.10.0). The current state is in `docs/work/STATUS.md`.
+Finished work and the phase log up to 2026-12-12 (4.11.0). The current state is in `docs/work/STATUS.md`.
 
 ## Phase log
+
+4.11.0 phase (2026-12-12), "the nine open points of 2026-12-12" (`docs/work/V4.11.md`), approved on 2026-12-12 ("Dis-moi, peux-tu lancer la nouvelle phase? Je veux qu'on prenne tous les points qui sont encore dans les sujets ouverts, s'il te plaît"). User choices: Windows watch "Réduite + éjection", Linux ONLYOFFICE refresh "Mesurer puis choisir", publishing "Publier si tout est vert". Packages, each merged after a verifier PASS:
+- **Bound copies in Markdown-made DOCX** (FIX-63): the TPL-38 sync runs after the fill, silently; FIX-66 put the field results after it (round 1 FIX: the body was counted twice).
+- **Template check repair** (WP-142): `CheckFix::RepairProperties`, ops `repair_template`, the app's "Repair" button (TPL-39).
+- **Watcher** (WP-143 Opus, FIX-67 Opus): Windows stops watching while minimized or hidden and lets a drive go on eject (window subclass, `RegisterDeviceNotificationW`); own writes by name; `config.json` followed. FIX-67: WP-146's "released half the time" came from its test script minimizing tao's hidden event window (`Process.MainWindowHandle`); the fix keeps the suspended state before the watch starts; 13 of 13 renames on the VM.
+- **ONLYOFFICE** (WP-144 Opus): field results in the copy for every input (`onlyoffice_copy`); stale font list by font files missing from `fonts.log` (AllFonts.js omits duplicate faces); Linux starts `Xvfb` directly, no `xvfb-run`; FIX-66 bounded Xvfb's start to 10 s.
+- **Shared font settings** (WP-145): `watch_fonts` and `font_folders` in `config.json` for CLI, MCP and app.
+- **Tests** (FIX-64): two load-sensitive tests; the helper time limit is 600 s in debug builds, 60 s in release.
+- **FIX-65**: two cross-merge compile errors in formwork-app (WP-142 × WP-143, WP-145 × WP-143) that the plain workspace clippy did not see; AGENTS.md now asks for `cargo clippy -p formwork-app` after merges that touch `app/`.
+- **Gate** (Opus, `docs/work/GATE-4.11.md`): NO-GO only for the FIX-65 build break, then GO.
+- **Release** (WP-146): memory within noise (idle about 87 MB for 4.9.0, 4.10.0 and 4.11.0); "updated" window and older apps checked on screen on vm-agents (`GDK_BACKEND=x11` under Xvfb).
+
+Release 4.11.0 was published on GitHub Releases on 2026-12-12 under the user's pre-approval. Packages with the dist profile on 8feb7aa1 (after FIX-67): macos.yml 1148, windows.yml 1149, linux.yml 1150 (a first build on 082a7904, runs 1142 to 1144, was redone for FIX-67 and a what's-new fix); tag `v4.11.0` on 81aebdd9 (the dated CHANGELOG); 16 assets, `latest.json` with six platforms; four `.sig` verified against the public key and checksums checked before publishing. Windows `lint` green (1139, 1141, 1146). CI artifacts of the phase deleted after publishing; `cargo clean` removed 10.5 GiB.
 
 4.10.0 phase (2026-12-11 to 2026-12-12), "the ten open points of 2026-12-11" (`docs/work/V4.10.md`), approved on 2026-12-11 ("Dis-moi, il y a pas mal de choses qui ont été mises dans le dans des choses à faire pour la prochaine phase. Est-ce que tu peux me préparer tout pour qu'on puisse démarrer ça dès maintenant, s'il te plaît?"). Packages, each merged after a verifier PASS:
 - **Live refresh** (WP-131a Opus, WP-131b): a `notify` watcher (no polling) for profiles, previews, pinned folders and the open Markdown file; the editor's "changed elsewhere" with Reload; typed values kept when the file changes. WP-131b round 1 FIX: `loadForm` compared the new fields with themselves. Real-app check through a debug bundle (not `tauri dev`).
