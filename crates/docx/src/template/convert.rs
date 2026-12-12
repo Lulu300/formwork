@@ -15,6 +15,7 @@ use formwork_core::{
     EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning, message,
 };
 
+use super::bound_copies;
 use super::fill::{self, Context};
 use super::learn::learn_styles;
 use super::props::text_part;
@@ -402,6 +403,9 @@ pub(crate) fn markdown_to_docx(
         moved_title,
     )?;
     docx.set_metadata(&metadata)?;
+    // Every bound copy, named or not, shows the value Formwork stored (TPL-38). The record
+    // just written tells this fill from an edit, so the store wins.
+    warnings.extend(bound_copies::sync(&mut docx)?.warnings);
     if let Some(typographer) = &typographer {
         set_hyphenation(&mut docx, typographer.hyphenation())?;
     }
