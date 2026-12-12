@@ -188,6 +188,31 @@ fn tpl_38_a_markdown_conversion_fills_a_bound_copy_without_tag_or_title() {
     assert!(part(&output, ITEM).contains("<subtitle>Module facturation</subtitle>"));
 }
 
+/// FLD-04, TPL-38: a `STYLEREF` that reads an unnamed bound copy gets the synced value as
+/// its stored result, not the template's sample text.
+#[test]
+fn fld_04_a_result_reads_the_bound_copy_after_the_sync() {
+    let mappings = "xmlns:ns0='urn:example:meta'";
+    let copy = format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="CopyStyle"/></w:pPr><w:sdt><w:sdtPr><w:dataBinding w:prefixMappings="{mappings}" w:xpath="/ns0:meta[1]/ns0:subtitle[1]" w:storeItemID="{STORE_ID}"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Sample text</w:t></w:r></w:sdtContent></w:sdt></w:p>"#
+    );
+    let field = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> STYLEREF "Copy Style" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>stale</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let template = with_header_paragraph(&template(STORE_ID), field);
+    let mut package = Package::open(&template).unwrap();
+    let document = part(&package, DOCUMENT).replacen("<w:body>", &format!("<w:body>{copy}"), 1);
+    package.set_part(DOCUMENT, document.into_bytes());
+    let styles = part(&package, "word/styles.xml").replace(
+        "</w:styles>",
+        r#"<w:style w:type="paragraph" w:styleId="CopyStyle"><w:name w:val="Copy Style"/></w:style></w:styles>"#,
+    );
+    package.set_part("word/styles.xml", styles.into_bytes());
+    let (output, warnings) = convert(package.save().unwrap());
+    assert_eq!(warnings, []);
+    let header = part(&output, HEADER);
+    assert!(header.contains(">Module facturation</w:t>") && !header.contains("Sample text"));
+    assert!(!header.contains(">stale<"), "{header}");
+}
+
 const OLD: &str = ">Module facturation<";
 const HEADER: &str = "word/header1.xml";
 const DOCUMENT: &str = "word/document.xml";

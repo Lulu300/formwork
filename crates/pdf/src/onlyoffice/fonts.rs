@@ -8,7 +8,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -19,6 +19,9 @@ use crate::process;
 
 /// How long the app has to write the new font list.
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How long a private X server has to report its display before it counts as not started.
+const XVFB_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How often the folder of the font list is looked at while waiting.
 const POLL: Duration = Duration::from_millis(250);
@@ -197,7 +200,7 @@ pub(crate) fn refresh(install: &Install, list: &Path) -> Option<Warning> {
     };
     let display = match start {
         HiddenStart::Offscreen => None,
-        HiddenStart::Xvfb(xvfb) => match PrivateDisplay::start(&xvfb) {
+        HiddenStart::Xvfb(xvfb) => match PrivateDisplay::start(&xvfb, XVFB_TIMEOUT) {
             Some(display) => Some(display),
             None => return Some(Warning::new(message::pdf_16_not_refreshed())),
         },
@@ -275,8 +278,9 @@ struct PrivateDisplay {
 
 impl PrivateDisplay {
     /// Starts `xvfb` on a free display, which it picks and reports on its output
-    /// (`-displayfd`), reachable only from this computer. `None` when it does not start.
-    fn start(xvfb: &Path) -> Option<Self> {
+    /// (`-displayfd`), reachable only from this computer. `None` when it does not report
+    /// a display within `timeout`; the server is then stopped.
+    fn start(xvfb: &Path, timeout: Duration) -> Option<Self> {
         let mut server = appimage::user_environment(&mut Command::new(xvfb))
             .args([
                 "-displayfd",
@@ -292,17 +296,23 @@ impl PrivateDisplay {
             .stderr(Stdio::null())
             .spawn()
             .ok()?;
-        let mut number = String::new();
-        let read = server
-            .stdout
-            .take()
-            .map(|out| BufReader::new(out).read_line(&mut number));
+        // Read on a thread, so that a server that stays up without a word cannot hang the
+        // export. Stopping the server closes the pipe and ends the thread.
+        let out = server.stdout.take()?;
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let mut number = String::new();
+            let read = BufReader::new(out).read_line(&mut number);
+            let _ = sender.send((read, number));
+        });
+        let read = receiver.recv_timeout(timeout);
+        let (read, number) = read.unwrap_or((Ok(0), String::new()));
         let number = number.trim();
         let display = Self {
             name: format!(":{number}"),
             server,
         };
-        let started = matches!(read, Some(Ok(1..)))
+        let started = matches!(read, Ok(1..))
             && !number.is_empty()
             && number.bytes().all(|byte| byte.is_ascii_digit());
         // When it did not start, dropping it stops it.
@@ -573,6 +583,22 @@ mod tests {
             path_key(Os::Linux, "/a/B.ttf"),
             path_key(Os::Linux, "/a/b.ttf")
         );
+    }
+
+    /// PDF-16: an `Xvfb` that stays up without reporting its display does not hang the
+    /// export: it is stopped and the start counts as failed.
+    #[cfg(unix)]
+    #[test]
+    fn pdf_16_a_silent_xvfb_times_out() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let bin = tempfile::tempdir().unwrap();
+        let fake = bin.path().join("Xvfb");
+        fs::write(&fake, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+        let begun = Instant::now();
+        assert!(PrivateDisplay::start(&fake, Duration::from_millis(300)).is_none());
+        assert!(begun.elapsed() < Duration::from_secs(10));
     }
 
     /// PDF-16: Linux starts the app hidden only on a private `Xvfb` display; without it,

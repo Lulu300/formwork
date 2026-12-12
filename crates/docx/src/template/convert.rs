@@ -299,9 +299,6 @@ pub(crate) fn markdown_to_docx(
         },
     )?;
     warnings.extend(filled.warnings);
-    // Once every field is filled, so the results read the values the document shows.
-    warnings.extend(field_results::write_results(&mut docx, &body.xml)?);
-
     let mut document = text_part(&docx, &main)?;
     if let Some(rebuilt) =
         toc::rebuild(&document, &mut docx, profile, &body.headings, &mut warnings)?
@@ -360,6 +357,7 @@ pub(crate) fn markdown_to_docx(
     };
     warnings.extend(fields.warnings);
     if !save {
+        warnings.extend(field_results::write_results(&mut docx, &body.xml)?);
         warnings.extend(take_replaced());
         return Ok(Output {
             value: Vec::new(),
@@ -406,6 +404,9 @@ pub(crate) fn markdown_to_docx(
     // Every bound copy, named or not, shows the value Formwork stored (TPL-38). The record
     // just written tells this fill from an edit, so the store wins.
     warnings.extend(bound_copies::sync(&mut docx)?.warnings);
+    // Once every field is filled and every copy synced, so the results read the values
+    // the document shows.
+    warnings.extend(field_results::write_results(&mut docx, &body.xml)?);
     if let Some(typographer) = &typographer {
         set_hyphenation(&mut docx, typographer.hyphenation())?;
     }
