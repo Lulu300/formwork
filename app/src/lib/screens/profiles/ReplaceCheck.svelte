@@ -61,6 +61,10 @@
     >
       {t("check.fixField")}
     </Button>
+  {:else if fix.kind === "repair_properties"}
+    <Button size="small" variant="outline" disabled={busy} onclick={() => run(() => editor.repairProperties())}>
+      {t("check.fixProperties")}
+    </Button>
   {:else}
     <Button size="small" variant="outline" onclick={() => editor.fix(fix)}>{t("check.fixBodyStart")}</Button>
   {/if}

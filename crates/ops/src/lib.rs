@@ -83,7 +83,7 @@ pub use summary::{
 };
 pub use template_check::{
     CheckFix, CheckProblem, TemplateCheck, accept_template, check_template, pending_templates,
-    restore_template,
+    repair_template, restore_template,
 };
 pub use templates::{
     BakeOutcome, BakeRequest, EditedTexts, InspectedTemplate, ProfilePlace, Replaced,

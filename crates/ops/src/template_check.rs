@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::document::today;
 use crate::previews::sample_markdown;
-use crate::profiles::{shown_key, variant_key};
+use crate::profiles::{shown_key, variant_key, variant_template};
 use crate::templates::{ReplacedField, TemplateReport, place_name, template_warnings};
 
 /// What checking the Word template of a variant found.
@@ -56,6 +56,9 @@ pub enum CheckFix {
     },
     /// Change where the body starts: the General section.
     BodyStart,
+    /// Repair the broken SharePoint properties part in the stored template
+    /// ([`repair_template`]).
+    RepairProperties,
 }
 
 /// The pitfall IDs of the test conversion and its reading back that are template problems:
@@ -168,6 +171,26 @@ fn live_pending(
     }
 }
 
+/// Repairs the broken SharePoint properties part (TPL-39) in the stored Word template of a
+/// variant of the installed profile `id` (`lang`, else the default variant), the repair
+/// each output gets; every other part stays as it is. A template that needs no repair is
+/// not written. A replace that waits stays pending. Returns whether the template changed.
+pub fn repair_template(store: &ProfileStore, id: &str, lang: Option<&str>) -> Result<bool, Error> {
+    let mut package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let (profile, template) = variant_template(&package, &key)?;
+    let Some(repaired) = formwork_docx::repaired_properties(&template)? else {
+        return Ok(false);
+    };
+    let waiting = pending_hashes(store, &package)?;
+    let path = profile.template.expect("a variant with a template");
+    package.templates.insert(path, repaired);
+    let after = pending_hashes(store, &package)?;
+    store.save(&package)?;
+    follow_replaces(store, id, &waiting, &after)?;
+    Ok(true)
+}
+
 /// Checks the Word template of a variant of the installed profile `id` (`lang`, else the
 /// default variant), as a replace does ([`check_variant`]); while a replace of it is
 /// pending, with the fields it matched (`formwork profile template check`, MCP
@@ -214,7 +237,8 @@ pub(crate) fn check_variant(
     // A SharePoint properties part an ONLYOFFICE save broke: each output gets it repaired,
     // and the test conversion's TPL-39 is not listed again (TPL-39).
     if let Some(warning) = formwork_docx::broken_properties_warning(template)? {
-        check.problems.push(CheckProblem { warning, fix: None });
+        let fix = Some(CheckFix::RepairProperties);
+        check.problems.push(CheckProblem { warning, fix });
     }
 
     let targeted: Vec<(&String, &Target)> = (profile.fields.iter())

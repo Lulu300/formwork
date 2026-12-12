@@ -1707,7 +1707,8 @@ fn check_text(check: &formwork_ops::TemplateCheck, variant: &VariantArgs) -> Str
             Some(formwork_ops::CheckFix::BodyStart) => {
                 " (fix: change body.start with `profile save`)".into()
             }
-            None => String::new(),
+            // The app repairs a broken SharePoint part; the CLI only lists it.
+            Some(formwork_ops::CheckFix::RepairProperties) | None => String::new(),
         };
         text += &format!(
             "  {}: {}{fix}\n",

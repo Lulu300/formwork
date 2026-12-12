@@ -502,7 +502,7 @@ export interface TemplateReport {
 }
 
 /** The fix the app offers for a problem of a template check (`formwork_ops::CheckFix`). */
-export type CheckFix = { kind: "field"; key: string } | { kind: "body_start" };
+export type CheckFix = { kind: "field"; key: string } | { kind: "body_start" } | { kind: "repair_properties" };
 
 /** A problem a template check found: a warning with its pitfall ID, and its fix when the app has one. */
 export interface CheckProblem extends Warning {
@@ -925,6 +925,9 @@ export const editTemplateTexts = (id: string, lang: string, edits: TextEdit[]) =
 
 /** Checks the Word template of a variant (TPL-23). */
 export const checkTemplate = (id: string, lang: string) => invoke<TemplateCheck>("check_template", { id, lang });
+
+/** Repairs the broken SharePoint properties part in a variant's stored template (TPL-39); whether it changed. */
+export const repairTemplate = (id: string, lang: string) => invoke<boolean>("repair_template", { id, lang });
 
 /** The languages of a profile whose new template is not accepted yet. */
 export const pendingTemplates = (id: string) => invoke<string[]>("pending_templates", { id });

@@ -1607,7 +1607,49 @@ fn tpl_39_the_check_lists_a_broken_sharepoint_part() {
         .collect();
     assert_eq!(found.len(), 1, "{:#?}", check.problems);
     assert_eq!(found[0].warning.text.key(), "TPL-39.broken");
-    assert_eq!(found[0].fix, None);
+    assert_eq!(found[0].fix, Some(formwork_ops::CheckFix::RepairProperties));
+}
+
+/// TPL-39: the repair writes the properties part well-formed into the stored template, keeps
+/// every other part, and leaves a template that needs none unwritten.
+#[test]
+fn tpl_39_the_repair_fixes_the_stored_template_only() {
+    let home = Home::new();
+    let store = home.store();
+    let broken_docx = common::with_broken_properties(template());
+    let broken = home.write("broken.docx", broken_docx.clone());
+    let clean = home.write("clean.docx", template());
+    for (id, path) in [("broken", &broken), ("clean", &clean)] {
+        new_profile(&store, path, id, id, &FamilyInfo::default(), false).unwrap();
+    }
+    let stored = |id: &str| {
+        let package = store.load(id).unwrap();
+        package.templates.values().next().unwrap().clone()
+    };
+    let before = stored("broken");
+    assert!(formwork_ops::repair_template(&store, "broken", None).unwrap());
+    let after = stored("broken");
+    let check = formwork_ops::check_template(&store, "broken", None).unwrap();
+    assert!(check.problems.iter().all(|p| p.warning.id != "TPL-39"));
+    let part = |docx: &[u8], name: &str| {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(docx)).unwrap();
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(name).unwrap(), &mut data).unwrap();
+        data
+    };
+    let fixed = String::from_utf8(part(&after, "customXml/item1.xml")).unwrap();
+    assert!(fixed.contains("<p:properties"), "{fixed}");
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&before)).unwrap();
+    let names: Vec<String> = (0..archive.len())
+        .map(|n| archive.by_index(n).unwrap().name().unwrap().into_owned())
+        .collect();
+    for name in names.iter().filter(|n| *n != "customXml/item1.xml") {
+        assert_eq!(part(&before, name), part(&after, name), "{name}");
+    }
+    assert!(!formwork_ops::repair_template(&store, "broken", None).unwrap());
+    let untouched = stored("clean");
+    assert!(!formwork_ops::repair_template(&store, "clean", None).unwrap());
+    assert_eq!(stored("clean"), untouched);
 }
 
 #[test]

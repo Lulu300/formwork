@@ -135,6 +135,7 @@
   "check.fixField": "Place it again",
   "check.fixFieldLabel": "Place the field {name} again",
   "check.fixBodyStart": "Change where the body starts",
+  "check.fixProperties": "Repair",
   "check.fixProofing": "Check every style in {language}",
   "check.fixedProofing": "On: saved with the profile",
   "check.pendingHint": "The previous template is kept until you choose.",

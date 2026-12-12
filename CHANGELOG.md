@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- App: the template check offers "Repair" for a SharePoint properties part an ONLYOFFICE save broke, which repairs the profile's stored template once instead of in every output (TPL-39).
+
 ## [4.10.0] - 2026-12-12
 
 ### Fixed
