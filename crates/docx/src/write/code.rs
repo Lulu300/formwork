@@ -176,13 +176,12 @@ mod tests {
 
     #[test]
     fn highlighting_without_a_language_loads_no_syntaxes() {
+        // `LOADS` counts this thread's loads only, so other tests filling the shared cache
+        // cannot disturb it. The opposite case (a language loads them) is not asserted: it
+        // would race with those tests, which may have filled the cache already.
         let loads = LOADS.with(std::cell::Cell::get);
-        release_syntaxes();
         let plain = highlight("a\nb", None, theme(DEFAULT_THEME).unwrap());
         assert_eq!(plain.len(), 2);
         assert_eq!(LOADS.with(std::cell::Cell::get), loads);
-        // With a language, the same thread loads them.
-        highlight("let a;", Some("rust"), theme(DEFAULT_THEME).unwrap());
-        assert!(LOADS.with(std::cell::Cell::get) > loads);
     }
 }
