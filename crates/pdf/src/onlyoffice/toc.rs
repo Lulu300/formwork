@@ -26,8 +26,8 @@ const MAX_PASSES: usize = 3;
 /// pass.
 const CHARACTERS_PER_PAGE: usize = 3000;
 
-/// The main document part.
-const DOCUMENT: &str = "word/document.xml";
+/// The relationship type of the main document part.
+const MAIN_PART_TYPE: &str = "/officeDocument";
 
 /// Exports the work copy of `docx` with `convert`, which turns the workspace's input into
 /// its output, as many times as the TOC page numbers need. Returns the warnings about page
@@ -38,19 +38,26 @@ pub(super) fn export(
     workspace: &Workspace,
     mut convert: impl FnMut() -> Result<(), Error>,
 ) -> Result<Vec<Warning>, Error> {
+    // The main part is named by the package relationships (not always
+    // `word/document.xml`).
+    let main = main_part(docx);
+    let xml = main.as_deref().and_then(|main| read_part(docx, main));
+    let main = main.unwrap_or_default();
     let mut run = |xml: Option<&str>| -> Result<(), Error> {
         match xml {
-            Some(xml) => write_copy(docx, &workspace.input(), xml)?,
+            Some(xml) => write_copy(docx, &main, &workspace.input(), xml)?,
             None => workspace.copy_in(docx)?,
         }
         // A pass that wrote no PDF must not leave the previous one to be read.
         let _ = fs::remove_file(workspace.output());
         convert()
     };
-    // A document that cannot be read is `x2t`'s to report.
-    let Some(xml) = read_part(docx, DOCUMENT) else {
+    // A file that cannot be read at all is `x2t`'s to report; one without a main part
+    // Formwork can find is exported as it is, with the numbers it stores.
+    let Some(xml) = xml else {
         run(None)?;
-        return Ok(Vec::new());
+        let unread = zip_opens(docx).then(|| Warning::new(message::pdf_15_toc_not_updated()));
+        return Ok(unread.into_iter().collect());
     };
     let found = Scan::new(&xml);
     let mut warnings = Vec::new();
@@ -642,17 +649,36 @@ fn read_part(docx: &Path, name: &str) -> Option<String> {
     Some(text)
 }
 
-/// Writes to `copy` the DOCX `docx` with `xml` as its main document part.
-fn write_copy(docx: &Path, copy: &Path, xml: &str) -> Result<(), Error> {
+/// The name of the main document part of `docx`, from its package relationships: it is
+/// `word/document.xml` in most files but not in all. `None` when they do not name one.
+fn main_part(docx: &Path) -> Option<String> {
+    let rels = read_part(docx, "_rels/.rels")?;
+    let element = Regex::new(r"<Relationship\b[^>]*>").ok()?;
+    let target = element.find_iter(&rels).find_map(|found| {
+        let attributes = found.as_str();
+        attribute(attributes, "Type")?
+            .ends_with(MAIN_PART_TYPE)
+            .then(|| attribute(attributes, "Target"))?
+    })?;
+    Some(target.trim_start_matches('/').to_owned())
+}
+
+/// Whether `docx` is a ZIP archive that can be opened.
+fn zip_opens(docx: &Path) -> bool {
+    File::open(docx).is_ok_and(|file| zip::ZipArchive::new(file).is_ok())
+}
+
+/// Writes to `copy` the DOCX `docx` with `xml` as its part `main`, the main document.
+fn write_copy(docx: &Path, main: &str, copy: &Path, xml: &str) -> Result<(), Error> {
     let zip_error = |error: zip::result::ZipError| Error::Io(std::io::Error::other(error));
     let mut archive = zip::ZipArchive::new(File::open(docx)?).map_err(zip_error)?;
     let mut writer = zip::ZipWriter::new(File::create(copy)?);
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index).map_err(zip_error)?;
-        if entry.name().ok().as_deref() == Some(DOCUMENT) {
+        if entry.name().ok().as_deref() == Some(main) {
             drop(entry);
             let options = zip::write::SimpleFileOptions::default();
-            writer.start_file(DOCUMENT, options).map_err(zip_error)?;
+            writer.start_file(main, options).map_err(zip_error)?;
             writer.write_all(xml.as_bytes())?;
         } else {
             writer.raw_copy_file(entry).map_err(zip_error)?;

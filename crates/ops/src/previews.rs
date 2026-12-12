@@ -22,7 +22,7 @@ use formwork_typst_writer::{Render, Rendered, TypstCompiler, TypstJob, compile_w
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::convert::local_time;
+use crate::convert::{add_once, export_docx, local_time};
 use crate::document::today;
 use crate::files::{ensure_absent, read, write};
 use crate::helper::Cancel;
@@ -61,7 +61,7 @@ pub struct Preview {
 /// The variant is `lang`, else the default one; a language the family lacks is an error.
 /// A sample document made from the variant ([`sample_markdown`]) is exported to PDF by
 /// `engine`, else the variant's `pdf_engine` option, else `auto`, as a conversion would
-/// (same engines, locks, time limit and Word folder), and its first [`PREVIEW_PAGES`]
+/// (same engines, copies, locks, time limit and Word folder), and its first [`PREVIEW_PAGES`]
 /// pages become PNG images [`PREVIEW_WIDTH`] pixels wide. The work files are removed.
 ///
 /// The images go into the profile package; its hash and its `modified` date do not
@@ -112,8 +112,11 @@ pub fn render_preview(
     let engine = engine
         .or(variant.profile.options.pdf_engine)
         .unwrap_or(PdfEngine::Auto);
-    let exported = formwork_pdf::export(&source, &pdf, engine)?;
-    warnings.extend(exported.warnings);
+    // As a conversion exports a document: the same copies for the engines.
+    let exported = export_docx(&source, &pdf, engine, &mut warnings)?;
+    for warning in exported.warnings {
+        add_once(&mut warnings, warning);
+    }
     let pages =
         formwork_pdf::page_images_owned(read(&pdf)?, exported.value, PREVIEW_PAGES, PREVIEW_WIDTH)?;
     // What the Word pages draw: a theme edit leaves them current.

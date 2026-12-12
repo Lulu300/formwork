@@ -7,7 +7,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use common::{CORP, Home, libreoffice_available, template};
+use common::{
+    CORP, Home, header_label_profile, header_label_template, libreoffice_available, template,
+};
+use formwork_core::FamilyPackage;
 use formwork_ops::{
     DEFAULT_PROFILE_ID, Error, ImportChoice, Mapping, PdfEngine, PreviewRecord, Previews,
     ProfileStore, Warning, add_variant, check_preview_outputs, current_previews, export_previews,
@@ -485,4 +488,26 @@ fn prf_05_every_path_that_saves_or_writes_a_package_says_what_it_leaves_out() {
         let rendered = render_preview(&store, home.root(), CORP, None, engine).unwrap();
         assert_prf_05(&rendered.warnings, "render_preview");
     }
+}
+
+/// FLD-04: a preview goes through the copy a PDF conversion hands LibreOffice, so a
+/// header whose nested `IF` LibreOffice shows wrong looks like the same label as text.
+#[test]
+fn fld_04_a_libreoffice_preview_shows_a_nested_if_header_once() {
+    if !libreoffice_available() {
+        return;
+    }
+    let first_page = |nested: bool| {
+        let home = Home::new();
+        let store = home.store();
+        let template = header_label_template(nested);
+        let package = FamilyPackage::single(header_label_profile(), "en".into(), template);
+        store.save(&package).unwrap();
+        let engine = Some(PdfEngine::Libreoffice);
+        let preview = render_preview(&store, home.root(), "labels", None, engine)
+            .unwrap()
+            .value;
+        fs::read(&preview.files[0]).unwrap()
+    };
+    assert!(first_page(true) == first_page(false), "the pages differ");
 }

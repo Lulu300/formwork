@@ -384,3 +384,74 @@ pub fn place_keys(fields: &[formwork_ops::ReplacedField]) -> Vec<&str> {
         .map(|field| field.key.as_str())
         .collect()
 }
+
+/// A template whose title is a control bound to the core title: tagged `title` in the
+/// body, untagged in the header, both showing "Sample title". Without a binding, as in
+/// ONLYOFFICE, the header keeps that text unless Formwork syncs it (TPL-38).
+pub fn bound_title_template() -> Vec<u8> {
+    use docx::controls::{BODY_MARKER, docx as with_header, p, r, sdt_run};
+
+    let binding = r#"<w:dataBinding w:prefixMappings="xmlns:ns0='http://purl.org/dc/elements/1.1/' xmlns:ns1='http://schemas.openxmlformats.org/package/2006/metadata/core-properties' " w:xpath="/ns1:coreProperties[1]/ns0:title[1]" w:storeItemID="{6C3C8BC8-F283-45AE-878A-BAB7291924A1}"/><w:text/>"#;
+    let title = |tag| sdt_run(tag, None, binding, "Sample title");
+    let body = p(&title(Some("title"))) + BODY_MARKER;
+    let template = with_header(&body, &p(&title(None)), &p(&r("Footer")));
+    let core = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Sample title</dc:title></cp:coreProperties>"#;
+    let template = rewrite_parts(template, |name, data| {
+        Some(match name {
+            "[Content_Types].xml" => data.replace(
+                "</Types>",
+                r#"<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>"#,
+            ),
+            "_rels/.rels" => data.replace(
+                "</Relationships>",
+                r#"<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>"#,
+            ),
+            _ => data,
+        })
+    });
+    with_part(template, "docProps/core.xml", core)
+}
+
+/// The profile `bound` of [`bound_title_template`]: its `title` field fills the tagged
+/// control.
+pub fn bound_title_profile() -> Profile {
+    let mut profile = docx::profile("bound", "Bound", BodyStart::Marker);
+    profile.fields.insert(
+        "title".into(),
+        Field {
+            target: Some(Target::ContentControl("title".into())),
+            ..Field::default()
+        },
+    );
+    profile
+}
+
+/// A template whose header shows `Label B` through a nested `IF` field (FLD-04), or as
+/// plain text when `nested` is false: LibreOffice shows both labels of the nested one.
+pub fn header_label_template(nested: bool) -> Vec<u8> {
+    use docx::controls::{BODY_MARKER, docx as with_header, p, r};
+
+    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#;
+    let separate = r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let end = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let code = |text: &str| {
+        format!(r#"<w:r><w:instrText xml:space="preserve">{text}</w:instrText></w:r>"#)
+    };
+    let header = match nested {
+        // IF { TITLE } <> "none" "Label B" "Label A": the nested result is the title.
+        true => p(&format!(
+            "{begin}{}{begin}{}{separate}{end}{}{separate}{}{end}",
+            code(" IF "),
+            code(" TITLE "),
+            code(r#" &lt;&gt; "none" "Label B" "Label A" "#),
+            r("Label B"),
+        )),
+        false => p(&r("Label B")),
+    };
+    with_header(BODY_MARKER, &header, &p(&r("Footer")))
+}
+
+/// The profile `labels`, with no field, for [`header_label_template`].
+pub fn header_label_profile() -> Profile {
+    docx::profile("labels", "Labels", BodyStart::Marker)
+}
