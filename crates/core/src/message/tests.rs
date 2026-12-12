@@ -640,6 +640,22 @@ fn english_texts_are_unchanged() {
             "ONLYOFFICE does not update the table of contents: its page numbers stay as the document stores them, empty in a document Formwork wrote; choose Word or LibreOffice for page numbers",
         ),
         (
+            pdf_16_app_running(),
+            "a font folder is newer than the font list of ONLYOFFICE, and the app is running, so Formwork left it alone: fonts installed since it last started may be missing from the PDF; quit the app and convert again",
+        ),
+        (
+            pdf_16_stale_list(),
+            "a font folder is newer than the font list of ONLYOFFICE: fonts installed since it last started are missing from its PDFs; Formwork starts the app hidden to refresh the list before a PDF, or open the app once",
+        ),
+        (
+            pdf_16_not_refreshed(),
+            "a font folder is newer than the font list of ONLYOFFICE, and starting the app did not refresh it in time: fonts installed since it last started may be missing from the PDF; open the app once, then convert again",
+        ),
+        (
+            pdf_16_no_hidden_start(),
+            "a font folder is newer than the font list of ONLYOFFICE, and Formwork cannot start the app without a window here: fonts installed since it last started may be missing from the PDF; install xvfb-run, or open the app once, then convert again",
+        ),
+        (
             prf_08_theme_pdf("acme", "es", "word"),
             "profile acme has no Word template for es: the PDF is made from its theme, not with word",
         ),

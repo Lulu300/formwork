@@ -3,6 +3,7 @@
 //! writes on its first start (PDF-13), and updates no field (PDF-15).
 
 mod document;
+mod fonts;
 
 use std::env;
 use std::ffi::OsString;
@@ -132,6 +133,22 @@ pub(crate) fn search() -> Option<Install> {
     X2T.refresh(scan)
 }
 
+/// The PDF-16 warning for the engine list: the font list of the ONLYOFFICE found is older than
+/// a font folder.
+pub(crate) fn list_warning() -> Option<message::Text> {
+    fonts::list_warning(&find()?)
+}
+
+/// Turns the font watch on or off and adds the folders it watches (PDF-16).
+pub(crate) fn set_font_watch(enabled: bool, extra: Vec<PathBuf>) {
+    fonts::set_watch(enabled, extra);
+}
+
+/// The default font folders of this OS.
+pub(crate) fn default_font_folders() -> Vec<PathBuf> {
+    fonts::default_folders_here()
+}
+
 /// Looks for `x2t`: `$X2T`, else the default install folders of this OS.
 fn scan() -> Option<Install> {
     locate(env::var_os("X2T"), THIS_OS, &roots())
@@ -212,7 +229,7 @@ pub(crate) fn label(install: &Install) -> String {
 
 /// Exports `docx` to `pdf` with `x2t`. Returns the warnings about what the PDF misses: a
 /// table of contents that is not updated (PDF-15), a font installed only as a variable
-/// font (PDF-14).
+/// font (PDF-14), a font list older than the font folders (PDF-16).
 pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
     let install = find().ok_or_else(|| Error::Pdf(message::pdf_not_found(Engine::OnlyOffice)))?;
     let font_list = install
@@ -220,7 +237,8 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
         .clone()
         .filter(|list| list.is_file())
         .ok_or_else(|| no_font_list(&install))?;
-    let warnings = document::warnings(docx, &font_list);
+    let mut warnings = document::warnings(docx, &font_list);
+    warnings.extend(fonts::refresh(&install, &font_list));
 
     let workspace = Workspace::new(&env::temp_dir(), Engine::OnlyOffice)?;
     workspace.copy_in(docx)?;

@@ -1,5 +1,5 @@
 //! The app settings (SPEC §14): `settings.json` in the Formwork folder. Only the app reads
-//! them; the CLI and the MCP server never do.
+//! them; the CLI and the MCP server never do (they watch the default font folders).
 
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -54,6 +54,11 @@ pub struct Settings {
     /// Whether the app looks for a newer version a few seconds after it starts, its only
     /// network call (`updates`).
     pub check_updates: bool,
+    /// Whether Formwork checks the font folders against the font list of ONLYOFFICE and
+    /// refreshes the list before an ONLYOFFICE PDF (PDF-16).
+    pub watch_fonts: bool,
+    /// The font folders watched besides the default ones of the OS.
+    pub font_folders: Vec<PathBuf>,
 }
 
 impl Default for Settings {
@@ -75,7 +80,16 @@ impl Default for Settings {
             after_conversion: AfterConversion::default(),
             organization: None,
             check_updates: true,
+            watch_fonts: true,
+            font_folders: Vec::new(),
         }
+    }
+}
+
+impl Settings {
+    /// Gives the PDF engines the font watch these settings choose (PDF-16).
+    pub fn apply_font_watch(&self) {
+        formwork_pdf::set_font_watch(self.watch_fonts, self.font_folders.clone());
     }
 }
 
@@ -213,6 +227,7 @@ impl SettingsFile {
                 missing_folders.push(folder.clone());
             }
         }
+        settings.apply_font_watch();
         LoadedSettings {
             settings,
             file: self.0.clone(),
