@@ -52,11 +52,20 @@ fn onlyoffice_exports_a_pdf_with_toc_page_numbers() {
         version(Engine::OnlyOffice).unwrap_or_default(),
         checked.pages
     );
-    // PDF-04: the work folder goes.
+    // PDF-04: the work folder goes. Holding the engine's lock, as an export does, keeps
+    // the other ONLYOFFICE test from having its own work folder there meanwhile.
+    let lock = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(std::env::temp_dir().join("formwork-pdf-onlyoffice.lock"))
+        .unwrap();
+    lock.lock().unwrap();
     let left: Vec<_> = common::formwork_entries(&std::env::temp_dir())
         .into_iter()
         .filter(|name| name.starts_with("formwork-pdf-onlyoffice-"))
         .collect();
+    drop(lock);
     assert_eq!(left, Vec::<String>::new());
 
     // A file that is no DOCX fails, and writes no PDF. (`x2t` turns a DOCX whose body is
