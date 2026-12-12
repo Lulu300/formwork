@@ -32,11 +32,11 @@ Waves: packages of one wave run in parallel; a wave starts when the packages it 
 | WP-136 | 2 | done | Opus | 8 | ONLYOFFICE and Euro-Office PDF engine through `x2t` (PDF-13 to PDF-15) | FIX-59 |
 | WP-139a | 2 | done | Opus | 10 | Document property fields, template defaults, fields linked to a property (TPL-40) | WP-132, WP-133 |
 | WP-137 | 3 | done | Sonnet | 8 | ONLYOFFICE font watch: stale font list, refresh by starting the app hidden (PDF-16) | WP-136 |
-| WP-138 | 3 | in progress | Opus | 8 | ONLYOFFICE TOC page numbers by two-pass export (user's choice after STUDY-135), PDF-17 | WP-136 |
+| WP-138 | 3 | done | Opus | 8 | ONLYOFFICE TOC page numbers by two-pass export (user's choice after STUDY-135), PDF-17 | WP-136 |
 | WP-139b | 3 | done | Sonnet | 10 | Document property fields in the app: form group, link switch, starter | WP-139a |
 | FIX-60 | 3 | done | Sonnet | — | The FIX-58 no-language highlight test is flaky (seen by the WP-134 verifier) | — |
 | FIX-61 | 3 | done | Sonnet | — | `dependencies` CI job: allow the ISC and CC0-1.0 licences of `notify` (WP-131a) | — |
-| Gate review | 4 | todo | Opus | — | Integration and contracts review of the phase (PLAN.md "Phase gate") | all above |
+| Gate review | 4 | in progress | Opus | — | Integration and contracts review of the phase (PLAN.md "Phase gate") | all above |
 | WP-141 | 4 | todo | Sonnet | — | 4.10.0 validation, what's new (en, fr), docs and version; brief written after the gate review, shaped like `WP-130.md` | gate |
 
 Pitfall IDs are assigned up front so parallel packages do not collide: PDF-12 (FIX-59), TPL-38 and TPL-39 (WP-133), FLD-04 (WP-134), PDF-13 to PDF-15 (WP-136), PDF-16 (WP-137), PDF-17 (WP-138), TPL-40 (WP-139a). Several packages add messages to `core::message`; the coordinator resolves those conflicts at merge.
