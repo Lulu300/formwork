@@ -8,8 +8,8 @@
 //! The app's own writes ([`own_write`]) name what they write ([`Writes`]): profile ids,
 //! preview variants, files. Events for those names are dropped while the write runs and for
 //! [`GRACE`] after, since the window already reloads after them; events for other names
-//! pass. A change of the profile folder or the preview cache as a whole counts as the app's
-//! while it writes any profile or preview.
+//! pass. A change of the whole profile folder counts as the app's while it writes a profile,
+//! and one of the whole preview cache while it writes a profile or a preview.
 //!
 //! A change of `profiles_dir` in `config.json` (e.g. `formwork profile dir --set`) moves
 //! the profile watch, as "Change…" in Settings does, and emits `watch:profiles` with empty
@@ -708,7 +708,9 @@ impl Watch<'_> {
 
     /// Hands `places` to the OS, replacing the previous watch.
     fn watch(&mut self, places: Places) {
-        self.stop(false);
+        // Windows hears of the folders held once, below.
+        self.os = None;
+        self.list.clear();
         self.places = places;
         let list = self.places.watch_list();
         let events = self.events.clone();
