@@ -32,7 +32,8 @@ Waves: packages of one wave run in parallel; a wave starts when the packages it 
 | WP-139a | 2 | done | Opus | 10 | Document property fields, template defaults, fields linked to a property (TPL-40) | WP-132, WP-133 |
 | WP-137 | 3 | ready | Sonnet | 8 | ONLYOFFICE font watch: stale font list, refresh by starting the app hidden (PDF-16) | WP-136 |
 | WP-138 | 3 | ready | Opus | 8 | ONLYOFFICE TOC page numbers by two-pass export (user's choice after STUDY-135), PDF-17 | WP-136 |
-| WP-139b | 3 | ready | Sonnet | 10 | Document property fields in the app: form group, link switch, starter | WP-139a |
+| WP-139b | 3 | in progress | Sonnet | 10 | Document property fields in the app: form group, link switch, starter | WP-139a |
+| FIX-60 | 3 | in progress | Sonnet | — | The FIX-58 no-language highlight test is flaky (seen by the WP-134 verifier) | — |
 | Gate review | 4 | todo | Opus | — | Integration and contracts review of the phase (PLAN.md "Phase gate") | all above |
 | WP-141 | 4 | todo | Sonnet | — | 4.10.0 validation, what's new (en, fr), docs and version; brief written after the gate review, shaped like `WP-130.md` | gate |
 
