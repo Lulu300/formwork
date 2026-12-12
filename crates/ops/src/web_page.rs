@@ -20,7 +20,7 @@ use formwork_core::{Output, Warning, message};
 use formwork_html_writer::{FaceRequest, FontEmbedder, PageJob};
 use serde::{Deserialize, Serialize};
 
-use crate::helper::{self, Cancel, NoLine};
+use crate::helper::{self, Cancel, NoLine, TIME_LIMIT};
 
 /// The hidden CLI subcommand that embeds the fonts of web pages for another process.
 pub const HELPER_COMMAND: &str = "render-page";
@@ -33,10 +33,6 @@ pub const MAX_REQUEST_BYTES: u64 = 64 * MEGABYTE;
 
 /// The Formwork version on both sides of the protocol.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// How long a page may take: reducing the fonts of a page takes well under a second, so
-/// this only stops a stuck helper.
-const TIME_LIMIT: Duration = Duration::from_secs(60);
 
 /// What the client writes on the helper's stdin.
 #[derive(Serialize, Deserialize)]

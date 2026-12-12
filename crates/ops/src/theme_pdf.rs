@@ -22,7 +22,7 @@ use formwork_typst_writer::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::helper::{self, Cancel, NoLine};
+use crate::helper::{self, Cancel, NoLine, TIME_LIMIT};
 
 /// The hidden CLI subcommand that compiles Typst jobs for another process.
 pub const HELPER_COMMAND: &str = "render-theme";
@@ -35,10 +35,6 @@ pub const MAX_REQUEST_BYTES: u64 = 256 * MEGABYTE;
 
 /// The Formwork version on both sides of the protocol.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// How long a job may take, from the start of the helper to its result: a 100-page
-/// document takes about half a second (WP-51), so this only stops a stuck helper.
-const TIME_LIMIT: Duration = Duration::from_secs(60);
 
 /// The engine name the PDF messages show.
 const ENGINE: &str = "Typst";

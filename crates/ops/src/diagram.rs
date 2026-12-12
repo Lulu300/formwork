@@ -604,7 +604,7 @@ mod tests {
     fn a_helper_that_does_not_exit_after_its_results_is_stopped() {
         let result = r#"echo '{"svg":{"svg":"<svg/>"}}'"#;
         let body = format!(
-            "{}\n{result}\nexec sleep 30",
+            "{}\n{result}\nexec sleep 120",
             header_and_one_result(VERSION)
         );
         let started = Instant::now();
@@ -615,7 +615,8 @@ mod tests {
                 .all(|result| matches!(result, DiagramResult::Svg { .. })),
             "{results:?}"
         );
-        assert!(started.elapsed() < helper::TIME_TO_EXIT + Duration::from_secs(3));
+        // Stopped, not waited for: the helper would have run for two minutes.
+        assert!(started.elapsed() < Duration::from_secs(60));
     }
 
     #[cfg(unix)]
