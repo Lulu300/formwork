@@ -19,7 +19,7 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
 - On Windows, a minimized app no longer holds on to your folders, and a USB drive can be ejected.
 - Changes made elsewhere show at once, even while the app is saving.
 - A template that SharePoint or ONLYOFFICE broke now has a "Repair" button.
-- ONLYOFFICE PDFs show the right text in header fields, and new fonts are picked up without delay (on Linux, just `Xvfb`).
+- ONLYOFFICE PDFs show the right text in header fields, and new fonts are picked up without delay (on Linux, just Xvfb).
 - The CLI and the AI assistant (MCP) now use the same font folders as the app.
 
 ## 4.10.0
