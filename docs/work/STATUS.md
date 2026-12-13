@@ -39,7 +39,7 @@ One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fres
 
 - At `36258449` (WP-161 base), Forgejo push #1177 passed all six jobs including the real app job. Manual Linux lint #1178 passed both selected jobs. The PR event is still unobserved. Full integrated Mac verification passed with 1,866 Rust, 39 Node, 485 Vitest and 119 native cases, 11 unavailable. The standalone CLI was present for native tests.
 
-- WP-161 at `24431fde` received FIX. Synthetic probes showed that the script suite could read private inputs via tracked paths, symlinks or external shell sources. It also truncated Mac scripts after blank lines and treated fenced shebang examples as launchers. All four issues need regression coverage. No real private files were used.
+- WP-161 at `24431fde` received FIX. Synthetic probes showed that the script suite could read private inputs via tracked paths, symlinks or external shell sources. It also truncated Mac scripts after blank lines and treated fenced shebang examples as launchers. No real private files were used. The coordinator amended WP-161 before further edits to reuse the existing tracked-index validator. Rebase the single local candidate commit onto the amendment and review the entire new diff.
 
 ### Baseline
 
