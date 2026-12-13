@@ -51,7 +51,6 @@
     rerunFolder,
     resultFiles,
     splitProperties,
-    switchValues,
     toggleWanted,
     usedFields,
     wantedOutputs,

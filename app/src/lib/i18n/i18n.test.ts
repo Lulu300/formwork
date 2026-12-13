@@ -2,7 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import { formatName } from "$lib/screens/home/home";
 import { isMessageKey, loadLanguage, t, uiLanguage } from "./current.svelte";
-import { type MessageKey, elide, messages, pickLanguage, translate } from "./index";
+import { type Language, type MessageKey, elide, formatMessage, messages, pickLanguage, translate } from "./index";
+
+// Record the names the translator looks up so the test uses its exact token syntax.
+function placeholders(language: Language, text: string): Set<string> {
+  const names = new Set<string>();
+  const params = new Proxy({}, {
+    has(target, name) {
+      names.add(String(name));
+      return Reflect.has(target, name);
+    },
+  });
+  formatMessage(language, text, params);
+  return names;
+}
 
 describe("pickLanguage", () => {
   it("picks French for any French locale", () => {
@@ -25,10 +38,21 @@ describe("translate", () => {
     expect(translate("en", "work.filled", { filled: 4 })).toBe("4 of {count} filled");
   });
 
-  it("has the same strings in every language", () => {
-    const keys = Object.keys(messages.en).sort();
-    expect(Object.keys(messages.fr).sort()).toEqual(keys);
-    for (const text of Object.values(messages.fr)) expect(text.trim()).not.toBe("");
+  it("counts each interpolated name once and ignores literal braces", () => {
+    expect(placeholders("en", "{item_2} {count} {item_2} {not a token}")).toEqual(new Set(["count", "item_2"]));
+  });
+
+  it("has nonblank translations with matching keys and placeholders", () => {
+    const keys = Object.keys(messages.en).sort() as MessageKey[];
+    expect(Object.keys(messages.fr).sort(), "fr keys compared with en").toEqual(keys);
+    for (const key of keys) {
+      for (const language of ["en", "fr"] as const) {
+        expect.soft(messages[language][key].trim(), `${language} ${key}`).not.toBe("");
+      }
+      const english = placeholders("en", messages.en[key]);
+      const french = placeholders("fr", messages.fr[key]);
+      expect.soft(french, `${key} placeholders (expected en, received fr)`).toEqual(english);
+    }
   });
 });
 
