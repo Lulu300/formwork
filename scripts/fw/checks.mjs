@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { scriptInputs, scriptTools, scriptVersion } from "./script-checks.mjs";
+import { scriptTools, scriptVersion, withScriptFiles } from "./script-checks.mjs";
 
 const cli = "formwork";
 const app = "formwork-app";
@@ -76,7 +76,7 @@ const commands = {
   tooling: [["node --test --test-reporter=tap", "node"]],
   scripts: [
     ["shellcheck --norc --", undefined, "standalone"],
-    ["actionlint -config-file ci/actionlint.yaml -shellcheck shellcheck", undefined, "workflows"],
+    ["actionlint -config-file ci/actionlint.yaml -shellcheck ./inline-shellcheck", undefined, "workflows"],
     ["shellcheck --norc -s bash -", undefined, "mac"],
   ],
   cli: [["cargo build --locked -p formwork"]],
@@ -182,8 +182,14 @@ export function runChecks(result, paths, selection, log) {
       }
     } else result.versions[tool] = version.stdout.trim().split("\n")[0];
   }
-  for (const suite of suites) {
-    const scripts = suite === "scripts" ? scriptInputs() : undefined;
+  if (selection === "scripts") {
+    return withScriptFiles((dir, scripts) => runPlan(result, target, log, dir, scripts));
+  }
+  runPlan(result, target, log);
+}
+
+function runPlan(result, target, log, dir, scripts) {
+  for (const suite of result.required) {
     for (const [command, runner, group] of commands[suite]) {
       const [tool, ...args] = command.split(" ");
       const source = scripts?.[group];
@@ -199,7 +205,7 @@ export function runChecks(result, paths, selection, log) {
         result.checks.push({ suite, command, status: "unavailable", exit: null, durationMs: 0 });
         return;
       }
-      const { record, output } = launch(tool, args, log, source?.input);
+      const { record, output } = source ? execute(tool, args, dir, log, source.input) : launch(tool, args, log);
       if (source) record.inputs = source.files;
       if (native) {
         record.cliPresent = cliPresent(target) && !output.includes(missingCli);
@@ -225,11 +231,11 @@ export function runChecks(result, paths, selection, log) {
   }
 }
 
-function launch(tool, args, log, input) {
+function launch(tool, args, log) {
   if (tool === "npm" && process.platform === "win32") {
     return execute("cmd.exe", ["/d", "/c", "npm", ...args], "app", log);
   }
-  return execute(tool === "node" ? process.execPath : tool, args, tool === "npm" ? "app" : ".", log, input);
+  return execute(tool === "node" ? process.execPath : tool, args, tool === "npm" ? "app" : ".", log);
 }
 
 /** Require every command in order, even when reading a previously saved result. */

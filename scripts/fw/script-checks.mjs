@@ -1,5 +1,9 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import {
+  closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { trackedPaths } from "./scope.mjs";
 
 /** Exact versions of the release archives installed by the tooling job. */
 export const scriptTools = { shellcheck: "0.12.0", actionlint: "1.7.12" };
@@ -9,38 +13,84 @@ export function scriptVersion(tool, output) {
   return tool === "shellcheck" ? /^version: (.+)$/m.exec(output)?.[1] : output.split(/\r?\n/)[0];
 }
 
-function tracked(...args) {
-  return execFileSync("git", args, { encoding: "utf8" }).split("\0").filter(Boolean);
+// A fenced example is not a launcher. Inspect only a short prefix of validated files.
+function shellScript(path) {
+  if (/\.(?:sh|bash|dash|ksh)$/.test(path)) return true;
+  const fd = openSync(path, "r");
+  try {
+    const prefix = Buffer.alloc(512);
+    const bytes = readSync(fd, prefix);
+    return /^#!.*[ /](ba|da|k)?sh(\s|$)/.test(prefix.toString("utf8", 0, bytes));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 // actionlint checks the eval calls but cannot see through the Mac runner's indirection.
 // Accept the three scalar forms used here. Fail visibly when that convention changes.
 function macScripts() {
-  const yaml = readFileSync(".forgejo/workflows/macos.yml", "utf8").replaceAll("\r\n", "\n");
-  const names = new Set(Array.from(yaml.matchAll(/run: eval "\$(\w+)"/g), match => match[1]));
+  const yaml = readFileSync(".forgejo/workflows/macos.yml", "utf8").replaceAll("\r\n", "\n") + "\n";
+  const names = new Set();
+  for (const [, call] of yaml.matchAll(/^ +(?:- )?run: +(eval\b.*)$/gm)) {
+    const name = /^eval "\$(\w+)"$/.exec(call)?.[1];
+    if (!name) throw new Error("Review Mac inline script invocation");
+    names.add(name);
+  }
   if (!names.size) throw new Error("Review Mac inline script selection");
   const scripts = [];
   for (const name of names) {
-    const match = new RegExp("^  " + name + ": (.+)\\n((?:    .*\\n)*)", "m").exec(yaml);
+    const match = new RegExp("^  " + name + ": +(.+)\\n((?: {3,}.*\\n| *\\n)*)", "m").exec(yaml);
     if (!match) throw new Error("Missing Mac inline script: " + name);
     const [, value, block] = match;
-    const script = value === "|" ? block : value.replace(/^'(.*)'$/, "$1");
-    if (!script || /^[>|"]/.test(script)) throw new Error("Review Mac inline script: " + name);
+    let script;
+    if (value === "|") {
+      // YAML removes the first nonempty line's indentation, including on here-doc delimiters.
+      const indent = /^ +(?=\S)/m.exec(block)?.[0];
+      if (indent) script = block.replace(new RegExp("^" + indent, "gm"), "");
+    } else if (!block.trim()) {
+      if (/^'(?:[^']|'')*'$/.test(value)) script = value.slice(1, -1).replaceAll("''", "'");
+      else if (/^[\w./-]/.test(value)) script = value;
+    }
+    if (!script?.trim()) throw new Error("Review Mac inline script: " + name);
     scripts.push("# " + name + "\n" + script.replace(/\$\{\{[^}]+\}\}/g, "expression"));
   }
   return { input: scripts.join("\n"), files: [...names] };
 }
 
-/** Select tracked inputs only, including extensionless shell launchers and both YAML suffixes. */
+/** Select scripts only after validating the entire index and all on-disk path components. */
 export function scriptInputs() {
-  const workflows = tracked("ls-files", "-z", "--", ".forgejo/workflows").filter(path => /\.ya?ml$/.test(path));
+  const paths = trackedPaths({ regular: true });
+  if (!paths.includes("ci/actionlint.yaml")) throw new Error("Missing tracked actionlint config");
+  const workflows = paths.filter(path => /^\.forgejo\/workflows\/.*\.ya?ml$/s.test(path));
   for (const name of ["ci-image", "ci", "linux", "macos", "windows"]) {
     if (!workflows.includes(".forgejo/workflows/" + name + ".yml")) throw new Error("Missing workflow: " + name);
   }
-  const scripts = new Set([
-    ...tracked("ls-files", "-z", "--", "*.sh", "*.bash", "*.dash", "*.ksh"),
-    ...tracked("grep", "-IlzE", "^#!.*[ /](ba|da|k)?sh([[:space:]]|$)"),
-  ]);
-  if (!scripts.has("fw") || !scripts.has("scripts/package-paths.sh")) throw new Error("Missing shell inputs");
-  return { standalone: { files: [...scripts].sort() }, workflows: { files: workflows }, mac: macScripts() };
+  const scripts = paths.filter(shellScript);
+  if (!scripts.includes("fw") || !scripts.includes("scripts/package-paths.sh")) throw new Error("Missing shell inputs");
+  return { standalone: { files: scripts }, workflows: { files: workflows }, mac: macScripts() };
+}
+
+/** Keep ignored files out of tool discovery and deny even absolute external ShellCheck sources. */
+export function withScriptFiles(run) {
+  const inputs = scriptInputs();
+  const dir = mkdtempSync(join(tmpdir(), "formwork-lint-"));
+  try {
+    for (const file of [...inputs.standalone.files, ...inputs.workflows.files, "ci/actionlint.yaml"]) {
+      const dest = join(dir, file);
+      mkdirSync(dirname(dest), { recursive: true });
+      copyFileSync(file, dest);
+    }
+    // Preserve actionlint's script, dialect and diagnostics, dropping only its -x permission.
+    writeFileSync(join(dir, "inline-shellcheck"), `#!/bin/sh
+if [ "$1 $2 $3 $4" != "--norc -f json -x" ]; then
+  echo "Unexpected actionlint ShellCheck options" >&2
+  exit 2
+fi
+shift 4
+exec shellcheck --norc -f json "$@"
+`, { mode: 0o700, flag: "wx" });
+    return run(dir, inputs);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { trackedPaths } from "./scope.mjs";
 
 const cli = fileURLToPath(new URL("../fw.mjs", import.meta.url));
 const file = "docs/work/WP-156.md";
@@ -243,6 +244,29 @@ test("a private index entry needs no readable blob", t => {
   const missing = "1".repeat(base.length);
   git("update-index", "--add", "--cacheinfo", "100644," + missing + ",samples/missing");
   fail(/Private samples path/);
+});
+
+test("strict lint inventory rejects absent and linked inputs while scope still permits owned deletions", t => {
+  const { path, git, ok, write } = repository(t);
+  const cwd = process.cwd();
+  process.chdir(path("."));
+  try {
+    const inputs = () => trackedPaths({ regular: true });
+    assert.ok(inputs().includes("src/a.js"));
+    rmSync(path("src/a.js"));
+    assert.throws(inputs, /Missing or linked/);
+    assert.match(ok(), /1 changed path/);
+    const oid = git("rev-parse", "HEAD:src/a.js");
+    git("update-index", "--cacheinfo", "120000," + oid + ",src/a.js");
+    assert.throws(inputs, /Non-regular lint input in index/);
+    git("update-index", "--cacheinfo", "100644," + oid + ",src/a.js");
+    write("src/a.js");
+    write("Src/other.js");
+    git("update-index", "--add", "--cacheinfo", "100644," + oid + ",Src/other.js");
+    assert.throws(inputs, /alias/);
+  } finally {
+    process.chdir(cwd);
+  }
 });
 
 test("repeated clean checks leave HEAD, index bytes and tracked files untouched", t => {
