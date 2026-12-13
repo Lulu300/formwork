@@ -591,6 +591,40 @@ fn bump_version_changes_only_version_date_and_history() {
     assert_eq!(fs::read_to_string(&bad).unwrap(), "---\nversion: v1\n---\n");
 }
 
+/// Writers that read the same version take turns: each one that finds the file changed
+/// starts again from it.
+#[test]
+fn enc_06_concurrent_version_bumps_lose_none() {
+    let home = Home::new();
+    let store = home.store();
+    let input = home.write("doc.md", "---\nversion: \"1.00\"\n---\nBody\n");
+    let bump = BumpRequest {
+        changes: "Edit".into(),
+        ..BumpRequest::default()
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| bump_version(&store, &input, &bump).unwrap());
+        }
+    });
+    let text = fs::read_to_string(&input).unwrap();
+    assert!(text.contains("version: \"1.04\""), "{text}");
+    assert_eq!(text.matches("changes: Edit").count(), 4, "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_source_is_rewritten_and_stays_a_link() {
+    let home = Home::new();
+    let real = home.write("real.md", "---\nversion: \"1.00\"\n---\nBody\n");
+    let link = home.work().join("link.md");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let bump = BumpRequest::default();
+    bump_version(&home.store(), &link, &bump).unwrap();
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(fs::read_to_string(&real).unwrap().contains("1.01"));
+}
+
 #[test]
 fn profiles_are_created_exported_and_imported() {
     let home = Home::new();

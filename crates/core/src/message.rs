@@ -500,6 +500,10 @@ catalog! {
         en: "Unknown code theme `{name}`; {default} is used",
         fr: "Thème de code `{name}` inconnu ; {default} est utilisé",
     }
+    enc_06_source_changed(path) "ENC-06.source-changed" {
+        en: "{path} changed or disappeared during the conversion; it is left as it is, without the new values",
+        fr: "{path} a changé ou disparu pendant la conversion ; il est laissé tel quel, sans les nouvelles valeurs",
+    }
     fld_02_own_toc() "FLD-02.own-toc" {
         en: "Document starts with its own table of contents; the template may add one",
         fr: "Le document commence par sa propre table des matières ; le modèle peut en ajouter une",

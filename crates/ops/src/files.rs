@@ -9,6 +9,12 @@ use formwork_core::{Error, message};
 
 use crate::Format;
 
+mod claim;
+mod source;
+
+pub(crate) use claim::Claim;
+pub(crate) use source::Source;
+
 /// Reads a whole file.
 pub(crate) fn read(path: &Path) -> Result<Vec<u8>, Error> {
     fs::read(path).map_err(|e| named(e, path))

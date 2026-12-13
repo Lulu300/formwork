@@ -354,6 +354,10 @@ fn english_texts_are_unchanged() {
             "the front matter layout cannot be updated in place; it was rewritten whole",
         ),
         (
+            enc_06_source_changed("doc.md"),
+            "doc.md changed or disappeared during the conversion; it is left as it is, without the new values",
+        ),
+        (
             ftn_01_nested(),
             "A footnote inside a footnote is written in parentheses",
         ),

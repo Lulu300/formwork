@@ -6,6 +6,8 @@ use crate::common;
 
 use std::fs;
 use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::process::Command;
 
 use common::{
@@ -289,6 +291,10 @@ fn d18_a_failed_pdf_only_conversion_leaves_nothing() {
     asked.pdf_engine = None;
     no_theme_helper(convert(&store, &asked));
     assert_eq!(files(&home), ["doc.md"]);
+    // Nor a folder made to hold the PDF's name.
+    asked.output = Some(home.work().join("out/sub/doc.pdf"));
+    no_theme_helper(convert(&store, &asked));
+    assert_eq!(files(&home), ["doc.md"]);
 }
 
 #[test]
@@ -509,6 +515,89 @@ fn fld_04_an_onlyoffice_pdf_of_a_docx_shows_the_field_results_formwork_works_out
         "{text}"
     );
     assert_eq!(fs::read(&input).unwrap(), docx);
+}
+
+/// A stand-in for the `formwork` CLI that runs `script` each time a conversion asks it for
+/// a diagram or a theme PDF, then fails: another program acting while the conversion runs.
+#[cfg(unix)]
+fn meddling_cli(home: &Home, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let cli = home.root().join("meddling-formwork");
+    fs::write(
+        &cli,
+        format!("#!/bin/sh\ncat >/dev/null\n{script}\nexit 1\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    cli
+}
+
+#[cfg(unix)]
+#[test]
+fn enc_06_a_source_changed_or_removed_during_the_pdf_is_not_written_back() {
+    let home = Home::new();
+    install_themed_profile(&home, "themed", false);
+    let source = "---\nprofile: themed\n---\nBody\n";
+    let input = home.work().join("doc.md");
+    for (script, left) in [
+        (
+            format!("printf edited > '{}'", input.display()),
+            Some("edited"),
+        ),
+        (format!("rm '{}'", input.display()), None),
+    ] {
+        home.write("doc.md", source);
+        let mut asked = request(&input, &[Format::Docx, Format::Pdf]);
+        asked.pdf_engine = Some(PdfEngine::Theme);
+        asked.diagram_cli = Some(meddling_cli(&home, &script));
+        asked.write_back = true;
+        asked.values.insert("client".into(), "ACME".into());
+        asked.on_existing = OnExisting::Replace;
+
+        let out = convert(&home.store(), &asked).unwrap();
+        assert!(!out.value.input_updated);
+        assert!(out.value.pdf_error.is_some());
+        assert!(out.value.output.exists());
+        assert!(out.warnings.iter().any(|w| w.id == "ENC-06"));
+        assert_eq!(fs::read_to_string(&input).ok().as_deref(), left);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn d17_a_name_taken_while_converting_is_never_overwritten() {
+    let home = Home::new();
+    install_themed_profile(&home, "themed", false);
+    let store = home.store();
+    let input = home.write(
+        "doc.md",
+        "---\nprofile: themed\n---\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
+    );
+    let taken = home.work().join("doc.pdf");
+    // The diagram is drawn after the names were found free and before anything is written.
+    let script = format!(
+        "[ \"$1\" = render-theme ] || printf theirs > '{}'",
+        taken.display()
+    );
+    let mut asked = request(&input, &[Format::Docx, Format::Pdf]);
+    asked.pdf_engine = Some(PdfEngine::Theme);
+    asked.diagram_cli = Some(meddling_cli(&home, &script));
+
+    match convert(&store, &asked) {
+        Err(Error::OutputExists(path)) => assert_eq!(path, taken),
+        other => panic!("expected OutputExists, got {other:?}"),
+    }
+    assert_eq!(fs::read(&taken).unwrap(), b"theirs");
+    assert_eq!(files(&home), ["doc.md", "doc.pdf"]);
+
+    fs::remove_file(&taken).unwrap();
+    asked.on_existing = OnExisting::KeepBoth;
+    let out = convert(&store, &asked).unwrap();
+    // Both formats move to the same suffix; the failed PDF gives its name back.
+    assert_eq!(out.value.output, home.work().join("doc_2.docx"));
+    assert!(out.value.pdf_error.is_some());
+    assert_eq!(fs::read(&taken).unwrap(), b"theirs");
+    assert_eq!(files(&home), ["doc.md", "doc.pdf", "doc_2.docx"]);
 }
 
 /// Whether the ONLYOFFICE tests run here: `FORMWORK_TEST_ONLYOFFICE=1` and Poppler's
