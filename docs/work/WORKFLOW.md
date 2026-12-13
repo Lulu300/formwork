@@ -54,8 +54,9 @@ The extensions cover capability drift and pitfall evidence (E4), integrity befor
 
 ## User decisions
 
+- 2026-12-13: "Oui, pousser les commits vérifiés pour la CI avec le miroir public"
 - 2026-12-13: "Je suis d'accord avec toi, peux-tu preparer cette phase intermediaire, comme ça on peut la commencer des que possible"
 - 2026-12-13: "Par exemple avoir le plus de verifications statiques pour eviter de surcharger les agnts de regles a lire et a suivre dans les ficheirs AGENTS.md pour ne pas polluer leur contexte."
 - 2026-12-13: "D'ailleurs tu peux lancer des agents Astra 6.3 si besoin, pour le moment je faisais le projet avec claude, mais si toi tu as besoin de lancer des agnts je t'autorise a la faire avec des agents 6.3 astra"
 
-These decisions authorize planning and the stated model option. The sequence, pilot targets and optional scope are engineering recommendations.
+The CI authorization covers verified Git pushes with public mirroring. Release tags, publishing app builds and external messages remain outside this phase. The sequence, pilot targets and optional scope are engineering recommendations.
