@@ -105,6 +105,20 @@ describe("bake rows", () => {
       images: { captions: true },
     });
   });
+
+  // The 4.12 rules stay in the profile, each with its reason (LAY-20, LAY-21).
+  it("lay_20 lay_21 moves the 4.12 rules and names why they stay", () => {
+    const rules: Rules = { layout: { tables: { align_numbers: true }, lists: { keep_with_intro: true } }, pageNumbers: {} };
+    expect(withRules(NO_RULES, rules, ["align_numbers"]).layout).toEqual({ tables: { align_numbers: true } });
+    expect(withRules(rules, NO_RULES, ["keep_with_intro"]).layout).toEqual({ tables: { align_numbers: true } });
+    const reason = (rule: api.LayoutKey, why: api.KeptReason) => `${tr("en")(RULE_NAMES[rule])}: ${tr("en")(REASONS[why])}`;
+    expect(reason("align_numbers", "tables")).toBe(
+      "Right-align numbers: Formwork writes it on each table it makes: no template can carry it.",
+    );
+    expect(reason("keep_with_intro", "lists")).toBe(
+      "Keep a list with its introduction: Formwork writes it on each list it makes, by its length: no style can carry it.",
+    );
+  });
 });
 
 describe("bake plan", () => {

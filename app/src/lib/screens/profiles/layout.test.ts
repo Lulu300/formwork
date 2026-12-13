@@ -94,6 +94,8 @@ describe("layout rows", () => {
       justify: "template",
       lineSpacing: null,
       numbering: "template",
+      alignNumbers: false,
+      keepWithIntro: false,
     });
     expect(toLayout(toRows(undefined))).toBeUndefined();
     // "Fit to content" is the default, so it is never written.
@@ -389,6 +391,15 @@ describe("4.7 rules", () => {
     expect(toLayout(rows({ captions: false }))).toBeUndefined();
     expect(toLayout(toRows({ images: { captions: false } }))).toBeUndefined();
     expect(toLayout(rows({ numbering: "off" }))).toEqual({ headings: { numbering: false } });
+  });
+
+  it("write the 4.12 rules, off as nothing (LAY-20, LAY-21)", () => {
+    const full: api.Layout = { tables: { align_numbers: true }, lists: { keep_with_intro: true } };
+    expect(toRows(full)).toMatchObject({ alignNumbers: true, keepWithIntro: true });
+    expect(toLayout(toRows(full))).toEqual(full);
+    expect(toLayout(rows({ alignNumbers: true }))).toEqual({ tables: { align_numbers: true } });
+    expect(toLayout(rows({ keepWithIntro: true }))).toEqual({ lists: { keep_with_intro: true } });
+    expect(toLayout(toRows({ tables: { align_numbers: false }, lists: { keep_with_intro: false } }))).toBeUndefined();
   });
 
   it("show lengths in centimetres with the decimal sign of the UI, stored in cm once changed", () => {

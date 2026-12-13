@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - App: a profile can be deleted from its card in the list, without opening the editor.
+- Layout: two new Word settings, also in the app's Layout tab. `tables.align_numbers` right-aligns table columns that hold only numbers or amounts, even without `---:` in the Markdown (LAY-20). `lists.keep_with_intro` keeps a list on the page of the paragraph that introduces it, and moves a list of up to 8 items to the next page whole (LAY-21).
 
 ## [4.11.0] - 2026-12-12
 

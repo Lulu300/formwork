@@ -2,7 +2,8 @@
 //! pages, page breaks before and after headings, keep with next, widow control and TOC depth, and the page
 //! numbers in the footer (`page_numbers:`, next to `layout:`). Since 4.7 also the pictures
 //! (width, alignment, captions), the table cell padding and default borders, the body
-//! paragraphs and the heading numbering. This module holds the records, the resolved view
+//! paragraphs and the heading numbering; since 4.12 the number columns of the tables and
+//! the lists kept with their introduction. This module holds the records, the resolved view
 //! and the report of what a template already does; the output format's crate applies the
 //! rules and fills the report.
 
@@ -42,6 +43,9 @@ pub struct Layout {
     /// Rules for the body paragraphs (4.7).
     #[serde(skip_serializing_if = "BodyLayout::is_unset")]
     pub body: BodyLayout,
+    /// Rules for the lists Formwork writes in the body (4.12).
+    #[serde(skip_serializing_if = "ListLayout::is_unset")]
+    pub lists: ListLayout,
     /// Rules for the heading styles.
     #[serde(skip_serializing_if = "HeadingLayout::is_unset")]
     pub headings: HeadingLayout,
@@ -69,6 +73,20 @@ pub struct TableLayout {
     /// The borders of a table whose table style has none (4.7, LAY-16).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<TableBorders>,
+    /// `true`: a column whose body cells all hold numbers or amounts is right-aligned,
+    /// unless the Markdown aligns it (4.12, LAY-20).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align_numbers: Option<bool>,
+}
+
+/// The `lists` rules of a [`Layout`] (4.12).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListLayout {
+    /// `true`: a list stays on the page of the paragraph that introduces it, whole when
+    /// it is short (LAY-21).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_with_intro: Option<bool>,
 }
 
 /// The `cell_padding` of a [`TableLayout`]: each side pair left unset follows the table
@@ -309,6 +327,14 @@ pub struct LayoutRules {
     pub body: BodyRules,
     /// Whether the heading styles are numbered.
     pub heading_numbering: Toggle,
+    /// Whether the columns of numbers of the body tables are right-aligned (LAY-20). A
+    /// template never aligns the tables Formwork writes, so it has no "as the template"
+    /// state.
+    pub align_numbers: bool,
+    /// Whether a list keeps with the paragraph before it, and a short one with itself
+    /// (LAY-21). No style can tell a list's introduction, so it has no "as the template"
+    /// state.
+    pub keep_list_intro: bool,
 }
 
 /// Cell padding in twips, each pair of sides `None` when it follows the table style.
@@ -347,6 +373,7 @@ impl Default for Layout {
             tables: TableLayout::default(),
             images: ImageLayout::default(),
             body: BodyLayout::default(),
+            lists: ListLayout::default(),
             headings: HeadingLayout::default(),
             widow_control: None,
             toc_levels: None,
@@ -395,6 +422,8 @@ impl Layout {
                 line_spacing: self.body.line_spacing.map(LineSpacing::line),
             },
             heading_numbering: self.headings.numbering.into(),
+            align_numbers: self.tables.align_numbers == Some(true),
+            keep_list_intro: self.lists.keep_with_intro == Some(true),
         }
     }
 }
@@ -434,6 +463,13 @@ impl BodyLayout {
     }
 }
 
+impl ListLayout {
+    /// Whether no list rule is set.
+    pub fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 impl LayoutRules {
     /// The rules that change nothing: the template stays as it is and tables span the
     /// page, as in Formwork 3.0.
@@ -459,6 +495,8 @@ impl LayoutRules {
             line_spacing: None,
         },
         heading_numbering: Toggle::Template,
+        align_numbers: false,
+        keep_list_intro: false,
     };
 }
 
@@ -1261,6 +1299,30 @@ mod tests {
         let variant = changed.family.variants.values_mut().next().unwrap();
         variant.layout = Layout::default();
         assert_eq!(changed.hash().unwrap(), hash);
+    }
+
+    #[test]
+    fn lay_20_lay_21_rules_read_write_and_resolve_off_when_unset() {
+        let yaml = "tables:\n  align_numbers: true\nlists:\n  keep_with_intro: true\n";
+        let record: Layout = serde_saphyr::from_str(yaml).unwrap();
+        assert_eq!(serde_saphyr::to_string(&record).unwrap(), yaml);
+        let rules = record.rules();
+        assert!(rules.align_numbers && rules.keep_list_intro);
+        // Unset and `false` are the same: no template does either.
+        let unset = Layout::default().rules();
+        assert!(!unset.align_numbers && !unset.keep_list_intro);
+        let off: Layout = serde_saphyr::from_str(
+            "tables: {align_numbers: false}\nlists: {keep_with_intro: false}\n",
+        )
+        .unwrap();
+        assert!(!off.is_unset());
+        assert!(!off.rules().align_numbers && !off.rules().keep_list_intro);
+        // Turned off, neither applies.
+        let disabled = Layout {
+            enabled: false,
+            ..record
+        };
+        assert_eq!(disabled.rules(), LayoutRules::OFF);
     }
 
     #[test]

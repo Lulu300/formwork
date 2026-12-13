@@ -504,8 +504,9 @@ fn lay_16_the_default_borders_go_into_the_table_style_and_the_rest_stays() {
     let style = r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblLook w:val="04A0"/></w:tblPr></w:style>"#;
     let profile = with_rules(
         serde_json::json!({
-            "tables": { "borders": "horizontal", "cell_padding": { "horizontal": "0.4cm" } },
-            "images": { "max_width": 50, "align": "center", "captions": true }
+            "tables": { "borders": "horizontal", "cell_padding": { "horizontal": "0.4cm" }, "align_numbers": true },
+            "images": { "max_width": 50, "align": "center", "captions": true },
+            "lists": { "keep_with_intro": true }
         }),
         serde_json::json!({}),
     );
@@ -526,6 +527,9 @@ fn lay_16_the_default_borders_go_into_the_table_style_and_the_rest_stays() {
             kept(LayoutKey::ImageAlign, KeptReason::Images),
             // No template part carries the captions either (LAY-19).
             kept(LayoutKey::Captions, KeptReason::Images),
+            // The number columns and the lists depend on each document (LAY-20, LAY-21).
+            kept(LayoutKey::AlignNumbers, KeptReason::Tables),
+            kept(LayoutKey::KeepWithIntro, KeptReason::Lists),
         ]
     );
     assert_eq!(report.layout.tables.borders, None);

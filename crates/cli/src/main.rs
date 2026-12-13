@@ -1504,6 +1504,11 @@ fn layout_text(report: &LayoutReport, lang: Option<&str>) -> String {
         table(&report.table_width, "content", "page"),
     );
     line("tables.split_rows", table(&report.split_rows, "on", "off"));
+    line(
+        "tables.align_numbers",
+        "never: only the Markdown aligns the columns of the tables Formwork writes (LAY-20)"
+            .to_owned(),
+    );
     let levels: Vec<String> = (1..)
         .zip(&report.page_break_before)
         .filter(|(_, rule)| rule.state != TemplateState::Unset)
@@ -1522,6 +1527,10 @@ fn layout_text(report: &LayoutReport, lang: Option<&str>) -> String {
     line(
         "headings.keep_with_next",
         rule_text(&report.keep_with_next, "on", "off"),
+    );
+    line(
+        "lists.keep_with_intro",
+        "never: no style can tell the paragraph that introduces a list (LAY-21)".to_owned(),
     );
     line(
         "widow_control",
@@ -1801,6 +1810,10 @@ mod tests {
             "\n# Layout: what the template of the fr variant already does",
             "\n#   tables.width: page (sample tables), a hint only\n",
             "\n#   tables.split_rows: unset\n",
+            "\n#   tables.align_numbers: never: only the Markdown aligns the columns of the \
+             tables Formwork writes (LAY-20)\n",
+            "\n#   lists.keep_with_intro: never: no style can tell the paragraph that \
+             introduces a list (LAY-21)\n",
             "\n#   headings.page_break_before: level 1 off; level 2 off; level 3 off; \
              level 4 off; level 5 off; level 6 off\n",
             "\n#   headings.page_break_after: never: no style can break after a paragraph \

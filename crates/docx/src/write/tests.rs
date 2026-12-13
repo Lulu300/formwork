@@ -2224,3 +2224,108 @@ fn lay_19_the_label_follows_the_language_and_the_caption_the_alignment() {
     let centred = captioned(&blocks, "en", "", align, dir.path()).value.xml;
     assert!(centred.contains(r#"<w:pStyle w:val="Caption"/><w:jc w:val="center"/>"#));
 }
+
+/// The alignment of each cell of the first table in `xml`, row by row: its `w:jc`, if any.
+fn cell_alignments(xml: &str) -> Vec<Vec<Option<String>>> {
+    xml.split("<w:tr>")
+        .skip(1)
+        .map(|row| {
+            row.split("<w:tc>")
+                .skip(1)
+                .map(|cell| first_attr(cell, "jc", "val"))
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn lay_20_number_columns_are_right_aligned_unless_the_markdown_aligns_them() {
+    let mut table = table_of(
+        &["Item", "Amount", "Mixed", "Left", "Rate"],
+        &[
+            &["Licences", "1 234,50 €", "12", "1,234.50", "12 %"],
+            &["Support", "-", "n/a", "1.234,50", ""],
+            &["Training", "(300)", "7", "8", "3,5 %"],
+        ],
+    );
+    let Block::Table(Table { alignments, .. }) = &mut table else {
+        unreachable!()
+    };
+    alignments[3] = Alignment::Left;
+    let blocks = [table];
+    let on = serde_json::json!({ "tables": { "align_numbers": true } });
+    let right = Some("right".to_owned());
+    let left = Some("left".to_owned());
+    let row = |cells: [&Option<String>; 5]| cells.map(Clone::clone).to_vec();
+    // The header cell of an aligned column is aligned too; a dash or an empty cell does
+    // not count, a text does, and `:--` wins.
+    assert_eq!(
+        cell_alignments(&xml_with_layout(&blocks, on)),
+        vec![row([&None, &right, &None, &left, &right]); 4]
+    );
+    let off = cell_alignments(&xml_with_layout(&blocks, serde_json::json!({})));
+    assert_eq!(off, vec![row([&None, &None, &None, &left, &None]); 4]);
+    // A column with no number at all, only empty cells, stays as it is.
+    let empty = table_of(&["A", "B"], &[&["", "1"]]);
+    let on = serde_json::json!({ "tables": { "align_numbers": true } });
+    let xml = xml_with_layout(&[empty], on);
+    assert_eq!(
+        cell_alignments(&xml),
+        vec![vec![None, right.clone()], vec![None, right]]
+    );
+}
+
+#[test]
+fn lay_21_a_short_list_keeps_with_its_intro_and_a_long_one_only_its_first_item() {
+    let on = serde_json::json!({ "lists": { "keep_with_intro": true } });
+    let bullets = |count: usize| -> Vec<ListItem> {
+        (0..count)
+            .map(|n| item(vec![para(vec![text(&format!("item {n}"))])]))
+            .collect()
+    };
+    // Four items, one of them nested: each keeps with the next but the last.
+    let mut items = bullets(2);
+    items[1].content.push(list(ListKind::Bullet, bullets(1)));
+    items.extend(bullets(1));
+    let short = [
+        para(vec![text("Before")]),
+        para(vec![text("The steps:")]),
+        list(ListKind::Bullet, items),
+        para(vec![text("After")]),
+    ];
+    let xml = xml_with_layout(&short, on.clone());
+    let paragraphs: Vec<&str> = xml.split("<w:p>").skip(1).collect();
+    let kept: Vec<(bool, bool)> = paragraphs
+        .iter()
+        .map(|p| (p.contains("<w:keepNext/>"), p.contains("<w:keepLines/>")))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (false, false),
+            (true, false),
+            (true, true),
+            (true, true),
+            (true, true),
+            (false, false),
+            (false, false),
+        ],
+        "{xml}"
+    );
+    assert!(paragraphs[1].starts_with(r#"<w:pPr><w:pStyle w:val="Normal"/><w:keepNext/></w:pPr>"#));
+    assert!(paragraphs[2].contains(r#"<w:keepNext/><w:keepLines/><w:numPr>"#));
+
+    // Nine items: only the intro keeps with the first one.
+    let long = [
+        para(vec![text("Intro")]),
+        list(ListKind::Bullet, bullets(9)),
+    ];
+    let xml = xml_with_layout(&long, on.clone());
+    assert_eq!(count(&xml, "<w:keepNext/>"), 1);
+    assert_eq!(count(&xml, "<w:keepLines/>"), 0);
+    assert!(xml.starts_with(r#"<w:p><w:pPr><w:pStyle w:val="Normal"/><w:keepNext/>"#));
+
+    // Unset, nothing keeps.
+    let xml = xml_with_layout(&short, serde_json::json!({}));
+    assert_eq!(count(&xml, "<w:keepNext/>"), 0);
+}
