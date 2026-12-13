@@ -185,9 +185,11 @@ impl<'a> Metrics<'a> {
             let info = fonts.face(face)?;
             let data = match &info.source {
                 fontdb::Source::Binary(data) => data,
-                // File sources exist when another crate of the build turns on fontdb's
-                // `fs` feature; a diagram's fonts are never loaded from files.
-                #[allow(unreachable_patterns)]
+                // A diagram's fonts are never loaded from files.
+                #[allow(
+                    unreachable_patterns,
+                    reason = "file sources exist only when another crate enables fontdb's fs feature"
+                )]
                 _ => return None,
             };
             ttf_parser::Face::parse((**data).as_ref(), info.index).ok()

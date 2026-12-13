@@ -293,7 +293,10 @@ impl Parser {
 
     /// Reads `_lower` and `^upper`, in any order, at most one of each. `\limits` and
     /// `\nolimits` are skipped: the n-ary layout already comes from the operator.
-    #[allow(clippy::type_complexity)]
+    #[allow(
+        clippy::type_complexity,
+        reason = "the pair matches the operator's optional lower and upper scripts"
+    )]
     fn parse_scripts(&mut self) -> PResult<(Option<Box<Node>>, Option<Box<Node>>)> {
         let mut sub = None;
         let mut sup = None;

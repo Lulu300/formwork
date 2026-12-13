@@ -24,13 +24,16 @@ const DOCUMENT_VIEWER: u32 = 0;
 /// keeps them decoded for a page it may show again, 70 MB after a visit of every screen
 /// (WP-100). A WebKit without the call is left as it is.
 pub fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
-    // SAFETY: the symbol, when present, is WebKit's `WKContextSetCacheModel(WKContextRef,
-    // WKCacheModel)`, and a `WKProcessPool` is its `WKContextRef`.
+    // SAFETY: RTLD_DEFAULT is the macOS lookup handle and the symbol is NUL-terminated.
     let set = unsafe { dlsym(RTLD_DEFAULT, c"WKContextSetCacheModel".as_ptr()) };
     if set.is_null() {
         return;
     }
+    // SAFETY: the non-null WebKit symbol has C signature (WKContextRef, WKCacheModel),
+    // a pointer and a 32-bit unsigned value. WebKit remains loaded with the view.
     let set = unsafe { std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Id, u32)>(set) };
+    // SAFETY: Tauri lends a live WKWebView on its thread. Both getters return objects
+    // without arguments, and the configuration's WKProcessPool is the WKContextRef.
     let _ = window.with_webview(move |platform| unsafe {
         let configuration = send_id(platform.inner(), c"configuration");
         set(send_id(configuration, c"processPool"), DOCUMENT_VIEWER);
@@ -42,14 +45,14 @@ pub fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
 /// A WebKit without the setting is left as it is.
 pub fn keep_drawing<R: Runtime>(window: &WebviewWindow<R>) {
     type SetBool = unsafe extern "C" fn(Id, Sel, bool);
+    // SAFETY: Tauri lends a live WKWebView on its thread. The selector name is
+    // NUL-terminated and we check the view implements the one-BOOL setter before use.
     let _ = window.with_webview(|platform| unsafe {
         let view = platform.inner();
         let selector = sel_registerName(c"_setWindowOcclusionDetectionEnabled:".as_ptr());
         if !responds(view, selector) {
             return;
         }
-        // SAFETY: `view` is the WKWebView, whose `_setWindowOcclusionDetectionEnabled:`
-        // takes one BOOL; `objc_msgSend` is called with that exact signature.
         let send = std::mem::transmute::<unsafe extern "C" fn(), SetBool>(objc_msgSend);
         send(view, selector, false);
     });
@@ -58,10 +61,11 @@ pub fn keep_drawing<R: Runtime>(window: &WebviewWindow<R>) {
 /// Whether `object` answers `selector`.
 ///
 /// # Safety
-/// `object` is an Objective-C object.
+/// `object` is a live NSObject and `selector` is registered with the runtime.
 unsafe fn responds(object: Id, selector: Sel) -> bool {
-    // `BOOL` is a signed char on Intel and a bool on Apple silicon: both fit an `i8`.
     type RespondsTo = unsafe extern "C" fn(Id, Sel, Sel) -> i8;
+    // SAFETY: NSObject's respondsToSelector: takes one registered SEL and returns
+    // a byte-sized BOOL (signed char on Intel, bool on Apple silicon).
     unsafe {
         let send = std::mem::transmute::<unsafe extern "C" fn(), RespondsTo>(objc_msgSend);
         send(
@@ -78,6 +82,8 @@ unsafe fn responds(object: Id, selector: Sel) -> bool {
 /// `object` responds to `selector` with that signature.
 unsafe fn send_id(object: Id, selector: &CStr) -> Id {
     type Send = unsafe extern "C" fn(Id, Sel) -> Id;
+    // SAFETY: CStr supplies a terminated name and the caller guarantees the getter
+    // matches Send, with only the receiver and selector as arguments.
     unsafe {
         let send = std::mem::transmute::<unsafe extern "C" fn(), Send>(objc_msgSend);
         send(object, sel_registerName(selector.as_ptr()))

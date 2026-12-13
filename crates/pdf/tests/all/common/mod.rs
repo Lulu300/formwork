@@ -1,6 +1,6 @@
 //! Shared by the engine tests: a synthetic DOCX and the PDF checks.
 
-#![allow(dead_code)] // Each test binary uses part of this module.
+#![allow(dead_code, reason = "each test binary uses different helpers")]
 
 pub mod check;
 

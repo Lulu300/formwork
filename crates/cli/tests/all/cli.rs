@@ -198,7 +198,10 @@ fn enc_06_a_source_that_cannot_be_written_keeps_the_outputs() {
     if fs::OpenOptions::new().write(true).open(&input).is_err() {
         refused("read-only.docx");
     }
-    #[allow(clippy::permissions_set_readonly_false)]
+    #[allow(
+        clippy::permissions_set_readonly_false,
+        reason = "only the test's private temporary input becomes writable again"
+    )]
     permissions.set_readonly(false);
     fs::set_permissions(&input, permissions).unwrap();
 

@@ -687,7 +687,10 @@ pub fn built_in_themes(language: Language) -> Vec<BuiltInThemeInfo> {
 /// input puts its outputs. Any other file is refused. The PDF, or its failure, joins the
 /// conversion of that DOCX in the history.
 #[tauri::command(async)]
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri injects four state handles alongside the window's arguments"
+)]
 pub fn export_pdf(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
