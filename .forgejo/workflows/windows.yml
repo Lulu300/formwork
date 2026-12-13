@@ -8,7 +8,6 @@ name: Windows
 
 on:
   pull_request:
-    paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
     inputs:
       jobs:
@@ -127,8 +126,11 @@ jobs:
         if: github.event.inputs.jobs != 'lint'
         working-directory: app
         run: npx vitest run
+      # Native tests discover the standalone binary beside the test build.
       - if: github.event.inputs.jobs != 'lint'
-        run: cargo test -p formwork-app
+        run: cargo build --locked -p formwork
+      - if: github.event.inputs.jobs != 'lint'
+        run: cargo test --locked -p formwork-app
       - name: sccache statistics
         if: always()
         run: Invoke-Expression $env:SCCACHE_STATS

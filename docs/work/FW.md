@@ -74,6 +74,29 @@ For a single job, including a detached CI checkout, run `./fw suite app --base <
 
 Each run writes `<id>.json`, `<id>.txt` (at most 15 lines) and `<id>.log`. The JSON records revision, selection, tools, exit or signal, duration and case counts. A rerun replaces that run's evidence. Inspect unavailable cases in the JSON and log. Rust tests that print `skipped:` are deducted from libtest's success count. An empty test run cannot succeed. A timing failure such as MTH-01 stays failed. Preserve the log and note load and queue time before a separate rerun.
 
+## CI routing
+
+The Linux jobs use `./fw ci <suite>` on a clean checkout. This runs the named WP-157 suite with the checked-out HEAD as its evidence base, prints the summary and JSON (also the log on failure) and removes the private scratch directory. On older Ubuntu Git a temporary wrapper denies all transports for probes that request `--no-lazy-fetch`. It changes no Git configuration. A CI suite still supplies only partial evidence.
+
+The workflows select fixed jobs. They never use event text as shell input or infer success from a previous push. Even a shallow, detached checkout contains HEAD. No previous revision is required. Every automatic run covers the whole tree, including after cancellation, a force push, a rename or a deletion. This also covers the embedded MCP guide, translated release notes, fixtures and the capability table in `docs/spec/mcp.md` (CLI tests in the Rust suite). Add the registry check to the unconditional checks when WP-163a lands.
+
+| Event or dispatch | Required jobs in these three workflows |
+|---|---|
+| Push to main or release/** | CI runs tooling, cli, linux, app, dependencies and msrv |
+| Pull request | Same six CI jobs plus Windows/windows |
+| CI, jobs=linux | Same six CI jobs on the selected ref, including on other branches |
+| CI, jobs=lint | CI/linux and CI/app, lint with front-end preparation, no tests |
+| Linux, either release setting | Linux/app and Linux/package |
+| Windows, jobs=lint or tests | Windows/windows, lint only or full checks respectively |
+| Windows, jobs=package | Windows/package only |
+| Windows, jobs=all | Windows/probe, Windows/windows and Windows/package |
+
+CI/linux runs the Rust suite, performance, LibreOffice, schema, math corpus and PDF checks on Ubuntu 24.04. CI/cli builds the standalone binary separately. The single Linux app job on Ubuntu 22.04 builds its own CLI before npm preparation, Svelte, Vitest, production build and native lint and tests. The notices build with source maps stays separate. Manual runs share the home-server queue. Packaging never counts as tests.
+
+The local routing replay compared each of 80 first-parent revisions ending at `e188ff0784333a2bbd884b4fabb7b9824ad9d607` to its first parent with `git diff --name-only --no-renames -z`, keeping both rename paths. To measure extra work, assume a proven base and count tooling alone for ordinary prose, add linux and cli for the capability table, and require all six jobs for product or uncertain inputs. The full push plan missed zero jobs and selected 255 extra jobs on 51 prose revisions. Eighteen synthetic cases had zero misses and eight extra selections on two events. These counts compare plans, not runner executions. Keep full coverage until per-suite successful ancestry and any proposed skips have been validated.
+
+After review, the coordinator checks the merged revision in Forgejo against this matrix, including the actual checkout SHA, app counts and CLI presence, engine execution, PR parity and manual lint. Record unobserved, cancelled or skipped jobs as pending. Do not start a release to test routing.
+
 ## Independent review and gate
 
 A fresh Mac verifier checks the diff, dated decisions, acceptance, original scope and actual execution at the exact tip. Keep WP-00 contract review with the coordinator. Only the verifier issues PASS or FIX. The coordinator retains the full execution JSON and a separate `<id>.review.json` containing the verifier's report, for example

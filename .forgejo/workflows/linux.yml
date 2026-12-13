@@ -1,13 +1,8 @@
-# Linux: app checks on pull requests and manual runs, and the .deb, AppImage and .tar.gz
-# installers on manual runs. The engine checks stay in ci.yml. A separate file from ci.yml, so a
-# manual run starts only these jobs. The jobs run in the CI image (ci/Dockerfile). A manual run with
-# `release: true` builds the installers with the `dist` profile (full LTO), for the final
-# release run only.
+# Manual app checks and installers. ci.yml runs the app on pushes and pull requests.
+# Only the final release uses the dist profile.
 name: Linux
 
 on:
-  pull_request:
-    paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
     inputs:
       release:
@@ -15,13 +10,10 @@ on:
         type: boolean
         default: false
 
-# A new push to a pull request cancels the run it supersedes. Manual runs queue behind
-# each other, and behind the manual runs of the other home-server workflows: one heavy job
-# at a time on the runner host, which hosts the Linux runner and the Windows VM. Forgejo
-# reads `concurrency` at the workflow level only.
+# Queue with the other manual jobs on the shared home server.
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && 'formwork-home-server' || format('linux-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  group: formwork-home-server
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -40,18 +32,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: npm ci
-        working-directory: app
-        run: npm ci
-      - name: npm run check
-        working-directory: app
-        run: npm run check
-      # Lints before the tests: a lint failure shows up in minutes.
-      - run: cargo clippy -p formwork-app --all-targets -- -D warnings
-      - name: vitest
-        working-directory: app
-        run: npx vitest run
-      - run: cargo test -p formwork-app
+      - run: ./fw ci app
 
   package:
     if: github.event_name == 'workflow_dispatch'
