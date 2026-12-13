@@ -299,6 +299,7 @@ export function layoutChanges(saved: api.ProfileFamily, edited: api.ProfileFamil
  */
 const WORD_NAMES: Record<string, Record<Language, string>> = {
   normal: { en: "Normal", fr: "Normal" },
+  "table grid": { en: "Table Grid", fr: "Grille du tableau" },
   title: { en: "Title", fr: "Titre" },
   subtitle: { en: "Subtitle", fr: "Sous-titre" },
   caption: { en: "Caption", fr: "Légende" },
@@ -385,12 +386,14 @@ export function pageBreakChip(report: api.LayoutReport, lang: Language, t: Trans
 }
 
 /**
- * The chip of a table rule. The template's sample tables never reach the tables Formwork
- * writes, so it only tells what they do, as a hint.
+ * The chip of a table rule. What an unset rule writes follows the table style, else the
+ * template's sample tables, which never reach the tables Formwork writes (LAY-09).
  */
 export function tableChip(rule: "width" | "split", report: api.LayoutReport, t: Translate): Chip {
-  // Without sample tables, no table rule can say anything: both rows say so alike.
-  if (report.table_width.state === "unset") return { text: t("layout.tablesNone"), on: false };
+  // Without a table style that says so or a sample table, no table rule can say anything.
+  if (report.table_width.state === "unset" && report.split_rows.state === "unset") {
+    return { text: t("layout.tablesNone"), on: false };
+  }
   const keys: Record<"width" | "split", Record<api.TemplateState, MessageKey>> = {
     width: {
       on: "layout.tablesContent",

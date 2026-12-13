@@ -26,6 +26,7 @@
     bakeRows,
     blockedReason,
     changeLines,
+    changesTableStyle,
     REASONS,
     RULE_NAMES,
     unseenChanges,
@@ -186,6 +187,7 @@
     {:else}
       <section>
         <h4>{t("bake.rules")}</h4>
+        {#if changesTableStyle(rows)}<p class="note">{t("bake.tableStyle")}</p>{/if}
         {#each rows as row (row.rule)}
           <label class="item">
             <input

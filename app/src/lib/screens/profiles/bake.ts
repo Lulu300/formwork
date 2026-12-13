@@ -170,6 +170,12 @@ export function bakeRows(outcome: api.BakeOutcome): BakeRow[] {
   });
 }
 
+const TABLE_STYLE_CHANGES = new Set<string>(["table_borders", "table_width", "split_rows", "cell_padding"]);
+
+/** Whether a bake writes into the table style, which the template's own tables share (LAY-09). */
+export const changesTableStyle = (rows: BakeRow[]): boolean =>
+  rows.some((row) => row.changes.some((change) => TABLE_STYLE_CHANGES.has(change.kind)));
+
 /** A copy of plain data, without the editor's reactive proxies. */
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? {})) as T;
 

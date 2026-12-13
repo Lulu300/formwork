@@ -261,6 +261,36 @@ fn table_rules_come_from_the_sample_tables_of_the_body() {
 }
 
 #[test]
+fn lay_09_the_table_style_comes_before_the_sample_tables() {
+    let table_style = |props: &str| {
+        format!(
+            r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/>{props}</w:style>"#
+        )
+    };
+    // Samples that fit their content and may split, under a 100 % wide style that keeps
+    // rows whole: what an unset width and split rows write is the style's.
+    let sample = sample_table(Some("auto"), &[r#"<w:cantSplit w:val="0"/>"#]);
+    let wide = table_style(
+        r#"<w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:trPr><w:cantSplit/></w:trPr>"#,
+    );
+    let found = report(&sample, &styles("", "", &[wide]));
+    assert_eq!(
+        found.table_width,
+        rule(TemplateState::Off, vec![named("Table Grid")])
+    );
+    assert_eq!(
+        found.split_rows,
+        rule(TemplateState::Off, vec![named("Table Grid")])
+    );
+    // A style that says nothing leaves the samples to speak.
+    let plain = report(&sample, &styles("", "", &[table_style("")]));
+    assert_eq!(
+        plain.table_width,
+        rule(TemplateState::On, vec![RuleSource::SampleTable])
+    );
+}
+
+#[test]
 fn toc_levels_and_the_break_after_the_toc_come_from_the_template_toc() {
     let plain = styles("", "", &[]);
     let after_toc = profile_for(BodyStart::AfterToc);

@@ -21,6 +21,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- App: the Layout tab's "Modèle :" hint for table width and split rows follows the table style first, as "Comme le modèle" does (LAY-09). The bake window says that baking into the table style also changes the template's own tables that use it. `Table Grid` shows as "Grille du tableau" in French.
 - App: the profile editor no longer shows a document property as kept in sync when it is not. "Linked document properties" in the Fields tab lists Title, Subject, Author and the other properties the profile writes or links, profiles made before 4.10 included; a switch is on only when the link can be made in the template, and otherwise is off with the reason and what to do, such as "Add the field". A conversion now warns when the field that shows a linked property names a control the template does not have (TPL-40).
 - App: a property field added with "Add the field" takes the property's name as its label and its front matter example reads the right key, instead of `title-2`.
 - App: the Appearance settings ask for the system fonts once per visit; leaving the tab releases the list and a late answer is ignored (FIX-412a).

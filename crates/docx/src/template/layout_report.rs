@@ -46,18 +46,28 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
     let kept = prepared.kept();
     let toc_levels = toc::find(&parse(&kept)?, &kept).map(|field| toc::depth(&field.instr));
     let (first_line_indent, line_spacing, justify) = body_style::report(&prepared.docx, profile)?;
+    let table_name = table_style
+        .as_deref()
+        .and_then(|id| styles.stored_name(id))
+        .map(|name| RuleSource::Style {
+            name: name.to_owned(),
+        });
     Ok(LayoutReport {
-        table_width: combine(
-            tables
-                .iter()
-                .map(|table| table_width(table, &prepared.template)),
-        ),
-        split_rows: combine(
-            tables
-                .iter()
-                .flat_map(|table| table.children_named("w:tr"))
-                .map(|row| row_split(row, &prepared.template)),
-        ),
+        table_width: style_width(&table_facts, table_name.clone()).unwrap_or_else(|| {
+            combine(
+                tables
+                    .iter()
+                    .map(|table| table_width(table, &prepared.template)),
+            )
+        }),
+        split_rows: style_split(&table_facts, table_name).unwrap_or_else(|| {
+            combine(
+                tables
+                    .iter()
+                    .flat_map(|table| table.children_named("w:tr"))
+                    .map(|row| row_split(row, &prepared.template)),
+            )
+        }),
         page_break_before: std::array::from_fn(|index| {
             property(headings[index].as_deref(), "w:pageBreakBefore")
         }),
@@ -224,6 +234,28 @@ fn sample_tables<'a>(document: &'a Element, prepared: &Prepared) -> Vec<&'a Elem
     }
     tables.sort_by_key(|table| table.span.start);
     tables
+}
+
+/// A 100 % wide table style: what an unset width writes, so it comes before the sample
+/// tables (LAY-09). `None` when the style says nothing the samples could contradict.
+fn style_width(facts: &TableStyleFacts, source: Option<RuleSource>) -> Option<RuleReport> {
+    facts.full_width.then(|| RuleReport {
+        state: TemplateState::Off,
+        sources: source.into_iter().collect(),
+    })
+}
+
+/// The `w:cantSplit` of the table style: what unset split rows write, so it comes before
+/// the sample tables (LAY-09). Off when the style keeps rows whole.
+fn style_split(facts: &TableStyleFacts, source: Option<RuleSource>) -> Option<RuleReport> {
+    facts.cant_split.map(|keep| RuleReport {
+        state: if keep {
+            TemplateState::Off
+        } else {
+            TemplateState::On
+        },
+        sources: source.into_iter().collect(),
+    })
 }
 
 /// Whether a sample table fits its content: on for `w:tblW` `auto` or `nil`, or none,
