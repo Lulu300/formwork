@@ -8,6 +8,7 @@
     chevron: "M4.5 6.5l3.5 3.5 3.5-3.5",
     "chevron-right": "M6.5 4.5l3.5 3.5-3.5 3.5",
     plus: "M8 3.5v9M3.5 8h9",
+    calendar: "M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 1.5v3M10.5 1.5v3",
     "arrow-right": "M3 8h10M9 4l4 4-4 4",
     file: "M4 1.5h5.5L13 5v9.5H4zM9.5 1.5V5H13",
     folder: "M1.5 3.5h4.5l1.5 1.5h7v8.5h-13z",

@@ -344,19 +344,38 @@ export function missingFields(fields: FormField[], values: Record<string, string
     .map((field) => field.key);
 }
 
+/** The lines of a value of several values, one per line; empty lines are left out. */
+export function valueLines(value: string): string[] {
+  return value.split(/\r?\n/).filter((line) => line.trim() !== "");
+}
+
+/**
+ * What the form shows for a field the user did not touch: the document value, else the
+ * profile default. A date default is its ISO day.
+ */
+export function shownValue(field: FormField): string {
+  return field.value?.trim() ? field.value : (field.default ?? "");
+}
+
+/** Whether `value` is the profile default standing in for a value the document lacks. */
+export function isDefaultShown(field: FormField, value: string | undefined): boolean {
+  return !!field.default && !field.value?.trim() && value === field.default;
+}
+
 /**
  * The form values to show for `fields`: what the user typed for the same key, else the
- * document value. A choice keeps only one of its own options: an option of another
- * variant gives way to the document value, which ops gives in this variant's options.
+ * document value, else the profile default. A choice keeps only its own options: an option
+ * of another variant gives way to the document value, which ops gives in this variant's options.
  */
 export function prefill(
   fields: FormField[],
   typed: Record<string, string> = {},
 ): Record<string, string> {
   const kept = (field: FormField, value: string | undefined): value is string =>
-    !!value?.trim() && (field.options.length === 0 || field.options.includes(value));
+    !!value?.trim() &&
+    (field.options.length === 0 || valueLines(value).every((line) => field.options.includes(line)));
   return Object.fromEntries(
-    fields.map((field) => [field.key, kept(field, typed[field.key]) ? typed[field.key] : (field.value ?? "")]),
+    fields.map((field) => [field.key, kept(field, typed[field.key]) ? typed[field.key] : shownValue(field)]),
   );
 }
 
@@ -378,7 +397,7 @@ export function reloadValues(
   after: FormField[],
   values: Record<string, string>,
 ): Record<string, string> {
-  const shown = new Map(before.map((field) => [field.key, field.value ?? ""]));
+  const shown = new Map(before.map((field) => [field.key, shownValue(field)]));
   const typed = Object.fromEntries(
     Object.entries(values).filter(([key, value]) => !shown.has(key) || shown.get(key) !== value),
   );
@@ -400,13 +419,17 @@ export function loadedValues(
 /**
  * The values a conversion sends: those of the form's fields that differ from what the form
  * showed for the document. Left as shown, the title the heading gives, the version the cover
- * shows and a choice shown in this variant's language are not sent, so the write-back leaves
- * the front matter as written (HDG-05, FMT-10, TPL-22).
+ * shows, a choice shown in this variant's language and a profile default are not sent, so the
+ * write-back leaves the front matter as written (HDG-05, FMT-10, TPL-22). A default the user
+ * emptied is not sent either: the engine falls back to it.
  */
 export function formValues(fields: FormField[], values: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
     fields
-      .filter((field) => (values[field.key] ?? "") !== (field.value ?? ""))
+      .filter((field) => {
+        const value = values[field.key] ?? "";
+        return value !== shownValue(field) && !(value === "" && !field.value);
+      })
       .map((field) => [field.key, values[field.key] ?? ""]),
   );
 }

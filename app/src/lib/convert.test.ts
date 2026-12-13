@@ -12,6 +12,7 @@ import {
   folderOf,
   formValues,
   inputFormat,
+  isDefaultShown,
   isWebPage,
   keptNames,
   makesThemeOutput,
@@ -36,12 +37,14 @@ import {
   splitProperties,
   switchValues,
   usedFields,
+  valueLines,
   toggleOutput,
   toggleWanted,
   wantedOutputs,
   withExtension,
   withPdf,
 } from "./convert";
+import { toggleChoice } from "./ui/choices";
 import { rerunProfile } from "./work.svelte";
 
 const WORD = allowedOutputs("md", "word");
@@ -334,6 +337,51 @@ describe("required fields", () => {
     expect(formValues(fromHeading, values)).toEqual({});
     expect(prefill(fromHeading, { title: "Typed" }).title).toBe("Typed");
     expect(formValues(fromHeading, { ...values, title: "Typed" })).toEqual({ title: "Typed" });
+  });
+
+  it("shows the profile default as the value, and does not write it back unless edited", () => {
+    const owner = [field("owner", { default: "Acme" }), field("client", { value: "Beta", default: "Acme" })];
+    const values = prefill(owner);
+    expect(values).toEqual({ owner: "Acme", client: "Beta" });
+    expect(isDefaultShown(owner[0], values.owner)).toBe(true);
+    expect(isDefaultShown(owner[1], values.client)).toBe(false);
+    expect(formValues(owner, values)).toEqual({});
+    expect(isDefaultShown(owner[0], "Other")).toBe(false);
+    expect(formValues(owner, { ...values, owner: "Other" })).toEqual({ owner: "Other" });
+    // Emptied, the field falls back to the default in the engine: nothing to send.
+    expect(formValues(owner, { ...values, owner: "" })).toEqual({});
+    // A required field with a default is never missing.
+    expect(missingFields([field("owner", { required: true, default: "Acme" })], { owner: "" })).toEqual([]);
+  });
+
+  it("shows the day of a date default as an ISO day and sends a picked one", () => {
+    const deadline = [field("deadline", { format: "d MMMM yyyy", default: "2026-12-13" })];
+    const values = prefill(deadline);
+    expect(values.deadline).toBe("2026-12-13");
+    expect(formValues(deadline, values)).toEqual({});
+    expect(formValues(deadline, { deadline: "20 décembre 2026" })).toEqual({ deadline: "20 décembre 2026" });
+  });
+
+  it("keeps what the user edited over a default when the document reloads", () => {
+    const before = [field("owner", { default: "Acme" })];
+    const after = [field("owner", { value: "Beta", default: "Acme" })];
+    expect(reloadValues(before, after, { owner: "Acme" })).toEqual({ owner: "Beta" });
+    expect(reloadValues(before, after, { owner: "Typed" })).toEqual({ owner: "Typed" });
+  });
+
+  it("sends the values of a field with several values one per line", () => {
+    const scope = [field("scope", { multiple: true, options: ["Europe", "Asie"], value: "Europe" })];
+    expect(valueLines("Europe\n\nAsie\n")).toEqual(["Europe", "Asie"]);
+    expect(formValues(scope, { scope: toggleChoice(scope[0].options, valueLines("Europe"), "Asie").join("\n") })).toEqual({
+      scope: "Europe\nAsie",
+    });
+    // An option of another variant gives way; lines that are all options stay.
+    expect(prefill(scope, { scope: "Europe\nAsie" }).scope).toBe("Europe\nAsie");
+    expect(prefill(scope, { scope: "Europe\nMars" }).scope).toBe("Europe");
+    // Without options, the lines are free text.
+    const documents = [field("related", { multiple: true })];
+    expect(prefill(documents, { related: "Spec A\nSpec B" }).related).toBe("Spec A\nSpec B");
+    expect(formValues(documents, { related: "Spec A\nSpec B" })).toEqual({ related: "Spec A\nSpec B" });
   });
 
   it("sends the version the cover shows only when the user changes it", () => {

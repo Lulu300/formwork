@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - App: a profile can be deleted from its card in the list, without opening the editor.
+- App: the conversion form shows a field's profile default as its value, marked "par défaut" until edited and not written to the Markdown unless changed. A field with options is a list, or a multiple-choice list when it takes several values; a field with several values and no options is a multi-line box; a date field has a calendar that writes the day in the field's format.
 - Layout: two new Word settings, also in the app's Layout tab. `tables.align_numbers` right-aligns table columns that hold only numbers or amounts, even without `---:` in the Markdown (LAY-20). `lists.keep_with_intro` keeps a list on the page of the paragraph that introduces it, and moves a list of up to 8 items to the next page whole (LAY-21).
 - Templates: fields with several values. A field with `multiple: true` takes a YAML list in the front matter, or one value per line in `--set` (repeated), MCP `values` or the app, and Word shows them one per line or, with `join: comma`, on one line separated by commas; a checkbox group checks a box for each, and DOCX → MD gives them back as a list. `options` now lists the values to pick from for any field, not only a checkbox group (TPL-41).
 

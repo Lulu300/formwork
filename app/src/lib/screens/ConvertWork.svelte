@@ -627,6 +627,7 @@
             bind:values
             {missing}
             bind:writeBack
+            lang={session.profile.lang}
           />
         {/if}
       {:else}
