@@ -63,6 +63,7 @@ Start clean on the assigned branch with a committed change. Verification repeats
 |---|---|
 | rust | `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` |
 | tooling | Node's test runner with TAP output for every `scripts/fw/*.test.mjs` |
+| scripts (named only) | ShellCheck on tracked scripts, actionlint with ShellCheck on Forgejo workflows, ShellCheck on the Mac runner's shared scripts |
 | cli | `cargo build --locked -p formwork` |
 | app | In app, `npm ci`, `npm run check`, `npm test`, `npm run build`. At the root, `cargo clippy --locked -p formwork-app --all-targets -- -D warnings`, `cargo test --locked -p formwork-app` |
 
@@ -73,6 +74,40 @@ Every app run, including a named job, first builds the standalone CLI once in it
 For a single job, including a detached CI checkout, run `./fw suite app --base <sha> --scratch <dir>` or substitute another row name. Success exits zero with a **partial** result under `CI-app`. It cannot replace a full run. Use the same Node entry point on Windows.
 
 Each run writes `<id>.json`, `<id>.txt` (at most 15 lines) and `<id>.log`. The JSON records revision, selection, tools, exit or signal, duration and case counts. A rerun replaces that run's evidence. Inspect unavailable cases in the JSON and log. Rust tests that print `skipped:` are deducted from libtest's success count. An empty test run cannot succeed. A timing failure such as MTH-01 stays failed. Preserve the log and note load and queue time before a separate rerun.
+
+## Script and workflow checks
+
+On a clean checkout run `./fw suite scripts --base <sha> --scratch <dir>` with ShellCheck 0.12.0 and actionlint 1.7.12 on PATH. Keep the separate `CI-scripts` log and JSON with the full verification. The JSON names the inputs of each command. A missing or mismatched tool makes the suite unavailable and exits nonzero. The tooling tests mark the real-linter fixture skipped when either pin is unavailable. The named suite stays separate so a newer verifier can still run the original full plan against a tip predating these checks.
+
+The existing CI/tooling job fetches the two Linux x86-64 release archives into a temporary directory, verifies both SHA-256 digests before extraction, and runs `./fw ci tooling` and `./fw ci scripts`. Use the install step in `.forgejo/workflows/ci.yml` on Linux with `export PATH="$tools:$PATH"` in place of the GITHUB_PATH line. Remove the directory after use. On Apple Silicon the equivalent from the checkout root is
+
+```sh
+(
+  set -eu
+  tools=$(mktemp -d -t formwork-lint)
+  trap 'rm -rf "$tools"' EXIT
+  (
+    cd "$tools"
+    curl --proto '=https' --proto-redir '=https' -fsSL -o shellcheck.tar.gz \
+      https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.aarch64.tar.gz
+    curl --proto '=https' --proto-redir '=https' -fsSL -o actionlint.tar.gz \
+      https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_arm64.tar.gz
+    shasum -a 256 -c - <<'SUMS'
+c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307  shellcheck.tar.gz
+aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f  actionlint.tar.gz
+SUMS
+    tar -xzf shellcheck.tar.gz --strip-components=1 shellcheck-v0.12.0/shellcheck
+    tar -xzf actionlint.tar.gz actionlint
+  )
+  PATH="$tools:$PATH" ./fw suite scripts --base "$base" --scratch "$scratch"
+)
+```
+
+For pin changes compare the archive digests with the release assets published by [ShellCheck](https://api.github.com/repos/koalaman/shellcheck/releases/tags/v0.12.0) and [actionlint](https://api.github.com/repos/rhysd/actionlint/releases/tags/v1.7.12). The suite itself runs offline.
+
+The selection includes shell suffixes and shebangs (including `fw`), the sourced Bash helper and every tracked YAML file under `.forgejo/workflows/`. actionlint checks inline shell in run steps. For macOS, ShellCheck also reads the shared Bash bodies referenced by `run: eval "$NAME"`, with workflow expressions replaced by placeholders. Review this extraction if the runner changes its scalar formats or invocation convention. The Windows workflow gets structural and expression checks only. PowerShell bodies, `scripts/package-windows.ps1` and `app/src-tauri/installer/user-path.ps1` remain unlinted.
+
+`ci/actionlint.yaml` registers the self-hosted `macos-arm64` label and exempts only the GitHub runner retirement message for `actions/upload-artifact@v3` in the three packaging workflows. Forgejo requires the v3 artifact protocol. Linux installer tests substitute shell functions for installation and producers, including a filename with spaces, large output under pipefail and a producer that fails after a match. They install no package.
 
 ## CI routing
 

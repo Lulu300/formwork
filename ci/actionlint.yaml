@@ -1,0 +1,9 @@
+# The two Mac jobs run on our own Apple Silicon runner.
+self-hosted-runner:
+  labels: [macos-arm64]
+
+# Forgejo's artifact service requires v3. GitHub's runner retirement does not apply.
+paths:
+  ".forgejo/workflows/{linux,macos,windows}.yml":
+    ignore:
+      - '^the runner of "actions/upload-artifact@v3" action is too old to run on GitHub Actions\. update the action''s version to fix this issue$'
