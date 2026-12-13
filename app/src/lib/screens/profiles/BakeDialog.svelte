@@ -1,11 +1,13 @@
 <!-- "Bake into the template…" of the Layout tab (L5): the rules of the language shown that
-     its Word template can carry, each with its template changes, its warnings and a box,
-     the rules that stay in the profile and why (LAY-09), and the styles spell-checked in
-     another language, each with a box left empty and the styles that follow it (V4-D4). It
-     starts from the rules as edited plus a pending bake, so confirming again keeps the
-     first one. With the rules turned off, only the languages are offered. Confirming saves a copy of the current template first (on by default) and
-     makes the bake a draft until Save; "Export the fixed template…" writes it to a file at
-     once and changes nothing else. -->
+     its Word template can carry, each with its template changes, its warnings, a box and
+     whether it leaves the profile, the rules that stay in the profile and why (LAY-09), and
+     the styles spell-checked in another language, each with a box left empty and the
+     styles that follow it (V4-D4). It starts from the rules as edited plus a pending bake,
+     so confirming again keeps the first one; other unsaved changes are not seen, and it
+     offers to save them first. With the rules turned off, only the languages are offered.
+     When "Bake" is disabled, a line says why. Confirming saves a copy of the current
+     template first (on by default) and makes the bake a draft until Save; "Export the
+     fixed template…" writes it to a file at once and changes nothing else. -->
 <script lang="ts">
   import { save } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
@@ -19,7 +21,16 @@
   import Modal from "$lib/ui/Modal.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
-  import { bakePlan, bakeRows, changeLines, REASONS, RULE_NAMES, warningsOf } from "./bake";
+  import {
+    bakePlan,
+    bakeRows,
+    blockedReason,
+    changeLines,
+    REASONS,
+    RULE_NAMES,
+    unseenChanges,
+    warningsOf,
+  } from "./bake";
   import { coverReached, styleName, toRows } from "./layout";
   import type { ProfileEditor } from "./profile-editor.svelte";
 
@@ -46,22 +57,36 @@
   let busy = $state(false);
 
   const language = $derived(uiLanguage());
-  // The rules as the editor shows them when the window opens, with those of a pending
-  // bake: the window is about them.
-  const { draft, pending, id, extension } = untrack(() => {
-    const { rules, align } = editor.bakeDraft(lang);
-    const template = editor.family.variants[lang]?.template ?? "";
-    return { draft: rules, pending: align, id: editor.id ?? "", extension: template.endsWith(".dotx") ? "dotx" : "docx" };
-  });
+  /**
+   * The rules as the editor shows them, with those of a pending bake and its styles: the
+   * window is about them. Read when the window opens and after a save from it.
+   */
+  const start = () =>
+    untrack(() => {
+      const { rules, align } = editor.bakeDraft(lang);
+      const template = editor.family.variants[lang]?.template ?? "";
+      return { draft: rules, pending: align, id: editor.id ?? "", extension: template.endsWith(".dotx") ? "dotx" : "docx" };
+    });
+  const first = start();
+  const { id, extension } = first;
+  let started = $state(first);
+  const draft = $derived(started.draft);
   /** The styles to align, ticked; those of a pending bake at first. */
-  let align = $state<string[]>(pending);
+  let align = $state<string[]>(first.pending);
   const cover = $derived(coverReached(toRows(draft.layout), report));
   // Turned off, the rules stay as they are and only the languages can be aligned.
-  const rulesOn = draft.layout.enabled !== false;
+  const rulesOn = $derived(draft.layout.enabled !== false);
   const rows = $derived(outcome ? bakeRows(outcome) : []);
   const kept = $derived(outcome?.kept ?? []);
   const plan = $derived(outcome && bakePlan(draft, outcome, excluded, align));
-  const chosen = $derived(rows.some((row) => !excluded.includes(row.rule)) || align.length > 0);
+  const languages = $derived(outcome?.languages.length ?? 0);
+  const blocked = $derived(
+    outcome && blockedReason({ rows, kept: kept.length, languages, excluded, align, rulesOn }),
+  );
+  // The bake takes the layout as edited; the other unsaved changes it cannot see.
+  const unseen = $derived(unseenChanges(editor.changes).length);
+  let saving = $state(false);
+  let saveError = $state<string | null>(null);
 
   $effect(() => {
     api
@@ -72,6 +97,28 @@
       })
       .catch((e) => (failure = api.commandError(e).message));
   });
+
+  /** Saves the profile, then reads the template again with what was saved. */
+  const saveFirst = () =>
+    attempt(async () => {
+      saveError = null;
+      saving = true;
+      try {
+        const result = await editor.save();
+        if (result === null) return;
+        if ("message" in result) saveError = result.message;
+        else if ("key" in result) saveError = t(result.key, result.params);
+        else {
+          showToast({ message: t("editor.saved", { name: result.saved.name }) });
+          outcome = null;
+          excluded = [];
+          started = start();
+          align = started.pending;
+        }
+      } finally {
+        saving = false;
+      }
+    });
 
   /** Ticks or unticks an item of `list`. */
   const toggle = <T,>(list: T[], item: T, on: boolean) =>
@@ -120,6 +167,14 @@
 
 <Modal bind:open title={t("bake.title", { lang: lang.toUpperCase() })} width="wide" {onclose}>
   {#if rulesOn}<p>{t("bake.intro")}</p>{/if}
+  {#if unseen > 0}
+    <div class="unsaved">
+      <Icon name="info" size={14} />
+      <span>{t("bake.unsaved", { count: unseen })}</span>
+      <Button size="small" disabled={saving || busy} onclick={saveFirst}>{t("bake.saveFirst")}</Button>
+    </div>
+  {/if}
+  {#if saveError}<p class="warning"><Icon name="warn" size={14} /><span>{saveError}</span></p>{/if}
   {#if failure}
     <p class="note">{t("bake.failed", { message: failure })}</p>
   {:else if !outcome}
@@ -145,9 +200,13 @@
               {:else}
                 <small>{t("bake.already")}</small>
               {/each}
-              <small class="outcome" class:kept={!row.removed}>
-                {row.removed ? t("bake.leaves") : t("bake.alsoKept")}
-              </small>
+              {#if excluded.includes(row.rule)}
+                <small class="outcome kept">{t("bake.unticked")}</small>
+              {:else}
+                <small class="outcome" class:kept={!row.removed}>
+                  {row.removed ? t("bake.leaves") : t("bake.alsoKept")}
+                </small>
+              {/if}
               {#if row.rule === "page_break_before"}
                 {#each cover as paragraph (paragraph)}
                   <small class="cover">
@@ -211,14 +270,17 @@
       <span>{t("bake.copy")}</span>
     </label>
     <p class="note">{t("bake.draft")}</p>
+    {#if blocked}
+      <p class="blocked" role="status"><Icon name="info" size={14} /><span>{t(blocked)}</span></p>
+    {/if}
   {/if}
 
   {#snippet footer()}
     <span class="spacer">
-      <Button disabled={!plan || !chosen || busy} onclick={exportFixed}>{t("bake.export")}</Button>
+      <Button disabled={!plan || blocked !== null || busy} onclick={exportFixed}>{t("bake.export")}</Button>
     </span>
     <Button onclick={() => (open = false)}>{t("dialog.cancel")}</Button>
-    <Button variant="primary" disabled={!plan || !chosen || busy} onclick={confirm}>{t("bake.confirm")}</Button>
+    <Button variant="primary" disabled={!plan || blocked !== null || busy} onclick={confirm}>{t("bake.confirm")}</Button>
   {/snippet}
 </Modal>
 
@@ -306,6 +368,43 @@
     flex: none;
     margin-top: 1px;
     color: var(--warn);
+  }
+
+  .unsaved {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 6px 6px 10px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: var(--fill);
+    color: var(--head);
+    font-size: 12px;
+  }
+
+  .unsaved span {
+    flex: 1;
+  }
+
+  .unsaved :global(svg),
+  .blocked :global(svg) {
+    flex: none;
+    color: var(--muted);
+  }
+
+  .blocked {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--radius);
+    background: var(--fill);
+    color: var(--head);
+    font-size: 12px;
+  }
+
+  .blocked :global(svg) {
+    margin-top: 1px;
   }
 
   .loading {

@@ -90,7 +90,7 @@ variants:                    # keyed by language code
 
     layout:                  # optional (V4); unset rules leave the template as it is
       tables:
-        width: content       # content | page; content when unset
+        width: content       # content | page; unset follows the table style (4.12)
         split_rows: false    # false: a table row never splits across pages
         cell_padding:        # 4.7: lengths, 0 to 2 cm
           horizontal: 0.2cm  # left and right
@@ -138,10 +138,10 @@ variants:                    # keyed by language code
 **Typography** (`typography`, V3): the typography rules of the variant, rule by rule (§7.1). A variant without the record, or a rule it leaves unset, takes the default of the variant language.
 
 **Layout** (`layout`, V4-D3): the layout rules of the variant, applied to the output at conversion; the profile's template never changes.
-- **Unset means "as the template".** The boolean rules and the heading levels have three states: as the template, on, off. Off exists so that a profile can remove what the template does (a page break before every `Heading 2`). The one exception is the table width: unset means `content`, the default for every profile, existing ones included.
-- `tables.width`: `content`, the columns fit their content; `page`, the table spans the text width with equal columns, as in Formwork 3.0.
-- `tables.split_rows: false`: a row of a body table never splits across pages; `true` lets rows split. Unset, rows may split unless the profile's table style says otherwise.
-- **Table rules and the template.** Formwork writes the body tables itself and never copies the template's sample tables, so what those samples do (fit their content, keep rows whole) never reaches the output. Detection reports them as a hint, but a table rule that matches them is never a no-op.
+- **Unset means "as the template".** The boolean rules and the heading levels have three states: as the template, on, off. Off exists so that a profile can remove what the template does (a page break before every `Heading 2`). The table width is the one rule without an "off": unset follows the profile's table style, which gives `content` unless the style is 100 % wide (4.12, below).
+- `tables.width`: `content`, the columns fit their content; `page`, the table spans the text width with equal columns, as in Formwork 3.0. Unset (4.12), the table follows the profile's table style: `page` when its `w:tblW` (along `w:basedOn`) is 100 % wide, as a bake writes it (§10), else `content` as before (LAY-09).
+- `tables.split_rows: false`: a row of a body table never splits across pages; `true` lets rows split. Unset, rows may split unless the profile's table style says otherwise; from 4.12 a style that keeps rows whole (`w:cantSplit` in its `w:trPr`) gets `w:cantSplit` written on each row, so LibreOffice, which ignores it in a style, keeps them whole too (LAY-09).
+- **Table rules and the template.** Formwork writes the body tables itself and never copies the template's sample tables, so what those samples do (fit their content, keep rows whole) never reaches the output. Detection reports them as a hint, but a table rule that matches them is never a no-op. What reaches the output is the profile's table style: its borders, cell padding, and from 4.12 its full width and whole rows, as above.
 - `headings.page_break_before`: the heading levels (1 to 6, each once) whose headings start a new page; the levels left out never do, so `[]` removes the breaks of the template's heading styles.
 - `headings.page_break_after` (4.5): the heading levels (1 to 6, each once) after which the next block starts a new page (LAY-12). No template style can do it, so it has two states only: unset or `[]` breaks after no heading.
 - `headings.keep_with_next`: a heading stays on the same page as the paragraph after it.

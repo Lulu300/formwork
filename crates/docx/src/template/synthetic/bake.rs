@@ -2,7 +2,9 @@
 //! into it, the rules that stay in the profile, the language alignment, and a conversion
 //! with the baked template that gives the same document. All content is made up.
 
-use formwork_core::layout::{PageNumberPart, PageNumberPosition, PageNumbers, TemplatePageFormat};
+use formwork_core::layout::{
+    PageNumberPart, PageNumberPosition, PageNumbers, TableWidth, TemplatePageFormat,
+};
 use formwork_core::{Error, Profile};
 
 use super::page_numbers::{
@@ -134,7 +136,7 @@ fn lay_bake_writes_the_style_and_settings_rules_into_the_template() {
         styles
             .contains(r#"<w:pPrDefault><w:pPr><w:widowControl w:val="0"/></w:pPr></w:pPrDefault>"#)
     );
-    // The template now does it all: the rules leave the profile; the table width stays.
+    // The template now does it all: the rules leave the profile.
     assert_eq!(
         report.removed,
         [
@@ -143,10 +145,7 @@ fn lay_bake_writes_the_style_and_settings_rules_into_the_template() {
             LayoutKey::WidowControl
         ]
     );
-    assert_eq!(
-        report.kept,
-        [kept(LayoutKey::TableWidth, KeptReason::Tables)]
-    );
+    assert_eq!(report.kept, []);
     assert!(report.layout.is_unset());
     assert!(report.languages.is_empty());
 }
@@ -212,16 +211,13 @@ fn lay_bake_writes_the_page_numbers_into_the_footer() {
     assert_eq!(report.changes, []);
     assert_eq!(
         report.kept,
-        [
-            kept(LayoutKey::TableWidth, KeptReason::Tables),
-            kept(LayoutKey::PageNumbers, KeptReason::DependsOnDocument)
-        ]
+        [kept(LayoutKey::PageNumbers, KeptReason::DependsOnDocument)]
     );
     assert!(!report.page_numbers.is_unset());
 }
 
 #[test]
-fn lay_09_lay_11_lay_12_the_rules_no_style_carries_and_those_still_needed_stay() {
+fn lay_09_lay_11_lay_12_the_rules_the_template_cannot_carry_and_those_still_needed_stay() {
     let profile = with_rules(
         serde_json::json!({
             "tables": { "width": "page", "split_rows": false },
@@ -230,12 +226,14 @@ fn lay_09_lay_11_lay_12_the_rules_no_style_carries_and_those_still_needed_stay()
         serde_json::json!({}),
     );
     let report = baked(&acme(true, ""), &profile).report;
-    // The heading styles it lacks get Formwork's own, which keep with next (TPL-15).
+    // Without the profile's table style, Formwork adds its own: the table rules stay
+    // (LAY-09). The heading styles it lacks get Formwork's own, which keep with next
+    // (TPL-15).
     assert_eq!(
         report.kept,
         [
-            kept(LayoutKey::TableWidth, KeptReason::Tables),
-            kept(LayoutKey::SplitRows, KeptReason::Tables),
+            kept(LayoutKey::TableWidth, KeptReason::NoTableStyle),
+            kept(LayoutKey::SplitRows, KeptReason::NoTableStyle),
             kept(LayoutKey::PageBreakAfter, KeptReason::BreakAfter),
             kept(LayoutKey::KeepWithNext, KeptReason::StillNeeded),
         ]
@@ -499,30 +497,56 @@ fn in_any_order(xml: &str) -> Vec<String> {
     pieces
 }
 
+/// A table style `Table Grid` with an indent, Word's cell margins and a look.
+const TABLE_GRID: &str = r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0"/></w:tblPr></w:style>"#;
+
+/// A Markdown document with a table.
+const TABLE_MARKDOWN: &str = "# Prices\n\n| Item | Price |\n|---|---|\n| Pen | 1.20 |\n";
+
 #[test]
-fn lay_16_the_default_borders_go_into_the_table_style_and_the_rest_stays() {
-    let style = r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblLook w:val="04A0"/></w:tblPr></w:style>"#;
+fn lay_09_lay_15_lay_16_the_table_rules_go_into_the_table_style_and_the_rest_stays() {
     let profile = with_rules(
         serde_json::json!({
-            "tables": { "borders": "horizontal", "cell_padding": { "horizontal": "0.4cm" }, "align_numbers": true },
+            "tables": {
+                "width": "page", "split_rows": false, "borders": "horizontal",
+                "cell_padding": { "horizontal": "0.4cm" }, "align_numbers": true
+            },
             "images": { "max_width": 50, "align": "center", "captions": true },
             "lists": { "keep_with_intro": true }
         }),
         serde_json::json!({}),
     );
-    let Baked { template, report } = baked(&acme(true, style), &profile);
+    let template = acme(true, TABLE_GRID);
+    let Baked {
+        template: baked_template,
+        report,
+    } = baked(&template, &profile);
+    let style = || "Table Grid".to_owned();
     assert_eq!(
         report.changes,
-        [BakeChange::TableBorders {
-            style: "Table Grid".into()
-        }]
+        [
+            BakeChange::TableWidth {
+                style: style(),
+                width: TableWidth::Page
+            },
+            BakeChange::SplitRows {
+                style: style(),
+                split: false
+            },
+            BakeChange::CellPadding { style: style() },
+            BakeChange::TableBorders { style: style() },
+        ]
     );
-    assert_eq!(report.removed, [LayoutKey::TableBorders]);
+    let table_rules = [
+        LayoutKey::TableWidth,
+        LayoutKey::SplitRows,
+        LayoutKey::CellPadding,
+        LayoutKey::TableBorders,
+    ];
+    assert_eq!(report.removed, table_rules);
     assert_eq!(
         report.kept,
         [
-            kept(LayoutKey::TableWidth, KeptReason::Tables),
-            kept(LayoutKey::CellPadding, KeptReason::Tables),
             kept(LayoutKey::ImageMaxWidth, KeptReason::Images),
             kept(LayoutKey::ImageAlign, KeptReason::Images),
             // No template part carries the captions either (LAY-19).
@@ -532,25 +556,87 @@ fn lay_16_the_default_borders_go_into_the_table_style_and_the_rest_stays() {
             kept(LayoutKey::KeepWithIntro, KeptReason::Lists),
         ]
     );
+    assert_eq!(report.layout.tables.width, None);
     assert_eq!(report.layout.tables.borders, None);
     assert_eq!(report.layout.images.captions, Some(true));
-    // The borders sit between the indent and the look, in schema order.
-    let styles = part_of(&template, STYLES);
+    // Each property at its place in schema order; the margins keep their other sides.
+    let styles = part_of(&baked_template, STYLES);
+    let grid = style_xml(&styles, "TableGrid");
     assert!(
-        styles.contains(r#"<w:tblInd w:w="0" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="nil"/>"#),
-        "{styles}"
+        grid.contains(r#"<w:tblW w:w="5000" w:type="pct"/><w:tblInd w:w="0" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="nil"/>"#),
+        "{grid}"
     );
-    assert!(styles.contains(r#"</w:tblBorders><w:tblLook"#), "{styles}");
-    // A second bake finds a style that draws borders: nothing to change, the rule is gone.
-    let again = baked(&template, &profile).report;
+    assert!(
+        grid.contains(r#"</w:tblBorders><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="227" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="227" w:type="dxa"/></w:tblCellMar><w:tblLook"#),
+        "{grid}"
+    );
+    assert!(
+        grid.contains("</w:tblPr><w:trPr><w:cantSplit/></w:trPr>"),
+        "{grid}"
+    );
+    // A second bake finds a style that does it all: nothing to change, the rules are gone.
+    let again = baked(&baked_template, &profile).report;
     assert_eq!(again.changes, []);
-    assert_eq!(again.removed, [LayoutKey::TableBorders]);
+    assert_eq!(again.removed, table_rules);
+
+    // A conversion from the baked template without the rules gives the same tables: full
+    // width and whole rows written on each, the padding and borders from the style (LAY-11).
+    let after = Profile {
+        layout: report.layout.clone(),
+        ..profile.clone()
+    };
+    let (before, _) = convert_markdown(template, profile, "fr", TABLE_MARKDOWN);
+    let (now, _) = convert_markdown(baked_template.clone(), after, "fr", TABLE_MARKDOWN);
+    let document = part(&now, "word/document.xml");
+    assert!(document.contains(r#"<w:tblW w:w="5000" w:type="pct"/>"#));
+    assert_eq!(document.matches("<w:cantSplit/>").count(), 2);
+    let padding = r#"<w:tblCellMar><w:left w:w="227" w:type="dxa"/><w:right w:w="227" w:type="dxa"/></w:tblCellMar>"#;
+    let borders = crate::write::default_borders(formwork_core::layout::TableBorders::Horizontal);
+    let written = part(&before, "word/document.xml");
+    assert!(written.contains(padding) && written.contains(&borders));
+    assert_eq!(document, written.replace(padding, "").replace(&borders, ""));
+
+    // The other way round, the style follows: auto width, rows that split.
+    let other = with_rules(
+        serde_json::json!({ "tables": { "width": "content", "split_rows": true } }),
+        serde_json::json!({}),
+    );
+    let Baked { template, report } = baked(&baked_template, &other);
+    assert_eq!(
+        report.changes,
+        [
+            BakeChange::TableWidth {
+                style: style(),
+                width: TableWidth::Content
+            },
+            BakeChange::SplitRows {
+                style: style(),
+                split: true
+            },
+        ]
+    );
+    assert_eq!(
+        report.removed,
+        [LayoutKey::TableWidth, LayoutKey::SplitRows]
+    );
+    let grid = style_xml(&part_of(&template, STYLES), "TableGrid");
+    assert!(
+        grid.contains(r#"<w:tblW w:w="0" w:type="auto"/>"#),
+        "{grid}"
+    );
+    assert!(
+        grid.contains(r#"<w:trPr><w:cantSplit w:val="0"/></w:trPr>"#),
+        "{grid}"
+    );
 }
 
 #[test]
-fn lay_16_a_template_without_the_table_style_keeps_the_default_borders() {
+fn lay_09_a_template_without_the_table_style_keeps_the_table_rules() {
     let profile = with_rules(
-        serde_json::json!({ "tables": { "borders": "grid" } }),
+        serde_json::json!({ "tables": {
+            "width": "page", "split_rows": false, "borders": "grid",
+            "cell_padding": { "vertical": "0.1cm" }
+        } }),
         serde_json::json!({}),
     );
     let report = baked(&acme(true, ""), &profile).report;
@@ -558,8 +644,10 @@ fn lay_16_a_template_without_the_table_style_keeps_the_default_borders() {
     assert_eq!(
         report.kept,
         [
-            kept(LayoutKey::TableWidth, KeptReason::Tables),
-            kept(LayoutKey::TableBorders, KeptReason::StillNeeded),
+            kept(LayoutKey::TableWidth, KeptReason::NoTableStyle),
+            kept(LayoutKey::SplitRows, KeptReason::NoTableStyle),
+            kept(LayoutKey::CellPadding, KeptReason::NoTableStyle),
+            kept(LayoutKey::TableBorders, KeptReason::NoTableStyle),
         ]
     );
     assert_eq!(report.layout, profile.layout);

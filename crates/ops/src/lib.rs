@@ -46,7 +46,9 @@ pub use formwork_core::family::{Mapping, theme_from_yaml};
 pub use formwork_core::family::{PREVIEW_PAGES, PreviewRecord, Previews};
 pub use formwork_core::front_matter::format_date;
 pub use formwork_core::home::{HOME_VARIABLE, formwork_home};
-pub use formwork_core::layout::{LayoutReport, OutsideBody, RuleReport, RuleSource, TemplateState};
+pub use formwork_core::layout::{
+    LayoutReport, OutsideBody, RuleReport, RuleSource, TableWidth, TemplateState,
+};
 pub use formwork_core::message::{self, Language};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
 pub use formwork_core::slug::slug;

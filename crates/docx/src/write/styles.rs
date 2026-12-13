@@ -488,9 +488,9 @@ pub(super) fn header_rule(package: &Package, style_id: &str) -> Result<Option<He
     })())
 }
 
-/// What a table style says about its borders and cell margins, along `w:basedOn`
-/// (LAY-15, LAY-16).
-#[derive(Debug, Default, PartialEq, Eq)]
+/// What a table style says about its borders, cell margins, width and rows, along
+/// `w:basedOn` (LAY-09, LAY-15, LAY-16).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct TableStyleFacts {
     /// The name (`w:name`) of the nearest style that draws a border: in its `w:tblBorders`
     /// or in those or the `w:tcBorders` of its conditional formats. A border set to `nil`
@@ -500,11 +500,16 @@ pub(crate) struct TableStyleFacts {
     pub horizontal: Option<(u32, String)>,
     /// The top and bottom cell margin in twips, with the style that sets it.
     pub vertical: Option<(u32, String)>,
+    /// Whether the nearest style with a `w:tblW` makes tables 100 % wide (`pct` 5000).
+    pub full_width: bool,
+    /// The `w:cantSplit` of the rows, from the nearest style whose `w:trPr` has one:
+    /// `true` keeps each row on one page.
+    pub cant_split: Option<bool>,
 }
 
-/// What the table style `style_id` says about borders (its own chain only) and cell
-/// margins (its chain, else the chain of the template's default table style). `None`
-/// reads the default table style alone.
+/// What the table style `style_id` says about borders, width and rows (its own chain only)
+/// and cell margins (its chain, else the chain of the template's default table style).
+/// `None` reads the default table style alone.
 pub(crate) fn table_style_facts(
     package: &Package,
     style_id: Option<&str>,
@@ -567,7 +572,30 @@ pub(crate) fn table_style_facts(
             .map(|style| named(style)),
         horizontal: margin(&["w:left", "w:start", "w:right", "w:end"]),
         vertical: margin(&["w:top", "w:bottom"]),
+        full_width: own
+            .iter()
+            .find_map(|style| style.child("w:tblPr")?.child("w:tblW"))
+            .is_some_and(|width| full_width(width, &xml)),
+        cant_split: own.iter().find_map(|style| {
+            let split = style.child("w:trPr")?.child("w:cantSplit")?;
+            Some(on_off(split.attr(&xml, "w:val").as_deref()))
+        }),
     })
+}
+
+/// Whether a `w:tblW` spans the whole text width: `pct` 5000 (fiftieths of a percent), or
+/// `100%` as the strict form writes it.
+fn full_width(width: &Element, xml: &str) -> bool {
+    let value = width.attr(xml, "w:w").unwrap_or_default();
+    if width.attr(xml, "w:type").as_deref() != Some("pct") {
+        return false;
+    }
+    match value.strip_suffix('%') {
+        Some(percent) => percent.trim().parse::<f64>().is_ok_and(|p| p >= 100.0),
+        None => value
+            .parse::<u32>()
+            .is_ok_and(|fiftieths| fiftieths >= 5000),
+    }
 }
 
 /// Whether a table style draws a border: any side of a `w:tblBorders` or `w:tcBorders` of

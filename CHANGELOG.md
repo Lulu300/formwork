@@ -13,6 +13,11 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - App: the field editor offers values to choose from for any field (add, rename, reorder, remove), a "Several values" switch with how they are written (one per line, or on one line separated by commas), and the conversion date as the first date default. A Word drop-down list keeps its items in the editor, which could lose them before; renaming a value keeps its old text as an alias.
 - Profile option `toc_update_on_open` (Layout tab, off by default): Word asks, on opening, whether to update the fields, then fills the TOC page numbers.
 
+### Changed
+
+- Bake into the template: the table width, rows split across pages and cell padding now go into the template's table style, so they leave the profile, as the default borders already did; a template without the profile's table style keeps them, and says why (LAY-09). The bake window says whether each rule leaves the profile, why "Bake" is disabled when it is, what ticking a style language does, and offers to save first when other changes are not saved yet.
+- Word output: a table with no width rule now spans the page when the profile's table style is 100 % wide, and its rows stay whole when the style keeps them whole, in LibreOffice too (LAY-09). Other templates give the same tables as before.
+
 ### Fixed
 
 - App: the profile editor no longer shows a document property as kept in sync when it is not. "Linked document properties" in the Fields tab lists Title, Subject, Author and the other properties the profile writes or links, profiles made before 4.10 included; a switch is on only when the link can be made in the template, and otherwise is off with the reason and what to do, such as "Add the field". A conversion now warns when the field that shows a linked property names a control the template does not have (TPL-40).
@@ -22,6 +27,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 - `formwork-core`: `Field::multiple`, `Field::join` (`Join`), `ResolvedField::values`, `FrontMatter::items`, `front_matter::value_lines`; `formwork-ops`: `FormField::multiple` and `FormField::join`. A struct literal of `ResolvedField` or `FormField` needs the new fields.
 - `formwork-docx`: added `property_links`, `PropertyLink` and `LinkBlock`; `formwork-ops`: added `profile_links`, `template_links` and `LinkQuery`.
+- `formwork-core`: `LayoutRules::table_width` is an `Option<TableWidth>`, `None` following the table style. `formwork-docx`: `BakeChange::TableWidth`, `BakeChange::SplitRows`, `BakeChange::CellPadding` and `KeptReason::NoTableStyle`; `formwork-ops` re-exports `TableWidth`. A match on `BakeChange` or `KeptReason` needs the new variants.
 
 ## [4.11.0] - 2026-12-12
 

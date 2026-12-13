@@ -17,7 +17,7 @@ const WIDOWS_OFF: &str =
     r#"<w:pPrDefault><w:pPr><w:widowControl w:val="0"/></w:pPr></w:pPrDefault>"#;
 
 /// The rules of the [`CORP`] variant: widow control the template can carry, a table rule
-/// it cannot, and a page break for a heading style it lacks.
+/// for a table style it lacks, and a page break for a heading style it lacks.
 fn rules() -> Layout {
     serde_json::from_value(serde_json::json!({
         "tables": { "split_rows": false },
@@ -66,9 +66,9 @@ fn a_dry_run_reports_the_bake_and_changes_nothing() {
     assert_eq!(
         bake.kept,
         [
-            kept(LayoutKey::TableWidth, KeptReason::Tables),
-            kept(LayoutKey::SplitRows, KeptReason::Tables),
-            // The template has no `heading 1`: a conversion adds Formwork's own (TPL-15).
+            // The template has no `Table Grid` and no `heading 1`: a conversion adds
+            // Formwork's own (TPL-15).
+            kept(LayoutKey::SplitRows, KeptReason::NoTableStyle),
             kept(LayoutKey::PageBreakBefore, KeptReason::StillNeeded),
         ]
     );
@@ -156,7 +156,7 @@ fn the_app_bakes_the_rules_as_edited() {
 
 #[test]
 fn a_bake_that_changes_nothing_installs_nothing() {
-    // Only the table width, which stays in the profile.
+    // No rule at all.
     let home = Home::new();
     let store = home.store();
     let file = home.root().join("profiles/corp.formwork-profile");
@@ -197,6 +197,59 @@ fn wrd_10_a_baked_dotx_stays_a_template_and_converts_to_a_document() {
     formwork_ops::convert(&store, &request).unwrap();
     let output = fs::read(home.work().join("doc.docx")).unwrap();
     assert_eq!(common::main_content_type(&output), common::DOCUMENT_MAIN);
+}
+
+#[test]
+fn lay_09_a_full_width_baked_into_the_table_style_needs_no_rule() {
+    let home = Home::new();
+    let store = home.store();
+    let grid = r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/></w:tblPr></w:style></w:styles>"#;
+    let template = common::rewrite_parts(common::template(), |name, data| {
+        Some(match name {
+            "word/styles.xml" => data.replace("</w:styles>", grid),
+            _ => data,
+        })
+    });
+    let file = home.write("grid.docx", template);
+    let none = formwork_ops::FamilyInfo::default();
+    formwork_ops::new_profile(&store, &file, "grid", "Grid", &none, false).unwrap();
+    let mut package = store.load("grid").unwrap();
+    for variant in package.family.variants.values_mut() {
+        variant.layout =
+            serde_json::from_value(serde_json::json!({ "tables": { "width": "page" } })).unwrap();
+    }
+    store.save(&package).unwrap();
+
+    let baked = bake_template(&store, "grid", &BakeRequest::default()).unwrap();
+    assert_eq!(baked.value.bake.removed, [LayoutKey::TableWidth]);
+    let variant = installed(&store, "grid");
+    assert!(
+        variant.profile.layout.is_unset(),
+        "{:?}",
+        variant.profile.layout
+    );
+    assert!(
+        styles_of(variant.word_template().unwrap())
+            .contains(r#"<w:tblW w:w="5000" w:type="pct"/>"#)
+    );
+
+    // Without the rule, the tables still span the page: the style says so.
+    let input = home.write(
+        "doc.md",
+        "---\ntitle: Prices\nprofile: grid\n---\n\n| Item | Price |\n|---|---|\n| Pen | 1.20 |\n",
+    );
+    let request = formwork_ops::ConvertRequest {
+        input,
+        output: Some(home.work().join("doc.docx")),
+        ..formwork_ops::ConvertRequest::default()
+    };
+    formwork_ops::convert(&store, &request).unwrap();
+    let output = fs::read(home.work().join("doc.docx")).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(output)).unwrap();
+    let document = std::io::read_to_string(zip.by_name("word/document.xml").unwrap()).unwrap();
+    assert!(
+        document.contains(r#"<w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/>"#)
+    );
 }
 
 /// The ids of `warnings`, with their message keys.
