@@ -77,13 +77,17 @@ function checkWorktree(brief, briefs) {
 
 // Git can miss an unstaged case change when the new spelling is ignored.
 // List only verified parents of tracked entries, once per directory.
-function checkPath(path, { pattern = false, directories } = {}) {
+function checkPath(path, { pattern = false, directories, regular = false, names } = {}) {
   let prefix = "";
   for (const part of path.split("/")) {
     if (pattern && part.includes("*")) break;
     const parent = prefix || ".";
     prefix = prefix ? prefix + "/" + part : part;
+    if (regular && prefix !== path) checkAlias(names, prefix);
     const stat = lstatSync(prefix, { throwIfNoEntry: false });
+    if (regular && !(prefix === path ? stat?.isFile() && stat.nlink === 1 : stat?.isDirectory())) {
+      throw new Error("Missing or linked lint input: " + JSON.stringify(prefix));
+    }
     if (!stat) break;
     if (directories) {
       if (!directories.has(parent)) {
@@ -153,21 +157,28 @@ function collect(changes, origin, ...args) {
   }
 }
 
+/** Validate names before reading content. Lint requires regular files even for unchanged entries. */
+export function trackedPaths({ names = new Map(), regular = false } = {}) {
+  const directories = new Map();
+  return records("ls-files", "-z", "-v", "--stage").map(entry => {
+    const path = entry.slice(entry.indexOf("\t") + 1);
+    checkPrivate(path);
+    checkAlias(names, path);
+    if (!entry.startsWith("H ")) throw new Error("Cannot verify unmerged or hidden index entries");
+    if (regular && !/^H 100(?:644|755) /.test(entry)) throw new Error("Non-regular lint input in index");
+    checkPath(path, { directories, regular, names });
+    return path;
+  });
+}
+
 /** Check all layers separately so later edits cannot hide an earlier violation. */
 export function checkScope(brief, base) {
   const changes = new Map();
   const names = new Map();
-  const directories = new Map();
   collect(changes, "history", "log", "--format=", "--root", "--diff-merges=first-parent", base + "..HEAD");
   collect(changes, "index", "diff-index", "--cached", "HEAD");
   // Reject private entries before any comparison that might open a working file.
-  for (const entry of records("ls-files", "-z", "-v", "--cached")) {
-    const path = entry.slice(2);
-    checkPrivate(path);
-    checkAlias(names, path);
-    if (!entry.startsWith("H ")) throw new Error("Cannot verify unmerged or hidden index entries");
-    checkPath(path, { directories });
-  }
+  trackedPaths({ names });
   collect(changes, "working tree", "diff");
   for (const path of records("ls-files", "-z", "--others", "--exclude-standard")) {
     record(changes, path, "untracked");

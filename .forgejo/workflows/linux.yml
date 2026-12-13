@@ -51,17 +51,19 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       # The container is thrown away: install the .deb for real and run the CLI from it.
       - name: Install check
+        shell: bash
         run: |
           set -euo pipefail
           version=$(cargo pkgid -p formwork | sed 's/.*@//')
-          apt-get install -y -q ./target/package/formwork_${version}_amd64.deb
+          apt-get install -y -q "./target/package/formwork_${version}_amd64.deb"
           formwork --version
           test -x /usr/bin/formwork-app
           # The update check links the system's OpenSSL; the .deb has no Depends line for it.
-          ldd /usr/bin/formwork-app | grep -q libssl
+          # Drain both producers so pipefail reports real failures, never an early close.
+          ldd /usr/bin/formwork-app | grep libssl >/dev/null
           # The app runs the CLI beside it to draw diagrams: its helper answers this version.
           header=$(printf '{"protocol":1,"version":"%s","diagrams":[]}' "$version" \
-            | /usr/bin/formwork render-diagrams | head -n 1)
+            | /usr/bin/formwork render-diagrams | sed -n '1p')
           echo "diagram helper: $header"
           test "$header" = "{\"protocol\":1,\"version\":\"$version\"}"
           ls /usr/share/applications/*.desktop

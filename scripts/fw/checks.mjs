@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { scriptTools, scriptVersion, withScriptFiles } from "./script-checks.mjs";
 
 const cli = "formwork";
 const app = "formwork-app";
@@ -73,6 +74,11 @@ const commands = {
     ["cargo test --locked", "cargo"],
   ],
   tooling: [["node --test --test-reporter=tap", "node"]],
+  scripts: [
+    ["shellcheck --norc --", undefined, "standalone"],
+    ["actionlint -config-file ci/actionlint.yaml -shellcheck ./inline-shellcheck", undefined, "workflows"],
+    ["shellcheck --norc -s bash -", undefined, "mac"],
+  ],
   cli: [["cargo build --locked -p formwork"]],
   app: [
     ["npm ci"], ["npm run check"], ["npm test", "vitest"], ["npm run build"],
@@ -112,11 +118,11 @@ export function counts(runner, output) {
   return totals;
 }
 
-function execute(command, args, cwd, log) {
+function execute(command, args, cwd, log, input) {
   const start = performance.now();
   const result = spawnSync(command, args, {
-    cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, RUST_TEST_NOCAPTURE: "1", NO_COLOR: "1" },
+    cwd, input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, RUST_TEST_NOCAPTURE: "1", NO_COLOR: "1", SHELLCHECK_OPTS: "" },
   });
   const durationMs = Math.round(performance.now() - start);
   const output = stripVTControlCharacters([result.stdout, result.stderr, result.error?.message].join("\n"));
@@ -157,7 +163,8 @@ export function runChecks(result, paths, selection, log) {
   const suites = result.required;
   result.versions = { node: process.version };
   const tools = ["git"];
-  if (selection !== "tooling") tools.push("cargo", "rustc");
+  if (selection === "scripts") tools.push(...Object.keys(scriptTools));
+  else if (selection !== "tooling") tools.push("cargo", "rustc");
   if (suites.includes("app")) tools.push("npm");
   for (const tool of tools) {
     const version = launch(tool, ["--version"], log);
@@ -166,11 +173,27 @@ export function runChecks(result, paths, selection, log) {
       result.probe = { ...version.record, status: version.record.signal ? "cancelled" : "unavailable" };
       return;
     }
-    result.versions[tool] = version.stdout.trim().split("\n")[0];
+    if (Object.hasOwn(scriptTools, tool)) {
+      result.versions[tool] = scriptVersion(tool, version.stdout);
+      if (result.versions[tool] !== scriptTools[tool]) {
+        result.error = "Required " + tool + " " + scriptTools[tool] + ", found " + result.versions[tool];
+        result.probe = { ...version.record, status: "unavailable" };
+        return;
+      }
+    } else result.versions[tool] = version.stdout.trim().split("\n")[0];
   }
-  for (const suite of suites) {
-    for (const [command, runner] of commands[suite]) {
+  if (selection === "scripts") {
+    return withScriptFiles((dir, scripts) => runPlan(result, target, log, dir, scripts));
+  }
+  runPlan(result, target, log);
+}
+
+function runPlan(result, target, log, dir, scripts) {
+  for (const suite of result.required) {
+    for (const [command, runner, group] of commands[suite]) {
       const [tool, ...args] = command.split(" ");
+      const source = scripts?.[group];
+      if (source && !source.input) args.push(...source.files);
       if (runner === "node") {
         const files = readdirSync("scripts/fw").filter(name => name.endsWith(".test.mjs"));
         if (!files.length) throw new Error("Empty tooling selection");
@@ -182,7 +205,8 @@ export function runChecks(result, paths, selection, log) {
         result.checks.push({ suite, command, status: "unavailable", exit: null, durationMs: 0 });
         return;
       }
-      const { record, output } = launch(tool, args, log);
+      const { record, output } = source ? execute(tool, args, dir, log, source.input) : launch(tool, args, log);
+      if (source) record.inputs = source.files;
       if (native) {
         record.cliPresent = cliPresent(target) && !output.includes(missingCli);
         if (!record.cliPresent) {

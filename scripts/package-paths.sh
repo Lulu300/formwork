@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Keeps the build machine's folders out of the release binaries (FIX-24): the home folder,
 # the checkout, and Cargo's and rustup's folders, which hold the sources of the dependencies
 # and of the standard library. Panic locations and `file!()` show a short prefix instead,
@@ -7,6 +8,7 @@
 # checkout) and `fail` are set.
 
 # Physical paths, as rustc sees them.
+: "${root:?the caller must set root to the physical checkout path}"
 home=$(cd "$HOME" && pwd -P)
 cargo_home=$(cd "${CARGO_HOME:-$HOME/.cargo}" && pwd -P)
 rustup_home=$(cd "${RUSTUP_HOME:-$HOME/.rustup}" && pwd -P)
@@ -37,7 +39,7 @@ check_build_paths() {
     # The printable runs of the binary, as `strings` lists them.
     found=$(LC_ALL=C tr -c '[:print:]' '\n' <"$1" | grep -F \
         -e "$home/" -e "$root/" -e "$cargo_home/" -e "$rustup_home/" \
-        -e /Users/ -e /home/ -e 'C:\Users\' || true)
+        -e /Users/ -e /home/ -e "C:\\Users\\" || true)
     echo "$(basename "$1"): $(grep -c . <<<"$found" || true) build-machine paths"
     [[ -z $found ]] || fail "$1 names build-machine folders:"$'\n'"$(head -n 5 <<<"$found")"
 }
