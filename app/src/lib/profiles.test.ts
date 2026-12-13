@@ -12,6 +12,7 @@ import {
   groupProfiles,
   importChoices,
   importCount,
+  isDropDown,
   isOn,
   keptLinks,
   linkSwitch,
@@ -24,6 +25,7 @@ import {
   profileDetails,
   profileTitle,
   remarkedLanguages,
+  renamedAliases,
   renderFailure,
   setOn,
   splitPlaces,
@@ -35,6 +37,7 @@ import {
   toRows,
   uniqueKey,
   usedValues,
+  yamlExample,
 } from "./profiles";
 
 const variant = (fields: Record<string, api.ProfileField> = {}): api.Variant => ({
@@ -143,19 +146,55 @@ describe("field rows", () => {
     expect(defaultOf({ defaultKind: "none", defaultValue: "kept aside" })).toBeUndefined();
   });
 
-  it("keep allowed values only for checkbox groups, and drop empty labels", () => {
-    const [row] = toRows({ status: { target: "text:XXX", options: ["A"], label: "Statut" } });
-    const result = toFields([{ ...row, label: " " }]);
-    expect(result).toEqual({ fields: { status: { target: "text:XXX" } } });
+  it("save the options of any field, the drop-down list of a template included, and drop empty labels", () => {
+    const [text] = toRows({ status: { target: "cc:formwork:status", label: "Statut" } });
+    const added = toFields([{ ...text, label: " ", options: ["A", "B"] }]);
+    expect(added).toEqual({ fields: { status: { target: "cc:formwork:status", options: ["A", "B"] } } });
+    // A drop-down list as inspection gives it keeps its items through load and save.
+    const loaded = { pays: { target: "cc:Pays", options: ["France", "Italie"], default: "France" } };
+    expect(toFields(toRows(loaded))).toEqual({ fields: loaded });
   });
 
-  it("see no change in the allowed values of a field that is no checkbox group", () => {
-    // A hand-written profile: `toField` leaves them out, which is no edit.
-    const fields = { access: { target: "text:ACCESS", options: ["A", "B"] } };
-    const [row] = toRows(fields);
-    const saved = { variants: { en: { options: {}, fields } } };
-    const edited = { variants: { en: { options: {}, fields: { access: toField(row) } } } };
-    expect(changes(saved as never, edited as never)).toEqual([]);
+  it("save several values and how they are written, and see them as a change", () => {
+    const fields = { scope: { target: "text:SCOPE", multiple: true, join: "comma" as const } };
+    expect(toFields(toRows(fields))).toEqual({ fields });
+    const [row] = toRows({ scope: { target: "text:SCOPE" } });
+    // Several values on, one per line, the default: no `join` key.
+    expect(toField({ ...row, multiple: true })).toEqual({ target: "text:SCOPE", multiple: true });
+    // `join` means nothing for one value.
+    expect(toField({ ...row, join: "comma" })).toEqual({ target: "text:SCOPE" });
+    const saved = { variants: { en: { options: {}, fields: { scope: toField(row) } } } };
+    const edited = { variants: { en: { options: {}, fields: { scope: toField({ ...row, multiple: true }) } } } };
+    expect(changes(saved as never, edited as never)).toMatchObject([{ kind: "field", parts: ["options"] }]);
+  });
+
+  it("tpl_22 keeps the old text of a renamed option as an alias", () => {
+    const [row] = toRows({ access: { target: "cc:Accès", options: ["Libre", "Limitée"] } });
+    const renamed = { ...row, options: ["Libre", "Restreinte"] };
+    expect(renamedAliases({}, [renamed])).toEqual({ access: { Limitée: "Restreinte" } });
+    expect(renamedAliases({ access: { Limited: "Limitée" } }, [renamed])).toEqual({
+      access: { Limited: "Restreinte", Limitée: "Restreinte" },
+    });
+    // Added, removed or unchanged: nothing to alias.
+    expect(renamedAliases({}, [{ ...row, options: ["Libre"] }, row])).toEqual({});
+  });
+
+  it("tpl_41 cannot hold several values in a Word drop-down list", () => {
+    expect(isDropDown({ target: "cc:Pays", options: ["France"] })).toBe(true);
+    expect(isDropDown({ target: "cc:formwork:pays", options: [] })).toBe(false);
+    expect(isDropDown({ target: "text:PAYS", options: ["France"] })).toBe(false);
+  });
+
+  it("show the Markdown line a field reads", () => {
+    const [title, date, version] = toRows({
+      title: { target: "prop:Title", source: "heading" },
+      date: { target: "text:DATE" },
+      version: { target: "text:VERSION", format: "x.yz" },
+    });
+    expect(yamlExample(title, "Titre", "2026-12-13")).toBe("heading: Titre");
+    expect(yamlExample(date, "Date", "2026-12-13")).toBe("date: 2026-12-13");
+    expect(yamlExample(version, "Version", "2026-12-13")).toBe('version: "1.2"');
+    expect(yamlExample({ ...title, options: ["A"], multiple: true }, "Titre", "")).toBe("heading: [A, …]");
   });
 
   it("need a unique key and a place unless disabled", () => {
@@ -542,11 +581,18 @@ describe("linking a property field (TPL-40)", () => {
 
   it("adds the field of a property as a new profile gets it", () => {
     const fields = (key: string, taken: string[]) => {
-      const row = propertyRow(key, taken);
+      const row = propertyRow(key, taken, (usual) => `Label of ${usual}`);
       return [row.key, toField(row)];
     };
-    expect(fields("Title", ["title"])).toEqual(["title-2", { source: "title", target: "prop:Title" }]);
-    expect(fields("Subject", [])).toEqual(["subject", { source: "subtitle", target: "prop:Subject" }]);
+    // Under another key the field shows the property's name, and reads its key.
+    expect(fields("Title", ["title"])).toEqual([
+      "title-2",
+      { source: "title", label: "Label of title", target: "prop:Title" },
+    ]);
+    expect(fields("Subject", [])).toEqual([
+      "subject",
+      { source: "subtitle", label: "Label of subject", target: "prop:Subject" },
+    ]);
     expect(fields("Author", [])).toEqual(["author", { target: "prop:Author" }]);
   });
 

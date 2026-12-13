@@ -23,6 +23,7 @@ import {
   keptLinks,
   type OptionsMapping,
   remarkedLanguages,
+  renamedAliases,
   sameProperty,
   splitRow,
   toField,
@@ -192,6 +193,8 @@ export class ProfileEditor {
       const variant = family.variants[lang];
       if (!variant) continue;
       variant.fields = fieldsOf(rows);
+      const aliases = renamedAliases(variant.option_aliases ?? {}, rows);
+      if (Object.keys(aliases).length > 0) variant.option_aliases = aliases;
       // A link whose property field was disabled or retargeted no longer applies.
       const kept = keptLinks(variant.linked_properties ?? [], rows);
       if (kept.length > 0) variant.linked_properties = kept;

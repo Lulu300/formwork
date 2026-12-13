@@ -244,7 +244,7 @@
     );
 
   /** Adds the field that writes the property `name`, then shows it. */
-  const addProperty = (name: string) => addRow(propertyRow(name, taken()));
+  const addProperty = (name: string) => addRow(propertyRow(name, taken(), fieldLabel));
 
   function removeRow(uid: number) {
     editor.rows[lang] = rows.filter((row) => row.uid !== uid);

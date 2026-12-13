@@ -1,9 +1,10 @@
 <!-- An open field row (05-06, 05-08): label and Markdown key, place, state, format, default
-     value (D8) and allowed values. -->
+     value (D8), the values it offers and whether it holds several (TPL-41). -->
 <script lang="ts">
   import { onDestroy } from "svelte";
 
   import * as api from "$lib/api";
+  import type { Join } from "$lib/api";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import {
     DATE_FORMATS,
@@ -14,16 +15,19 @@
     VERSION_FORMATS,
     formatKind,
     fromLdml,
+    isDropDown,
     standardProperty,
     targetKind,
     uniqueKey,
+    yamlExample,
   } from "$lib/profiles";
   import { debounced } from "$lib/ui/debounce";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
-  import TagInput from "$lib/ui/TagInput.svelte";
+  import Switch from "$lib/ui/Switch.svelte";
   import { languageInText } from "$lib/profiles.svelte";
   import DateFormatDialog from "./DateFormatDialog.svelte";
+  import OptionList from "./OptionList.svelte";
   import PlacePicker from "./PlacePicker.svelte";
   import { dateExamples, SLUG_DELAY, today } from "./shared";
 
@@ -73,7 +77,7 @@
     { value: "disabled", label: t("fields.disabled") },
   ]);
   const DATE_DEFAULTS = $derived<SelectOption[]>([
-    { value: "conversion", label: t("fields.defaultConversion") },
+    { value: "conversion", label: t("fields.defaultConversion"), hint: t("fields.defaultConversionHint") },
     { value: "file", label: t("fields.defaultFile"), hint: t("fields.defaultFileHint") },
     { value: "fixed", label: t("fields.defaultFixed") },
     { value: "none", label: t("fields.defaultNone") },
@@ -84,13 +88,12 @@
   const freeText = $derived(kind === "date" && row.format === FREE_TEXT);
   /** A free-text `date` shows empty in Formwork 4.0.3 and earlier (SPEC §6.2). */
   const readsDate = $derived((row.base.source ?? row.key) === "date");
-  const yaml = $derived(
-    kind === "date" && !freeText
-      ? `${row.key}: ${today()}`
-      : kind === "version"
-        ? `${row.key}: "1.2"`
-        : `${row.key}: ${row.label.trim() || fieldLabel(row.key)}`,
-  );
+  const yaml = $derived(yamlExample(row, row.label.trim() || fieldLabel(row.key), today()));
+  const JOINS = $derived<{ value: Join; label: string }[]>([
+    { value: "line", label: t("fields.joinLine") },
+    { value: "comma", label: t("fields.joinComma") },
+  ]);
+  const dropDown = $derived(isDropDown(row));
 
   // The examples of the date formats, written by the engine in the variant's language.
   $effect(() => {
@@ -194,9 +197,16 @@
       />
     {/if}
 
-    {#if targetKind(row.target) === "choice"}
-      <label class="caption" for="{id}-options">{t("fields.options")}</label>
-      <TagInput id="{id}-options" bind:values={row.options} placeholder={t("fields.optionsPlaceholder")} />
+    <label class="caption" for="{id}-options">{t("fields.options")}</label>
+    <p class="hint">{t("fields.optionsHint")}</p>
+    <OptionList id="{id}-options" bind:values={row.options} />
+
+    <Switch bind:checked={row.multiple} disabled={dropDown && !row.multiple} hint={dropDown ? t("fields.multipleDropdown") : t("fields.multipleHint")}>
+      {t("fields.multiple")}
+    </Switch>
+    {#if row.multiple}
+      <span class="caption" id="{id}-join">{t("fields.join")}</span>
+      <SegmentedControl options={JOINS} bind:value={row.join} labelledby="{id}-join" />
     {/if}
 
     {#if property}

@@ -158,9 +158,13 @@ export interface FieldRow {
   defaultKind: DefaultKind;
   /** The fixed default text. */
   defaultValue: string;
-  /** The allowed values of a `choice:` target. */
+  /** The values the field offers: the boxes of a `choice:` target, the items of a drop-down list, or a list for any place. */
   options: string[];
-  /** The field as loaded: the parts the row does not show (`source`, `multiple`, `join`) are kept from it. */
+  /** The field holds several values (TPL-41). */
+  multiple: boolean;
+  /** How the values of a `multiple` field show in a text place. */
+  join: api.Join;
+  /** The field as loaded: the part the row does not show (`source`) is kept from it. */
   base: api.ProfileField;
 }
 
@@ -182,6 +186,8 @@ function row(key: string, field: api.ProfileField, added: boolean): FieldRow {
       fallback === undefined ? "none" : typeof fallback === "string" ? "fixed" : fallback.date,
     defaultValue: typeof fallback === "string" ? fallback : "",
     options: field.options ?? [],
+    multiple: field.multiple === true,
+    join: field.join ?? "line",
     base: field,
   };
 }
@@ -202,12 +208,10 @@ export function copyRow(source: FieldRow): FieldRow {
   return { ...structuredClone(source), uid: nextUid };
 }
 
-/** The field a row stands for. Empty texts leave the part unset; `source`, `multiple` and `join` are kept. */
+/** The field a row stands for. Empty texts leave the part unset; `source` is kept. */
 export function toField(row: FieldRow): api.ProfileField {
   const field: api.ProfileField = {};
   if (row.base.source !== undefined) field.source = row.base.source;
-  if (row.base.multiple) field.multiple = true;
-  if (row.base.join !== undefined) field.join = row.base.join;
   if (row.label.trim()) field.label = row.label.trim();
   if (row.target.trim()) field.target = row.target.trim();
   if (row.state === "required") field.required = true;
@@ -218,7 +222,11 @@ export function toField(row: FieldRow): api.ProfileField {
   if ((row.defaultKind === "conversion" || row.defaultKind === "file") && row.format !== FREE_TEXT) {
     field.default = { date: row.defaultKind };
   }
-  if (row.options.length > 0 && targetKind(row.target) === "choice") field.options = row.options;
+  if (row.options.length > 0) field.options = row.options;
+  if (row.multiple) {
+    field.multiple = true;
+    if (row.join !== "line") field.join = row.join;
+  }
   return field;
 }
 
@@ -318,6 +326,27 @@ export function aliasOptions(
   const kept = Object.entries(entry).filter(([alias]) => !to.includes(alias));
   const { [key]: _old, ...others } = aliases;
   return kept.length > 0 ? { ...others, [key]: Object.fromEntries(kept) } : others;
+}
+
+/**
+ * The option aliases once the options of `rows` are edited: an option renamed in place
+ * (same count, other texts) keeps its old text as an alias of the new one, so the Markdown
+ * and the other languages that name it still reach it (TPL-22).
+ */
+export function renamedAliases(aliases: api.OptionAliases, rows: FieldRow[]): api.OptionAliases {
+  return rows.reduce((kept, row) => {
+    const from = row.base.options ?? [];
+    const renamed = from.length === row.options.length && from.some((option) => !row.options.includes(option));
+    return renamed ? aliasOptions(kept, row.key.trim(), from, row.options) : kept;
+  }, aliases);
+}
+
+/**
+ * A Word drop-down list will hold the field: a `cc:` place with values is marked as one
+ * (TPL-28), and a drop-down list holds one value, so the field cannot hold several (TPL-41).
+ */
+export function isDropDown(row: Pick<FieldRow, "target" | "options">): boolean {
+  return targetKind(row.target) === "cc" && row.options.length > 0;
 }
 
 /** How a check box field took the options of its new place: by position, or not, since the counts differ. */
@@ -446,15 +475,30 @@ export function listedProperties(rows: FieldRow[], linked: string[]): string[] {
 
 /**
  * A new optional field that writes the standard property `name`, as a new profile gets it
- * (SPEC §6.1): under its usual key, or `key-2` reading that key when `taken` holds it.
+ * (SPEC §6.1): under its usual key, or `key-2` reading that key and labelled as the usual
+ * key is (`labelOf`) when `taken` holds it.
  */
-export function propertyRow(name: string, taken: string[]): FieldRow {
+export function propertyRow(name: string, taken: string[], labelOf: (key: string) => string): FieldRow {
   const usual = PROPERTY_FIELDS.find((p) => p.name === standardName(name))!;
   const reads = usual.source ?? usual.key;
   const key = uniqueKey(usual.key, taken);
   const field: api.ProfileField = { target: `prop:${usual.name}` };
-  if (key !== reads) field.source = reads;
+  // Under another key the field still shows the property's name, not `title-2`.
+  if (key !== reads) Object.assign(field, { source: reads, label: labelOf(usual.key) });
   return newRow(key, field);
+}
+
+/**
+ * The Markdown line a field reads, as the editor shows it: the key it reads (its `source`
+ * for a second field of a property), then a sample of what it takes: today for a date, `"1.2"`
+ * for a version, the first option, else its `name`; a list when the field holds several values.
+ */
+export function yamlExample(row: FieldRow, name: string, today: string): string {
+  const kind = formatKind(row);
+  const key = row.base.source ?? row.key;
+  const sample =
+    kind === "date" && row.format !== FREE_TEXT ? today : kind === "version" ? '"1.2"' : (row.options[0] ?? name);
+  return row.multiple ? `${key}: [${sample}, …]` : `${key}: ${sample}`;
 }
 
 /** What the Fields tab says about a property that cannot be linked, and what to do about it. */
@@ -616,8 +660,12 @@ export type Change =
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const text = (value: string | undefined) => value?.trim() ?? "";
-/** The allowed values a field keeps: only a checkbox group has them (`toField` drops the others). */
-const keptOptions = (field: api.ProfileField) => (targetKind(field.target ?? "") === "choice" ? field.options : undefined);
+/** The values a field offers and whether it holds several, as one comparable value. */
+const valuesOf = (field: api.ProfileField) => [
+  field.options ?? [],
+  field.multiple === true,
+  field.multiple === true && field.join === "comma",
+];
 
 /** The parts of a field that differ between `a` and `b`. */
 function fieldParts(a: api.ProfileField, b: api.ProfileField): FieldPart[] {
@@ -627,7 +675,7 @@ function fieldParts(a: api.ProfileField, b: api.ProfileField): FieldPart[] {
     ["state", !!a.required !== !!b.required || !!a.disabled !== !!b.disabled],
     ["format", text(a.format) !== text(b.format)],
     ["default", !same(a.default, b.default)],
-    ["options", !same(keptOptions(a) ?? [], keptOptions(b) ?? [])],
+    ["options", !same(valuesOf(a), valuesOf(b))],
   ];
   return parts.filter(([, changed]) => changed).map(([part]) => part);
 }
