@@ -82,6 +82,10 @@ WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Ma
 
 **Phase gate:** at the end of each phase, Opus reviews the integration and the contracts, then the user approves. The next phase starts only after that approval.
 
+## Engineering phase between 4.12 and 4.13
+
+See [WORKFLOW.md](WORKFLOW.md) for entry conditions, the dispatch table and the [engineering gate](GATE-WORKFLOW.md). WP-156 through WP-162 form the core. WP-163a/b, WP-164a/b and WP-165 are prepared extensions. Keep WP-155 for 4.12.0. The table in WORKFLOW.md assigns Opus to WP-156, WP-157, WP-160, WP-162, WP-164b and WP-165, and Sonnet to the remaining packages. Use fresh Sonnet verifiers on the Mac. The user's Astra 6.3 option is quoted in the phase plan. Use the existing workflow to bootstrap WP-156 in a new session after 4.12.
+
 ## Module owners
 
 WP-00 owns the contracts: public types and signatures. Later WPs implement the bodies and may add private items, but change a contract only with the coordinator's approval.
