@@ -12,6 +12,8 @@ User instruction of 2026-12-13 (handoff of the four fixes): "Please integrate th
 
 User decision of 2026-12-13 before publishing (the TOC hint says two questions where the second VM run saw one; the Appearance tab footprint measured once under load): "Corriger puis publier (Recommandé)" — "Je corrige le texte d'aide (FIX-72), je refais les 3 installeurs, je revérifie signatures et latest.json, et je remesure l'onglet Apparence quand la machine est calme, puis je publie."
 
+User decision of 2026-12-13, on the Appearance tab remeasure (load 30–45 from another project): "Tu peux skip le test de charge, le projet swift a plein de chose faire, et je pense pas qu'on est perdu des perfs sur ce projet" — the remeasure is skipped; the earlier single measure under load stays the evidence.
+
 User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a text place "Réglage par champ (Recommandé)"; publishing "Publier si tout est vert" (pre-approved once the gate and the release checks pass).
 
 ## Phase 4.12 packages
@@ -35,7 +37,7 @@ User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a 
 | FIX-69 several values picked from a list in a marked profile | 2 | Opus | 3 | done | Merged 35a21767 after verifier PASS; Word VM: two values on two lines (line) and one line (comma); repeated `--set` on a single-value key refused |
 | FIX-70 Layout hints follow the table style, bake window, UI text | 9, 10 | Sonnet | 3 | done | Merged b72d3cd2 after verifier FIX (three spec lines) then fix; `RuleSource::SampleTable` removed |
 | FIX-71 line breaks after a Word save, locked Markdown on write-back | — | Opus | 3 | done | Merged e7529d94 after verifier PASS; Word VM: no `\r`, no WRD-11; locked source exit 2 + ENC-06 |
-| FIX-72 the Word TOC hint says what Word really asks | 11 | Sonnet | 3 | done (verifier PASS) | Repackaged on 0ee17e0a with the dist profile: windows.yml 3654, linux.yml 3655, macos.yml 3656, all green. Update files checked: the four `.sig` files verify against the app's pubkey and name `version:4.12.0`, every `.sha256` matches, `latest.json` has 4.12.0 and 6 platforms with matching signatures, the macOS update archive is universal (app and CLI) and prints 4.12.0. Left: Appearance tab remeasure on a quiet machine (3 runs each, 4.11.0 and 4.12.0) |
+| FIX-72 the Word TOC hint says what Word really asks | 11 | Sonnet | 3 | done (verifier PASS) | Repackaged on 0ee17e0a with the dist profile: windows.yml 3654, linux.yml 3655, macos.yml 3656, all green. Update files checked: the four `.sig` files verify against the app's pubkey and name `version:4.12.0`, every `.sha256` matches, `latest.json` has 4.12.0 and 6 platforms with matching signatures, the macOS update archive is universal (app and CLI) and prints 4.12.0. Appearance tab remeasure skipped by the user (decision above) |
 | WP-155 release 4.12.0 | — | Sonnet | 3 | done (part 2 merged cd2f80af) | Part 1 merged 041295ff after verifier PASS (version 4.12.0, what's new, docs, gate docs 1–3, 5): docs, version, Mac checks, Word and SMB checks done. Package runs on 6d08ca79 with the dist profile: windows.yml 3643, linux.yml 3644, macos.yml 3645 (Windows lint 3642). Left: update files, release build tab test, screen checks, "updated" window, Word's two TOC prompts on screen, memory on a quiet machine (load never under 18) |
 
 ## Open points (not in 4.12)
