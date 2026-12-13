@@ -4,25 +4,25 @@ Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
 Last release: **4.11.0 on 2026-12-12** (tag `v4.11.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-Current phase: **none**. Phase 4.11 ended with the 4.11.0 release. The next phase, **4.12**, is approved and not started (below): a new coordinator session starts it.
+Current phase: **4.12**, the app feedback of 2026-12-12 (`docs/work/V4.12.md`), approved on 2026-12-12 ("Pour tout le reste je suis d'accord, il faut inscrire tout ça, ce sera pour la prochaine phase") and started on 2026-12-13 ("Peux-tu lancer la nouvelle session stp ? Il faut mettre dedans si ce n'est pas deja tous les retours notés").
 
-## Next phase: 4.12 (approved, not started)
+User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a text place "Réglage par champ (Recommandé)"; publishing "Publier si tout est vert" (pre-approved once the gate and the release checks pass).
 
-**App feedback of 2026-12-12**, approved by the user the same day: "Pour tout le reste je suis d'accord, il faut inscrire tout ça, ce sera pour la prochaine phase". The eleven points, the user's words and the findings are in `docs/work/V4.12.md`:
+## Phase 4.12 packages
 
-1. Field defaults shown as values in the form (document owner).
-2. Drop-down lists in the form for Word drop-down controls; multi-select (scope); how several values are written in Word is a user question.
-3. Multi-line fields, several values (associated documents).
-4. A calendar for date fields, today as default.
-5. Delete a profile from the list.
-6. Linked property that looked synced but was not (the author of the company profile): verify, fix, test end to end and on screen; the editor says why a link cannot be made.
-7. A Layout setting that right-aligns amount columns even without `---:` (the user: "c'est important qu'on puisse l'avoir ici").
-8. Keep a list with its introduction so Word moves it to the next page.
-9. "Comme le modèle" on every layout setting.
-10. Table settings baked into the template's table style where Word honours them, and a clear bake dialog.
-11. TOC page numbers in Word: try refreshing only the TOC on open, test in Word on the VM; the user decides if Word still asks.
-
-The new session writes the packages and briefs from `V4.12.md` (split as AGENTS.md says), asks the design questions marked there when it reaches them, and asks whether publishing 4.12.0 is pre-approved.
+| Package | Points | Model | Wave | Status | Notes |
+|---|---|---|---|---|---|
+| WP-147 multi-value fields in the engine | 2, 3 | Opus | 1 | ready | |
+| WP-150 delete from the profile list | 5 | Sonnet | 1 | ready | |
+| FIX-68 linked properties that look synced | 6 | Opus | 1 | ready | |
+| WP-151 amounts right-aligned, lists kept with their intro | 7, 8 | Opus | 1 | ready | |
+| WP-154 Word TOC page numbers | 11 | Sonnet | 1 | ready | If Word asks a question, the user decides |
+| WP-148 conversion form widgets | 1–4 | Sonnet | 2 | ready | After WP-147 |
+| WP-149 field editor: options, several values, date default | 2–4 | Sonnet | 2 | ready | After WP-147 and FIX-68 |
+| WP-152 "Comme le modèle" on every layout setting | 9 | Sonnet | 2 | ready | After WP-151 |
+| WP-153 table layout baked into the table style, bake dialog | 10 | Opus | 2 | ready | After WP-151 |
+| GATE-4.12 | — | Opus | 3 | todo | Brief written at the gate |
+| WP-155 release 4.12.0 | — | Sonnet | 3 | todo | Brief written at the gate |
 
 ## Open points (not in 4.12)
 
