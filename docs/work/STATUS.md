@@ -10,19 +10,21 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 
 | Package | Deliverable | Model | Wave | Requires | State |
 |---|---|---|---|---|---|
-| [WP-156](WP-156.md) | Read the brief and check the actual scope | Astra 6.3 | 1 | 4.12 closed | review (`e162f3e2` after FIX 1) |
-| [WP-157](WP-157.md) | Run checks and collect evidence | Astra 6.3 | 2 | WP-156 | todo |
-| [WP-158](WP-158.md) | Enforce high-signal Rust lints | Astra 6.3 | 2 | WP-156 | todo |
-| [WP-159](WP-159.md) | Catch unused UI code and translation drift | Astra 6.3 | 2 | WP-156 | todo |
+| [WP-156](WP-156.md) | Read the brief and check the actual scope | Astra 6.3 | 1 | 4.12 closed | done (`4903c984`) |
+| [WP-157](WP-157.md) | Run checks and collect evidence | Astra 6.3 | 2 | WP-156 | in progress |
+| [WP-158](WP-158.md) | Enforce high-signal Rust lints | Astra 6.3 | 2 | WP-156 | in progress |
+| [WP-159](WP-159.md) | Catch unused UI code and translation drift | Astra 6.3 | 2 | WP-156 | in progress |
+| [WP-159b](WP-159b.md) | Report new or worsened code quality findings | Astra 6.3 | 2b | WP-157, WP-158, WP-159 | todo |
 | [WP-160](WP-160.md) | Check the actual integrated app on pushes and PRs | Astra 6.3 | 3 | WP-157, WP-158, WP-159 | todo |
 | [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | todo |
 | [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | todo |
 
-One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fresh independent Mac reviews. WP-156 alone owns the files in its [brief](WP-156.md#owns-and-dependencies) on `wp/156-brief-checks` from this activation commit. Prepare WP-159b after WP-156 for advisory code quality comparisons. WP-163a/b, WP-164a/b and WP-165 stay reserved. After user approval, 4.13 is proposed separately for output consistency, file safety, responsive MCP and measured resource use.
+One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fresh independent Mac reviews. Wave 2 uses this scheduling commit as its approved base. WP-159b is advisory. WP-163a/b, WP-164a/b and WP-165 stay reserved. After user approval, 4.13 is proposed separately for output consistency, file safety, responsive MCP and measured resource use.
 
 ### Review log
 
-- WP-156 at `618165a9` from `72d608aa` received FIX on the Mac. An unstaged case-only rename of a tracked ignored file escaped detection, and the header test rejected a valid thirteenth brief. Formatting, strict Clippy, 1,875 Rust tests and 19 Node tests passed before those probes. The macOS linker warned about the size of `__eh_frame`. Both findings require regression tests and fresh review.
+- WP-156 at `618165a9` from `72d608aa` received FIX on the Mac. An unstaged case-only rename of a tracked ignored file escaped detection, and the header test rejected a valid thirteenth brief.
+- Fresh Mac PASS at `e162f3e2`, merged in `4903c984`. Both regressions closed, 13/13 header mutations caught, scope checks 0.42–0.78 s over ten runs under load. Formatting, strict Clippy, 1,875 Rust and 22 Node tests passed with no skips. Nonfatal macOS linker warning for `__eh_frame`. Removed the merged branch and worktree including 6.8 GiB of build files.
 
 ### Baseline
 

@@ -1,6 +1,6 @@
 # Engineering phase after 4.12
 
-**Prepared, not started.** Goal — give each agent a compact assignment, automate the objective checks and retain independent review. This phase ends at an engineering gate. It has no application release, version bump or 4.13 implementation.
+**Active since 2026-12-13.** See [STATUS.md](STATUS.md) for verified tips and current assignments. Give each agent a compact assignment, automate the objective checks and retain independent review. This phase ends at an engineering gate. It has no application release, version bump or 4.13 implementation.
 
 ## Start in a fresh session
 
@@ -22,6 +22,14 @@
 | [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Opus | 5 | WP-161 | todo |
 
 WP-157, WP-158 and WP-159 own disjoint paths. They may be developed in parallel. Merge in number order and recheck the integrated result. Start with one cold Rust build at a time and two or three test threads per worktree. Adjust for measured load. WP-160 and WP-161 both touch CI and must be serialized. Pilot the new instructions only after the commands and CI are available.
+
+## Selected advisory work
+
+| Package | Deliverable | Model | Wave | Requires | Initial state |
+|---|---|---|---|---|---|
+| [WP-159b](WP-159b.md) | Compare code quality findings with the phase baseline | Astra 6.3 | 2b | WP-157, WP-158, WP-159 | todo |
+
+Review the report and its false positives at the gate. Keep the existing checks and the high-confidence lint policies in force. The user authorized Astra 6.3 for this phase, including fresh independent Mac reviews.
 
 ## Prepared extensions
 
