@@ -205,7 +205,8 @@
     { value: "on", label: t("layout.yes") },
     { value: "off", label: t("layout.no") },
   ]);
-  const WIDTHS = $derived<{ value: api.TableWidth; label: string }[]>([
+  const WIDTHS = $derived<{ value: api.TableWidth | "template"; label: string }[]>([
+    { value: "template", label: t("layout.asTemplate") },
     { value: "content", label: t("layout.widthContent") },
     { value: "page", label: t("layout.widthPage") },
   ]);

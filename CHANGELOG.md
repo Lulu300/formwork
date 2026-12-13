@@ -15,7 +15,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Changed
 
-- App: every setting of the Layout tab offers "Comme le modèle". Where no template can carry the setting (page break after headings, captions, number columns, lists kept with their introduction, TOC page numbers, one proofing language) it reads "Comme le modèle (rien n'est changé)", and the page break after the TOC shows its default, "Comme le modèle (saut de page)". Saved profiles keep their meaning.
+- App: every setting of the Layout tab offers, the table width included, "Comme le modèle". Where no template can carry the setting (page break after headings, captions, number columns, lists kept with their introduction, TOC page numbers, one proofing language) it reads "Comme le modèle (rien n'est changé)", and the page break after the TOC shows its default, "Comme le modèle (saut de page)". Saved profiles keep their meaning.
 
 ### Fixed
 

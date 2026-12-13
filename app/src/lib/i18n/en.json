@@ -379,7 +379,7 @@
   "layout.enabledHint": "Off, documents keep the layout of Formwork 3.0.",
   "layout.disabledNote": "The rules below are kept but do not apply: tables span the page and the template stays as it is.",
   "layout.tableWidth": "Table width",
-  "layout.tableWidthHint": "Word fits the columns itself; LibreOffice follows an estimate from the text.",
+  "layout.tableWidthHint": "Unset, the width follows the template's table style; otherwise tables fit their content. Word fits the columns itself; LibreOffice follows an estimate from the text.",
   "layout.widthContent": "Fit to content",
   "layout.widthPage": "Full width",
   "layout.splitRows": "Split table rows across pages",

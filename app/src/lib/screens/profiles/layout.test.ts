@@ -73,10 +73,10 @@ const breaksBeforeH1 = () =>
 const rows = (changes: Partial<LayoutRows>): LayoutRows => ({ ...toRows(undefined), ...changes });
 
 describe("layout rows", () => {
-  it("show unset rules as the template, and tables fit to their content", () => {
+  it("show unset rules as the template", () => {
     expect(toRows(undefined)).toEqual({
       enabled: true,
-      tableWidth: "content",
+      tableWidth: "template",
       splitRows: "template",
       pageBreaks: "template",
       levels: [],
@@ -98,9 +98,10 @@ describe("layout rows", () => {
       keepWithIntro: false,
     });
     expect(toLayout(toRows(undefined))).toBeUndefined();
-    // "Fit to content" is the default, so it is never written.
+    // An unset width is "as the template"; a stored one keeps its meaning.
+    expect(toRows({}).tableWidth).toBe("template");
     expect(toRows({ tables: { width: "content" } }).tableWidth).toBe("content");
-    expect(toLayout(toRows({ tables: { width: "content" } }))).toBeUndefined();
+    expect(toLayout(toRows({ tables: { width: "content" } }))).toEqual({ tables: { width: "content" } });
   });
 
   it("write every rule in every state", () => {
@@ -178,7 +179,9 @@ describe("unsaved layout changes", () => {
 
   it("name each variant whose layout or page break after the TOC changed", () => {
     const saved = family({ fr: variant(), en: variant() });
-    expect(layoutChanges(saved, family({ fr: variant({ tables: { width: "content" } }), en: variant() }))).toEqual([]);
+    expect(layoutChanges(saved, family({ fr: variant(), en: variant(undefined, { toc_update_on_open: true }) }))).toEqual([
+      { kind: "layout", lang: "en" },
+    ]);
     expect(
       layoutChanges(saved, family({ fr: variant({ widow_control: true }), en: variant(undefined, { page_break_after_toc: false }) })),
     ).toEqual([
