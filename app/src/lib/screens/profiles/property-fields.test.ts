@@ -84,12 +84,34 @@ describe("a property field in the profile editor", () => {
   };
 
   it("leaves the link to the list of document properties (TPL-40)", () => {
-    expect(editor(fields, "company")).not.toContain('role="switch"');
+    expect(editor(fields, "company")).not.toContain("in sync");
   });
 
   it("disables a property field instead of deleting it", () => {
     expect(editor(fields, "company")).toContain("cannot be deleted, only disabled");
     expect(editor(fields, "company")).not.toContain("Delete the field");
     expect(editor(fields, "title")).toContain("Delete the field");
+  });
+});
+
+describe("values of a field in the profile editor", () => {
+  it("lists the options of a text field and offers several values", () => {
+    const body = editor({ scope: { target: "text:SCOPE", options: ["Alpha", "Beta"] } }, "scope");
+    expect(body).toContain('value="Alpha"');
+    expect(body).toContain('value="Beta"');
+    expect(body).toContain("Several values");
+    expect(body).not.toContain("In the document");
+  });
+
+  it("asks how several values are written once they are on", () => {
+    const body = editor({ scope: { target: "text:SCOPE", multiple: true, join: "comma" } }, "scope");
+    expect(body).toContain("One per line");
+    expect(body).toContain("On one line, separated by commas");
+  });
+
+  it("tpl_41 turns off several values for a Word drop-down list, and says why", () => {
+    const body = editor({ pays: { target: "cc:Pays", options: ["France", "Italie"] } }, "pays");
+    expect(body).toContain("holds one value");
+    expect(body).toMatch(/<button[^>]*role="switch"[^>]*disabled/);
   });
 });

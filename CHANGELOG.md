@@ -9,10 +9,12 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - App: a profile can be deleted from its card in the list, without opening the editor.
 - Layout: two new Word settings, also in the app's Layout tab. `tables.align_numbers` right-aligns table columns that hold only numbers or amounts, even without `---:` in the Markdown (LAY-20). `lists.keep_with_intro` keeps a list on the page of the paragraph that introduces it, and moves a list of up to 8 items to the next page whole (LAY-21).
 - Templates: fields with several values. A field with `multiple: true` takes a YAML list in the front matter, or one value per line in `--set` (repeated), MCP `values` or the app, and Word shows them one per line or, with `join: comma`, on one line separated by commas; a checkbox group checks a box for each, and DOCX → MD gives them back as a list. `options` now lists the values to pick from for any field, not only a checkbox group (TPL-41).
+- App: the field editor offers values to choose from for any field (add, rename, reorder, remove), a "Several values" switch with how they are written (one per line, or on one line separated by commas), and the conversion date as the first date default. A Word drop-down list keeps its items in the editor, which could lose them before; renaming a value keeps its old text as an alias.
 
 ### Fixed
 
 - App: the profile editor no longer shows a document property as kept in sync when it is not. "Linked document properties" in the Fields tab lists Title, Subject, Author and the other properties the profile writes or links, profiles made before 4.10 included; a switch is on only when the link can be made in the template, and otherwise is off with the reason and what to do, such as "Add the field". A conversion now warns when the field that shows a linked property names a control the template does not have (TPL-40).
+- App: a property field added with "Add the field" takes the property's name as its label and its front matter example reads the right key, instead of `title-2`.
 
 ### Library API
 
