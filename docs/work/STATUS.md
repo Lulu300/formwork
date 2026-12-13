@@ -4,11 +4,28 @@ Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
 Last release: **4.12.0 on 2026-12-13** (tag `v4.12.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-## Next phase
+## Active phase — WORKFLOW
 
-**WORKFLOW**, the engineering phase between 4.12 and 4.13, prepared by the user's session on 2026-12-13 and merged on main after the 4.12.0 release: [WORKFLOW.md](WORKFLOW.md) (entry steps, schedule, gate), [WORKFLOW-CHECKS.md](WORKFLOW-CHECKS.md) (baseline) and [GATE-WORKFLOW.md](GATE-WORKFLOW.md). No application release. User decisions (word for word in WORKFLOW.md): "Je suis d'accord avec toi, peux-tu preparer cette phase intermediaire, comme ça on peut la commencer des que possible"; static checks rather than more rules to read in AGENTS.md; Astra 6.3 agents allowed.
+Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [Checks](WORKFLOW-CHECKS.md) · [GATE-WORKFLOW](GATE-WORKFLOW.md) pending. GATE-4.12 GO, WP-155 complete, v4.12.0 published at `04e57da4`, phase closed at `6908c520`. Plan `dd58307b` integrated by `a7b06e94`. No release or product phase here.
 
-Core packages (all `ready` or `todo` per WORKFLOW.md): WP-156 (Opus, wave 1, first and alone), WP-157 (Opus), WP-158, WP-159 (wave 2), WP-160 (Opus, wave 3), WP-161 (wave 4), WP-162 (Opus, wave 5). Reserve extensions: WP-163a/b, WP-164a/b, WP-165. The new session follows WORKFLOW.md "Start in a fresh session": it makes WORKFLOW the active phase here and copies the core rows. 4.12 entry conditions are met: GATE-4.12 GO, WP-155 done, the user's handoff integrated, `v4.12.0` published. After the WORKFLOW gate, the proposed product phase is 4.13 (output consistency, file safety, responsive MCP, measured resource use), started only on request.
+| Package | Deliverable | Model | Wave | Requires | State |
+|---|---|---|---|---|---|
+| [WP-156](WP-156.md) | Read the brief and check the actual scope | Astra 6.3 | 1 | 4.12 closed | in progress |
+| [WP-157](WP-157.md) | Run checks and collect evidence | Astra 6.3 | 2 | WP-156 | todo |
+| [WP-158](WP-158.md) | Enforce high-signal Rust lints | Astra 6.3 | 2 | WP-156 | todo |
+| [WP-159](WP-159.md) | Catch unused UI code and translation drift | Astra 6.3 | 2 | WP-156 | todo |
+| [WP-160](WP-160.md) | Check the actual integrated app on pushes and PRs | Astra 6.3 | 3 | WP-157, WP-158, WP-159 | todo |
+| [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | todo |
+| [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | todo |
+
+One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fresh independent Mac reviews. WP-156 alone owns the files in its [brief](WP-156.md#owns-and-dependencies) on `wp/156-brief-checks` from this activation commit. Prepare WP-159b after WP-156 for advisory code quality comparisons. WP-163a/b, WP-164a/b and WP-165 stay reserved. After user approval, 4.13 is proposed separately for output consistency, file safety, responsive MCP and measured resource use.
+
+### Baseline
+
+- Integrated base `e188ff0784333a2bbd884b4fabb7b9824ad9d607`. Clean main matched origin, with no competing branches, worktrees or active Formwork workers. Apple silicon, 18 logical cores, one-minute load 14.23, 176 GiB available. AGENTS.md measured 7,041 bytes and 1,177 words.
+- Git 2.54.0 (Apple Git-157), Node 24.14.0, npm 11.9.0, rustc and Cargo 1.100.1, Clippy 0.1.100, rustfmt 1.11.0-stable.
+- Keep formatting, strict all-target Clippy and Cargo tests, plus npm check for app changes and native app Clippy and tests on main. Locked metadata confirms 12 default members of 13, excluding formwork-app. Existing CI covers Linux, app Clippy, dependencies and MSRV. Keep Windows lint after Rust waves and manual review until parity.
+- Recent integration `7542dacf` (FIX-72) changed both app translations and four Markdown files. Of 80 first-parent diffs ending at the base, 51 touched only docs/ or Markdown, 19 touched .rs and 23 touched app/ (overlap possible). The WP-142 × WP-143 failure in GATE-4.11 remains the app regression case.
 
 ## Open points
 
