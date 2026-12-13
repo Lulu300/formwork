@@ -16,7 +16,7 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 | [WP-159](WP-159.md) | Catch unused UI code and translation drift | Astra 6.3 | 2 | WP-156 | done (`8bf6eeb8`) |
 | [WP-159b](WP-159b.md) | Report new or worsened code quality findings | Astra 6.3 | 2b | WP-157, WP-158, WP-159 | done (`1662c118`) |
 | [WP-160](WP-160.md) | Check the actual integrated app on pushes and PRs | Astra 6.3 | 3 | WP-157, WP-158, WP-159 | done (`1aac3636`, PR pending) |
-| [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | review (`24431fde`) |
+| [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | in progress (FIX 1) |
 | [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | todo |
 
 One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fresh independent Mac reviews. WP-157 and WP-159 use `b2799bf9`. WP-158 uses `04165910` after the read-only probe at `b2799bf9`. WP-159b is advisory. WP-163a/b, WP-164a/b and WP-165 stay reserved. After user approval, 4.13 is proposed separately for output consistency, file safety, responsive MCP and measured resource use.
@@ -38,6 +38,8 @@ One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fres
 - WP-160 Mac PASS at `f81ef64e` with 1,866 Rust, 33 Node, 485 Vitest and 119 native passes, 11 unavailable. The 98 routing cases missed no required jobs. Full coverage selects 263 extra jobs relative to the replay minimum. Integrated `./fw ci tooling` passed 39/39 including WP-159b. Removed both merged branches and worktrees. Actual push, PR and manual job evidence remains with the coordinator.
 
 - At `36258449` (WP-161 base), Forgejo push #1177 passed all six jobs including the real app job. Manual Linux lint #1178 passed both selected jobs. The PR event is still unobserved. Full integrated Mac verification passed with 1,866 Rust, 39 Node, 485 Vitest and 119 native cases, 11 unavailable. The standalone CLI was present for native tests.
+
+- WP-161 at `24431fde` received FIX. Synthetic probes showed that the script suite could read private inputs via tracked paths, symlinks or external shell sources. It also truncated Mac scripts after blank lines and treated fenced shebang examples as launchers. All four issues need regression coverage. No real private files were used.
 
 ### Baseline
 
