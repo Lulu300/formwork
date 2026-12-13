@@ -18,6 +18,7 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 | [WP-160](WP-160.md) | Check the actual integrated app on pushes and PRs | Astra 6.3 | 3 | WP-157, WP-158, WP-159 | done (`1aac3636`, PR pending) |
 | [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | done (`9a624e11`, Forgejo PASS) |
 | [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | done (`ec9102a5`) |
+| [WP-162a](WP-162a.md) | Portable PDF-16 timestamp fixture | Astra 6.3 | gate FIX | WP-162 | in progress |
 
 One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fresh independent Mac reviews. WP-157 and WP-159 use `b2799bf9`. WP-158 uses `04165910` after the read-only probe at `b2799bf9`. WP-159b is advisory. WP-163a/b, WP-164a/b and WP-165 stay reserved. After user approval, 4.13 is proposed separately for output consistency, file safety, responsive MCP and measured resource use.
 
@@ -47,6 +48,9 @@ One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fres
 - WP-162 uses `bcf154d0`. Keep the existing root until the three pilot assignments demonstrate parity and a fresh reader recovers the rules. At this base all six push jobs passed in Forgejo #1179, including tooling with both script linters in 14 s. Full integrated Mac verification took 198 s with 1,866 Rust, 47 Node, 485 Vitest and 119 native passes, 11 unavailable. The user authorized one validation PR on the verified integration. See [the limits](WORKFLOW.md#user-decisions).
 
 - WP-162 Mac PASS at `72dc774b`. [The pilot](WORKFLOW-PILOT.md) records three real verified examples, negative tests, first-time discovery, clarified guidance and rollback. The 1,855-byte root preserves the safeguards. Reading including references missed the 50% reduction target for every role. Rust 1,866 and Node 47 passed with 9 unavailable. Removed the discovery and package worktrees and branches. All eight packages have independent Mac approval. The separate integration review, final CI and user decision remain open.
+
+- At `60a4c672` the integrated Mac checks and independent integration review passed with 2,517 cases executed and 11 unavailable. Forgejo PR #1 passed all six CI jobs (#1180). macOS tests (#1182), Linux lint (#1183) and Windows lint (#1184) passed. Windows tests #1181 failed on the pre-existing PDF-16 timestamp fixture before the later app and PDF steps. GATE-WORKFLOW is FIX pending WP-162a, fresh integrated evidence and user decision. Use this scheduling commit as the immutable correction base.
+- The coordinator consulted the user late on WP-161, after merging the independently approved second correction. The user confirmed retention on 2026-12-13 with "Oui, conserver WP-161 tel que vérifié". This resolves the escalation raised at integration review.
 
 ### Baseline
 

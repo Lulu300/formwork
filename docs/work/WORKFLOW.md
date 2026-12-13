@@ -31,6 +31,14 @@ WP-157, WP-158 and WP-159 own disjoint paths. They may be developed in parallel.
 
 Review the report and its false positives at the gate. Keep the existing checks and the high-confidence lint policies in force. The user authorized Astra 6.3 for this phase, including fresh independent Mac reviews.
 
+## Gate correction
+
+| Package | Deliverable | Model | Requires |
+|---|---|---|---|
+| [WP-162a](WP-162a.md) | Repair the PDF-16 test fixture exposed by Windows PR #1 | Astra 6.3 | WP-162 |
+
+Review the correction separately alongside the eight fixed gate entries. Require the same trusted scope, execution, independent review and integrated checks. Preserve the first failure and use the same authorized PR.
+
 ## Prepared extensions
 
 These preserve the remaining audit recommendations. Default to the seven core packages for a short phase. The coordinator may include individual extensions in this engineering session before the gate if the scope and available time permit. Record the decision in STATUS. Reserve the unused IDs and carry forward unselected work explicitly. No extension is a prerequisite for the core gate.
