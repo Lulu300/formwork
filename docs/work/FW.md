@@ -46,3 +46,51 @@ For later verification, run the **code from the approved base** in the candidate
 ```
 
 The checker reads headers and references from Git objects at the base. Editing a brief in the candidate cannot grant new paths. Historical prose briefs need no changes.
+
+## Verification
+
+Run the trusted copy in the **candidate's working directory**. Use a fresh, private scratch directory outside the checkout for each review. Keep the assigned base fixed. In the archive example above, after `check`, run
+
+```sh
+"$work/fw" verify "$wp" --base "$base" --scratch "$scratch"
+```
+
+For a base predating `verify`, still use its own `check` where available. For WP-156 follow the bootstrap procedure above. Use a separately reviewed, coordinator-approved tool revision for the missing command, archived as above with that revision as the argument to `git archive`. Keep passing the **original** base to the commands. The tool reads the original ownership rules and runs tests from the candidate. A prior manual review remains a separate record. Rerun at the original tip to obtain machine evidence if needed.
+
+Start clean on the assigned branch with a committed change. Verification repeats scope, cleanliness and HEAD checks on exit. It uses a temporary Formwork home and the checkout's normal build directories. It executes candidate code, so review the diff before running it. The author still runs `cargo fmt --all`. Verification checks formatting without writing it.
+
+| Suite | Commands in execution order |
+|---|---|
+| rust | `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` |
+| tooling | Node's test runner with TAP output for every `scripts/fw/*.test.mjs` |
+| cli | `cargo build --locked -p formwork` |
+| app | In app, `npm ci`, `npm run check`, `npm test`, `npm run build`. At the root, `cargo clippy --locked -p formwork-app --all-targets -- -D warnings`, `cargo test --locked -p formwork-app` |
+
+Full runs always include rust and tooling. Cargo metadata checks default membership and integration targets, including `store` and `libreoffice` by name and path. Local dependency paths determine whether CLI, desktop or both are affected. Front-end edits select app. Unknown inputs and root lock changes select both. Keep the explicit native checks on main after app merges.
+
+For a single job, including a detached CI checkout, run `./fw suite app --base <sha> --scratch <dir>` or substitute another row name. Success exits zero with a **partial** result under `CI-app`. It cannot replace a full run. Use the same Node entry point on Windows.
+
+Each run writes `<id>.json`, `<id>.txt` (at most 15 lines) and `<id>.log`. The JSON records revision, selection, tools, exit or signal, duration and case counts. A rerun replaces that run's evidence. Inspect unavailable cases in the JSON and log. Rust tests that print `skipped:` are deducted from libtest's success count. An empty test run cannot succeed. A timing failure such as MTH-01 stays failed. Preserve the log and note load and queue time before a separate rerun.
+
+## Independent review and gate
+
+A fresh Mac verifier checks the diff, dated decisions, acceptance, original scope and actual execution at the exact tip. Keep WP-00 contract review with the coordinator. Only the verifier issues PASS or FIX. The coordinator retains the full execution JSON and a separate `<id>.review.json` containing the verifier's report, for example
+
+```json
+{"id":"WP-157","base":"<base>","tip":"<tip>","tree":"<tree>","verifier":"<reviewer session>","decision":"PASS","report":"<independent findings and evidence>"}
+```
+
+Use distinct author and verifier session IDs. The coordinator authenticates the reports and controls the scratch directory. The tool checks consistency and cannot authenticate people. Resolve each FIX and repeat verification and review after a tip change.
+
+On clean integrated main, run `./fw verify WORKFLOW --base <phase-base> --scratch <dir>` for all four suites. Collect the selected package records there and create `gate.json` from the approved assignments and real CI reports. This abbreviated example shows one package and one job. Fill in all eight packages (WP-156 through WP-162 plus WP-159b), all required CI jobs and every open blocking FIX. Reserved extensions are excluded. WP-159b comparison findings are advisory.
+
+```json
+{
+  "base": "<phase-base>", "tip": "<integrated-head>", "openFixes": [],
+  "packages": {"WP-157": {"base": "<base>", "tip": "<tip>", "author": "<author session>"}},
+  "requiredCI": ["<job>"],
+  "ci": {"<job>": {"tip": "<integrated-head>", "status": "ok", "executed": 1, "unavailable": 0, "report": "<run reference>"}}
+}
+```
+
+Use full commit IDs. Define the required jobs independently of the results received, covering the push, PR, Windows, platform, engine and corpus obligations in [the gate](GATE-WORKFLOW.md). Count actual executions and report skipped requirements as unavailable. Preserve absent, cancelled and failed jobs as such. `./fw gate WORKFLOW --scratch <dir>` reports pending, failed and stale evidence separately and exits nonzero for any gap. It checks ancestry and the current integrated revision without contacting CI. A clean result leaves the integration review, pilot, handoff and decision to the coordinator.

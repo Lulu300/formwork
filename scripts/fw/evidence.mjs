@@ -1,0 +1,192 @@
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join, sep } from "node:path";
+import { assignment, checkScope } from "./scope.mjs";
+import { complete, runChecks } from "./checks.mjs";
+
+const packages = ["WP-156", "WP-157", "WP-158", "WP-159", "WP-159b", "WP-160", "WP-161", "WP-162"];
+const integrated = ["rust", "tooling", "cli", "app"];
+
+function git(...args) {
+  return execFileSync("git", ["--no-replace-objects", "--no-lazy-fetch", "-c", "core.fsmonitor=false", ...args],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function revision(base, tip = git("rev-parse", "HEAD")) {
+  for (const sha of [base, tip]) {
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha) || git("rev-parse", sha + "^{commit}") !== sha) {
+      throw new Error("Expected a full commit SHA");
+    }
+  }
+  git("merge-base", "--is-ancestor", base, tip);
+  return { base, tip, tree: git("rev-parse", tip + "^{tree}") };
+}
+
+function clean(id, base) {
+  if (git("rev-parse", "--show-prefix") ||
+      git("status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none") ||
+      git("ls-files", "-v").split("\n").some(entry => !entry.startsWith("H "))) {
+    throw new Error("Run at a clean worktree root");
+  }
+  if (id === "WORKFLOW" && git("branch", "--show-current") !== "main") {
+    throw new Error("Verify the integrated revision on main");
+  }
+  if (id !== "WORKFLOW" && id !== "CI") {
+    return checkScope(assignment(id, base).brief, base);
+  }
+  return [];
+}
+
+function directory(scratch) {
+  if (!scratch) throw new Error("Supply --scratch <directory> outside the worktree");
+  mkdirSync(scratch, { recursive: true });
+  const dir = realpathSync(scratch);
+  if (dir === process.cwd() || dir.startsWith(process.cwd() + sep)) {
+    throw new Error("Keep evidence outside the worktree");
+  }
+  return dir;
+}
+
+function summary(result) {
+  const { id, status, base, tip, tree, checks, durationMs, error } = result;
+  const lines = [
+    id + " " + status + " (" + durationMs + " ms), independent review required",
+    "base " + base, "tip " + tip, "tree " + tree,
+  ];
+  for (const check of checks) {
+    if (check.counts || check.status !== "ok" || check.suite === "cli") {
+      lines.push(check.command + " " + check.status + (check.counts ? " " + JSON.stringify(check.counts) : ""));
+    }
+  }
+  if (error) lines.push(error.split("\n")[0]);
+  return lines.join("\n") + "\n";
+}
+
+/** Run full worktree checks or one CI suite. Neither mode can issue a reviewer decision. */
+export function verify(id, base, scratch, selection) {
+  if (!packages.includes(id) && id !== "WORKFLOW" && id !== "CI") throw new Error("Unknown package");
+  const dir = directory(scratch);
+  const name = id === "CI" ? "CI-" + selection : id;
+  if (!/^[\w-]+$/.test(name)) throw new Error("Invalid suite name");
+  const file = join(dir, name);
+  const start = performance.now();
+  const result = { id, ...revision(base), selection: selection ?? null, checks: [], status: "incomplete" };
+  const save = () => writeFileSync(file + ".json", JSON.stringify(result, null, 2) + "\n");
+  // Invalidate a previous run before invoking any candidate code.
+  save();
+  writeFileSync(file + ".log", "");
+  const previous = process.env.FORMWORK_HOME;
+  const home = mkdtempSync(join(dir, "formwork-home-"));
+  process.env.FORMWORK_HOME = home;
+  try {
+    const paths = clean(id, base);
+    if (!selection && !paths.length && id !== "WORKFLOW") throw new Error("Empty package change");
+    runChecks(result, paths, selection, text => appendFileSync(file + ".log", text));
+    if (complete(result, selection ? [selection] : result.required)) {
+      result.status = selection ? "partial" : "complete";
+    } else {
+      const last = result.probe ?? result.checks.at(-1) ?? result.metadata;
+      result.status = last?.status === "ok" ? "incomplete" : last?.status ?? "unavailable";
+    }
+  } catch (error) {
+    result.error = error.message;
+    result.status = "failed";
+  } finally {
+    if (previous === undefined) delete process.env.FORMWORK_HOME;
+    else process.env.FORMWORK_HOME = previous;
+    rmSync(home, { recursive: true, force: true });
+    try {
+      if (git("rev-parse", "HEAD") !== result.tip) throw new Error("HEAD changed during verification");
+      clean(id, base);
+    } catch (error) {
+      result.status = "stale";
+      result.error = error.message;
+    }
+    result.durationMs = Math.round(performance.now() - start);
+    save();
+    const text = summary(result);
+    writeFileSync(file + ".txt", text);
+    process.stdout.write(text);
+  }
+  return ["partial", "complete"].includes(result.status);
+}
+
+function matches(record, id, revision) {
+  return record.id === id && record.base === revision.base &&
+    record.tip === revision.tip && record.tree === revision.tree;
+}
+
+function proofIssue(proof, id, expected) {
+  if (!proof) return "pending";
+  if (!matches(proof, id, expected) || proof.status === "stale") return "stale";
+  if (proof.status === "failed") return "failed";
+  if (proof.status !== "complete" || proof.selection !== null ||
+      proof.metadata?.status !== "ok" || proof.metadata.exit !== 0 ||
+      !proof.versions?.cargo || !proof.versions.node || !proof.versions.rustc || !proof.versions.git ||
+      !Array.isArray(proof.required) || !Array.isArray(proof.checks)) return "pending";
+  const required = id === "WORKFLOW" ? integrated : ["rust", "tooling"];
+  if (!required.every(name => proof.required.includes(name)) ||
+      (proof.required.includes("app") && !proof.versions.npm) ||
+      !complete(proof, proof.required)) return "pending";
+}
+
+function read(dir, name) {
+  try {
+    return JSON.parse(readFileSync(join(dir, name + ".json"), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/** Audit the coordinator's selected revisions and independent reports without granting PASS. */
+export function gate(scratch) {
+  const dir = directory(scratch);
+  const ledger = read(dir, "gate");
+  clean("WORKFLOW");
+  const head = git("rev-parse", "HEAD");
+  const issues = { pending: [], failed: [], stale: [] };
+  if (!Array.isArray(ledger?.openFixes)) issues.pending.push("FIX register");
+  else if (ledger.openFixes.length) issues.failed.push("unresolved FIX");
+  for (const id of [...packages, "WORKFLOW"]) {
+    const assigned = id === "WORKFLOW" ? ledger : ledger?.packages?.[id];
+    if (!assigned?.base || !assigned.tip) {
+      issues.pending.push(id + " assignment");
+      continue;
+    }
+    let expected;
+    try {
+      expected = revision(assigned.base, assigned.tip);
+      git("merge-base", "--is-ancestor", expected.tip, head);
+      if (id === "WORKFLOW" ? head !== expected.tip : expected.base === expected.tip) {
+        throw new Error("Revision mismatch");
+      }
+    } catch {
+      issues.stale.push(id + " revision");
+      continue;
+    }
+    const issue = proofIssue(read(dir, id), id, expected);
+    if (issue) issues[issue].push(id + " checks");
+    if (id === "WORKFLOW") continue;
+    const review = read(dir, id + ".review");
+    if (review && !matches(review, id, expected)) issues.stale.push(id + " review");
+    else if (review?.decision === "FIX") issues.failed.push(id + " FIX");
+    else if (review?.decision !== "PASS" || !review.verifier?.trim() || !review.report?.trim() ||
+        !assigned.author?.trim() || assigned.author.trim() === review.verifier.trim()) {
+      issues.pending.push(id + " independent report");
+    }
+  }
+  if (!Array.isArray(ledger?.requiredCI) || !ledger.requiredCI.length) issues.pending.push("CI selection");
+  else for (const name of ledger.requiredCI) {
+    const job = ledger.ci?.[name];
+    if (!name?.trim() || !job) issues.pending.push(name + " CI");
+    else if (job.tip !== head) issues.stale.push(name + " CI");
+    else if (job.status === "failed") issues.failed.push(name + " CI");
+    else if (job.status !== "ok" || !job.report?.trim() || !Number.isSafeInteger(job.executed) ||
+        job.executed <= 0 || job.unavailable !== 0) issues.pending.push(name + " CI");
+  }
+  for (const [status, names] of Object.entries(issues)) console.log(status + ": " + (names.join(", ") || "none"));
+  const ready = Object.values(issues).every(names => !names.length);
+  if (ready) console.log("Evidence ready for coordinator decision");
+  return ready;
+}
