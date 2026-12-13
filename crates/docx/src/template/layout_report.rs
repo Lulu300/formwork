@@ -38,7 +38,6 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
     let property = |id: Option<&str>, name| style_rule(&styles, id, name);
 
     let document = parse(&prepared.template)?;
-    let tables = sample_tables(&document, &prepared);
     let table_style = prepared
         .docx
         .find_style_id(profile.style(StyleRole::Table))?;
@@ -46,18 +45,15 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
     let kept = prepared.kept();
     let toc_levels = toc::find(&parse(&kept)?, &kept).map(|field| toc::depth(&field.instr));
     let (first_line_indent, line_spacing, justify) = body_style::report(&prepared.docx, profile)?;
+    let table_name = table_style
+        .as_deref()
+        .and_then(|id| styles.stored_name(id))
+        .map(|name| RuleSource::Style {
+            name: name.to_owned(),
+        });
     Ok(LayoutReport {
-        table_width: combine(
-            tables
-                .iter()
-                .map(|table| table_width(table, &prepared.template)),
-        ),
-        split_rows: combine(
-            tables
-                .iter()
-                .flat_map(|table| table.children_named("w:tr"))
-                .map(|row| row_split(row, &prepared.template)),
-        ),
+        table_width: style_width(&table_facts, table_name.clone()),
+        split_rows: style_split(&table_facts, table_name),
         page_break_before: std::array::from_fn(|index| {
             property(headings[index].as_deref(), "w:pageBreakBefore")
         }),
@@ -206,55 +202,30 @@ fn combine(reports: impl IntoIterator<Item = RuleReport>) -> RuleReport {
     all
 }
 
-/// The tables of the template body that the generated body replaces, outermost only.
-fn sample_tables<'a>(document: &'a Element, prepared: &Prepared) -> Vec<&'a Element> {
-    let mut tables = Vec::new();
-    let mut stack = vec![document];
-    while let Some(element) = stack.pop() {
-        for child in &element.children {
-            if child.span.end <= prepared.body.start || child.span.start >= prepared.body.end {
-                continue;
-            }
-            if child.name == "w:tbl" {
-                tables.push(child);
-            } else {
-                stack.push(child);
-            }
-        }
-    }
-    tables.sort_by_key(|table| table.span.start);
-    tables
-}
-
-/// Whether a sample table fits its content: on for `w:tblW` `auto` or `nil`, or none,
-/// off for a width in `pct` or `dxa` (the type a width without one has).
-fn table_width(table: &Element, xml: &str) -> RuleReport {
-    let width = table.child("w:tblPr").and_then(|pr| pr.child("w:tblW"));
-    let kind = width.and_then(|width| width.attr(xml, "w:type"));
-    // Without `w:type`, a width is in `dxa` (ECMA-376).
-    let state = match (width, kind.as_deref()) {
-        (None, _) | (Some(_), Some("auto" | "nil")) => TemplateState::On,
-        _ => TemplateState::Off,
-    };
+/// What an unset `tables.width` writes: `Off` (full width) when the table style is 100 %
+/// wide along `w:basedOn`, else `On` (fits its content). Only the style counts, since the
+/// template's sample tables never reach Formwork's tables (LAY-09).
+fn style_width(facts: &TableStyleFacts, source: Option<RuleSource>) -> RuleReport {
     RuleReport {
-        state,
-        sources: vec![RuleSource::SampleTable],
+        state: if facts.full_width {
+            TemplateState::Off
+        } else {
+            TemplateState::On
+        },
+        sources: source.into_iter().collect(),
     }
 }
 
-/// Whether a row of a sample table may split across pages: off with `w:cantSplit`, on
-/// when it is turned off, unset without it.
-fn row_split(row: &Element, xml: &str) -> RuleReport {
-    match row.child("w:trPr").and_then(|pr| pr.child("w:cantSplit")) {
-        Some(cant) => RuleReport {
-            state: if on_off(cant.attr(xml, "w:val").as_deref()) {
-                TemplateState::Off
-            } else {
-                TemplateState::On
-            },
-            sources: vec![RuleSource::SampleTable],
+/// What an unset `tables.split_rows` writes: `Off` (rows kept whole) when the table style
+/// has `w:cantSplit`, else `On` (rows may split) (LAY-09).
+fn style_split(facts: &TableStyleFacts, source: Option<RuleSource>) -> RuleReport {
+    RuleReport {
+        state: if facts.cant_split == Some(true) {
+            TemplateState::Off
+        } else {
+            TemplateState::On
         },
-        None => RuleReport::default(),
+        sources: source.into_iter().collect(),
     }
 }
 

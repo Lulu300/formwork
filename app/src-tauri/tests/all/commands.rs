@@ -2086,7 +2086,7 @@ fn the_layout_tab_reads_the_template_report_and_saves_the_layout() {
     assert_eq!(report["page_break_before"][1]["state"], "unset");
     // Keep with next without keep lines is only part of the rule.
     assert_eq!(report["keep_with_next"]["state"], "mixed");
-    assert_eq!(report["table_width"]["state"], "unset");
+    assert_eq!(report["table_width"]["state"], "on");
     assert_eq!(report["toc_levels"], Value::Null);
     assert_eq!(
         report["outside_body"],

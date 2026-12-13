@@ -199,6 +199,8 @@ describe("layout chips", () => {
     expect(styleName("Heading 2", "en")).toBe("Heading 2");
     expect(styleName("toc 3", "fr")).toBe("TM 3");
     expect(styleName("Title", "fr")).toBe("Titre");
+    expect(styleName("Table Grid", "fr")).toBe("Grille du tableau");
+    expect(styleName("Table Grid", "en")).toBe("Table Grid");
     expect(styleName("Titre Acme", "fr")).toBe("Titre Acme");
   });
 
@@ -225,21 +227,15 @@ describe("layout chips", () => {
     expect(pageBreakChip(report(), "fr", fr).text).toBe("Le modèle ne précise rien");
   });
 
-  it("give the sample tables as a hint only, never as done", () => {
+  it("give what an unset table rule writes, from the table style", () => {
     const tables = (width: api.RuleReport, split: api.RuleReport) => report({ table_width: width, split_rows: split });
-    expect(tableChip("width", tables(on(), unset), fr)).toEqual({
-      text: "Tableaux d’exemple du modèle : ajustés au contenu",
+    expect(tableChip("width", tables(on("Table Grid"), on("Table Grid")), fr)).toEqual({
+      text: "Style de tableau du modèle : ajustés au contenu",
       on: false,
     });
-    expect(tableChip("width", tables(off(), unset), fr).text).toBe("Tableaux d’exemple du modèle : pleine largeur");
-    expect(tableChip("split", tables(off(), off()), en).text).toBe("Template sample tables: rows never split");
-    expect(tableChip("split", tables(on(), { state: "mixed", sources: [] }), en).text).toBe(
-      "Template sample tables: both",
-    );
-    // Sample tables whose rows set nothing, and no sample table at all, read apart.
-    expect(tableChip("split", tables(on(), unset), fr).text).toBe("Le modèle ne précise rien");
-    expect(tableChip("width", report(), fr).text).toBe("Pas de tableau d’exemple dans le modèle");
-    expect(tableChip("split", report(), fr).text).toBe("Pas de tableau d’exemple dans le modèle");
+    expect(tableChip("width", tables(off(), on()), fr).text).toBe("Style de tableau du modèle : pleine largeur");
+    expect(tableChip("split", tables(off(), off()), en).text).toBe("Template table style: rows never split");
+    expect(tableChip("split", tables(off(), on()), en).text).toBe("Template table style: rows may split");
   });
 
   it("give the TOC depth and the break after it", () => {
@@ -430,8 +426,8 @@ describe("4.7 rules", () => {
       heading_numbering: on("heading 1"),
     });
     const chips = chips47(template, "fr", fr);
-    expect(chips.padding).toEqual({ text: "Modèle : côtés 0,19 cm, haut et bas 0 cm · style Table Grid", on: false });
-    expect(chips.borders).toEqual({ text: "Le style de tableau dessine déjà des bordures · style Table Grid", on: true });
+    expect(chips.padding).toEqual({ text: "Modèle : côtés 0,19 cm, haut et bas 0 cm · style Grille du tableau", on: false });
+    expect(chips.borders).toEqual({ text: "Le style de tableau dessine déjà des bordures · style Grille du tableau", on: true });
     expect(chips.imageAlign.text).toBe("Modèle : justifiée · style Normal");
     expect(chips.imageWidth.text).toBe("Modèle : 100 % de la largeur du texte");
     expect(chips.indent.text).toBe("Modèle : retrait négatif de 0,63 cm · style Normal");

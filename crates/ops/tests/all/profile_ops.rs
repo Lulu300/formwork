@@ -9,7 +9,7 @@ use std::fs;
 use common::{CORP, Home, docx_of, installed, template, template_without_styles};
 use formwork_core::FamilyPackage;
 use formwork_core::family::built_in_default;
-use formwork_core::layout::{PaddingReport, ValueReport};
+use formwork_core::layout::{PaddingReport, RuleReport, ValueReport};
 use formwork_core::profile::{BodyStart, Field, Target};
 use formwork_ops::{
     BundleStatus, ConvertRequest, DEFAULT_PROFILE_ID, Error, ImportChoice, ImportOutcome, Language,
@@ -642,7 +642,8 @@ fn the_layout_report_reads_the_template_of_the_variant() {
     assert_eq!(report.toc_levels, Some(3));
     assert_eq!(report.page_break_before[0].state, TemplateState::Unset);
 
-    // A plain template says nothing, so the table padding is Word's (LAY-15).
+    // A plain template says nothing, so the table padding is Word's (LAY-15) and the tables
+    // fit their content with rows that may split (LAY-09).
     let home = Home::new();
     let store = home.store();
     let word_padding = ValueReport {
@@ -656,6 +657,14 @@ fn the_layout_report_reads_the_template_of_the_variant() {
         template_layout(&store, CORP, Some("en")).unwrap(),
         LayoutReport {
             cell_padding: word_padding,
+            table_width: RuleReport {
+                state: TemplateState::On,
+                sources: Vec::new(),
+            },
+            split_rows: RuleReport {
+                state: TemplateState::On,
+                sources: Vec::new(),
+            },
             ..LayoutReport::default()
         }
     );

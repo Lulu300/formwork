@@ -7,6 +7,7 @@ import {
   bakeRows,
   blockedReason,
   changeLines,
+  changesTableStyle,
   changeRules,
   type Choice,
   REASONS,
@@ -92,7 +93,7 @@ describe("bake rows", () => {
     ]);
     const lines = (rule: api.LayoutKey) =>
       changeLines(bakeRows(baked).find((row) => row.rule === rule)?.changes ?? [], "fr", tr("fr"));
-    expect(lines("table_borders")).toEqual(["Table Grid : bordures par défaut"]);
+    expect(lines("table_borders")).toEqual(["Grille du tableau : bordures par défaut"]);
     expect(lines("heading_numbering")).toEqual(["Styles de titre : plus numérotés"]);
     expect(lines("line_spacing")).toEqual(["Style Formwork Body"]);
     // Captions (LAY-19) stay in the profile, as the other picture rules.
@@ -148,10 +149,12 @@ describe("bake rows", () => {
     const lines = (lang: Language) =>
       bakeRows(baked).map((row) => [row.rule, ...changeLines(row.changes, lang, tr(lang))]);
     expect(lines("fr")).toEqual([
-      ["table_width", "Table Grid : largeur, pleine largeur"],
-      ["split_rows", "Table Grid : couper les lignes entre deux pages, Non"],
-      ["cell_padding", "Table Grid : marges des cellules"],
+      ["table_width", "Grille du tableau : largeur, pleine largeur"],
+      ["split_rows", "Grille du tableau : couper les lignes entre deux pages, Non"],
+      ["cell_padding", "Grille du tableau : marges des cellules"],
     ]);
+    expect(changesTableStyle(bakeRows(baked))).toBe(true);
+    expect(changesTableStyle(bakeRows(outcome({ removed: ["justify"] })))).toBe(false);
     expect(lines("en")[0]).toEqual(["table_width", "Table Grid: width, full width"]);
     expect(tr("fr")(REASONS.no_table_style)).toMatch(/^Le modèle n’a pas le style de tableau du profil/);
     expect(tr("en")(REASONS.no_table_style)).toMatch(/^The template lacks the profile's table style/);

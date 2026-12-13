@@ -768,17 +768,16 @@ fn length<'de, D: Deserializer<'de>>(
 /// style learning, TPL-16). Shown next to the rules so that a rule the template already
 /// follows reads as redundant, and a style rule that reaches the cover reads as a warning.
 ///
-/// The table rules are the exception: Formwork writes the body tables itself and never
-/// copies the template's sample tables, so a [`RuleSource::SampleTable`] source only hints
-/// at what the template's author wanted. A table rule that matches it is never a no-op.
+/// The table rules are the exception: Formwork writes the body tables itself, so they
+/// report what an unset rule writes, from the profile's table style alone (LAY-09), and a
+/// table rule that matches it is never a no-op.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayoutReport {
-    /// [`TemplateState::On`] when the template's sample tables fit their content,
-    /// [`TemplateState::Off`] when they span the page. A hint only: see above.
+    /// What an unset width writes: [`TemplateState::On`] when the table style fits the
+    /// content, [`TemplateState::Off`] when it is 100 % wide. A hint only: see above.
     pub table_width: RuleReport,
-    /// [`TemplateState::Off`] when the rows of the sample tables never split across pages.
-    /// A hint only: with the rule unset, the rows Formwork writes may split, unless the
-    /// profile's table style says otherwise.
+    /// What unset split rows write: [`TemplateState::Off`] when the table style keeps
+    /// rows whole (`w:cantSplit`), else [`TemplateState::On`]. A hint only: see above.
     pub split_rows: RuleReport,
     /// Whether the heading style of each level starts a new page; index 0 is level 1.
     pub page_break_before: [RuleReport; HEADING_LEVELS],
@@ -966,9 +965,6 @@ pub enum RuleSource {
     },
     /// The document defaults (`w:docDefaults`) or the settings part.
     DocDefaults,
-    /// The tables of the template's sample content. They never reach the tables Formwork
-    /// writes, so a table rule that matches them is never a no-op.
-    SampleTable,
     /// The template's TOC field.
     TocField,
     /// A page or section break in the template content.

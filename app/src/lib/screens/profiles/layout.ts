@@ -299,6 +299,7 @@ export function layoutChanges(saved: api.ProfileFamily, edited: api.ProfileFamil
  */
 const WORD_NAMES: Record<string, Record<Language, string>> = {
   normal: { en: "Normal", fr: "Normal" },
+  "table grid": { en: "Table Grid", fr: "Grille du tableau" },
   title: { en: "Title", fr: "Titre" },
   subtitle: { en: "Subtitle", fr: "Sous-titre" },
   caption: { en: "Caption", fr: "Légende" },
@@ -330,7 +331,6 @@ function sourcesText(sources: api.RuleSource[], lang: Language, t: Translate): s
   }
   const others: Record<Exclude<api.RuleSource["kind"], "style">, MessageKey> = {
     doc_defaults: "layout.sourceDefaults",
-    sample_table: "layout.sourceTables",
     toc_field: "layout.sourceToc",
     page_break: "layout.sourcePageBreak",
   };
@@ -385,28 +385,16 @@ export function pageBreakChip(report: api.LayoutReport, lang: Language, t: Trans
 }
 
 /**
- * The chip of a table rule. The template's sample tables never reach the tables Formwork
- * writes, so it only tells what they do, as a hint.
+ * The chip of a table rule: what an unset rule writes, which only the table style decides
+ * (LAY-09). The template's sample tables never reach the tables Formwork writes.
  */
 export function tableChip(rule: "width" | "split", report: api.LayoutReport, t: Translate): Chip {
-  // Without sample tables, no table rule can say anything: both rows say so alike.
-  if (report.table_width.state === "unset") return { text: t("layout.tablesNone"), on: false };
-  const keys: Record<"width" | "split", Record<api.TemplateState, MessageKey>> = {
-    width: {
-      on: "layout.tablesContent",
-      off: "layout.tablesPage",
-      mixed: "layout.tablesMixed",
-      unset: "layout.tablesNone",
-    },
-    split: {
-      on: "layout.rowsSplit",
-      off: "layout.rowsKept",
-      mixed: "layout.tablesMixed",
-      unset: "layout.templateUnset",
-    },
-  };
-  const state = rule === "width" ? report.table_width.state : report.split_rows.state;
-  return { text: t(keys[rule][state]), on: false };
+  const fits = (rule === "width" ? report.table_width : report.split_rows).state !== "off";
+  const keys = {
+    width: ["layout.tablesContent", "layout.tablesPage"],
+    split: ["layout.rowsSplit", "layout.rowsKept"],
+  } as const;
+  return { text: t(keys[rule][fits ? 0 : 1]), on: false };
 }
 
 /** The chip of the TOC depth: the levels the template's TOC lists, or that it has none. */
