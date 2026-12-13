@@ -559,7 +559,6 @@
   "menu.zoomOut": "Réduire l’interface",
   "menu.zoomReset": "Taille normale de l’interface",
   "tags.remove": "Retirer « {value} »",
-  "tags.help": "Entrée ajoute une valeur. Glissez une valeur, ou appuyez sur Alt et une flèche, pour la déplacer.",
   "tree.loading": "Chargement…",
   "tree.failed": "Lecture impossible.",
   "settings.unreadable": "Le fichier de réglages {path} est illisible : les réglages par défaut sont utilisés. Il sera remplacé à votre prochaine modification.",

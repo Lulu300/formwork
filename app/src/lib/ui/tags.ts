@@ -1,4 +1,4 @@
-// The editing rules of a tag list (TagInput), apart from the UI. Values may repeat, e.g.
+// The editing rules of a tag list (OptionList), apart from the UI. Values may repeat, e.g.
 // a profile written by hand: each stays a tag of its own.
 
 /** The tags after typing `draft` and pressing Enter: a new value is added at the end. */
@@ -19,12 +19,4 @@ export function moveTag(values: string[], from: number, to: number): string[] {
   const [value] = next.splice(from, 1);
   next.splice(to, 0, value);
   return next;
-}
-
-/**
- * Where the keyboard goes after the tag at `index` is removed: the tag now at its place,
- * else the last one; `null` for the text input when no tag is left.
- */
-export function focusAfterRemoval(index: number, remaining: number): number | null {
-  return remaining === 0 ? null : Math.min(index, remaining - 1);
 }
