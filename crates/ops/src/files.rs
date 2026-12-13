@@ -9,6 +9,12 @@ use formwork_core::{Error, message};
 
 use crate::Format;
 
+mod claim;
+mod source;
+
+pub(crate) use claim::Claim;
+pub(crate) use source::Source;
+
 /// Reads a whole file.
 pub(crate) fn read(path: &Path) -> Result<Vec<u8>, Error> {
     fs::read(path).map_err(|e| named(e, path))
@@ -30,16 +36,22 @@ pub(crate) fn write(path: &Path, data: &[u8]) -> Result<(), Error> {
 /// Writes a new file, creating its folder when needed. An existing file is never
 /// replaced: it fails with [`Error::OutputExists`].
 pub(crate) fn write_new(path: &Path, data: &[u8]) -> Result<(), Error> {
+    create_new(path)?
+        .write_all(data)
+        .map_err(|e| named(e, path))
+}
+
+/// Opens a new file without replacing an existing one.
+fn create_new(path: &Path) -> Result<fs::File, Error> {
     create_folder(path)?;
-    let mut file = OpenOptions::new()
+    OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => Error::OutputExists(path.to_path_buf()),
             _ => named(e, path),
-        })?;
-    file.write_all(data).map_err(|e| named(e, path))
+        })
 }
 
 /// Fails with [`Error::OutputExists`] when `path` exists, unless `force` is set.

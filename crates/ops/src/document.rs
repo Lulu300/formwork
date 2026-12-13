@@ -10,7 +10,7 @@ use formwork_core::version::{self, Bump};
 use formwork_core::{Error, Output, Profile, Warning};
 use serde::{Deserialize, Serialize};
 
-use crate::files::{format_of, read_text, write};
+use crate::files::{Source, format_of, read_text};
 use crate::{Format, chosen_profile, chosen_variant};
 
 /// What the app's metadata form shows for a Markdown file (SPEC §6.2, §14).
@@ -190,39 +190,44 @@ pub fn check_markdown(
 /// date. Only the `version`, `date` and `history` lines change: the rest of the front
 /// matter and the body are kept byte for byte, unless the front matter layout cannot be
 /// patched (FMT-09, see [`front_matter::update`]); a file with lone CR line endings is
-/// written back with LF ones (ENC-02).
+/// written back with LF ones (ENC-02). The file is replaced atomically; when it changes
+/// meanwhile, the bump starts again from its new content.
 pub fn bump_version(
     store: &ProfileStore,
     path: &Path,
     request: &BumpRequest,
 ) -> Result<Output<String>, Error> {
-    let markdown = read_text(path)?;
-    let (mut front_matter, _) = front_matter::parse(&markdown)?.value;
-    // The format only shapes the first version: a document that has one needs no profile.
-    let format = match front_matter.version.as_deref() {
-        Some(version) if !version.is_empty() => String::new(),
-        _ => version_format(store, &front_matter)?,
-    };
-    let author = request
-        .author
-        .clone()
-        .or_else(|| front_matter.author.first().cloned());
-    version::bump(
-        &mut front_matter,
-        &Bump {
-            format,
-            major: request.major,
-            changes: request.changes.clone(),
-            author,
-            date: today(),
-        },
-    )?;
-    let updated = front_matter::update(&markdown, &front_matter)?;
-    write(path, updated.value.as_bytes())?;
-    Ok(Output {
-        value: front_matter.version.unwrap_or_default(),
-        warnings: updated.warnings,
-    })
+    loop {
+        let source = Source::read(path)?;
+        let (mut front_matter, _) = front_matter::parse(&source.text)?.value;
+        // The format only shapes the first version: a document that has one needs no
+        // profile.
+        let format = match front_matter.version.as_deref() {
+            Some(version) if !version.is_empty() => String::new(),
+            _ => version_format(store, &front_matter)?,
+        };
+        let author = request
+            .author
+            .clone()
+            .or_else(|| front_matter.author.first().cloned());
+        version::bump(
+            &mut front_matter,
+            &Bump {
+                format,
+                major: request.major,
+                changes: request.changes.clone(),
+                author,
+                date: today(),
+            },
+        )?;
+        let updated = front_matter::update(&source.text, &front_matter)?;
+        if source.replace(updated.value.as_bytes())? {
+            return Ok(Output {
+                value: front_matter.version.unwrap_or_default(),
+                warnings: updated.warnings,
+            });
+        }
+    }
 }
 
 /// Today's local date, ISO `YYYY-MM-DD`.

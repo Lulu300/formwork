@@ -16,7 +16,9 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::document::default_dates;
-use crate::files::{ensure_absent, folder_of, format_of, read, read_text, write, write_new};
+use crate::files::{
+    Claim, Source, ensure_absent, folder_of, format_of, read, read_text, write, write_new,
+};
 use crate::naming::{docx_name, with_suffix};
 use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile, chosen_variant};
 
@@ -64,8 +66,8 @@ pub struct ConvertRequest {
     /// Replace existing output files: the older spelling of [`OnExisting::Replace`], which
     /// it overrides.
     pub force: bool,
-    /// Write `values` into the input front matter after converting (SPEC §6.2).
-    /// Markdown input only.
+    /// Write `values` into the input front matter after converting (SPEC §6.2), unless
+    /// the file changed or is gone by then (ENC-06). Markdown input only.
     pub write_back: bool,
     /// Skip every typography rule of the profile variant for this conversion, hyphenation
     /// included (SPEC §7.1). Markdown input only.
@@ -195,8 +197,11 @@ impl From<&Error> for PdfError {
 ///   checked before anything is written: fail with [`Error::OutputExists`], replace, or
 ///   keep both with one `_2`, `_3`… suffix for the document, the PDF, the web page and the
 ///   review file. An output that is the input file fails with [`Error::Usage`], even when
-///   replacing. Images are never replaced (SPEC §9): an image whose name is taken by a
-///   different file gets a new name.
+///   replacing. Unless replacing, the names are held with empty files before anything is
+///   written, so that another conversion cannot take them. Only an unchanged reservation
+///   can be filled or removed. Images are never replaced (SPEC §9): an image whose name
+///   is taken gets a new name; a name taken while this conversion runs fails it,
+///   unless the file is the same image.
 /// - **PDF.** The document is written first, then the PDF is exported from it with
 ///   `pdf_engine`, else the document's engine, else the profile's, else auto (SPEC §11),
 ///   or rendered from the theme. When the PDF fails, the document stays and the result
@@ -289,7 +294,10 @@ pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Ve
         }
         _ => docx_plan(request)?.paths(request, &markdown_output(request))?,
     };
-    let paths = paths.keeping_both(request.on_existing());
+    let paths = paths
+        .candidates(request)
+        .next()
+        .expect("some suffix is free");
     Ok(paths
         .document
         .into_iter()
@@ -464,6 +472,7 @@ impl Plan {
 }
 
 /// The files a conversion may write.
+#[derive(Clone)]
 struct Paths {
     document: Option<PathBuf>,
     pdf: Option<PathBuf>,
@@ -493,36 +502,66 @@ impl Paths {
         self.document.iter().chain(&self.pdf).chain(&self.html)
     }
 
-    /// With [`OnExisting::KeepBoth`], the paths with the first suffix `_2`, `_3`… under
-    /// which none of them exists; the same paths otherwise, or when none exists.
-    fn keeping_both(self, policy: OnExisting) -> Paths {
-        if policy != OnExisting::KeepBoth {
-            return self;
-        }
-        let free = |paths: &Paths| paths.all().all(|path| !path.exists());
-        let suffixed = |n| {
-            let with = |path: &Option<PathBuf>| path.as_deref().map(|path| with_suffix(path, n));
-            Paths {
-                document: with(&self.document),
-                pdf: with(&self.pdf),
-                html: with(&self.html),
-                review: with(&self.review),
-            }
-        };
-        if free(&self) {
-            return self;
-        }
-        (2..).map(suffixed).find(free).expect("some suffix is free")
+    /// Under keep-both every output moves together, including the review file.
+    /// Even a dangling link takes its name, and a vanished input keeps its own.
+    fn candidates<'a>(&'a self, request: &'a ConvertRequest) -> impl Iterator<Item = Paths> + 'a {
+        let keep_both = request.on_existing() == OnExisting::KeepBoth;
+        let last = if keep_both { usize::MAX } else { 1 };
+        (1..=last)
+            .map(move |n| {
+                if n == 1 {
+                    return self.clone();
+                }
+                let with =
+                    |path: &Option<PathBuf>| path.as_deref().map(|path| with_suffix(path, n));
+                Paths {
+                    document: with(&self.document),
+                    pdf: with(&self.pdf),
+                    html: with(&self.html),
+                    review: with(&self.review),
+                }
+            })
+            .filter(move |paths| {
+                !keep_both
+                    || paths
+                        .all()
+                        .all(|path| path != &request.input && path.symlink_metadata().is_err())
+            })
     }
 
-    /// Checks the document, the PDF and the web page before anything is written (see
-    /// [`ensure_output`]). The review file is checked once the DOCX is read, as only then
-    /// is it known.
-    fn check(&self, input: &Path, policy: OnExisting) -> Result<(), Error> {
-        for path in self.outputs() {
-            ensure_output(input, path, policy)?;
+    /// Check the first candidate before rendering. Keep it and the remaining suffixes
+    /// so that a file disappearing during rendering never frees an earlier name.
+    fn preflight<'a>(
+        &'a self,
+        request: &'a ConvertRequest,
+    ) -> Result<impl Iterator<Item = Paths> + 'a, Error> {
+        let mut candidates = self.candidates(request).peekable();
+        let paths = candidates.peek().expect("some suffix is free");
+        for path in paths.outputs() {
+            ensure_output(&request.input, path, request.on_existing())?;
         }
-        Ok(())
+        Ok(candidates)
+    }
+
+    /// Hold the preflight names. If another job got there first, only keep-both
+    /// can advance to the next suffix.
+    fn claim(
+        candidates: impl Iterator<Item = Paths>,
+        policy: OnExisting,
+    ) -> Result<(Paths, Claim), Error> {
+        let keep_both = policy == OnExisting::KeepBoth;
+        for paths in candidates {
+            let mut claim = Claim::new(policy != OnExisting::Replace);
+            let held = paths
+                .outputs()
+                .chain(paths.review.iter().filter(|_| keep_both))
+                .try_for_each(|path| claim.hold(path));
+            match held {
+                Err(Error::OutputExists(_)) if keep_both => continue,
+                held => return held.map(|()| (paths, claim)),
+            }
+        }
+        unreachable!("some suffix is free")
     }
 
     /// The result before the writers fill it in; `theme` is the built-in theme used
@@ -652,11 +691,16 @@ fn pdf_source(
 }
 
 /// Exports `docx` to the PDF `pdf`. The engine writes into a temporary folder, so `pdf` is
-/// only written once the export succeeded; the file is then moved, or copied when it
-/// cannot be (e.g. from another volume). LibreOffice gets a copy in which the fields it
-/// shows wrong are their results, ONLYOFFICE one that stores the result of each field
-/// Formwork can work out (FLD-04). Returns the engine used.
-fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
+/// only written once the export succeeded, through the held file when the name was
+/// reserved. LibreOffice gets a copy in which the fields it shows wrong are their
+/// results, ONLYOFFICE one that stores the result of each field Formwork can work
+/// out (FLD-04). Returns the engine used.
+fn export_to(
+    docx: &Path,
+    pdf: &Path,
+    choice: PdfEngine,
+    claim: &mut Claim,
+) -> Result<Output<Engine>, Error> {
     let work = temp_folder()?;
     let mut source = docx.to_path_buf();
     let mut warnings = Vec::new();
@@ -677,9 +721,7 @@ fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine
     }
     let exported = work.path().join("export.pdf");
     let engine = formwork_pdf::export_with(&source, &exported, engine)?;
-    if std::fs::rename(&exported, pdf).is_err() {
-        write(pdf, &read(&exported)?)?;
-    }
+    claim.deliver(pdf, &exported)?;
     warnings.extend(engine.warnings);
     Ok(Output {
         value: engine.value,
@@ -697,19 +739,30 @@ pub(crate) fn export_docx(
     choice: PdfEngine,
     warnings: &mut Vec<Warning>,
 ) -> Result<Output<Engine>, Error> {
+    export_claimed(input, pdf, choice, warnings, &mut Claim::new(false))
+}
+
+/// Like [`export_docx`], with the conversion's output policy and held names.
+fn export_claimed(
+    input: &Path,
+    pdf: &Path,
+    choice: PdfEngine,
+    warnings: &mut Vec<Warning>,
+    claim: &mut Claim,
+) -> Result<Output<Engine>, Error> {
     let copy = formwork_docx::pdf_copy(&read(input)?)?;
     for warning in copy.warnings {
         add_once(warnings, warning);
     }
     let Some(bytes) = copy.value else {
-        return export_to(input, pdf, choice);
+        return export_to(input, pdf, choice, claim);
     };
     let work = temp_folder()?;
     let source = work
         .path()
         .join(input.file_name().unwrap_or("document.docx".as_ref()));
     write(&source, &bytes)?;
-    export_to(&source, pdf, choice)
+    export_to(&source, pdf, choice, claim)
 }
 
 /// The outcome of a DOCX export with the id of its engine, as [`record_pdf`] takes it.
@@ -1030,14 +1083,23 @@ fn from_markdown(
     store: &ProfileStore,
     request: &ConvertRequest,
 ) -> Result<Output<Converted>, Error> {
-    let markdown = read_text(&request.input)?;
-    let mut job = markdown_job(store, request, &markdown, false)?;
+    // Only write-back needs the source bytes as well as the normalized text.
+    let source;
+    let text;
+    let (markdown, write_back) = if request.write_back {
+        source = Source::read(&request.input)?;
+        (&source.text, Some(&source))
+    } else {
+        text = read_text(&request.input)?;
+        (&text, None)
+    };
+    let mut job = markdown_job(store, request, markdown, false)?;
     skip_rules(request, &mut job.package);
     // Front matter and body are parsed once for every output.
-    let prepared = job.prepared(&markdown)?;
+    let prepared = job.prepared(markdown)?;
     let policy = request.on_existing();
-    let paths = job.plan.paths(request, &job.output)?.keeping_both(policy);
-    paths.check(&request.input, policy)?;
+    let paths = job.plan.paths(request, &job.output)?;
+    let candidates = paths.preflight(request)?;
 
     let helper = crate::diagram::renderer(request.diagram_cli.as_deref());
     // The DOCX, the theme PDF and the web page share the diagrams: each is drawn once
@@ -1130,28 +1192,32 @@ fn from_markdown(
                 docx.value
             });
             warnings.extend(job.warnings);
+            // The names are held once everything made in memory has succeeded.
+            let (paths, mut claim) = Paths::claim(candidates, policy)?;
             let mut converted = paths.converted(&job.package, job.theme.as_ref(), false);
             if let (Some(path), Some(docx)) = (&paths.document, &docx) {
-                write(path, docx)?;
+                claim.write(path, docx)?;
             }
             if let (Some(path), Some(html)) = (&paths.html, html) {
                 // The document's own warnings were given by the DOCX, if any, once.
                 html.warnings
                     .into_iter()
                     .for_each(|warning| add_once(&mut warnings, warning));
-                write(path, html.value.as_bytes())?;
+                claim.write(path, html.value.as_bytes())?;
                 converted.html = Some(path.clone());
             }
             // A written document or web page stays when the PDF fails (D18).
             let document_written = paths.document.is_some() || converted.html.is_some();
             if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
                 let export = named(match (&paths.document, &docx) {
-                    (Some(document), _) => export_docx(document, pdf, choice, &mut warnings),
+                    (Some(document), _) => {
+                        export_claimed(document, pdf, choice, &mut warnings, &mut claim)
+                    }
                     (None, docx) => {
                         let work = temp_folder()?;
                         let source = work.path().join("document.docx");
                         write(&source, docx.as_deref().expect("a Word PDF has its DOCX"))?;
-                        export_docx(&source, pdf, choice, &mut warnings)
+                        export_claimed(&source, pdf, choice, &mut warnings, &mut claim)
                     }
                 });
                 record_pdf(
@@ -1172,7 +1238,7 @@ fn from_markdown(
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
                 let rendered = compiled.and_then(|rendered| {
-                    write(pdf, &rendered.value)?;
+                    claim.write(pdf, &rendered.value)?;
                     Ok(Output {
                         value: THEME_ENGINE,
                         warnings: rendered.warnings,
@@ -1200,11 +1266,15 @@ fn from_markdown(
                 warnings.retain(|warning| warning.text.key() != no_font.key());
             }
 
-            converted.input_updated = request.write_back && job.changed;
-            if converted.input_updated {
-                let rewritten = front_matter::update(&markdown, &job.front_matter)?;
-                warnings.extend(rewritten.warnings);
-                write(&request.input, rewritten.value.as_bytes())?;
+            if let Some(source) = write_back.filter(|_| job.changed) {
+                let rewritten = front_matter::update(markdown, &job.front_matter)?;
+                converted.input_updated = source.replace(rewritten.value.as_bytes())?;
+                if converted.input_updated {
+                    warnings.extend(rewritten.warnings);
+                } else {
+                    let path = request.input.display();
+                    warnings.push(Warning::new(message::enc_06_source_changed(path)));
+                }
             }
             Ok(Output {
                 value: converted,
@@ -1289,15 +1359,26 @@ fn docx_to_markdown(
         mut warnings,
     } = docx_profile(store, request, metadata.as_ref())?;
     let policy = request.on_existing();
-    let paths = plan
-        .paths(request, &markdown_output(request))?
-        .keeping_both(policy);
-    paths.check(&request.input, policy)?;
+    let paths = plan.paths(request, &markdown_output(request))?;
+    let candidates = paths.preflight(request)?;
+    // The names are held first: the Markdown names its image folder after its own.
+    let (paths, mut claim) = Paths::claim(candidates, policy)?;
 
     let mut converted = paths.converted(&package, None, false);
     if let (Some(path), Some(opened)) = (&paths.document, &opened) {
-        let markdown = markdown_files(request, opened, &package, path, &paths, &mut warnings)?;
-        write_markdown(&markdown, path, &mut converted)?;
+        let review = paths.review.as_deref();
+        let markdown = markdown_files(
+            &request.input,
+            opened,
+            &package,
+            path,
+            review,
+            &mut warnings,
+        )?;
+        if let Some((review, _)) = &markdown.review {
+            claim.hold(review)?;
+        }
+        write_markdown(&markdown, path, &mut claim, &mut converted)?;
     }
     if let Some(pdf) = &paths.pdf {
         let choice = request
@@ -1311,7 +1392,13 @@ fn docx_to_markdown(
             PdfEngine::Theme => Err(Error::Usage(message::usage_theme_from_docx(
                 request.input.display(),
             ))),
-            _ => named(export_docx(&request.input, pdf, choice, &mut warnings)),
+            _ => named(export_claimed(
+                &request.input,
+                pdf,
+                choice,
+                &mut warnings,
+                &mut claim,
+            )),
         };
         let document_written = paths.document.is_some();
         record_pdf(
@@ -1329,25 +1416,23 @@ fn docx_to_markdown(
     })
 }
 
-/// Converts the DOCX to Markdown and checks that the review file may be written.
+/// Converts the DOCX `input` to Markdown, with its review file to write at `review_path`.
 fn markdown_files(
-    request: &ConvertRequest,
+    input: &Path,
     docx: &formwork_docx::OpenedDocx,
     package: &ProfilePackage,
     output: &Path,
-    paths: &Paths,
+    review_path: Option<&Path>,
     warnings: &mut Vec<Warning>,
 ) -> Result<MarkdownFiles, Error> {
     let files = formwork_docx::docx_to_markdown_opened(docx, &package.profile, output)?;
     warnings.extend(files.warnings);
-    let review = match (&files.value.review, &paths.review) {
+    let review = match (&files.value.review, review_path) {
         (Some(review), Some(path)) => {
-            let source = request
-                .input
+            let source = input
                 .file_name()
                 .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-            ensure_absent(path, request.on_existing() != OnExisting::Fail)?;
-            Some((path.clone(), review.render(&source, &local_time())))
+            Some((path.to_path_buf(), review.render(&source, &local_time())))
         }
         _ => None,
     };
@@ -1361,18 +1446,25 @@ fn markdown_files(
 fn write_markdown(
     markdown: &MarkdownFiles,
     output: &Path,
+    claim: &mut Claim,
     converted: &mut Converted,
 ) -> Result<(), Error> {
     let folder = folder_of(output);
     // The placer already reused identical files and renamed taken names (SPEC §9).
     for image in &markdown.files.images {
         let path = folder.join(&image.path);
-        write_new(&path, &image.data)?;
-        converted.images.push(path);
+        match write_new(&path, &image.data) {
+            // Another conversion wrote the same image meanwhile: it is reused.
+            Err(Error::OutputExists(_)) if read(&path)? == image.data => {}
+            written => {
+                written?;
+                converted.images.push(path);
+            }
+        }
     }
-    write(output, markdown.files.markdown.as_bytes())?;
+    claim.write(output, markdown.files.markdown.as_bytes())?;
     if let Some((path, text)) = &markdown.review {
-        write(path, text.as_bytes())?;
+        claim.write(path, text.as_bytes())?;
         converted.review = Some(path.clone());
     }
     Ok(())
@@ -1395,8 +1487,8 @@ pub(crate) fn local_time() -> String {
 /// Checks that `output` may be written: never the input file, whatever the policy
 /// ([`Error::Usage`]), and not an existing file when the policy is to fail.
 fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), Error> {
-    // Fails when either file is missing, and then they cannot be the same file.
-    if same_file::is_same_file(input, output).unwrap_or(false) {
+    // A vanished input keeps its name even when its file identity is unavailable.
+    if input == output || same_file::is_same_file(input, output).unwrap_or(false) {
         return Err(Error::Usage(message::usage_output_is_input(
             output.display(),
         )));
