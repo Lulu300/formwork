@@ -29,8 +29,8 @@ User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a 
 | FIX-412b safe concurrent writes | — | user's session | 2 | done | Merged 5555a15f (`fix/412b-writes` e732c04d) after independent Mac review PASS (after revision); 11 file-race checks |
 | FIX-412c multi-value round trips | — | user's session | 2 | done | Merged a611df9b (`fix/412c-fields` 1378ac78) after independent Mac review PASS (after revision) |
 | FIX-412c2 field editor follows the source key | — | user's session | 2 | done | Merged d57d21ca (`fix/412c2-field-editor` c51c299e) after independent Mac review PASS |
-| GATE-4.12 | — | Opus | 3 | todo | FIX-412a/b/c/c2 reports in (`~/Downloads/formwork-412-review/formwork-handoff.md`, outside the repo). Integrated main d57d21ca: fmt, both clippy, 1,871 + 121 Rust, 482 vitest, svelte check, production build pass. Still to run: Windows lint on the integrated revision, release build tab test (CPU, footprint, helpers on a quiet machine), Word save + second conversion (date, decimal, repeated status), source replacement on Windows with the file open and on a shared volume, then the normal gate (schema, LibreOffice, PDF, Word, installers). Publication on hold for any missing evidence or failed check (user, 2026-12-13) |
-| WP-155 release 4.12.0 | — | Sonnet | 3 | todo | Brief written at the gate |
+| GATE-4.12 | — | Opus | 3 | in progress | FIX-412a/b/c/c2 reports in (`~/Downloads/formwork-412-review/formwork-handoff.md`, outside the repo). Integrated main d57d21ca: fmt, both clippy, 1,871 + 121 Rust, 482 vitest, svelte check, production build pass. Still to run: Windows lint on the integrated revision, release build tab test (CPU, footprint, helpers on a quiet machine), Word save + second conversion (date, decimal, repeated status), source replacement on Windows with the file open and on a shared volume, then the normal gate (schema, LibreOffice, PDF, Word, installers). Publication on hold for any missing evidence or failed check (user, 2026-12-13) |
+| WP-155 release 4.12.0 | — | Sonnet | 3 | ready | Brief written; starts after the gate review |
 
 ## Open points (not in 4.12)
 
