@@ -130,7 +130,8 @@ struct ConvertArgs {
     /// language, else the profile's default language.
     #[arg(long)]
     lang: Option<String>,
-    /// Field value that wins over the front matter.
+    /// Field value that wins over the front matter. Repeat it for a field with several
+    /// values, once per value.
     #[arg(long = "set", value_name = "KEY=VALUE", value_parser = key_value)]
     values: Vec<(String, String)>,
     /// Convert even when required fields are empty.
@@ -1327,7 +1328,7 @@ impl ConvertArgs {
             theme: self.theme,
             lang: self.lang,
             pdf_engine: self.pdf_engine.map(PdfEngine::from),
-            values: self.values.into_iter().collect(),
+            values: explicit_values(self.values),
             allow_missing: self.allow_missing,
             on_existing: match self.on_existing {
                 None | Some(Existing::Fail) => OnExisting::Fail,
@@ -1779,6 +1780,24 @@ fn file_stem(path: &Path) -> String {
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
 }
 
+/// The `--set` values by key, in order. A key given several times holds one value per
+/// line, as a field with several values takes them (TPL-41).
+fn explicit_values(pairs: Vec<(String, String)>) -> IndexMap<String, String> {
+    let mut values: IndexMap<String, String> = IndexMap::new();
+    for (key, value) in pairs {
+        match values.get_mut(&key) {
+            Some(lines) => {
+                lines.push('\n');
+                lines.push_str(&value);
+            }
+            None => {
+                values.insert(key, value);
+            }
+        }
+    }
+    values
+}
+
 /// Parses `--set key=value`.
 fn key_value(arg: &str) -> Result<(String, String), String> {
     arg.split_once('=')
@@ -1793,6 +1812,18 @@ mod tests {
 
     fn rule(state: TemplateState, sources: Vec<RuleSource>) -> RuleReport {
         RuleReport { state, sources }
+    }
+
+    #[test]
+    fn tpl_41_a_repeated_set_gives_one_value_per_line() {
+        let pair = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+        let values = explicit_values(vec![
+            pair("related", "Plan"),
+            pair("title", "Spec"),
+            pair("related", "Budget"),
+        ]);
+        assert_eq!(values["related"], "Plan\nBudget");
+        assert_eq!(values["title"], "Spec");
     }
 
     #[test]

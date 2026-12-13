@@ -215,18 +215,19 @@ fn control_checked(sdt: &Element, xml: &str) -> bool {
         .is_some_and(|v| v == "1" || v == "true")
 }
 
-/// Edits that check option `chosen` of the group and uncheck the others.
+/// Edits that check the options `chosen` of the group, by index, and uncheck the others:
+/// one for a field with one value, one per value of a `multiple` field (TPL-41).
 /// Legacy fields keep their code; only the displayed box changes (TPL-06).
 pub(crate) fn check(
     group: &Group,
-    chosen: usize,
+    chosen: &[usize],
     paragraphs: &[Paragraph],
     xml: &str,
 ) -> Vec<Edit> {
     let mut edits = Vec::new();
     let mut texts: Vec<(usize, Vec<Replacement>)> = Vec::new();
     for (i, option) in group.options.iter().enumerate() {
-        let checked = i == chosen;
+        let checked = chosen.contains(&i);
         match &option.mark {
             Mark::Text { paragraph, range } => {
                 let value = if checked { "[X]" } else { "[ ]" };
@@ -295,7 +296,7 @@ mod tests {
             .map(|o| (o.label.as_str(), o.checked))
             .collect();
         assert_eq!(labels, [("Open", true), ("Limited", false)]);
-        let out = splice(xml, check(group, 1, &paragraphs, xml));
+        let out = splice(xml, check(group, &[1], &paragraphs, xml));
         let root = parse(&out).unwrap();
         let text: Vec<String> = paragraphs_text(&root, &out);
         assert_eq!(text, ["Access :", "[ ] Open", "[X] Limited"]);
@@ -309,7 +310,7 @@ mod tests {
         let groups = groups(&paragraphs, xml);
         assert_eq!(groups[0].label, "Status");
         assert_eq!(groups[0].options[1].label, "Final");
-        let out = splice(xml, check(&groups[0], 1, &paragraphs, xml));
+        let out = splice(xml, check(&groups[0], &[1], &paragraphs, xml));
         assert!(out.contains(r#"<w14:checked w14:val="0"/><w14:checkedState"#));
         assert!(out.contains(r#"<w14:checked w14:val="1"/></w14:checkbox>"#));
         assert!(out.contains(">☐</w:t>") && out.contains(">☒</w:t>"));

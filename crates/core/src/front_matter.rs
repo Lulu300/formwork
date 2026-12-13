@@ -82,8 +82,13 @@ pub struct ResolvedField {
     pub key: String,
     /// Where the text goes in the template.
     pub target: Target,
-    /// Final text, formatted with the field's date or version format.
+    /// Final text, formatted with the field's date or version format. The values of a
+    /// `multiple` field are joined as its `join` says: one per line (`\n`) or with `, `.
     pub text: String,
+    /// The values of the field, each formatted, in order, before typography: the one
+    /// value of a field (none when it is empty), or each value of a `multiple` field. A
+    /// `choice:` group checks a box for each (TPL-41).
+    pub values: Vec<String>,
 }
 
 /// Splits a Markdown document into its front matter and the body that follows.
@@ -1019,7 +1024,8 @@ impl FrontMatter {
 
     /// Applies explicit values (`--set`, app form, MCP argument), which win over the front
     /// matter (SPEC §6.2). A value keyed by a profile field sets the key the field reads
-    /// (its `source`); any other key is set as written, e.g. a custom key.
+    /// (its `source`); any other key is set as written, e.g. a custom key. The value of a
+    /// `multiple` field holds one value per line and sets a list (TPL-41).
     ///
     /// Empty values and values equal to the current text are skipped, so an unchanged
     /// author list stays a list. Returns whether anything changed.
@@ -1029,15 +1035,55 @@ impl FrontMatter {
         values: &[(String, String)],
     ) -> Result<bool, Error> {
         let mut changed = false;
-        for (key, value) in values {
-            let key = profile.source_of(key);
-            if value.trim().is_empty() || self.text(key, profile).as_deref() == Some(value) {
+        for (field, value) in values {
+            let key = profile.source_of(field);
+            if value.trim().is_empty() {
                 continue;
             }
-            self.set(key, value)?;
+            if profile.fields.get(field).is_some_and(|f| f.multiple) {
+                let items = value_lines(value);
+                if self.items(key) == items {
+                    continue;
+                }
+                self.set_list(key, items)?;
+            } else if self.text(key, profile).as_deref() == Some(value) {
+                continue;
+            } else {
+                self.set(key, value)?;
+            }
             changed = true;
         }
         Ok(changed)
+    }
+
+    /// The values `key` holds: the items of a list without the empty ones, or its text as
+    /// one value; none when it is empty. A field with several values reads them (TPL-41).
+    pub fn items(&self, key: &str) -> Vec<String> {
+        let list = match key {
+            "author" => Some(self.author.clone()),
+            "title" | "subtitle" | "date" | "version" | "status" | "lang" | "profile" | "toc" => {
+                None
+            }
+            _ => match self.custom.iter().find(|(name, _)| name == key) {
+                Some((_, Value::List(items))) => Some(
+                    items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Value::Scalar(text) => Some(text.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            },
+        };
+        match list {
+            Some(items) => items
+                .into_iter()
+                .filter(|item| !item.trim().is_empty())
+                .collect(),
+            None => text_of(self, key, "").into_iter().collect(),
+        }
     }
 
     /// The text a profile field reads from `key`, or `None` when it is empty.
@@ -1216,10 +1262,22 @@ fn quote_if_needed(text: &str) -> String {
     }
 }
 
+/// The values an explicit value or a default gives a field with several values: one per
+/// line, trimmed, without the empty lines (TPL-41).
+pub fn value_lines(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Resolves every enabled profile field to its display text.
 ///
 /// Order: `explicit` value (`--set`, app form, MCP argument), then front matter,
 /// then profile default, then empty (SPEC §6.2): the document's value always wins (D8).
+/// A `multiple` field takes the lines of an explicit value or default and the items of a
+/// front matter list, each formatted, joined as its `join` says (TPL-41).
 /// A date default counts only once [`settle_date_defaults`] has replaced it with its day.
 /// Dates are formatted with the field format, month and day names following the
 /// document `lang`, else `variant_lang`, the language of the profile variant ([`date_lang`],
@@ -1242,25 +1300,44 @@ pub fn resolve_fields(
             continue;
         };
         let source = field.source_or(key);
-        let value = explicit
+        let explicit = explicit
             .iter()
             .find(|(explicit_key, _)| explicit_key == key)
             .map(|(_, value)| value.clone())
-            .filter(|value| !value.trim().is_empty())
-            .or_else(|| text_of(front_matter, source, separator))
-            .or_else(|| field.default.as_ref()?.fixed().map(str::to_owned))
-            .unwrap_or_default();
-        if value.trim().is_empty() && field.required {
-            missing.push(key.clone());
-        }
-        let text = match field_date_format(profile, front_matter, field, source) {
+            .filter(|value| !value.trim().is_empty());
+        let default = || field.default.as_ref()?.fixed().map(str::to_owned);
+        let date_format = field_date_format(profile, front_matter, field, source);
+        let mut format = |value: String| match date_format {
             Some(format) => format_date_value(&value, format, lang, &mut warnings),
             None => value,
         };
+        let (text, values) = if field.multiple {
+            let mut values = explicit.as_deref().map(value_lines).unwrap_or_default();
+            if values.is_empty() {
+                values = front_matter.items(source);
+            }
+            if values.is_empty() {
+                values = default().as_deref().map(value_lines).unwrap_or_default();
+            }
+            let values: Vec<String> = values.into_iter().map(&mut format).collect();
+            (values.join(field.separator()), values)
+        } else {
+            let value = explicit
+                .or_else(|| text_of(front_matter, source, separator))
+                .or_else(default)
+                .unwrap_or_default();
+            let text = format(value);
+            let values = (!text.trim().is_empty()).then(|| text.clone());
+            (text, values.into_iter().collect())
+        };
+        if text.trim().is_empty() && field.required {
+            missing.push(key.clone());
+        }
         resolved.push(ResolvedField {
             key: key.clone(),
             target: target.clone(),
             text,
+            values,
         });
     }
 
@@ -2727,6 +2804,48 @@ mod tests {
         assert_eq!(fm.author, ["A", "B"]);
         assert_eq!(fm.subtitle, None);
         assert!(!fm.apply_values(&profile, &values).unwrap());
+    }
+
+    #[test]
+    fn tpl_41_several_values_come_from_a_list_lines_or_a_default() {
+        let multiple = |join| {
+            field("Related", move |f| {
+                f.multiple = true;
+                f.join = join;
+                f.default = Some(FieldDefault::Fixed("Spec A\n\nSpec B".into()));
+            })
+        };
+        let profile = profile(vec![
+            ("related", multiple(None)),
+            ("scope", multiple(Some(crate::profile::Join::Comma))),
+            ("team", field("Team", |_| {})),
+        ]);
+        let fm = parsed("---\nrelated: [Plan, \"\", Budget]\nscope: Paris\nteam: [X, Y]\n---\n")
+            .value
+            .0;
+        let out = resolved(&profile, &fm, &[]).unwrap();
+        // A list gives its items, a scalar one value; a field without `multiple` joins (FMT-06).
+        assert_eq!(texts(&out), ["Plan\nBudget", "Paris", "X, Y"]);
+        assert_eq!(out.value[0].values, ["Plan", "Budget"]);
+        assert_eq!(out.value[2].values, ["X, Y"]);
+        // An explicit value and a default give one value per line, empty lines left out.
+        let out = resolved(
+            &profile,
+            &FrontMatter::default(),
+            &[("related", "A\r\n B \n")],
+        );
+        assert_eq!(texts(&out.unwrap()), ["A\nB", "Spec A, Spec B", ""]);
+    }
+
+    #[test]
+    fn tpl_41_an_explicit_value_of_several_values_sets_a_list() {
+        let profile = profile(vec![("related", field("Related", |f| f.multiple = true))]);
+        let mut fm = parsed("---\nrelated: [A, B]\n---\n").value.0;
+        let values = |text: &str| vec![("related".to_string(), text.to_string())];
+        assert!(!fm.apply_values(&profile, &values("A\nB")).unwrap());
+        assert!(fm.apply_values(&profile, &values("A\nC\n")).unwrap());
+        assert_eq!(fm.items("related"), ["A", "C"]);
+        assert_eq!(fm.render(), "---\nrelated:\n  - A\n  - C\n---\n");
     }
 
     #[test]

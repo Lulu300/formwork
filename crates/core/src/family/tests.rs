@@ -1,7 +1,7 @@
 use super::*;
 use crate::layout::{PageNumberFormat, PageNumbers, TableWidth};
-use crate::profile::BodyStart;
 use crate::profile::tests::{SPEC_YAML, fake_docx, spec_profile, zip_of};
+use crate::profile::{BodyStart, Join};
 use crate::theme::PageSize;
 
 /// A format 2 family with a French and an English variant, labels included.
@@ -2000,4 +2000,52 @@ fn family_from_reader_matches_family_from_bytes() {
         FamilyPackage::theme_files_from_reader(Cursor::new(bytes.as_slice())).unwrap();
     assert_eq!(theme_files.len(), 1);
     assert_eq!(theme_files["theme/logo.svg"], LOGO);
+}
+
+/// [`FAMILY_YAML`] with fields that hold several values, one with a list for a text place.
+const MULTIPLE_YAML: &str = r#"format_version: 2
+id: corp
+name: Corporate document
+default_lang: fr
+variants:
+  fr:
+    template: templates/fr.docx
+    body:
+      start: marker
+    fields:
+      related:
+        target: text:Documents associés
+        multiple: true
+      scope:
+        target: cc:scope
+        options:
+        - Paris
+        - Lyon
+        multiple: true
+        join: comma
+    styles: {}
+    options: {}
+"#;
+
+/// `multiple`, `join` and `options` on any target read and write back as they were, and a
+/// field without them is written as before (TPL-41).
+#[test]
+fn tpl_41_several_values_round_trip_and_are_written_only_when_set() {
+    let package = FamilyPackage::from_bytes(&zip_of(&[
+        ("profile.yaml", MULTIPLE_YAML.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+    ]))
+    .unwrap();
+    assert_eq!(package.yaml().unwrap(), MULTIPLE_YAML);
+    let profile = package.resolve(None).unwrap().value.profile;
+    let (related, scope) = (&profile.fields["related"], &profile.fields["scope"]);
+    assert!(related.multiple && related.join.is_none());
+    assert_eq!(related.separator(), "\n");
+    assert_eq!((scope.join, scope.separator()), (Some(Join::Comma), ", "));
+    assert_eq!(scope.options, ["Paris", "Lyon"]);
+    let yaml = family_package().yaml().unwrap();
+    assert!(
+        !yaml.contains("multiple") && !yaml.contains("join"),
+        "{yaml}"
+    );
 }

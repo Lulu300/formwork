@@ -73,7 +73,8 @@ struct ConvertMarkdownArgs {
     /// Language of the profile variant, e.g. `fr` or `fr-FR`. Default: the `lang` front
     /// matter key, else the profile's default language.
     lang: Option<String>,
-    /// Field values that win over the front matter, by profile field key.
+    /// Field values that win over the front matter, by profile field key. A field with
+    /// several values (`multiple`) takes one value per line.
     values: Option<BTreeMap<String, String>>,
     /// Absolute path of the first file to write: the DOCX, else the PDF, else the web page.
     /// The other files take its name. With a PDF or a web page the extension must match

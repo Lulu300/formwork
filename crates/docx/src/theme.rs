@@ -10,7 +10,7 @@ use std::path::Path;
 use formwork_core::diagram::{DiagramFont, DiagramRenderer, DiagramResult};
 use formwork_core::front_matter::FrontMatter;
 use formwork_core::message::{self, Language, Text};
-use formwork_core::profile::{Field, Target};
+use formwork_core::profile::{Field, Join, Target};
 use formwork_core::theme::ThemeFile;
 use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
 use percent_encoding::percent_decode_str;
@@ -231,8 +231,9 @@ fn theme_wording(warning: &mut Warning) {
 
 /// The profile a theme output reads the document with: the document's options win, and
 /// each field has a place, since a theme shows every field by its label rather than in a
-/// template (V4-D12). Without fields, the front matter's own keys stand in. The theme's
-/// own typography, when the language unlinked it, replaces the variant's (4.2).
+/// template (V4-D12), the values of a field with several values joined with `, `. Without
+/// fields, the front matter's own keys stand in. The theme's own typography, when the
+/// language unlinked it, replaces the variant's (4.2).
 fn theme_profile(package: &ProfilePackage, fm: &FrontMatter) -> Profile {
     let profile = &package.profile;
     let mut fields = profile.fields.clone();
@@ -246,6 +247,8 @@ fn theme_profile(package: &ProfilePackage, fm: &FrontMatter) -> Profile {
         if field.target.is_none() {
             field.target = Some(Target::Property(key.clone()));
         }
+        // A theme shows the values of a field on one line (TPL-41).
+        field.join = Some(Join::Comma);
     }
     Profile {
         options: profile.options.with_overrides(&fm.formwork),

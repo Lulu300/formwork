@@ -1288,6 +1288,18 @@ catalog! {
         en: "the content control {control} cannot be linked to the property {property}: it is bound to other data or holds no plain text (a date picker, a checkbox, other controls); it is filled without the link",
         fr: "Le contrôle de contenu {control} ne peut pas être lié à la propriété {property} : il est lié à d’autres données ou ne contient pas de texte simple (un sélecteur de date, une case à cocher, d’autres contrôles) ; il est rempli sans le lien",
     }
+    tpl_41_first_item(key, value) "TPL-41.first-item" {
+        en: "field `{key}` has several values, but its drop-down list holds one item: it gets the first, {value}",
+        fr: "Le champ `{key}` a plusieurs valeurs, mais sa liste déroulante n’en contient qu’une : elle reçoit la première, {value}",
+    }
+    tpl_41_not_an_option(value, key) "TPL-41.not-an-option" {
+        en: "{value} is not one of the options of field `{key}`; it is written anyway",
+        fr: "{value} n’est pas une des options du champ `{key}` ; la valeur est écrite quand même",
+    }
+    tpl_41_no_box(value, target) "TPL-41.no-box" {
+        en: "{value} is not an option of {target}; no box is checked for it, the boxes of the other values are",
+        fr: "{value} n’est pas une option de {target} ; aucune case n’est cochée pour cette valeur, celles des autres valeurs le sont",
+    }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
         fr: "La source Markdown des blocs inchangés n’a pas pu être gardée à côté des blocs modifiés ; tout le corps est en Markdown canonique",
