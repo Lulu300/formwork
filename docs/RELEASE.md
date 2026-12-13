@@ -36,9 +36,9 @@ scripts/libreoffice-check.sh                          # finds soffice via $SOFFI
 cargo run --release -p formwork-ops --example perf    # under 2 s each way
 ```
 
-Check that the CI runs of the commit are green on the three systems: `ci.yml` on Linux (tests, speed, LibreOffice, schema and PDF checks, and the build with the minimum Rust version), the `app` job of `linux.yml`, the `macos` job of `macos.yml` on the Mac runner and `windows.yml` on the Windows runner. See "CI runs" below for what starts each of them. Start the Mac runner before the macOS jobs and stop it after.
+Check that the CI runs of the commit are green on the three systems: `ci.yml` on Linux (tests, speed, LibreOffice, schema and PDF checks, and the build with the minimum Rust version), the `app` job of `ci.yml`, the `macos` job of `macos.yml` on the Mac runner and `windows.yml` on the Windows runner. See "CI runs" below for what starts each of them. Start the Mac runner before the macOS jobs and stop it after.
 
-A manual run takes a `jobs` input. `ci.yml`: `linux` (the default: every Linux check, that is the Linux job, the dependency checks and the minimum Rust build) or `lint` (fmt and clippy only). `windows.yml`: `lint` (fmt and clippy), `tests` (the tests and checks, no installer), `package` (the installer only) or `all` (the default: tests, installer and the probe). `macos.yml`: `tests`, `package` or `all` (the default). `linux.yml` has no `jobs` input: its `app` job runs on pull requests, and its `package` job on manual runs. Start a run from the Actions page of the repository, or by `POST /actions/workflows/<file>/dispatches` with `{"ref": "<branch>", "inputs": {"jobs": "tests"}}`. Rust is pinned by `rust-toolchain.toml`: when you raise it, build a new CI image first (see "CI machines" below).
+For a manual run, use the Actions page or the Forgejo dispatch API. Select `jobs=linux` in `ci.yml` for the six Linux jobs or `jobs=lint` for formatting and strict Clippy with front-end preparation. In `windows.yml`, choose `lint`, `tests`, `package` or `all` (default). In `macos.yml`, choose `tests`, `package` or `all` (default). Use `tests` for checks without installers on either platform. A manual `linux.yml` run always starts both the app checks and packaging. For a toolchain change, build the new CI image first (see "CI machines" below).
 
 Locally on the Mac, also run:
 
@@ -253,9 +253,9 @@ Losing the private key or its password means the installed apps accept no update
 
 ## CI runs
 
-- A push to `main` or `release/*` runs the Linux checks of `ci.yml`, unless it touches only `docs/` or `*.md` files. Tags and pushes to other branches start nothing; neither does a documentation-only push.
-- Pull requests run `ci.yml` (Linux), the `app` job of `linux.yml` and `windows.yml`, under the same documentation rule; `macos.yml` runs by hand only. A newer push to the same branch or pull request cancels the run it supersedes (`concurrency`); manual runs never cancel each other.
-- Rule for work-package branches (`wp/*`): a push starts nothing, so a branch is tested once, when it is worth it. The verifier (or the author, before asking for a verification) dispatches `ci.yml` with `jobs: linux` on the branch and, when the work touches the app or a platform, the Windows, macOS and `linux.yml` runs. The merge to `main` then runs the Linux checks once more on the merged tree, so nothing reaches a release untested.
+- A push to `main` or `release/**` runs all six Linux jobs of `ci.yml`, including the real app build and tests. Documentation changes receive full coverage. Tags and pushes to other branches start no automatic jobs.
+- Pull requests run the same six jobs plus `windows.yml`. macOS runs manually. Newer automatic runs on the same ref cancel their predecessors. Manual runs queue. See the [CI routing matrix](work/FW.md#ci-routing).
+- For a work package branch (`wp/*`), dispatch `ci.yml` with `jobs=linux` for Linux checks. Use `jobs=tests` on Windows and macOS where needed. Reserve `linux.yml` for packaging. The merge to `main` runs all six Linux checks on the integrated tree.
 - One heavy job at a time on the home server, which hosts the Linux runner and the Windows VM. Forgejo reads `concurrency` at the workflow level only (a job-level block is ignored), so the manual runs of `ci.yml`, `linux.yml` and `windows.yml` share the workflow-level group `formwork-home-server`, with `cancel-in-progress: false`: they queue behind each other, across files. Push and pull-request runs use a per-branch group of their own and cancel the run they supersede. One overlap is left: a push run of `ci.yml` (or a pull-request run) can still run beside a manual Windows run. `macos.yml` is manual only and in no shared group, so the Mac jobs never wait behind the home server.
 
 ## CI machines
