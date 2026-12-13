@@ -2062,11 +2062,13 @@ fn the_layout_tab_reads_the_template_report_and_saves_the_layout() {
     let mut family = listed(&app, "acme");
     family["variants"]["en"]["layout"] = layout.clone();
     family["variants"]["en"]["options"]["page_break_after_toc"] = json!(false);
+    family["variants"]["en"]["options"]["toc_update_on_open"] = json!(true);
     app.invoke("save_profile", json!({ "family": family }))
         .expect("save");
     let variant = &listed(&app, "acme")["variants"]["en"];
     assert_eq!(variant["layout"], layout);
     assert_eq!(variant["options"]["page_break_after_toc"], false);
+    assert_eq!(variant["options"]["toc_update_on_open"], true);
 }
 
 #[test]

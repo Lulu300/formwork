@@ -204,6 +204,12 @@
     else variant.options.page_break_after_toc = false;
   }
 
+  function setTocUpdate(on: boolean) {
+    if (!variant) return;
+    if (on) variant.options.toc_update_on_open = true;
+    else delete variant.options.toc_update_on_open;
+  }
+
   /** A paragraph text short enough for one warning line. */
   const clipped = (text: string) => (text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text);
 
@@ -646,6 +652,15 @@
     {@render about(t("layout.tocBreak"), t("layout.tocBreakHint"), chips?.tocBreak, tocBreakNoEffect(tocBreak, report))}
     <div class="control">
       <Switch checked={tocBreak} onchange={setTocBreak}><span class="sr-only">{t("layout.tocBreak")}</span></Switch>
+    </div>
+  </div>
+
+  <div class="rule">
+    {@render about(t("layout.tocUpdate"), t("layout.tocUpdateHint"), null, false)}
+    <div class="control">
+      <Switch checked={!!variant.options.toc_update_on_open} onchange={setTocUpdate}>
+        <span class="sr-only">{t("layout.tocUpdate")}</span>
+      </Switch>
     </div>
   </div>
 

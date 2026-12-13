@@ -62,13 +62,15 @@ export interface Typography {
 
 /**
  * The tool options of a variant; the window edits `clean_file_names`,
- * `page_break_after_toc`, `math` and `mermaid`, and keeps the others.
+ * `page_break_after_toc`, `toc_update_on_open`, `math` and `mermaid`, and keeps the others.
  */
 export interface VariantOptions {
   /** Names built from the output name pattern lose accents, spaces and symbols (D16); on when absent. */
   clean_file_names?: boolean;
   /** The body starts on a new page after the TOC (TPL-18); on when absent. */
   page_break_after_toc?: boolean;
+  /** Word fills the TOC page numbers when it opens the file, after asking (FLD-01); off when absent. */
+  toc_update_on_open?: boolean;
   /** `$…$`, `$$…$$` and ```` ```math ```` are written as Word equations (MTH-01); on when absent. */
   math?: boolean;
   /** ```` ```mermaid ```` fences are drawn as pictures of their diagrams (MER-01); on when absent. */

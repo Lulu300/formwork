@@ -790,7 +790,7 @@ fn history(value: Value, warnings: &mut Vec<Warning>) -> Result<Vec<HistoryEntry
 }
 
 /// The keys of [`Options`], used to report unknown keys under `formwork:`.
-const OPTION_KEYS: [&str; 12] = [
+const OPTION_KEYS: [&str; 13] = [
     "first_h1",
     "strip_heading_numbers",
     "date_format",
@@ -800,6 +800,7 @@ const OPTION_KEYS: [&str; 12] = [
     "styles_from_samples",
     "thematic_break",
     "page_break_after_toc",
+    "toc_update_on_open",
     "clean_file_names",
     "math",
     "mermaid",
@@ -2269,6 +2270,7 @@ mod tests {
             styles_from_samples: Some(true),
             thematic_break: Some(crate::profile::ThematicBreak::Rule),
             page_break_after_toc: Some(true),
+            toc_update_on_open: Some(true),
             clean_file_names: Some(false),
             math: Some(false),
             mermaid: Some(false),

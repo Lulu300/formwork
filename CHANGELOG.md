@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - App: a profile can be deleted from its card in the list, without opening the editor.
+- Profile option `toc_update_on_open` (Layout tab, off by default): Word asks, on opening, whether to update the fields, then fills the TOC page numbers.
 
 ## [4.11.0] - 2026-12-12
 

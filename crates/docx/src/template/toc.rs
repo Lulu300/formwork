@@ -11,7 +11,7 @@ use super::props::related_part;
 use super::xml::{Element, Field, field_kind, fields, numbering_instance, parse, splice};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
 use crate::write::xml::esc;
-use crate::write::{StyleKey, TocEntry, style_id, toc_entries_xml};
+use crate::write::{StyleKey, TocEntry, mark_toc_dirty, style_id, toc_entries_xml};
 
 /// The first TOC field of a part.
 pub(crate) fn find<'a>(root: &'a Element, xml: &str) -> Option<Field<'a>> {
@@ -131,7 +131,10 @@ pub(crate) fn rebuild(
         None => r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
     };
     let levels = profile.layout.rules().toc_levels;
-    let code = format!("{}{separate}", code_with_depth(xml, &field, levels)?);
+    let code = format!(
+        "{}{separate}",
+        mark_toc_dirty(profile, &code_with_depth(xml, &field, levels)?)
+    );
     let end = field.end.raw(xml);
     let depth = levels.unwrap_or_else(|| depth(&field.instr));
     if levels.is_some() {

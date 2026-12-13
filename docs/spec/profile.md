@@ -79,6 +79,7 @@ variants:                    # keyed by language code
       pdf_engine: auto       # auto | word | libreoffice (never theme: see the theme part; never onlyoffice)
       styles_from_samples: true  # styles take the look of the template samples (TPL-16)
       page_break_after_toc: true  # body starts on a new page after the TOC (TPL-18)
+      toc_update_on_open: false   # Word asks, then fills the TOC page numbers on open (FLD-01); off when unset
       clean_file_names: true # names from output_name lose accents, spaces and symbols (§12)
       math: true             # $…$, $$…$$ and ```math are formulas (§7); false keeps $ as text (MTH-01)
 

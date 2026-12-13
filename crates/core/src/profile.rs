@@ -391,6 +391,10 @@ pub struct Options {
     /// Start the body on a new page after the TOC; `true` when unset (TPL-18).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_break_after_toc: Option<bool>,
+    /// Mark the TOC so Word fills its page numbers when it opens the file, after asking
+    /// the user; off when unset (FLD-01).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toc_update_on_open: Option<bool>,
     /// Clean the names built from `output_name`: spaces become `_`, accents and other
     /// characters than letters, digits, `-`, `_` and `.` go; `true` when unset (D16).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -608,6 +612,7 @@ impl Options {
             styles_from_samples: overrides.styles_from_samples.or(self.styles_from_samples),
             thematic_break: overrides.thematic_break.or(self.thematic_break),
             page_break_after_toc: overrides.page_break_after_toc.or(self.page_break_after_toc),
+            toc_update_on_open: overrides.toc_update_on_open.or(self.toc_update_on_open),
             clean_file_names: overrides.clean_file_names.or(self.clean_file_names),
             math: overrides.math.or(self.math),
             mermaid: overrides.mermaid.or(self.mermaid),

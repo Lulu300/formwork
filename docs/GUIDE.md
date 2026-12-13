@@ -106,6 +106,7 @@ Options go under `formwork:` in the front matter. They override the options of t
 | `first_h1` | `title` (default), `heading`, `keep` | What to do with a leading `# Heading`. `title` makes it the title when there is none, and drops it when it repeats the title. `keep` changes nothing. A title taken from the heading comes back as the heading, and the app's form shows it. | `first_h1: keep` |
 | `strip_heading_numbers` | `true`, `false` | Removes hand-written numbers like `1.2` from headings when the template numbers them. On by default in that case. | `strip_heading_numbers: false` |
 | `page_break_after_toc` | `true` (default), `false` | The body starts on a new page after the table of contents. | `page_break_after_toc: false` |
+| `toc_update_on_open` | `true`, `false` (default) | Word asks, when it opens the file, whether to update the fields, and fills the page numbers of the table of contents on Oui. | `toc_update_on_open: true` |
 | `thematic_break` | `rule` (default), `hidden` | How `---` shows in Word: a line, or nothing. | `thematic_break: hidden` |
 | `date_format` | a pattern | Date format when a field has none. | `date_format: "dd/MM/yyyy"` |
 | `code_theme` | a theme name | Colors of code blocks. | `code_theme: InspiredGitHub` |

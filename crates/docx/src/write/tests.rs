@@ -1839,6 +1839,24 @@ fn fld_01_toc_field_is_prefilled_with_headings() {
 }
 
 #[test]
+fn fld_01_toc_is_dirty_only_when_the_profile_asks() {
+    let blocks = [Block::Toc, heading(1, "Intro")];
+    let xml_with = |on: Option<bool>| {
+        let mut profile = profile();
+        profile.options.toc_update_on_open = on;
+        write_into(&blocks, &mut package(), &profile, Path::new("."))
+            .value
+            .xml
+    };
+    assert_eq!(xml_with(None), xml_with(Some(false)));
+    assert!(!xml_with(None).contains("w:dirty"));
+    let xml = xml_with(Some(true));
+    // Only the TOC field itself, not the PAGEREF fields of its entries.
+    assert_eq!(count(&xml, r#"w:dirty="true""#), 1);
+    assert!(xml.contains(r#"<w:fldChar w:dirty="true" w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC"#));
+}
+
+#[test]
 fn tpl_15_missing_styles_come_from_formwork_defaults() {
     let mut profile = profile();
     profile
