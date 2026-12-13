@@ -429,6 +429,44 @@ fn tpl_41_a_field_of_several_values_with_options_is_marked_as_multi_line_text() 
 }
 
 #[test]
+fn tpl_41_a_date_field_of_several_values_is_marked_as_multi_line_text() {
+    // The properties of the mark of `signed`, a date field.
+    let signed = |template: &[u8]| {
+        let document = part(template, "word/document.xml");
+        let start = document
+            .find(r#"<w:tag w:val="formwork:signed"/>"#)
+            .unwrap();
+        document[start..start + document[start..].find("</w:sdtPr>").unwrap()].to_owned()
+    };
+    let mut profile = marks_profile();
+    profile.fields["signed"].multiple = true;
+    let first = mark(&template(), &profile, "fr").unwrap().value;
+    assert!(signed(&first.template).ends_with(r#"<w:text w:multiLine="1"/>"#));
+
+    // A date picker made earlier turns into text, and back into a date picker.
+    let (picker, mut profile) = marked();
+    assert!(signed(&picker.template).contains("<w:date>"));
+    profile.fields["signed"].multiple = true;
+    let text = remark(&picker.template, &profile, "fr")
+        .unwrap()
+        .value
+        .template;
+    assert!(
+        signed(&text).ends_with(r#"<w:text w:multiLine="1"/>"#),
+        "{}",
+        signed(&text)
+    );
+    assert_eq!(remark(&text, &profile, "fr").unwrap().value.template, text);
+    profile.fields["signed"].multiple = false;
+    let back = remark(&text, &profile, "fr").unwrap().value.template;
+    assert!(
+        signed(&back).contains(r#"<w:dateFormat w:val="d MMMM yyyy"/>"#),
+        "{}",
+        signed(&back)
+    );
+}
+
+#[test]
 fn tpl_29_a_place_split_into_its_own_field_retags_its_mark() {
     let mut profile = marks_profile();
     profile.fields.shift_remove("approver");
