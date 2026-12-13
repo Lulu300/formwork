@@ -1,21 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 const cli = "formwork";
 const app = "formwork-app";
+// Native tests discover the CLI beside the test build. Two return silently without it.
+const appSuites = ["cli", "app"];
+const missingCli = "skipped: the formwork CLI is not built";
 const isolated = new Map([
   ["crates/ops/tests/store.rs", "store"],
   ["crates/pdf/tests/libreoffice.rs", "libreoffice"],
 ]);
 
-function repoPath(path) {
-  return relative(process.cwd(), path).split(sep).join("/");
-}
-
 /** Check Cargo's actual test targets and follow local dependencies, including renamed ones. */
 export function requiredSuites(metadata, paths, integrated) {
+  const repoPath = path => relative(metadata.workspace_root ?? process.cwd(), path).split(sep).join("/");
   const members = metadata.workspace_members.map(id => metadata.packages.find(pkg => pkg.id === id));
   const pending = new Map(isolated);
   const roots = new Map();
@@ -57,9 +57,11 @@ export function requiredSuites(metadata, paths, integrated) {
     }
     return [...dependencies].some(pkg => changed.has(pkg));
   }
+  const buildApp = affected(app) || both;
+  const buildCli = affected(cli) || both;
   const suites = ["rust", "tooling"];
-  if (affected(cli) || both) suites.push("cli");
-  if (affected(app) || both) suites.push("app");
+  if (buildApp) suites.push(...appSuites);
+  else if (buildCli) suites.push("cli");
   return suites;
 }
 
@@ -125,19 +127,34 @@ function execute(command, args, cwd, log) {
   return { record, output, stdout: result.stdout };
 }
 
+/** Probe the workspace at an explicit revision without resolving external dependencies. */
+export function cargoMetadata(cwd, log) {
+  return execute("cargo", ["metadata", "--locked", "--offline", "--format-version", "1", "--no-deps"], cwd, log);
+}
+
+function cliPresent(target) {
+  const name = process.platform === "win32" ? "formwork.exe" : "formwork";
+  const path = resolve(target, process.env.CARGO_BUILD_TARGET ?? "", "debug", name);
+  return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
+}
+
 /** Run the plan at the caller's worktree root, retaining partial evidence on failure. */
 export function runChecks(result, paths, selection, log) {
   if (selection !== undefined && !Object.hasOwn(commands, selection)) {
     throw new Error("Unknown or empty suite: " + selection);
   }
-  if (!selection || selection === "rust") {
-    const probe = execute("cargo", ["metadata", "--locked", "--format-version", "1", "--no-deps"], ".", log);
+  let target = process.env.CARGO_TARGET_DIR ?? "target";
+  if (!selection || selection === "rust" || selection === "app") {
+    const probe = cargoMetadata(".", log);
     result.metadata = probe.record;
     if (probe.record.status !== "ok") return;
-    result.required = requiredSuites(JSON.parse(probe.stdout), paths, result.id === "WORKFLOW");
+    const metadata = JSON.parse(probe.stdout);
+    target = metadata.target_directory ?? target;
+    result.required = requiredSuites(metadata, paths, result.id === "WORKFLOW");
     result.metadata.isolated = Object.fromEntries(isolated);
   }
-  const suites = selection ? [selection] : result.required;
+  if (selection) result.required = selection === "app" ? appSuites : [selection];
+  const suites = result.required;
   result.versions = { node: process.version };
   const tools = ["git"];
   if (selection !== "tooling") tools.push("cargo", "rustc");
@@ -159,8 +176,21 @@ export function runChecks(result, paths, selection, log) {
         if (!files.length) throw new Error("Empty tooling selection");
         args.push(...files.map(name => "scripts/fw/" + name));
       }
+      const native = suite === "app" && runner === "cargo";
+      if (native && !cliPresent(target)) {
+        result.error = "Missing standalone formwork CLI before native app tests";
+        result.checks.push({ suite, command, status: "unavailable", exit: null, durationMs: 0 });
+        return;
+      }
       const { record, output } = launch(tool, args, log);
-      if (runner) {
+      if (native) {
+        record.cliPresent = cliPresent(target) && !output.includes(missingCli);
+        if (!record.cliPresent) {
+          result.error = "Standalone formwork CLI unavailable during native app tests";
+          if (record.status === "ok") record.status = "unavailable";
+        }
+      }
+      if (runner && record.cliPresent !== false) {
         record.counts = counts(runner, output);
         if (runner === "cargo" && record.counts.unavailable) {
           record.skips = [...new Set(output.match(skipped))];
@@ -190,6 +220,8 @@ export function complete(result, suites) {
   const expected = suites.flatMap(suite => commands[suite].map(([command, runner]) => ({ suite, command, runner })));
   return result.checks.length === expected.length && expected.every(({ suite, command, runner }, i) => {
     const check = result.checks[i];
+    if (suite === "app" && runner === "cargo" &&
+        (check.cliPresent !== true || check.skips?.includes(missingCli))) return false;
     return check.suite === suite && check.command === command && check.status === "ok" &&
       check.exit === 0 && !check.signal && Number.isFinite(check.durationMs) && check.durationMs >= 0 &&
       (!runner || (check.counts?.passed > 0 && check.counts.failed === 0 &&

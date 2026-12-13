@@ -13,7 +13,7 @@ const fake = `
 import child from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { resolve } from "node:path";
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 
 const original = child.spawnSync;
 child.spawnSync = (tool, args, options) => {
@@ -21,16 +21,30 @@ child.spawnSync = (tool, args, options) => {
   const ok = stdout => ({ stdout, status: 0, signal: null });
   if (args.includes("--version")) return ok("synthetic 1");
   if (args[0] === "metadata") {
+    const workspace_root = resolve(options.cwd);
     const packages = ["ops", "pdf", "formwork", "formwork-app"].map((name, id) => {
       const dir = ["crates/ops", "crates/pdf", "crates/cli", "app/src-tauri"][id];
       const binary = ["store", "libreoffice"][id];
-      const targets = binary ? [{ name: binary, kind: ["test"], src_path: resolve(dir, "tests/" + binary + ".rs") }] : [];
-      return { id, name, manifest_path: resolve(dir, "Cargo.toml"), targets, dependencies: [] };
+      const targets = binary ? [{ name: binary, kind: ["test"], src_path: resolve(workspace_root, dir, "tests/" + binary + ".rs") }] : [];
+      // A later integrated commit drops the app's dependency on ops.
+      const shared = id === 2 || (id === 3 && !existsSync(resolve(workspace_root, "new-graph")));
+      const dependencies = shared ? [{ path: resolve(workspace_root, "crates/ops") }] : [];
+      return { id, name, manifest_path: resolve(workspace_root, dir, "Cargo.toml"), targets, dependencies };
     });
-    return ok(JSON.stringify({ packages, workspace_members: [0,1,2,3], workspace_default_members: [0,1,2] }));
+    return ok(JSON.stringify({ workspace_root, packages, workspace_members: [0,1,2,3], workspace_default_members: [0,1,2] }));
   }
   if (options.cwd === "app") return ok(" Tests  3 passed (3)");
+  if (args[0] === "build") {
+    if (process.env.SCENARIO === "failed-cli") return { status: 101, stdout: "build failed" };
+    if (process.env.SCENARIO !== "missing-cli") {
+      mkdirSync("target/debug", { recursive: true });
+      writeFileSync("target/debug/formwork" + (process.platform === "win32" ? ".exe" : ""), "synthetic");
+    }
+  }
   if (args[0] !== "test") return ok("");
+  if (args.includes("formwork-app") && process.env.SCENARIO === "skip-cli") {
+    return ok("skipped: the formwork CLI is not built\\ntest result: ok. 4 passed; 0 failed; 0 ignored;");
+  }
   switch (process.env.SCENARIO) {
     case "failed": return { status: 101, stdout: "MTH-01 timing failure" };
     case "cancelled": return { status: null, signal: "SIGTERM" };
@@ -58,7 +72,8 @@ function fixture(t) {
     mkdirSync(dirname(join(cwd, path)), { recursive: true });
     writeFileSync(join(cwd, path), text);
   }
-  const header = { id, branch: "wp/157-verification", owns: ["fw"], dependsOn: [], spec: [], pitfalls: [] };
+  write(".gitignore", "target/\n");
+  const header = { id, branch: "wp/157-verification", owns: ["fw", "app/test.ts"], dependsOn: [], spec: [], pitfalls: [] };
   write("docs/work/WP-157.md", [
     "# WP-157 synthetic", "## Owns and dependencies", "```json", JSON.stringify(header), "```",
     "## User decisions", "", "## Acceptance", "Run checks.",
@@ -79,6 +94,8 @@ function fixture(t) {
   function run(scenario, command = "verify", target = id) {
     const env = { ...process.env, SCENARIO: scenario };
     delete env.NODE_TEST_CONTEXT;
+    delete env.CARGO_BUILD_TARGET;
+    delete env.CARGO_TARGET_DIR;
     const args = ["--import", "./fake.mjs", "--input-type=module", "-e",
       'await import("' + cli.href + '")', "fw", command, target];
     if (command !== "gate") args.push("--base", base);
@@ -100,12 +117,41 @@ test("trusted tool on a historical checkout records only execution and isolates 
   assert.doesNotMatch(result.stdout, /PASS/);
   assert.equal(run("ok", "suite", "app").status, 0);
   assert.equal(read("CI-app").status, "partial");
-  assert.equal(read("CI-app").checks.length, 6);
+  assert.deepEqual(read("CI-app").required, ["cli", "app"]);
+  assertNativeOrder(read("CI-app"));
   assert.deepEqual(read(id), proof);
   assert.equal(run("ok", "suite", "unknown").status, 1);
   assert.equal(run("failed").status, 1);
   assert.match(readFileSync(join(scratch, id + ".log"), "utf8"), /MTH-01/);
   assert.equal(read(id).checks.at(-1).exit, 101);
+});
+
+function assertNativeOrder(proof) {
+  const commands = proof.checks.map(check => check.command);
+  const build = "cargo build --locked -p formwork";
+  assert.equal(commands.filter(cmd => cmd === build).length, 1);
+  assert.ok(commands.indexOf(build) < commands.indexOf("cargo test --locked -p formwork-app"));
+  assert.equal(proof.checks.at(-1).cliPresent, true);
+}
+
+test("app-only and named jobs reject a missing or failed CLI and never count silent skips", t => {
+  const { run, read, write, git } = fixture(t);
+  write("app/test.ts", "synthetic");
+  git("add", "app");
+  git("commit", "-qm", "test: change frontend");
+  for (const [command, target, key] of [["suite", "app", "CI-app"], ["verify", id, id]]) {
+    for (const scenario of ["missing-cli", "failed-cli"]) {
+      assert.equal(run(scenario, command, target).status, 1);
+      const proof = read(key);
+      assert.equal(proof.status, scenario === "missing-cli" ? "unavailable" : "failed");
+      assert.equal(proof.checks.at(-1).counts, undefined);
+      assert.equal(proof.checks.at(-1).exit, scenario === "missing-cli" ? null : 101);
+    }
+  }
+  assert.equal(run("skip-cli", "suite", "app").status, 1);
+  assert.equal(read("CI-app").checks.at(-1).counts, undefined);
+  assert.equal(run("ok").status, 0);
+  assertNativeOrder(read(id));
 });
 
 test("cancelled, unavailable, skipped and empty selections cannot pass", t => {
@@ -129,32 +175,73 @@ test("reject dirty input, tracked changes on exit and even a same-tree HEAD chan
 });
 
 test("gate requires all eight independent reports, integrated execution and current CI evidence", t => {
-  const { git, read, save, run } = fixture(t);
+  const { git, read, save, run, write } = fixture(t);
   git("branch", "-m", "main");
+  const history = {};
+  const paths = { 158: "crates/ops/src/lib.rs", 159: "app/test.ts", 160: "crates/cli/src/main.rs", 161: "new-graph" };
+  for (const [number, path] of Object.entries(paths)) {
+    const base = git("rev-parse", "HEAD");
+    write(path, "synthetic");
+    git("add", path);
+    git("commit", "-qm", "test: change " + path);
+    history[number] = { base, tip: git("rev-parse", "HEAD"), tree: git("rev-parse", "HEAD^{tree}") };
+  }
   const result = run("ok", "verify", "WORKFLOW");
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const proof = read("WORKFLOW");
-  const { base, tip, tree } = proof;
+  assertNativeOrder(proof);
+  const { base, tip } = proof;
   const platform = { tip, status: "ok", executed: 2, unavailable: 0, report: "job 1" };
   const ledger = { base, tip, packages: {}, openFixes: [], requiredCI: ["platform"], ci: { platform } };
   const gate = () => run("ok", "gate", "WORKFLOW");
+  const tooling = { base, tip: history[158].base, tree: git("rev-parse", history[158].base + "^{tree}") };
   for (const number of [156, 157, 158, 159, "159b", 160, 161, 162]) {
     const id = "WP-" + number;
-    ledger.packages[id] = { base, tip, author: "A" };
-    save(id, { ...proof, id });
-    if (number !== "159b") save(id + ".review", { id, base, tip, tree, decision: "PASS", verifier: "V", report: "Reviewed" });
+    const revision = history[number] ?? tooling;
+    const required = history[number] ? [...proof.required] : ["rust", "tooling"];
+    if (number === 160) required.pop(); // CLI only
+    const checks = proof.checks.filter(check => required.includes(check.suite));
+    ledger.packages[id] = { ...revision, author: "A" };
+    save(id, { ...proof, id, ...revision, required, checks });
+    if (number !== "159b") save(id + ".review", { id, ...revision, decision: "PASS", verifier: "V", report: "Reviewed" });
   }
   save("gate", ledger);
   assert.match(gate().stdout, /pending: WP-159b independent report/);
-  save("WP-159b.review", { id: "WP-159b", base, tip, tree, decision: "PASS", verifier: "V", report: "Advisory findings" });
-  assert.equal(gate().status, 0);
+  save("WP-159b.review", { id: "WP-159b", ...tooling, decision: "PASS", verifier: "V", report: "Advisory findings" });
+  // Unavailable optional engines stay separate from the required platform job.
+  const optional = read("WP-156");
+  optional.checks.find(check => check.command === "cargo test --locked").counts.unavailable = 1;
+  save("WP-156", optional);
+  const ready = gate();
+  assert.equal(ready.status, 0, ready.stderr + ready.stdout);
+
+  // Removing the plan entry as well as all of its results must still block.
+  for (const omissions of [{ 158: "app", 159: "app", 160: "cli" }, { 158: "cli", 159: "cli" }]) {
+    const originals = new Map();
+    for (const [number, suite] of Object.entries(omissions)) {
+      const key = "WP-" + number;
+      const original = read(key);
+      originals.set(key, original);
+      save(key, { ...original, required: original.required.filter(name => name !== suite),
+        checks: original.checks.filter(check => check.suite !== suite) });
+    }
+    const incomplete = gate();
+    assert.equal(incomplete.status, 1);
+    for (const [key, original] of originals) {
+      assert.ok(incomplete.stdout.includes(key + " checks"), incomplete.stdout);
+      save(key, original);
+    }
+  }
   save("gate", { ...ledger, openFixes: ["FIX-1"], ci: { platform: { ...platform, unavailable: 1 } } });
   save("WP-158", { ...proof, id: "WP-158", tree: base });
-  save("WP-159", { ...proof, id: "WP-159", status: "failed" });
+  save("WP-159", { ...read("WP-159"), status: "failed" });
+  const missing = read("WP-161");
+  delete missing.checks.at(-1).cliPresent;
+  save("WP-161", missing);
   save("WORKFLOW", { ...proof, checks: proof.checks.slice(0, -1) });
   const blocked = gate();
   assert.equal(blocked.status, 1);
-  assert.match(blocked.stdout, /pending: .*WORKFLOW checks.*platform CI/);
+  assert.match(blocked.stdout, /pending: .*WP-161 checks.*WORKFLOW checks.*platform CI/);
   assert.match(blocked.stdout, /failed: .*FIX.*WP-159 checks/);
   assert.match(blocked.stdout, /stale: WP-158 checks/);
 });

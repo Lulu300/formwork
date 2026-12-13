@@ -2,14 +2,14 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { assignment, checkScope } from "./scope.mjs";
-import { complete, runChecks } from "./checks.mjs";
+import { cargoMetadata, complete, requiredSuites, runChecks } from "./checks.mjs";
 
 const packages = ["WP-156", "WP-157", "WP-158", "WP-159", "WP-159b", "WP-160", "WP-161", "WP-162"];
 const integrated = ["rust", "tooling", "cli", "app"];
 
 function git(...args) {
   return execFileSync("git", ["--no-replace-objects", "--no-lazy-fetch", "-c", "core.fsmonitor=false", ...args],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 32 * 1024 * 1024 }).trimEnd();
 }
 
 function revision(base, tip = git("rev-parse", "HEAD")) {
@@ -82,7 +82,7 @@ export function verify(id, base, scratch, selection) {
     const paths = clean(id, base);
     if (!selection && !paths.length && id !== "WORKFLOW") throw new Error("Empty package change");
     runChecks(result, paths, selection, text => appendFileSync(file + ".log", text));
-    if (complete(result, selection ? [selection] : result.required)) {
+    if (complete(result, result.required)) {
       result.status = selection ? "partial" : "complete";
     } else {
       const last = result.probe ?? result.checks.at(-1) ?? result.metadata;
@@ -116,7 +116,26 @@ function matches(record, id, revision) {
     record.tip === revision.tip && record.tree === revision.tree;
 }
 
-function proofIssue(proof, id, expected) {
+// Rebuild the plan from Git, including reverted changes, with the trusted selector.
+// Workspace membership and dependency edges may have changed since that package.
+function packageSuites(dir, { base, tip }) {
+  const paths = git("log", "--format=", "--name-only", "-z", "--no-renames", "--diff-merges=first-parent",
+    base + ".." + tip).split("\0").filter(Boolean);
+  if (!paths.length) throw new Error("Empty package change");
+  const work = mkdtempSync(join(dir, "formwork-plan-"));
+  try {
+    const archive = join(work, "source.tar");
+    git("archive", "--prefix=source/", "--output=" + archive, tip, "--", ".", ":(exclude)samples");
+    execFileSync("tar", ["-xf", archive, "-C", work]);
+    const probe = cargoMetadata(join(work, "source"), () => {});
+    if (probe.record.status !== "ok") throw new Error("Cargo metadata " + probe.record.status);
+    return requiredSuites(JSON.parse(probe.stdout), paths, false);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+function proofIssue(dir, proof, id, expected) {
   if (!proof) return "pending";
   if (!matches(proof, id, expected) || proof.status === "stale") return "stale";
   if (proof.status === "failed") return "failed";
@@ -124,10 +143,15 @@ function proofIssue(proof, id, expected) {
       proof.metadata?.status !== "ok" || proof.metadata.exit !== 0 ||
       !proof.versions?.cargo || !proof.versions.node || !proof.versions.rustc || !proof.versions.git ||
       !Array.isArray(proof.required) || !Array.isArray(proof.checks)) return "pending";
-  const required = id === "WORKFLOW" ? integrated : ["rust", "tooling"];
-  if (!required.every(name => proof.required.includes(name)) ||
-      (proof.required.includes("app") && !proof.versions.npm) ||
-      !complete(proof, proof.required)) return "pending";
+  let required;
+  try {
+    required = id === "WORKFLOW" ? integrated : packageSuites(dir, expected);
+  } catch (error) {
+    console.error(id + " plan unavailable: " + error.message);
+    return "pending";
+  }
+  if (proof.required.length !== required.length || required.some((name, i) => proof.required[i] !== name) ||
+      (required.includes("app") && !proof.versions.npm) || !complete(proof, required)) return "pending";
 }
 
 function read(dir, name) {
@@ -165,7 +189,7 @@ export function gate(scratch) {
       issues.stale.push(id + " revision");
       continue;
     }
-    const issue = proofIssue(read(dir, id), id, expected);
+    const issue = proofIssue(dir, read(dir, id), id, expected);
     if (issue) issues[issue].push(id + " checks");
     if (id === "WORKFLOW") continue;
     const review = read(dir, id + ".review");

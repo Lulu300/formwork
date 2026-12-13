@@ -28,7 +28,7 @@ test("actual workspace edges decide standalone, desktop and transitive shared bu
   assert.deepEqual(suites("scripts/fw/checks.mjs"), local);
   assert.deepEqual(suites("crates/render/src/lib.rs"), [...local, "cli"]);
   for (const path of ["app/src-tauri/src/lib.rs", "app/package-lock.json"]) {
-    assert.deepEqual(suites(path), [...local, "app"]);
+    assert.deepEqual(suites(path), [...local, "cli", "app"]);
   }
   for (const path of ["crates/core/src/lib.rs", "Cargo.lock", "crates/gone/Cargo.toml", "unknown"]) {
     assert.deepEqual(suites(path), [...local, "cli", "app"]);
