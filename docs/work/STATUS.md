@@ -6,6 +6,8 @@ Last release: **4.11.0 on 2026-12-12** (tag `v4.11.0`, GitHub Releases). Release
 
 Current phase: **4.12**, the app feedback of 2026-12-12 (`docs/work/V4.12.md`), approved on 2026-12-12 ("Pour tout le reste je suis d'accord, il faut inscrire tout ça, ce sera pour la prochaine phase") and started on 2026-12-13 ("Peux-tu lancer la nouvelle session stp ? Il faut mettre dedans si ce n'est pas deja tous les retours notés").
 
+User instruction of 2026-12-13: "Please keep the 4.12 gate open. I am starting three isolated fixes under fix/412a-*, fix/412b-* and fix/412c-* for the Appearance font loop, safe concurrent writes and multi-value round trips. Please continue WP-148/152/153/154, avoid duplicating these fixes and wait for their verification reports before publishing. You retain ownership of main, integration, the Windows lint and the release."
+
 User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a text place "Réglage par champ (Recommandé)"; publishing "Publier si tout est vert" (pre-approved once the gate and the release checks pass).
 
 ## Phase 4.12 packages
@@ -21,7 +23,10 @@ User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a 
 | WP-149 field editor: options, several values, date default | 2–4 | Sonnet | 2 | done | Merged 7e716ab3 after verifier FIX (dead TagInput) then fix |
 | WP-152 "Comme le modèle" on every layout setting | 9 | Sonnet | 2 | ready | After WP-154 (same Layout tab) |
 | WP-153 table layout baked into the table style, bake dialog | 10 | Opus | 2 | in progress | |
-| GATE-4.12 | — | Opus | 3 | todo | Brief written at the gate |
+| FIX-412a Appearance font loop | — | user's session | 2 | in progress (outside this session) | Branch `fix/412a-*`; the gate waits for its verification report |
+| FIX-412b safe concurrent writes | — | user's session | 2 | in progress (outside this session) | Branch `fix/412b-*`; the gate waits for its verification report |
+| FIX-412c multi-value round trips | — | user's session | 2 | in progress (outside this session) | Branch `fix/412c-*`; overlaps WP-147/148 areas; the gate waits for its verification report |
+| GATE-4.12 | — | Opus | 3 | todo | Brief written at the gate; stays open until FIX-412a/b/c reports are in |
 | WP-155 release 4.12.0 | — | Sonnet | 3 | todo | Brief written at the gate |
 
 ## Open points (not in 4.12)
