@@ -2,14 +2,21 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "$lib/api";
+import { reloadProfiles } from "$lib/profiles.svelte";
 import { toasts } from "$lib/ui/toasts.svelte";
-import { newMarkdownDocument } from "./actions";
+import { deleteProfile, newMarkdownDocument } from "./actions";
+
+vi.mock("$lib/profiles.svelte", async (original) => ({
+  ...(await original<typeof import("$lib/profiles.svelte")>()),
+  reloadProfiles: vi.fn(),
+}));
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("$lib/api", async (original) => ({
   ...(await original<typeof import("$lib/api")>()),
   newDocument: vi.fn(),
   revealPath: vi.fn(),
+  removeProfile: vi.fn(),
 }));
 
 describe("a new Markdown document", () => {
@@ -51,5 +58,30 @@ describe("a new Markdown document", () => {
     vi.mocked(api.newDocument).mockClear();
     await newMarkdownDocument("acme-note", "fr");
     expect(api.newDocument).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleting a profile", () => {
+  const family = { id: "acme", name: "Acme" } as api.ProfileFamily;
+
+  beforeEach(() => {
+    toasts.current = null;
+    vi.mocked(api.removeProfile).mockReset();
+    vi.mocked(reloadProfiles).mockReset().mockResolvedValue();
+  });
+
+  it("removes it, reloads the list, then says so", async () => {
+    vi.mocked(api.removeProfile).mockResolvedValue(undefined as never);
+    await deleteProfile(family);
+    expect(api.removeProfile).toHaveBeenCalledWith("acme");
+    expect(reloadProfiles).toHaveBeenCalled();
+    expect(toasts.current?.message).toContain("Acme");
+  });
+
+  it("keeps the list and says nothing when the removal fails", async () => {
+    vi.mocked(api.removeProfile).mockRejectedValue(new Error("busy"));
+    await expect(deleteProfile(family)).rejects.toThrow("busy");
+    expect(reloadProfiles).not.toHaveBeenCalled();
+    expect(toasts.current).toBeNull();
   });
 });

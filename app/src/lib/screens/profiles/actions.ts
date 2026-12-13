@@ -7,9 +7,16 @@ import * as api from "$lib/api";
 import { fileName } from "$lib/convert";
 import { t } from "$lib/i18n/current.svelte";
 import { PROFILE_EXTENSIONS } from "$lib/profiles";
-import { noteWarnings } from "$lib/profiles.svelte";
+import { noteWarnings, reloadProfiles } from "$lib/profiles.svelte";
 import { showToast } from "$lib/ui/toasts.svelte";
 import { revealLabel } from "$lib/work.svelte";
+
+/** Deletes the installed profile, refreshes the list and says so. A failure rejects with the command error. */
+export async function deleteProfile(profile: api.ProfileFamily): Promise<void> {
+  await api.removeProfile(profile.id);
+  await reloadProfiles();
+  showToast({ message: t("delete.done", { name: profile.name }) });
+}
 
 /**
  * Asks where to write the profile and exports it. The save dialog already asks before

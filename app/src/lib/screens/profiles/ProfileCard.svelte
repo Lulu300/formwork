@@ -1,6 +1,6 @@
 <!-- A profile in the list (04-01): its cover with what it produces (V4-D12), name,
      organization · kind and languages. On hover or keyboard focus the cover shows
-     "Preview", "Edit" and "Export…". -->
+     "Preview", "Edit", "Export…" and "Delete…". -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
@@ -17,9 +17,10 @@
     onpreview: () => void;
     onedit: () => void;
     onexport: () => void;
+    ondelete: () => void;
   }
 
-  let { profile, onpreview, onedit, onexport }: Props = $props();
+  let { profile, onpreview, onedit, onexport, ondelete }: Props = $props();
 
   const languages = $derived(Object.keys(profile.variants));
   const rendering = $derived(languages.filter((lang) => renderOf(profile.id, lang)?.status === "running"));
@@ -35,6 +36,7 @@
       <button type="button" onclick={onpreview}><Icon name="eye" size={14} />{t("profiles.preview")}</button>
       <button type="button" onclick={onedit}><Icon name="pencil" size={14} />{t("profiles.edit")}</button>
       <button type="button" onclick={onexport}><Icon name="export" size={14} />{t("profiles.export")}</button>
+      <button type="button" onclick={ondelete}><Icon name="trash" size={14} />{t("profiles.delete")}</button>
     </div>
   </div>
   <h3 class="name" title={profile.name}>{profile.name}</h3>

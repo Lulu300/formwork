@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- App: a profile can be deleted from its card in the list, without opening the editor.
+
 ## [4.11.0] - 2026-12-12
 
 ### Added

@@ -24,6 +24,7 @@
   "profiles.preview": "Preview",
   "profiles.edit": "Edit",
   "profiles.export": "Export…",
+  "profiles.delete": "Delete…",
   "profiles.exported": "Profile “{name}” exported.",
   "profiles.dropProfile": "Drop a .formwork-profile or .formwork-profiles file here to import it.",
   "preview.heading": "Template preview",
