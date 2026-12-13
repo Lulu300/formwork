@@ -480,3 +480,15 @@ describe("4.7 rules", () => {
     expect(captionSample("ja")).toBe("Figure 1: Image title");
   });
 });
+
+describe("as the template on the rows no template carries", () => {
+  it("stores the unset state and reads it back, and an old layout loads unchanged", () => {
+    const set = rows({ breaksAfter: true, afterLevels: [1], captions: true, alignNumbers: true, keepWithIntro: true });
+    const back = set && toLayout(set);
+    expect(toRows(back)).toMatchObject({ breaksAfter: true, captions: true, alignNumbers: true, keepWithIntro: true });
+    const unset = rows({ breaksAfter: false, captions: false, alignNumbers: false, keepWithIntro: false });
+    expect(toLayout(unset)).toBeUndefined();
+    const old = { headings: { page_break_after: [2] }, images: { captions: true }, tables: { align_numbers: true } };
+    expect(toLayout(toRows(old))).toEqual(old);
+  });
+});

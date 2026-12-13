@@ -2,8 +2,7 @@
      switch that turns them all off (`enabled: false`, the 3.0 layout). Each row
      says what the template already does, marks a choice that changes nothing as such
      without disabling it, and the heading page breaks warn when they also reach the cover
-     (LAY-02). The page break after headings has no template state: no style can do it
-     (LAY-12). The page numbers group sets the variant's `page_numbers` record, which the
+     (LAY-02). Rows no template can carry say that "As the template" changes nothing (LAY-12). The page numbers group sets the variant's `page_numbers` record, which the
      same switch turns off. Two options follow the rules: the page break after the TOC and
      one proofing language (`align_proofing`, TPL-14). "Bake into the template…" writes the
      rules into the variant's Word template (L5). The rules come in groups: tables (with the
@@ -198,18 +197,6 @@
   /** A stored length in centimetres, for its field; `null` when unset. */
   const cm = (length: string | null) => (length === null ? null : lengthCm(length));
 
-  function setTocBreak(on: boolean) {
-    if (!variant) return;
-    if (on) delete variant.options.page_break_after_toc;
-    else variant.options.page_break_after_toc = false;
-  }
-
-  function setTocUpdate(on: boolean) {
-    if (!variant) return;
-    if (on) variant.options.toc_update_on_open = true;
-    else delete variant.options.toc_update_on_open;
-  }
-
   /** A paragraph text short enough for one warning line. */
   const clipped = (text: string) => (text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text);
 
@@ -241,10 +228,15 @@
     { value: "center", label: t("layout.center") },
     { value: "right", label: t("layout.right") },
   ]);
-  /** The page break after headings, the captions, the number columns and the lists kept with their introduction: no template does any, so "No" is "as the template". */
-  const NO_YES = $derived<{ value: "off" | "on"; label: string }[]>([
-    { value: "off", label: t("layout.no") },
+  /** Rows no template can carry (page break after headings, captions, number columns, lists kept with their introduction, TOC fill, proofing): "As the template" changes nothing. */
+  const NOTHING = $derived<{ value: "template" | "on"; label: string }[]>([
+    { value: "template", label: t("layout.asTemplateNothing") },
     { value: "on", label: t("layout.yes") },
+  ]);
+  /** The page break after the TOC: unset, Formwork adds one. */
+  const TOC_BREAKS = $derived<{ value: "template" | "off"; label: string }[]>([
+    { value: "template", label: t("layout.asTemplateBreak") },
+    { value: "off", label: t("layout.no") },
   ]);
   const CUSTOM = $derived<{ value: "template" | "custom"; label: string }[]>([
     { value: "template", label: t("layout.asTemplate") },
@@ -406,8 +398,8 @@
       {@render about(t("layout.alignNumbers"), t("layout.alignNumbersHint"), more?.alignNumbers, false)}
       <div class="control">
         <SegmentedControl
-          options={NO_YES}
-          value={rows.alignNumbers ? "on" : "off"}
+          options={NOTHING}
+          value={rows.alignNumbers ? "on" : "template"}
           label={t("layout.alignNumbers")}
           onchange={(choice) => update({ alignNumbers: choice === "on" })}
         />
@@ -435,8 +427,8 @@
       {@render about(t("layout.pageBreaksAfter"), t("layout.pageBreaksAfterHint"), chips?.after, false)}
       <div class="control">
         <SegmentedControl
-          options={NO_YES}
-          value={rows.breaksAfter ? "on" : "off"}
+          options={NOTHING}
+          value={rows.breaksAfter ? "on" : "template"}
           label={t("layout.pageBreaksAfter")}
           onchange={setBreaksAfter}
         />
@@ -556,8 +548,8 @@
       {@render about(t("layout.keepWithIntro"), t("layout.keepWithIntroHint"), more?.keepWithIntro, false)}
       <div class="control">
         <SegmentedControl
-          options={NO_YES}
-          value={rows.keepWithIntro ? "on" : "off"}
+          options={NOTHING}
+          value={rows.keepWithIntro ? "on" : "template"}
           label={t("layout.keepWithIntro")}
           onchange={(choice) => update({ keepWithIntro: choice === "on" })}
         />
@@ -594,8 +586,8 @@
       {@render about(t("layout.captions"), t("layout.captionsHint"), more?.captions, false)}
       <div class="control">
         <SegmentedControl
-          options={NO_YES}
-          value={rows.captions ? "on" : "off"}
+          options={NOTHING}
+          value={rows.captions ? "on" : "template"}
           label={t("layout.captions")}
           onchange={(choice) => update({ captions: choice === "on" })}
         />
@@ -675,16 +667,24 @@
   <div class="rule">
     {@render about(t("layout.tocBreak"), t("layout.tocBreakHint"), chips?.tocBreak, tocBreakNoEffect(tocBreak, report))}
     <div class="control">
-      <Switch checked={tocBreak} onchange={setTocBreak}><span class="sr-only">{t("layout.tocBreak")}</span></Switch>
+      <SegmentedControl
+        options={TOC_BREAKS}
+        value={tocBreak ? "template" : "off"}
+        label={t("layout.tocBreak")}
+        onchange={(choice) => editor.setTocBreak(editor.lang, choice === "template")}
+      />
     </div>
   </div>
 
   <div class="rule">
     {@render about(t("layout.tocUpdate"), t("layout.tocUpdateHint"), null, false)}
     <div class="control">
-      <Switch checked={!!variant.options.toc_update_on_open} onchange={setTocUpdate}>
-        <span class="sr-only">{t("layout.tocUpdate")}</span>
-      </Switch>
+      <SegmentedControl
+        options={NOTHING}
+        value={variant.options.toc_update_on_open ? "on" : "template"}
+        label={t("layout.tocUpdate")}
+        onchange={(choice) => editor.setTocUpdate(editor.lang, choice === "on")}
+      />
     </div>
   </div>
 
@@ -692,9 +692,12 @@
   <div class="rule">
     {@render about(t("layout.proofing"), t("layout.proofingHint", { language: languageInText(editor.lang) }), null, false)}
     <div class="control">
-      <Switch checked={!!variant.align_proofing} onchange={(on) => editor.setAlignProofing(editor.lang, on)}>
-        <span class="sr-only">{t("layout.proofing")}</span>
-      </Switch>
+      <SegmentedControl
+        options={NOTHING}
+        value={variant.align_proofing ? "on" : "template"}
+        label={t("layout.proofing")}
+        onchange={(choice) => editor.setAlignProofing(editor.lang, choice === "on")}
+      />
     </div>
   </div>
 

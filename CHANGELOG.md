@@ -13,6 +13,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - App: the field editor offers values to choose from for any field (add, rename, reorder, remove), a "Several values" switch with how they are written (one per line, or on one line separated by commas), and the conversion date as the first date default. A Word drop-down list keeps its items in the editor, which could lose them before; renaming a value keeps its old text as an alias.
 - Profile option `toc_update_on_open` (Layout tab, off by default): Word asks, on opening, whether to update the fields, then fills the TOC page numbers.
 
+### Changed
+
+- App: every setting of the Layout tab offers "Comme le modèle". Where no template can carry the setting (page break after headings, captions, number columns, lists kept with their introduction, TOC page numbers, one proofing language) it reads "Comme le modèle (rien n'est changé)", and the page break after the TOC shows its default, "Comme le modèle (saut de page)". Saved profiles keep their meaning.
+
 ### Fixed
 
 - App: the profile editor no longer shows a document property as kept in sync when it is not. "Linked document properties" in the Fields tab lists Title, Subject, Author and the other properties the profile writes or links, profiles made before 4.10 included; a switch is on only when the link can be made in the template, and otherwise is off with the reason and what to do, such as "Add the field". A conversion now warns when the field that shows a linked property names a control the template does not have (TPL-40).

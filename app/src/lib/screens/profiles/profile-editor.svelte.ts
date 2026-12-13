@@ -822,6 +822,25 @@ export class ProfileEditor {
     else delete variant.align_proofing;
   }
 
+  /**
+   * Sets the variant `lang`'s page break after the TOC: `false` writes it off, `true` is "as the
+   * template" and removes the key, so Formwork's default (a break) applies; saved with the profile.
+   */
+  setTocBreak(lang: string, on: boolean): void {
+    const variant = this.family.variants[lang];
+    if (!variant) return;
+    if (on) delete variant.options.page_break_after_toc;
+    else variant.options.page_break_after_toc = false;
+  }
+
+  /** Turns the variant `lang`'s fill of the TOC page numbers on open on (`true`) or back to unset (FLD-01). */
+  setTocUpdate(lang: string, on: boolean): void {
+    const variant = this.family.variants[lang];
+    if (!variant) return;
+    if (on) variant.options.toc_update_on_open = true;
+    else delete variant.options.toc_update_on_open;
+  }
+
   /** Links the property `name` of the variant `lang` to its content controls, or unlinks it (TPL-40); saved with the profile. */
   setLinked(lang: string, name: string, on: boolean): void {
     const variant = this.family.variants[lang];
