@@ -1205,7 +1205,10 @@ fn tpl_23_profile_template_replace_prints_its_check_and_how_to_accept_or_restore
 #[test]
 fn profile_template_bake_prints_writes_or_installs() {
     let home = Home::new();
-    home.write("rules.yaml", "layout:\n  widow_control: false\n");
+    home.write(
+        "rules.yaml",
+        "layout:\n  widow_control: false\n  tables:\n    width: page\n",
+    );
     let mapping = ["profile", "save", "corp", "--mapping", "rules.yaml"];
     assert_eq!(formwork(&home, &mapping).code, 0);
     let bake = |extra: &[&str]| {
@@ -1220,7 +1223,7 @@ fn profile_template_bake_prints_writes_or_installs() {
     for line in [
         "  document defaults: widow control off",
         "Leave the profile: widow_control",
-        "  tables.width: Formwork writes it on each table",
+        "  tables.width: the template lacks the profile's table style",
         "Dry run: nothing was changed.",
     ] {
         assert!(dry.stdout.contains(line), "{line}: {}", dry.stdout);
@@ -1248,7 +1251,11 @@ fn profile_template_bake_prints_writes_or_installs() {
         "{}",
         installed.stdout
     );
-    assert_eq!(layout(&home), Value::Null);
+    // The table width stays: the template has no table style to carry it.
+    assert_eq!(
+        layout(&home),
+        serde_json::json!({ "tables": { "width": "page" } })
+    );
     // Unknown styles to align are refused.
     let unknown = bake(&["--align-language", "Quote"]);
     assert_eq!(unknown.code, 1);

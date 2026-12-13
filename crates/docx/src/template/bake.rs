@@ -2,15 +2,18 @@
 //! into the template itself, so that every Word user of the template gets them. The style
 //! and settings rules, the TOC depth, the page numbers, the body rules and the heading
 //! numbering go in with the code a conversion uses (`layout.rs`, `toc.rs`,
-//! `page_numbers.rs`, `body_style.rs`, `headings.rs`); the table rules stay in the
-//! profile (LAY-09). The styles whose proofing language differs from the variant's are
-//! listed, and aligned one by one on request (V4-D4, LAY-10).
+//! `page_numbers.rs`, `body_style.rs`, `headings.rs`); the table width, split rows, cell
+//! padding and default borders go into the profile's table style, which a conversion
+//! follows (LAY-09, LAY-15, LAY-16). The styles whose proofing language differs from the
+//! variant's are listed, and aligned one by one on request (V4-D4, LAY-10).
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use formwork_core::family::{UNDETERMINED, primary_subtag};
-use formwork_core::layout::{BODY_STYLE, HEADING_LEVELS, Layout, PageNumbers, Toggle};
+use formwork_core::layout::{
+    BODY_STYLE, HEADING_LEVELS, Layout, Padding, PageNumbers, TableWidth, Toggle,
+};
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Output, Profile, Warning, message};
 use serde::Serialize;
@@ -19,14 +22,14 @@ use super::convert::prepare;
 use super::layout::{
     self, KEEP_LINES, KEEP_NEXT, PAGE_BREAK, StyleChanges, WIDOW_CONTROL, set_inner,
 };
-use super::learn::{RPR_ORDER, STYLE_ORDER, children, merge};
+use super::learn::{Property, RPR_ORDER, STYLE_ORDER, children, merge};
 use super::props::{full_tag, lang_element, proofing_tags, related_part, text_part};
 use super::xml::{Edit, Element, parse, splice};
 use super::{body_style, headings, locate_body, page_numbers, start_heading_ids, toc};
 use crate::model::Block;
 use crate::package::{Package, REL_STYLES};
 use crate::read::{Role, Styles, on_off};
-use crate::write::{HEADINGS, StyleKey, style_id, table_style_facts};
+use crate::write::{HEADINGS, StyleKey, default_borders, style_id, table_style_facts};
 
 /// A template with the layout rules of a variant baked in.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,6 +91,26 @@ pub enum BakeChange {
     PageNumbers,
     /// The profile's table style gets the default borders of `tables.borders` (LAY-16).
     TableBorders {
+        /// The style name as the template stores it.
+        style: String,
+    },
+    /// The profile's table style gets the width of `tables.width` (LAY-09).
+    TableWidth {
+        /// The style name as the template stores it.
+        style: String,
+        /// The width it now gives.
+        width: TableWidth,
+    },
+    /// The profile's table style says whether rows split across pages (`tables.split_rows`,
+    /// LAY-09).
+    SplitRows {
+        /// The style name as the template stores it.
+        style: String,
+        /// Whether rows may split.
+        split: bool,
+    },
+    /// The profile's table style gets the cell padding of `tables.cell_padding` (LAY-15).
+    CellPadding {
         /// The style name as the template stores it.
         style: String,
     },
@@ -188,9 +211,12 @@ pub struct KeptRule {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeptReason {
-    /// A rule of the tables Formwork writes: no template part carries it, not even a
-    /// table style (LAY-09).
+    /// A table rule Formwork applies by the content of each table, such as the number
+    /// columns: no table style carries it (LAY-20).
     Tables,
+    /// A table rule a table style carries, but the template lacks the profile's table
+    /// style: Formwork adds its own to each document (LAY-09).
+    NoTableStyle,
     /// A page break after a heading is a block Formwork writes after it: no style
     /// property carries it (LAY-12).
     BreakAfter,
@@ -332,10 +358,13 @@ impl LayoutKey {
 /// - the page numbers, into the footers of the body section, unless where they go depends
 ///   on the document (LAY-07);
 /// - the body rules, into a `Formwork Body` style, and the heading numbering, into the
-///   heading styles and the numbering part, as a conversion writes them (LAY-17, LAY-18).
+///   heading styles and the numbering part, as a conversion writes them (LAY-17, LAY-18);
+/// - the table width, split rows, cell padding and default borders, into the profile's
+///   table style when the template has it (LAY-09, LAY-15, LAY-16).
 ///
-/// The table rules (LAY-09, LAY-20), the page breaks after headings (LAY-12), the picture
-/// rules (LAY-13, LAY-14, LAY-19) and the list rule (LAY-21) stay in the profile. A rule leaves the profile only when
+/// The number columns (LAY-20), the page breaks after headings (LAY-12), the picture
+/// rules (LAY-13, LAY-14, LAY-19) and the list rule (LAY-21) stay in the profile. A rule
+/// leaves the profile only when
 /// the baked template, prepared as a conversion prepares it, already does all it asks;
 /// else it stays, so the output never changes. The styles in another proofing language than
 /// `lang` are listed, and those named in `align` (by name or id) take it (V4-D4). The
@@ -391,18 +420,16 @@ pub(crate) fn bake(
         report.changes.push(BakeChange::HeadingNumbering { on });
     }
     let mut reasons = HashMap::from([
-        (LayoutKey::TableWidth, KeptReason::Tables),
-        (LayoutKey::SplitRows, KeptReason::Tables),
         (LayoutKey::PageBreakAfter, KeptReason::BreakAfter),
-        (LayoutKey::CellPadding, KeptReason::Tables),
         (LayoutKey::ImageMaxWidth, KeptReason::Images),
         (LayoutKey::ImageAlign, KeptReason::Images),
         (LayoutKey::Captions, KeptReason::Images),
         (LayoutKey::AlignNumbers, KeptReason::Tables),
         (LayoutKey::KeepWithIntro, KeptReason::Lists),
     ]);
-    if let Some(style) = layout::bake_table_borders(&mut docx, profile)? {
-        report.changes.push(BakeChange::TableBorders { style });
+    match bake_table_style(&mut docx, profile)? {
+        Some(changes) => report.changes.extend(changes),
+        None => reasons.extend(TABLE_STYLE_RULES.map(|rule| (rule, KeptReason::NoTableStyle))),
     }
     if !profile.page_numbers.is_unset() {
         match bake_page_numbers(&mut docx, profile, lang)? {
@@ -445,15 +472,7 @@ pub(crate) fn bake(
     report.changes.extend(aligned);
     let baked = docx.save()?;
 
-    // The table width applies unset too (V4-D3): it always stays.
-    report.kept.push(KeptRule {
-        rule: LayoutKey::TableWidth,
-        reason: KeptReason::Tables,
-    });
     for rule in set {
-        if rule == LayoutKey::TableWidth {
-            continue;
-        }
         if redundant(&baked, profile, lang, rule)? {
             rule.take(&mut report.layout, &mut report.page_numbers);
             report.removed.push(rule);
@@ -472,6 +491,152 @@ pub(crate) fn bake(
         },
         warnings,
     })
+}
+
+/// The table rules a table style carries (LAY-09, LAY-15, LAY-16).
+const TABLE_STYLE_RULES: [LayoutKey; 4] = [
+    LayoutKey::TableWidth,
+    LayoutKey::SplitRows,
+    LayoutKey::CellPadding,
+    LayoutKey::TableBorders,
+];
+
+/// Children of `w:tblPr`, in schema order.
+const TBL_PR_ORDER: &[&str] = &[
+    "w:tblStyle",
+    "w:tblpPr",
+    "w:tblOverlap",
+    "w:bidiVisual",
+    "w:tblStyleRowBandSize",
+    "w:tblStyleColBandSize",
+    "w:tblW",
+    "w:jc",
+    "w:tblCellSpacing",
+    "w:tblInd",
+    "w:tblBorders",
+    "w:shd",
+    "w:tblLayout",
+    "w:tblCellMar",
+    "w:tblLook",
+];
+
+/// Writes the table rules of `profile` that a table style carries into the profile's
+/// table style, as a conversion then reads them (LAY-09, LAY-15, LAY-16): the width
+/// (`w:tblW`, 100 % or auto), whether rows split (`w:cantSplit` in its `w:trPr`), the cell
+/// padding (`w:tblCellMar`) and, when the style draws none, the default borders. Returns
+/// the changes, or `None` when the template lacks that style.
+fn bake_table_style(
+    docx: &mut Package,
+    profile: &Profile,
+) -> Result<Option<Vec<BakeChange>>, Error> {
+    let Some(id) = docx.find_style_id(profile.style(StyleRole::Table))? else {
+        return Ok(None);
+    };
+    let facts = table_style_facts(docx, Some(&id))?;
+    let Some((part, xml)) = related_part(docx, REL_STYLES)? else {
+        return Ok(None);
+    };
+    let root = parse(&xml)?;
+    let Some(style) = table_style(&root, &xml, &id) else {
+        return Ok(None);
+    };
+    let name = style.child_val(&xml, "w:name").unwrap_or(id);
+    let tables = &profile.layout.tables;
+    let mut table_pr: Vec<Property> = Vec::new();
+    let mut row_pr: Vec<Property> = Vec::new();
+    let mut changes = Vec::new();
+    if let Some(width) = tables.width
+        && (width == TableWidth::Page) != facts.full_width
+    {
+        let element = match width {
+            TableWidth::Page => r#"<w:tblW w:w="5000" w:type="pct"/>"#,
+            TableWidth::Content => r#"<w:tblW w:w="0" w:type="auto"/>"#,
+        };
+        table_pr.push(("w:tblW".to_owned(), element.to_owned()));
+        let style = name.clone();
+        changes.push(BakeChange::TableWidth { style, width });
+    }
+    if let Some(split) = tables.split_rows
+        && (facts.cant_split == Some(true)) == split
+    {
+        let element = if split {
+            r#"<w:cantSplit w:val="0"/>"#
+        } else {
+            "<w:cantSplit/>"
+        };
+        row_pr.push(("w:cantSplit".to_owned(), element.to_owned()));
+        let style = name.clone();
+        changes.push(BakeChange::SplitRows { style, split });
+    }
+    let padding = profile.layout.rules().cell_padding;
+    if let Some(margins) = padded_margins(style, &xml, padding) {
+        table_pr.push(("w:tblCellMar".to_owned(), margins));
+        let style = name.clone();
+        changes.push(BakeChange::CellPadding { style });
+    }
+    if let Some(borders) = tables.borders
+        && facts.borders.is_none()
+    {
+        table_pr.push(("w:tblBorders".to_owned(), default_borders(borders)));
+        changes.push(BakeChange::TableBorders { style: name });
+    }
+    let mut parts: Vec<Property> = Vec::new();
+    for (tag, direct, order) in [
+        ("w:tblPr", table_pr, TBL_PR_ORDER),
+        ("w:trPr", row_pr, &["w:cantSplit"][..]),
+    ] {
+        if direct.is_empty() {
+            continue;
+        }
+        let current = style
+            .child(tag)
+            .map_or_else(Vec::new, |pr| children(pr, &xml));
+        let inner = merge(current, &direct, order);
+        parts.push((tag.to_owned(), format!("<{tag}>{inner}</{tag}>")));
+    }
+    if !parts.is_empty() {
+        let inner = merge(children(style, &xml), &parts, STYLE_ORDER);
+        let edit = set_inner(style, &xml, inner);
+        docx.set_part(&part, splice(&xml, vec![edit]).into_bytes());
+    }
+    Ok(Some(changes))
+}
+
+/// The table style `id` among the styles of `root`.
+fn table_style<'a>(root: &'a Element, xml: &str, id: &str) -> Option<&'a Element> {
+    root.child("w:styles")?
+        .children_named("w:style")
+        .find(|style| style.attr(xml, "w:styleId").as_deref() == Some(id))
+}
+
+/// The `w:tblCellMar` the table style `style` needs for `padding`, its other sides kept;
+/// `None` when its own margins already give each side `padding` sets (LAY-15).
+fn padded_margins(style: &Element, xml: &str, padding: Padding) -> Option<String> {
+    let own = style
+        .child("w:tblPr")
+        .and_then(|pr| pr.child("w:tblCellMar"));
+    // Each side in schema order, with its other name (`w:start` for `w:left`).
+    let sides = [
+        ("w:top", padding.vertical, "w:top"),
+        ("w:left", padding.horizontal, "w:start"),
+        ("w:bottom", padding.vertical, "w:bottom"),
+        ("w:right", padding.horizontal, "w:end"),
+    ];
+    let mut changed = false;
+    let mut inner = String::new();
+    for (side, wanted, other) in sides {
+        let current = own.and_then(|mar| mar.child(side).or_else(|| mar.child(other)));
+        match wanted {
+            Some(twips) => {
+                let dxa = current.filter(|el| el.attr(xml, "w:type").is_none_or(|t| t == "dxa"));
+                let have = dxa.and_then(|el| el.attr(xml, "w:w")?.parse::<u32>().ok());
+                changed |= have != Some(twips);
+                inner += &format!(r#"<{side} w:w="{twips}" w:type="dxa"/>"#);
+            }
+            None => inner += current.map_or("", |el| el.raw(xml)),
+        }
+    }
+    changed.then(|| format!("<w:tblCellMar>{inner}</w:tblCellMar>"))
 }
 
 /// The report lines of the style and document default `changes`, named as the template
@@ -550,21 +715,39 @@ fn redundant(baked: &[u8], profile: &Profile, lang: &str, rule: LayoutKey) -> Re
     let mut docx = prepared.docx.clone();
     let rules = alone.layout.rules();
     match rule {
-        LayoutKey::TableWidth
-        | LayoutKey::SplitRows
-        | LayoutKey::PageBreakAfter
-        | LayoutKey::CellPadding
+        LayoutKey::PageBreakAfter
         | LayoutKey::ImageMaxWidth
         | LayoutKey::ImageAlign
         | LayoutKey::Captions
         | LayoutKey::AlignNumbers
         | LayoutKey::KeepWithIntro => Ok(false),
-        // The profile's table style, when the template has it, now draws borders.
-        LayoutKey::TableBorders => {
-            let style = docx.find_style_id(alone.style(StyleRole::Table))?;
-            Ok(style.is_some_and(|id| {
-                table_style_facts(&docx, Some(&id)).is_ok_and(|facts| facts.borders.is_some())
-            }))
+        // The profile's table style, when the template has it, now does what the rule
+        // asks: a conversion without the rule follows it.
+        LayoutKey::TableWidth
+        | LayoutKey::SplitRows
+        | LayoutKey::CellPadding
+        | LayoutKey::TableBorders => {
+            let Some(id) = docx.find_style_id(alone.style(StyleRole::Table))? else {
+                return Ok(false);
+            };
+            let facts = table_style_facts(&docx, Some(&id))?;
+            let tables = &alone.layout.tables;
+            Ok(match rule {
+                LayoutKey::TableWidth => tables
+                    .width
+                    .is_some_and(|width| (width == TableWidth::Page) == facts.full_width),
+                LayoutKey::SplitRows => tables
+                    .split_rows
+                    .is_some_and(|split| (facts.cant_split == Some(true)) != split),
+                LayoutKey::CellPadding => {
+                    let (_, xml) = related_part(&docx, REL_STYLES)?.unwrap_or_default();
+                    let root = parse(&xml)?;
+                    table_style(&root, &xml, &id).is_some_and(|style| {
+                        padded_margins(style, &xml, rules.cell_padding).is_none()
+                    })
+                }
+                _ => facts.borders.is_some(),
+            })
         }
         LayoutKey::PageBreakBefore | LayoutKey::KeepWithNext | LayoutKey::WidowControl => {
             // The heading styles the template lacks are added first, so that only the

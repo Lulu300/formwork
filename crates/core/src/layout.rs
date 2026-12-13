@@ -61,7 +61,8 @@ pub struct Layout {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TableLayout {
-    /// How wide a table is. Unset means [`TableWidth::Content`] (V4-D3).
+    /// How wide a table is. Unset follows the profile's table style: [`TableWidth::Page`]
+    /// when it says 100 %, else [`TableWidth::Content`] (V4-D3, LAY-09).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<TableWidth>,
     /// `false`: a row never splits across two pages.
@@ -296,8 +297,9 @@ pub enum Toggle {
 /// The rules of one conversion: a [`Layout`] record with its defaults resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayoutRules {
-    /// How wide tables are.
-    pub table_width: TableWidth,
+    /// How wide tables are; `None` follows the profile's table style: full width when it
+    /// says 100 %, else [`TableWidth::Content`] (V4-D3, LAY-09).
+    pub table_width: Option<TableWidth>,
     /// Whether table rows may split across pages; [`Toggle::Off`] keeps each row on one page.
     pub split_rows: Toggle,
     /// Whether the headings of each level start a new page; index 0 is level 1.
@@ -388,7 +390,8 @@ impl Layout {
     }
 
     /// The rules of a conversion with this record: each rule set here, else "as the
-    /// template", and tables fit their content unless `width` says otherwise. A record
+    /// template", and tables fit their content unless `width` or a full-width table style
+    /// says otherwise. A record
     /// turned off gives [`LayoutRules::OFF`].
     pub fn rules(&self) -> LayoutRules {
         if !self.enabled {
@@ -401,7 +404,7 @@ impl Layout {
         let before = &self.headings.page_break_before;
         let after = &self.headings.page_break_after;
         LayoutRules {
-            table_width: self.tables.width.unwrap_or(TableWidth::Content),
+            table_width: self.tables.width,
             split_rows: self.tables.split_rows.into(),
             page_break_before: std::array::from_fn(|index| listed(before, index).into()),
             page_break_after: std::array::from_fn(|index| listed(after, index) == Some(true)),
@@ -474,7 +477,7 @@ impl LayoutRules {
     /// The rules that change nothing: the template stays as it is and tables span the
     /// page, as in Formwork 3.0.
     pub const OFF: Self = Self {
-        table_width: TableWidth::Page,
+        table_width: Some(TableWidth::Page),
         split_rows: Toggle::Template,
         page_break_before: [Toggle::Template; HEADING_LEVELS],
         page_break_after: [false; HEADING_LEVELS],
@@ -1046,11 +1049,11 @@ mod tests {
     #[test]
     fn unset_rules_leave_the_template_and_tables_fit_their_content() {
         let rules = Layout::default().rules();
-        assert_eq!(rules.table_width, TableWidth::Content);
+        assert_eq!(rules.table_width, None);
         assert_eq!(
             rules,
             LayoutRules {
-                table_width: TableWidth::Content,
+                table_width: None,
                 ..LayoutRules::OFF
             }
         );
@@ -1082,7 +1085,7 @@ mod tests {
         assert!(!none.is_unset());
 
         let page: Layout = serde_saphyr::from_str("tables: {width: page}\n").unwrap();
-        assert_eq!(page.rules().table_width, TableWidth::Page);
+        assert_eq!(page.rules().table_width, Some(TableWidth::Page));
         // Turned off, nothing applies, the table width included.
         let off = Layout {
             enabled: false,

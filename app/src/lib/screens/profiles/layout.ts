@@ -108,8 +108,8 @@ function setOnly<T extends object>(record: T): { [K in keyof T]?: NonNullable<T[
 
 /**
  * The `layout` record of the rows, `undefined` when it sets nothing, so a variant without
- * one stays without one. Rules turned
- * off keep their values, for when they are turned on again.
+ * one stays without one. Rules turned off keep their values, for when they are turned on
+ * again.
  */
 export function toLayout(rows: LayoutRows): api.Layout | undefined {
   const layout: api.Layout = {};

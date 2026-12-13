@@ -4,7 +4,7 @@
 
 import type * as api from "$lib/api";
 import type { Language, MessageKey } from "$lib/i18n";
-import { styleName } from "./layout";
+import { type EditorChange, styleName } from "./layout";
 
 /** A translation function, as `t` of the UI. */
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
@@ -90,6 +90,7 @@ export const RULE_NAMES: Record<api.LayoutKey, MessageKey> = {
 /** Why a rule stays in the profile. */
 export const REASONS: Record<api.KeptReason, MessageKey> = {
   tables: "bake.reasonTables",
+  no_table_style: "bake.reasonNoTableStyle",
   images: "bake.reasonImages",
   lists: "bake.reasonLists",
   break_after: "bake.reasonBreakAfter",
@@ -116,6 +117,12 @@ export function changeRules(change: api.BakeChange, outcome: api.BakeOutcome): a
   switch (change.kind) {
     case "table_borders":
       return ["table_borders"];
+    case "table_width":
+      return ["table_width"];
+    case "split_rows":
+      return ["split_rows"];
+    case "cell_padding":
+      return ["cell_padding"];
     case "heading_numbering":
       return ["heading_numbering"];
     case "body_style": {
@@ -280,6 +287,17 @@ export function changeLines(changes: RuleChange[], lang: Language, t: Translate)
       case "table_borders":
         lines.push(t("bake.bordersChange", { style: styleName(change.style, lang) }));
         break;
+      case "table_width": {
+        const width = t(change.width === "page" ? "bake.widthPage" : "bake.widthContent");
+        lines.push(t("bake.widthChange", { style: styleName(change.style, lang), width }));
+        break;
+      }
+      case "split_rows":
+        lines.push(t("bake.splitChange", { style: styleName(change.style, lang), value: value(change.split) }));
+        break;
+      case "cell_padding":
+        lines.push(t("bake.paddingChange", { style: styleName(change.style, lang) }));
+        break;
       case "body_style":
         lines.push(t("bake.bodyStyle"));
         break;
@@ -298,4 +316,34 @@ export function changeLines(changes: RuleChange[], lang: Language, t: Translate)
       value: value(group.on),
     });
   });
+}
+
+/** The unsaved changes of the editor a bake does not see: all but the layout and the pending bakes, which it takes as edited. */
+export function unseenChanges(changes: EditorChange[]): EditorChange[] {
+  return changes.filter((change) => change.kind !== "layout" && change.kind !== "bake");
+}
+
+/** What the window offers and what is ticked in it, for `blockedReason`. */
+export interface Choice {
+  rows: BakeRow[];
+  /** The rules that stay in the profile whatever is ticked. */
+  kept: number;
+  /** The styles in another language the window lists. */
+  languages: number;
+  excluded: api.LayoutKey[];
+  align: string[];
+  rulesOn: boolean;
+}
+
+/**
+ * Why "Bake" is disabled once the dry run is read, or `null` when a rule or a style is
+ * ticked: nothing is ticked, no rule can go into the template, or there is nothing to bake.
+ */
+export function blockedReason(choice: Choice): MessageKey | null {
+  const { rows, kept, languages, excluded, align, rulesOn } = choice;
+  if (rows.some((row) => !excluded.includes(row.rule)) || align.length > 0) return null;
+  if (rows.length > 0) return languages > 0 ? "bake.blockedUnticked" : "bake.blockedUntickedRules";
+  if (languages > 0) return "bake.blockedStylesOnly";
+  if (!rulesOn) return "bake.blockedOff";
+  return kept > 0 ? "bake.blockedKept" : "bake.blockedNoRules";
 }

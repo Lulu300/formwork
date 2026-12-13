@@ -1034,7 +1034,7 @@ async fn tpl_23_a_replace_is_checked_and_can_be_accepted_or_undone() {
 async fn bakes_the_layout_rules_into_the_template() {
     let home = Home::new();
     let client = connect(&home).await;
-    let mapping = json!({ "layout": { "widow_control": false } });
+    let mapping = json!({ "layout": { "widow_control": false, "tables": { "width": "page" } } });
     ok(
         &client,
         "save_profile",
@@ -1054,7 +1054,7 @@ async fn bakes_the_layout_rules_into_the_template() {
     assert_eq!(dry["removed"], json!(["widow_control"]));
     assert_eq!(
         dry["kept"][0],
-        json!({ "rule": "table_width", "reason": "tables" })
+        json!({ "rule": "table_width", "reason": "no_table_style" })
     );
     assert_eq!(dry["fields"], Value::Null);
 
@@ -1083,7 +1083,11 @@ async fn bakes_the_layout_rules_into_the_template() {
     let installed = ok(&client, "bake_template", json!({ "id": "corp" })).await;
     assert_eq!(installed["fields"]["lost"], json!([]));
     let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
-    assert!(shown["profile"]["variants"]["en"]["layout"].is_null());
+    // The table width stays: the template has no table style to carry it.
+    assert_eq!(
+        shown["profile"]["variants"]["en"]["layout"],
+        json!({ "tables": { "width": "page" } })
+    );
 }
 
 #[tokio::test]
