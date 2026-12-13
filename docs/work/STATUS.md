@@ -12,15 +12,15 @@ User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a 
 
 | Package | Points | Model | Wave | Status | Notes |
 |---|---|---|---|---|---|
-| WP-147 multi-value fields in the engine | 2, 3 | Opus | 1 | review | |
+| WP-147 multi-value fields in the engine | 2, 3 | Opus | 1 | done | Merged 2dc12c24 after verifier PASS; Word VM shows two lines |
 | WP-150 delete from the profile list | 5 | Sonnet | 1 | done | Merged e86ad633 after verifier PASS; labels not seen in the real app yet |
-| FIX-68 linked properties that look synced | 6 | Opus | 1 | review | |
-| WP-151 amounts right-aligned, lists kept with their intro | 7, 8 | Opus | 1 | review | |
+| FIX-68 linked properties that look synced | 6 | Opus | 1 | done | Merged f0f01676 after verifier PASS; checked on vm-agents and in Word |
+| WP-151 amounts right-aligned, lists kept with their intro | 7, 8 | Opus | 1 | done | Merged ad0dde7b after verifier PASS; Word VM checked |
 | WP-154 Word TOC page numbers | 11 | Sonnet | 1 | in progress | Word asks with `w:dirty`; user chose "Option dans le profil" (2026-12-13), brief rewritten |
-| WP-148 conversion form widgets | 1–4 | Sonnet | 2 | ready | After WP-147 |
-| WP-149 field editor: options, several values, date default | 2–4 | Sonnet | 2 | ready | After WP-147 and FIX-68 |
-| WP-152 "Comme le modèle" on every layout setting | 9 | Sonnet | 2 | ready | After WP-151 |
-| WP-153 table layout baked into the table style, bake dialog | 10 | Opus | 2 | ready | After WP-151 |
+| WP-148 conversion form widgets | 1–4 | Sonnet | 2 | in progress | |
+| WP-149 field editor: options, several values, date default | 2–4 | Sonnet | 2 | in progress | |
+| WP-152 "Comme le modèle" on every layout setting | 9 | Sonnet | 2 | ready | After WP-154 (same Layout tab) |
+| WP-153 table layout baked into the table style, bake dialog | 10 | Opus | 2 | in progress | |
 | GATE-4.12 | — | Opus | 3 | todo | Brief written at the gate |
 | WP-155 release 4.12.0 | — | Sonnet | 3 | todo | Brief written at the gate |
 
