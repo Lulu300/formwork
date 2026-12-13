@@ -6,7 +6,9 @@ Last release: **4.12.0 on 2026-12-13** (tag `v4.12.0`, GitHub Releases). Release
 
 ## Next phase
 
-Not chosen. The next coordinator session asks the user which phase to start, from the open points below and from the user's own proposals of 2026-12-13, which are outside the repository in `~/Downloads/formwork-412-review/` (`formwork-roadmap.md`, `formwork-workflow.md`, `formwork-AGENTS-proposal.md`). The user said: "The engineering review and roadmap are proposals for later sessions." No brief is written before the user approves a phase.
+**WORKFLOW**, the engineering phase between 4.12 and 4.13, prepared by the user's session on 2026-12-13 and merged on main after the 4.12.0 release: [WORKFLOW.md](WORKFLOW.md) (entry steps, schedule, gate), [WORKFLOW-CHECKS.md](WORKFLOW-CHECKS.md) (baseline) and [GATE-WORKFLOW.md](GATE-WORKFLOW.md). No application release. User decisions (word for word in WORKFLOW.md): "Je suis d'accord avec toi, peux-tu preparer cette phase intermediaire, comme ça on peut la commencer des que possible"; static checks rather than more rules to read in AGENTS.md; Astra 6.3 agents allowed.
+
+Core packages (all `ready` or `todo` per WORKFLOW.md): WP-156 (Opus, wave 1, first and alone), WP-157 (Opus), WP-158, WP-159 (wave 2), WP-160 (Opus, wave 3), WP-161 (wave 4), WP-162 (Opus, wave 5). Reserve extensions: WP-163a/b, WP-164a/b, WP-165. The new session follows WORKFLOW.md "Start in a fresh session": it makes WORKFLOW the active phase here and copies the core rows. 4.12 entry conditions are met: GATE-4.12 GO, WP-155 done, the user's handoff integrated, `v4.12.0` published. After the WORKFLOW gate, the proposed product phase is 4.13 (output consistency, file safety, responsive MCP, measured resource use), started only on request.
 
 ## Open points
 
