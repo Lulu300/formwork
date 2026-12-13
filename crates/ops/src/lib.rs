@@ -59,8 +59,8 @@ pub use formwork_core::{
 };
 pub use formwork_docx::theme::words::WordRow;
 pub use formwork_docx::{
-    BakeChange, BakeReport, KeptReason, KeptRule, LayoutKey, Place, PlaceKind, PlacePart,
-    StyleLanguage, StyleProperty, release_caches,
+    BakeChange, BakeReport, KeptReason, KeptRule, LayoutKey, LinkBlock, Place, PlaceKind,
+    PlacePart, PropertyLink, StyleLanguage, StyleProperty, release_caches,
 };
 pub use marking::{
     MarkReport, PreviewsAfterMark, TemplateVersion, export_template_as, mark_template,
@@ -86,11 +86,11 @@ pub use template_check::{
     repair_template, restore_template,
 };
 pub use templates::{
-    BakeOutcome, BakeRequest, EditedTexts, InspectedTemplate, ProfilePlace, Replaced,
+    BakeOutcome, BakeRequest, EditedTexts, InspectedTemplate, LinkQuery, ProfilePlace, Replaced,
     ReplacedField, TemplateReport, bake_template, copy_template, edit_template_texts,
-    inspect_template_file, package_suggestions, places_used_by, profile_places,
+    inspect_template_file, package_suggestions, places_used_by, profile_links, profile_places,
     profile_suggestions, replace_template, suggested_fields, template_file_layout, template_layout,
-    template_places, template_texts, variant_layout,
+    template_links, template_places, template_texts, variant_layout,
 };
 pub use themes::{
     ProfileSummary, THEME_RECORD, ThemeEdit, ThemeLook, ThemeSlot, add_theme_variant, export_theme,

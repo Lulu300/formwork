@@ -2,7 +2,9 @@
      with their label and key, place, format and state; one row opens to edit it. Below,
      the fields the template suggests, to add or to give to a field already there
      ("Associer à…", TPL-22); "Add a field" opens a window (08-12). A link under the intro
-     opens the help on how Formwork finds and marks fields (Settings › Profiles and fields). -->
+     opens the help on how Formwork finds and marks fields (Settings › Profiles and fields).
+     Under the fields, the document properties with their link switch, enabled only when the
+     engine can make the link, else off with the reason (TPL-40). -->
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
 
@@ -14,7 +16,10 @@
     type FieldState,
     VERSION_FORMATS,
     fromLdml,
+    linkSwitch,
+    listedProperties,
     newRow,
+    propertyRow,
     splitPlaces,
     targetKind,
     targetName,
@@ -26,6 +31,7 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu from "$lib/ui/Menu.svelte";
+  import Switch from "$lib/ui/Switch.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import AddFieldDialog from "./AddFieldDialog.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
@@ -47,6 +53,8 @@
   let adding = $state(false);
   let examples = $state<Record<string, string>>({});
   let list = $state<HTMLElement>();
+  /** Whether each listed property can be linked with the rows being edited, as the engine says. */
+  let links = $state<api.PropertyLink[]>([]);
 
   const lang = $derived(editor.lang);
   /** Only a language with a Word template has places in it: the column and the picker are hidden otherwise. */
@@ -194,13 +202,49 @@
     if (added !== undefined) await show(added);
   }
 
-  /** Whether the row's property is linked to its content controls (TPL-40). */
-  const linked = (row: FieldRow) =>
-    (editor.family.variants[lang]?.linked_properties ?? []).some(
-      (name) => name.toLowerCase() === targetName(row.target).toLowerCase(),
+  /** The properties the variant links, in the draft. */
+  const linked = $derived(editor.family.variants[lang]?.linked_properties ?? []);
+  /** The properties listed with their link (TPL-40). */
+  const properties = $derived(listedProperties(rows, linked));
+  /** What decides whether a property can be linked: the fields' keys, sources, targets and states. */
+  const linkUsage = $derived(
+    JSON.stringify([rows.map((row) => [row.key, row.base.source, row.target.trim(), row.state]), properties]),
+  );
+
+  // Whether each listed property can be linked in the variant's template, with the rows being edited.
+  $effect(() => {
+    const from = editor.placesFrom;
+    const current = lang;
+    void linkUsage;
+    if (!from || !current || !word) return;
+    const query = untrack(() => ({
+      fields: Object.fromEntries(rows.map((row) => [row.key, toField(row)])),
+      linked: [...linked],
+      names: [...properties],
+    }));
+    let stale = false;
+    const timer = setTimeout(() => {
+      const request =
+        "file" in from ? api.templateLinks(from.file, query) : api.profileLinks(from.id, current, query);
+      request.then((read) => !stale && (links = read)).catch(() => !stale && (links = []));
+    }, 150);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  });
+
+  /** The link switch of the property `name`, from the engine's answer for it. */
+  const switchOf = (name: string) =>
+    linkSwitch(
+      name,
+      links.find((state) => state.property === name),
+      linked,
+      rows,
     );
 
-  const link = (row: FieldRow, on: boolean) => editor.setLinked(lang, targetName(row.target), on);
+  /** Adds the field that writes the property `name`, then shows it. */
+  const addProperty = (name: string) => addRow(propertyRow(name, taken()));
 
   function removeRow(uid: number) {
     editor.rows[lang] = rows.filter((row) => row.uid !== uid);
@@ -267,9 +311,6 @@
         {#if open}
           <FieldEditor
             {row}
-            {rows}
-            linked={linked(row)}
-            onlink={(on) => link(row, on)}
             {word}
             {places}
             taken={taken(row.uid)}
@@ -288,6 +329,33 @@
       </div>
     {/each}
   </div>
+
+  {#if word && properties.length > 0}
+    <h3 class="suggested-heading">{t("fields.properties")}</h3>
+    <p class="hint">{t("fields.propertiesHint")}</p>
+    <div class="properties">
+      {#each properties as name (name)}
+        {@const { checked, disabled, reason } = switchOf(name)}
+        <div class="property">
+          <Switch
+            {checked}
+            {disabled}
+            onchange={(on) => editor.setLinked(lang, name, on)}
+            hint={reason ? t(reason.key, reason.params) : undefined}
+          >
+            {t("fields.linkSwitch", { name })}
+          </Switch>
+          {#if reason?.add}
+            <div class="add">
+              <Button size="small" onclick={() => addProperty(name)}>
+                <Icon name="plus" size={13} />{t("fields.linkAdd")}
+              </Button>
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
 
   {#if suggested.length > 0}
     <h3 class="suggested-heading">
@@ -511,6 +579,27 @@
     flex: 1 1 240px;
     margin: 0;
     font-size: 12.5px;
+  }
+
+  /* One document property with its link switch, and the fix when it cannot be linked. */
+  .properties {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .property {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line-in);
+    border-radius: var(--radius);
+  }
+
+  .add {
+    align-self: flex-start;
   }
 
   .suggested-heading .hint {

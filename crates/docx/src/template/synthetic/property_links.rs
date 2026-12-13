@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use formwork_core::diagram::NoRenderer;
+use formwork_core::profile::Target;
 use formwork_core::{Profile, ProfilePackage, Warning};
 
 use super::binding::{edited, with_header_paragraph};
@@ -12,7 +13,10 @@ use super::{FRONT_MATTER, document, p, part, template, template_with};
 use crate::package::Package;
 use crate::template::binding::Stores;
 use crate::template::props::{self, COVER_STORE_ID, Standard};
-use crate::{add_property_fields, binding_warning, docx_to_markdown, inspect, markdown_to_docx};
+use crate::{
+    LinkBlock, add_property_fields, binding_warning, docx_to_markdown, inspect, markdown_to_docx,
+    property_links,
+};
 
 /// A content control tagged `title`, showing the template's sample title.
 fn title_control(id: u32) -> String {
@@ -167,4 +171,66 @@ fn tpl_40_a_link_formwork_cannot_make_warns_and_fills_as_before() {
     let package = Package::open(&output).unwrap();
     assert!(!part(&package, "word/document.xml").contains("w:dataBinding"));
     assert!(part(&package, "docProps/custom.xml").contains("ACME &amp; Co"));
+}
+
+/// The link state of each property of `names` with `profile` in `template`, by name.
+fn states(
+    template: &[u8],
+    profile: &Profile,
+    names: &[&str],
+) -> Vec<(String, bool, Option<LinkBlock>)> {
+    let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+    let states = property_links(template, profile, &names).unwrap();
+    (states.into_iter())
+        .map(|state| (state.property, state.linked, state.blocked))
+        .collect()
+}
+
+#[test]
+fn tpl_40_each_reason_a_link_cannot_be_made_is_reported_per_property() {
+    let template = titled_template();
+    let mut profile = profile(&template, &["author"]);
+    let no_control = |key: &str| Some(LinkBlock::NoControl { key: key.into() });
+    assert_eq!(
+        states(&template, &profile, &["Title", "Author", "Client"]),
+        [
+            ("Title".into(), false, None),
+            // Linked under another case, but no control shows `author`.
+            ("Author".into(), true, no_control("author")),
+            ("Client".into(), false, Some(LinkBlock::Custom)),
+        ]
+    );
+    // The property field disabled: no field writes the property.
+    profile.fields["title-2"].disabled = true;
+    let blocked = |profile: &Profile| states(&template, profile, &["Title"])[0].2.clone();
+    assert_eq!(blocked(&profile), Some(LinkBlock::NoField));
+    profile.fields["title-2"].disabled = false;
+    // A field shows `title` in a control the template does not have.
+    profile.fields["title"].target = Some(Target::ContentControl("gone".into()));
+    assert_eq!(blocked(&profile), no_control("title"));
+    // Its control bound to other data cannot take the binding.
+    profile.fields["title"].target = Some(Target::ContentControl("title".into()));
+    let bound = template_with(&document().replace(
+        &p("TITRE"),
+        &title_control(11).replace(
+            "<w:text/>",
+            r#"<w:dataBinding w:xpath="/root[1]/title[1]" w:storeItemID="{11111111-2222-3333-4444-555555555555}"/><w:text/>"#,
+        ),
+    ));
+    let control = Some(LinkBlock::Control {
+        control: "Title".into(),
+    });
+    assert_eq!(states(&bound, &profile, &["Title"])[0].2, control);
+}
+
+#[test]
+fn tpl_40_a_link_whose_control_is_not_in_the_template_warns() {
+    let template = titled_template();
+    let mut profile = profile(&template, &["Title"]);
+    profile.fields["title"].target = Some(Target::ContentControl("gone".into()));
+    let (output, warnings) = convert(template, profile);
+    let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
+    assert!(keys.contains(&"TPL-40.no-control"), "{warnings:#?}");
+    let package = Package::open(&output).unwrap();
+    assert!(!part(&package, "word/document.xml").contains("w:dataBinding"));
 }

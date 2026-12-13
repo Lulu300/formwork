@@ -25,6 +25,7 @@ pub use crate::template::bake::{
     BakeChange, BakeReport, Baked, KeptReason, KeptRule, LayoutKey, StyleLanguage, StyleProperty,
 };
 pub use crate::template::convert::PreparedMarkdown;
+pub use crate::template::link::{LinkBlock, PropertyLink};
 pub use crate::template::mark::{Marked, mark, remark, unmark};
 pub use crate::template::places::{MatchedTarget, Place, PlaceKind, PlacePart};
 pub use crate::template::texts::{EditedTemplate, RenamedPlace};
@@ -506,6 +507,17 @@ pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
 /// default the value the template sets for its property (SPEC §6.1, "Property fields").
 pub fn add_property_fields(profile: &mut Profile, template: &[u8]) -> Result<(), Error> {
     template::inspect::add_property_fields(profile, template)
+}
+
+/// Whether each document property of `names` can be linked to the places that show it
+/// with `profile` in `template`, the template of its variant, and whether the profile
+/// links it, with the TPL-40 reason when it cannot be (SPEC §6.1, "Linked properties").
+pub fn property_links(
+    template: &[u8],
+    profile: &Profile,
+    names: &[String],
+) -> Result<Vec<PropertyLink>, Error> {
+    template::link::link_states(template, profile, names)
 }
 
 /// What `template` already does for each layout rule of `profile`, as a conversion sees

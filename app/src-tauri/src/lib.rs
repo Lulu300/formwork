@@ -45,6 +45,8 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         profiles::template_language,
         profiles::template_places,
         profiles::profile_places,
+        profiles::template_links,
+        profiles::profile_links,
         profiles::template_layout,
         profiles::profile_suggestions,
         profiles::save_blank_profile,
