@@ -14,7 +14,7 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 | [WP-157](WP-157.md) | Run checks and collect evidence | Astra 6.3 | 2 | WP-156 | done (`dc2c62e3`) |
 | [WP-158](WP-158.md) | Enforce high-signal Rust lints | Astra 6.3 | 2 | WP-156 | done (`7bb13b84`, Windows PASS) |
 | [WP-159](WP-159.md) | Catch unused UI code and translation drift | Astra 6.3 | 2 | WP-156 | done (`8bf6eeb8`) |
-| [WP-159b](WP-159b.md) | Report new or worsened code quality findings | Astra 6.3 | 2b | WP-157, WP-158, WP-159 | review (`d2620c73`) |
+| [WP-159b](WP-159b.md) | Report new or worsened code quality findings | Astra 6.3 | 2b | WP-157, WP-158, WP-159 | in progress (FIX 1) |
 | [WP-160](WP-160.md) | Check the actual integrated app on pushes and PRs | Astra 6.3 | 3 | WP-157, WP-158, WP-159 | in progress |
 | [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | todo |
 | [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | todo |
@@ -33,6 +33,8 @@ One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fres
 - Wave 2 integrated in order through `8bf6eeb8`. After each app merge on main, Svelte, production build, standalone CLI build, strict native Clippy and native tests passed. Each native run exercised all three CLI cases and reported 119 passes plus two cases requiring Word to be absent.
 - At `88cfe775`, Forgejo Windows lint #1175 and push #1176 (Linux, app, dependencies, MSRV) passed. Local integrated verification completed in 408 s under load. Formatting, both Clippy runs, CLI build, Svelte and production build passed. Node 30/30, Vitest 485/485, Rust 1,866 passed and 9 unavailable, native 119 passed and 2 unavailable. The push app job still uses a placeholder page until WP-160.
 - Stored exact-tip execution evidence and independent reports for WP-156 through WP-159. Historical replays with the approved WP-157 tool confirmed 1,866 Rust passes and 9 unavailable on all three earlier assignments. Removed the replay and merged worktrees and branches. WP-159b uses `88cfe775`. WP-160 starts from this scheduling commit after the verified wave 2 merges and Windows PASS. The assignments are independent. Merge WP-159b first and keep WP-161 behind WP-160.
+
+- WP-159b at `d2620c73` received FIX. The historical comparison reproduced byte for byte, including the 13-line `has_footnote` pair. Synthetic cases showed two reporting errors. Stacked attributes hid the actual item and a sibling lint's reason could improve a `dead_code` score. Require regression coverage for both before accepting the report.
 
 ### Baseline
 
