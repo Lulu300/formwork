@@ -94,6 +94,8 @@ export interface Layout {
     cell_padding?: { horizontal?: string; vertical?: string };
     /** 4.7, LAY-16: the borders of a table whose table style draws none. */
     borders?: TableBorders;
+    /** 4.12, LAY-20: `true` right-aligns the columns of numbers the Markdown leaves unaligned. */
+    align_numbers?: boolean;
   };
   /** 4.7: the pictures alone in their paragraph, diagrams included. */
   images?: {
@@ -103,6 +105,11 @@ export interface Layout {
     align?: PageNumberPosition;
     /** `true`: a numbered caption under each picture with a title (LAY-19). */
     captions?: boolean;
+  };
+  /** 4.12, LAY-21: the lists of the body. */
+  lists?: {
+    /** `true`: a list stays with the paragraph before it, a short one whole. */
+    keep_with_intro?: boolean;
   };
   /** 4.7, LAY-17: the body paragraphs, on the style `Formwork Body`. */
   body?: {
@@ -244,13 +251,16 @@ export type LayoutKey =
   | "first_line_indent"
   | "justify"
   | "line_spacing"
-  | "heading_numbering";
+  | "heading_numbering"
+  | "align_numbers"
+  | "keep_with_intro";
 
 /** Why a rule stays in the profile after a bake (`formwork_docx::KeptReason`, LAY-09, LAY-11). */
 export type KeptReason =
   | "tables"
   | "break_after"
   | "images"
+  | "lists"
   | "no_template_toc"
   | "turned_off"
   | "depends_on_document"

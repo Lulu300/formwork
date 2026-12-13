@@ -4,6 +4,7 @@ pub(crate) mod code;
 mod grid;
 pub(crate) mod image;
 mod numbering;
+mod numbers;
 pub(crate) mod slug;
 mod styles;
 
@@ -85,6 +86,9 @@ pub(crate) const CAPTION_BOOKMARK: &str = "_FormworkCaption";
 const TOC_DEPTH: u8 = 3;
 /// Code blocks with at most this many lines are kept on one page (COD-09).
 const KEEP_TOGETHER_LINES: usize = 10;
+/// Lists with at most this many items, nested ones included, are kept on one page with
+/// `layout.lists.keep_with_intro` (LAY-21).
+const KEEP_TOGETHER_ITEMS: usize = 8;
 /// Text width in twips when the document has no section properties: A4, 2.5 cm margins.
 const DEFAULT_TEXT_WIDTH: u32 = 9071;
 /// Text height in twips when the document has no section properties: A4, 2.5 cm margins.
@@ -585,6 +589,9 @@ struct Writer<'a> {
     typography: Option<&'a Typographer>,
     /// Figure captions written so far, to number them (LAY-19).
     captions: u32,
+    /// The item paragraphs left to write of the short list being kept whole, 0 when none
+    /// is (LAY-21).
+    list_kept: usize,
     /// The result of each Mermaid source, drawn up front (MER-01).
     diagrams: HashMap<String, DiagramResult>,
     /// Mermaid fences written so far, to number them in warnings (MER-02).
@@ -646,6 +653,7 @@ impl<'a> Writer<'a> {
             lang,
             typography,
             captions: 0,
+            list_kept: 0,
             diagrams: HashMap::new(),
             diagrams_seen: 0,
             mermaid: Vec::new(),
@@ -781,9 +789,10 @@ impl<'a> Writer<'a> {
     /// between them, or Word joins the two (TBL-10). A code block right after another
     /// gets a collapsed one, or Word and LibreOffice draw the two as one box (COD-12).
     /// The paragraph goes before a quote that starts with a table or code, so it stays
-    /// out of the quote's bookmark range.
+    /// out of the quote's bookmark range. With `lists.keep_with_intro`, a paragraph right
+    /// before a list keeps with it (LAY-21).
     fn blocks(&mut self, out: &mut String, blocks: &[Block], ctx: Ctx) -> Result<(), Error> {
-        for block in blocks {
+        for (index, block) in blocks.iter().enumerate() {
             if starts_with_table(block) && ends_with_table(out) {
                 self.paragraph(out, &ParaProps::default(), "");
             } else if self.ends_with_code(out)? && starts_with_code(block) {
@@ -793,7 +802,13 @@ impl<'a> Writer<'a> {
                 };
                 self.paragraph(out, &separator, "");
             }
+            let start = out.len();
             self.block(out, block, ctx)?;
+            let intro = matches!(block, Block::Paragraph(_))
+                && matches!(blocks.get(index + 1), Some(Block::List(_)));
+            if intro && self.layout.keep_list_intro && ctx.part == Part::Main {
+                keep_last_with_next(out, start);
+            }
         }
         Ok(())
     }
@@ -1063,8 +1078,20 @@ impl<'a> Writer<'a> {
         theme
     }
 
-    /// A list with its own numbering instance (LST-01…04, LST-06).
+    /// A list with its own numbering instance (LST-01…04, LST-06). With
+    /// `lists.keep_with_intro`, the item paragraphs of a short list, nested ones included,
+    /// keep with the next one and their lines together, all but the last (LAY-21).
     fn list(&mut self, out: &mut String, list: &List, ctx: Ctx) -> Result<(), Error> {
+        // A list in a list item is part of the outer list's count.
+        let outermost = self.layout.keep_list_intro && ctx.part == Part::Main && ctx.list.is_none();
+        if outermost {
+            let items = item_count(list);
+            self.list_kept = if items <= KEEP_TOGETHER_ITEMS {
+                items
+            } else {
+                0
+            };
+        }
         let mut level = ctx.list.map_or(0, |l| l + 1);
         if level > MAX_LEVEL {
             level = MAX_LEVEL;
@@ -1117,7 +1144,11 @@ impl<'a> Writer<'a> {
             if let Some(content) = first {
                 runs += &self.inlines(content, &RunProps::default(), item_ctx)?;
             }
+            let kept = self.list_kept > 1;
+            self.list_kept = self.list_kept.saturating_sub(1);
             let props = ParaProps {
+                keep_next: kept,
+                keep_lines: kept,
                 num: Some((level, num_id)),
                 // Inside a quote, the quote indent adds to the list indent (QUO-02).
                 indent: (ctx.quote > 0 && callout.is_none()).then_some(Indent {
@@ -1149,6 +1180,9 @@ impl<'a> Writer<'a> {
             self.paragraph_xml(out, &ppr, &runs);
             // Continuation blocks: indented under the item, without a number (LST-04).
             self.blocks(out, rest, item_ctx)?;
+        }
+        if outermost {
+            self.list_kept = 0;
         }
         Ok(())
     }
@@ -1233,6 +1267,9 @@ impl<'a> Writer<'a> {
         let table_style = self.role(StyleRole::Table)?;
         let cell_style = self.role(StyleRole::TableText)?;
         let grid = table.layout();
+        if self.layout.align_numbers {
+            numbers::align_number_columns(&mut table, &grid);
+        }
         let columns = grid.first().map_or(1, Vec::len).max(1);
         let indent = ctx.indent();
         let width = self.text_width.saturating_sub(indent);
@@ -1891,6 +1928,48 @@ impl<'a> Writer<'a> {
         let id = footnotes.next_id;
         footnotes.next_id += 1;
         Ok(id)
+    }
+}
+
+/// The items of `list`, those of the lists nested in its items included (LAY-21).
+fn item_count(list: &List) -> usize {
+    list.items
+        .iter()
+        .map(|item| {
+            let nested: usize = item
+                .content
+                .iter()
+                .map(|block| match block {
+                    Block::List(list) => item_count(list),
+                    _ => 0,
+                })
+                .sum();
+            1 + nested
+        })
+        .sum()
+}
+
+/// Gives the last paragraph of `xml` from `start` a `w:keepNext`, right after its style as
+/// the schema orders it, unless it has one (LAY-21).
+fn keep_last_with_next(xml: &mut String, start: usize) {
+    const KEEP_NEXT: &str = "<w:keepNext/>";
+    let Some(found) = xml[start..].rfind("<w:p>") else {
+        return;
+    };
+    let at = start + found + "<w:p>".len();
+    let Some(props) = xml[at..].strip_prefix("<w:pPr>") else {
+        xml.insert_str(at, &format!("<w:pPr>{KEEP_NEXT}</w:pPr>"));
+        return;
+    };
+    let style = match props.strip_prefix("<w:pStyle ") {
+        Some(rest) => rest
+            .find("/>")
+            .map_or(0, |end| "<w:pStyle ".len() + end + 2),
+        None => 0,
+    };
+    let insert = at + "<w:pPr>".len() + style;
+    if !xml[insert..].starts_with(KEEP_NEXT) {
+        xml.insert_str(insert, KEEP_NEXT);
     }
 }
 

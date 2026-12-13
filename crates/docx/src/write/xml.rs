@@ -76,6 +76,8 @@ pub(super) struct ParaProps {
     pub style: Option<String>,
     /// Keep with the next paragraph (COD-09).
     pub keep_next: bool,
+    /// Keep the paragraph's lines on one page (LAY-21).
+    pub keep_lines: bool,
     /// Numbering: level and `numId`.
     pub num: Option<(u8, u32)>,
     /// Right tab stop with a dot leader at this position, for TOC entries.
@@ -110,6 +112,9 @@ impl ParaProps {
         }
         if self.keep_next {
             x += "<w:keepNext/>";
+        }
+        if self.keep_lines {
+            x += "<w:keepLines/>";
         }
         if let Some((ilvl, num_id)) = self.num {
             x += &format!(

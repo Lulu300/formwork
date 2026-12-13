@@ -94,6 +94,7 @@ variants:                    # keyed by language code
           horizontal: 0.2cm  # left and right
           vertical: 0.05cm   # top and bottom
         borders: grid        # 4.7: grid | horizontal; only for a table style without borders
+        align_numbers: true  # 4.12: columns of numbers right-aligned without ---:
       images:                # 4.7: pictures alone in their paragraph, diagrams included
         max_width: 80        # percent of the text width, 10-100
         align: center        # left | center | right
@@ -102,6 +103,8 @@ variants:                    # keyed by language code
         first_line_indent: 1cm  # 0 to 5 cm; 0 removes the template's indent
         justify: true        # false aligns left
         line_spacing: 1.15   # 1 to 3 times single spacing
+      lists:                 # 4.12
+        keep_with_intro: true  # a list stays with the paragraph before it, a short one whole
       headings:
         page_break_before: [1]  # levels 1-6 that start a new page; [] removes the template's breaks
         page_break_after: [1]   # 4.5: levels 1-6 whose next block starts a new page
@@ -149,9 +152,12 @@ variants:                    # keyed by language code
 - `images.align` (4.7, LAY-14): where a picture alone in its paragraph goes, `left`, `center` or `right`. Unset, it follows the body style's alignment, as before.
 - `images.captions` (4.7, LAY-19): `true` puts a numbered caption under each picture that has a title (`![alt](file.png "Title")`, a diagram's `accTitle`): `Figure 1: Title`, with the label of the variant's language. No template captions the pictures Formwork writes, so it has two states only: unset or `false` writes none.
 - `body` (4.7, LAY-17): the body paragraphs. `first_line_indent`, 0 to 5 cm (`0` removes the template's indent); `justify`, `true` (justified) or `false` (aligned left); `line_spacing`, 1 to 3 times single spacing, with at most two decimals (`1.15`). The rules go on a paragraph style of their own, `Formwork Body`, which the body paragraphs take, never on `Normal` or another style of the template, which the cover, the tables and the other roles inherit (§7).
+- `tables.align_numbers` (4.12, LAY-20): `true` right-aligns each column of a body table whose non-empty body cells are all numbers or amounts (`1 234,50 €`, `1,234.50`, `1.234,50`, `-12 %`), its header cells too. A column the Markdown aligns (`:--`, `---:`) keeps its alignment. No template aligns the tables Formwork writes, so it has two states only: unset or `false` aligns nothing.
+- `lists.keep_with_intro` (4.12, LAY-21): `true` keeps the paragraph right before a list on the page of its first item, and a list of at most 8 items, nested items counted, on one page with it: Word moves them to the next page together. No style can tell a list's introduction, so it has two states only: unset or `false` keeps nothing.
+- **Word only.** The layout rules shape the Word output and the PDF made from it; the themes (PDF through Typst, web page) do not apply them, `tables.align_numbers` and `lists.keep_with_intro` included.
 - `headings.numbering` (4.7, LAY-18): `false` removes the numbers of the template's heading styles, `true` numbers the heading styles of a template that does not (`1`, `1.1`, `1.1.1`…). Unset, the headings are numbered as the template numbers them.
 - A level, a TOC depth, a width, a length or a line spacing out of range, a level listed twice, a length that is not one (`1,5cm`, `2`), or an unknown value (`width: wide`, `align: justify`) is an error naming the key. Unknown keys are ignored, as in the rest of the profile.
-- **Compatibility.** The profile format stays 2: Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile. A variant without `layout:` is written exactly as before. Formwork 4.4 and older read and convert a record with `headings.page_break_after` without it, but drop it when they save the profile, as they drop any key of `layout:` they do not know. In the same way, Formwork 4.6 and older read and convert a record with the 4.7 keys (`tables.cell_padding`, `tables.borders`, `images`, `body`, `headings.numbering`) without them, and drop them when they save; a record without them is written byte for byte as by 4.6. A template baked with the body rules (§10) holds `Formwork Body`, which 4.6 does not use: its body paragraphs stay in the body style. The record counts in the profile hash, so previews rendered before a layout change count as stale.
+- **Compatibility.** The profile format stays 2: Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile. A variant without `layout:` is written exactly as before. Formwork 4.4 and older read and convert a record with `headings.page_break_after` without it, but drop it when they save the profile, as they drop any key of `layout:` they do not know. In the same way, Formwork 4.6 and older read and convert a record with the 4.7 keys (`tables.cell_padding`, `tables.borders`, `images`, `body`, `headings.numbering`) without them, and drop them when they save; a record without them is written byte for byte as by 4.6. Formwork 4.11 and older do the same with the 4.12 keys (`tables.align_numbers`, `lists`). A template baked with the body rules (§10) holds `Formwork Body`, which 4.6 does not use: its body paragraphs stay in the body style. The record counts in the profile hash, so previews rendered before a layout change count as stale.
 - **Bypass.** `enabled: false` in the record skips every rule, the table width included: the output is laid out as in Formwork 3.0. A conversion request can set it for that conversion only, without changing the profile.
 
 **Page numbers** (`page_numbers`, 4.1): the page number in the footer of the body section's pages, applied to the output at conversion (§7).

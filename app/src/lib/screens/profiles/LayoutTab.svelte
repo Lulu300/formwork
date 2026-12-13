@@ -235,7 +235,7 @@
     { value: "center", label: t("layout.center") },
     { value: "right", label: t("layout.right") },
   ]);
-  /** The page break after headings and the captions: no template does either, so "No" is "as the template". */
+  /** The page break after headings, the captions, the number columns and the lists kept with their introduction: no template does any, so "No" is "as the template". */
   const NO_YES = $derived<{ value: "off" | "on"; label: string }[]>([
     { value: "off", label: t("layout.no") },
     { value: "on", label: t("layout.yes") },
@@ -396,6 +396,18 @@
       {/if}
     </div>
 
+    <div class="rule">
+      {@render about(t("layout.alignNumbers"), t("layout.alignNumbersHint"), more?.alignNumbers, false)}
+      <div class="control">
+        <SegmentedControl
+          options={NO_YES}
+          value={rows.alignNumbers ? "on" : "off"}
+          label={t("layout.alignNumbers")}
+          onchange={(choice) => update({ alignNumbers: choice === "on" })}
+        />
+      </div>
+    </div>
+
     {@render group(t("layout.groupHeadings"), "")}
     <div class="rule">
       {@render about(t("layout.pageBreaks"), t("layout.pageBreaksHint"), chips?.breaks, noEffect("pageBreaks", rows, report))}
@@ -530,6 +542,18 @@
           value={rows.widowControl}
           label={t("layout.widowControl")}
           onchange={(choice) => update({ widowControl: choice })}
+        />
+      </div>
+    </div>
+
+    <div class="rule">
+      {@render about(t("layout.keepWithIntro"), t("layout.keepWithIntroHint"), more?.keepWithIntro, false)}
+      <div class="control">
+        <SegmentedControl
+          options={NO_YES}
+          value={rows.keepWithIntro ? "on" : "off"}
+          label={t("layout.keepWithIntro")}
+          onchange={(choice) => update({ keepWithIntro: choice === "on" })}
         />
       </div>
     </div>

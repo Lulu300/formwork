@@ -62,6 +62,8 @@ fn layout_rules_leave_the_round_trip_as_it_is() {
         }),
         // Captions are dropped on the way back, their text giving the titles (LAY-19).
         serde_json::json!({ "images": { "captions": true } }),
+        // A list kept with its introduction reads back as any list (LAY-21).
+        serde_json::json!({ "lists": { "keep_with_intro": true } }),
     ]
     .map(layout_package);
     check_fixtures(|fixture| {
@@ -1523,4 +1525,57 @@ fn htm_01_a_tag_across_formatting_comes_back_as_written() {
             .expect("DOCX → MD");
         assert_eq!(back.value.markdown, markdown);
     }
+}
+
+/// The fixture named `name`.
+fn fixture_named(name: &str) -> Fixture {
+    common::fixtures()
+        .into_iter()
+        .find(|fixture| fixture.name == name)
+        .unwrap_or_else(|| panic!("{name} fixture"))
+}
+
+/// LAY-20: number columns read back as Word shows them. An unchanged document gives its
+/// Markdown back as written; a table edited in Word, or a file read without its source,
+/// gets `---:` on its columns of numbers.
+#[test]
+fn lay_20_right_aligned_numbers_add_no_markdown_to_an_unchanged_table() {
+    let fixture = fixture_named("LAY-20-number-columns");
+    let source = fs::read_to_string(fixture.input()).unwrap();
+    let package = layout_package(serde_json::json!({ "tables": { "align_numbers": true } }));
+    let docx = markdown_to_docx(&source, &fixture.dir, &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX")
+        .value;
+    let back = |docx: &[u8]| {
+        docx_to_markdown(docx, &package.profile, &fixture.dir.join("back.md"))
+            .expect("DOCX → MD")
+            .value
+            .markdown
+    };
+    assert_eq!(back(&docx), source);
+    let edited = edit_parts(&docx, |name, xml| match name {
+        "word/document.xml" => xml.replace("Licences", "Licenses"),
+        _ => xml,
+    });
+    let edited = back(&edited);
+    assert!(edited.contains("| --- | ---: | ---: | --- |"), "{edited}");
+    // The other table comes back as written.
+    assert!(
+        edited.contains("| Region | Units |\n|:---|:---|\n"),
+        "{edited}"
+    );
+    assert!(back(&plain(&docx)).contains("---: |"));
+}
+
+/// LAY-21: the `w:keepNext` and `w:keepLines` of a list kept with its introduction never
+/// reach the Markdown.
+#[test]
+fn lay_21_a_list_kept_with_its_intro_reads_back_as_without() {
+    let fixture = fixture_named("LAY-21-list-intro");
+    let source = fs::read_to_string(fixture.input()).unwrap();
+    let on = layout_package(serde_json::json!({ "lists": { "keep_with_intro": true } }));
+    let off = layout_package(serde_json::json!({}));
+    let back = read_back(&fixture, &source, &on).unwrap();
+    assert_eq!(back[0], source);
+    assert_eq!(back, read_back(&fixture, &source, &off).unwrap());
 }

@@ -42,6 +42,8 @@ export interface LayoutRows {
   cellPadding: { horizontal: string | null; vertical: string | null };
   /** `null`: as the template, no borders on a table style without any. */
   borders: api.TableBorders | null;
+  /** 4.12: no template aligns Formwork's tables, so off is as the template (LAY-20). */
+  alignNumbers: boolean;
   /** The widest a picture may be, in percent; `null`: as the template, 100 %. */
   imageWidth: number | null;
   imageAlign: api.PageNumberPosition | null;
@@ -53,6 +55,8 @@ export interface LayoutRows {
   /** A multiple of single spacing; `null`: as the template. */
   lineSpacing: number | null;
   numbering: Choice;
+  /** 4.12: no style can tell a list's introduction, so off is as the template (LAY-21). */
+  keepWithIntro: boolean;
 }
 
 /** The choice an optional on/off rule stands for. */
@@ -83,6 +87,7 @@ export function toRows(layout: api.Layout | undefined): LayoutRows {
       vertical: layout?.tables?.cell_padding?.vertical ?? null,
     },
     borders: layout?.tables?.borders ?? null,
+    alignNumbers: layout?.tables?.align_numbers === true,
     imageWidth: layout?.images?.max_width ?? null,
     imageAlign: layout?.images?.align ?? null,
     captions: layout?.images?.captions === true,
@@ -90,6 +95,7 @@ export function toRows(layout: api.Layout | undefined): LayoutRows {
     justify: choiceOf(layout?.body?.justify),
     lineSpacing: layout?.body?.line_spacing ?? null,
     numbering: choiceOf(layout?.headings?.numbering),
+    keepWithIntro: layout?.lists?.keep_with_intro === true,
   };
 }
 
@@ -112,8 +118,11 @@ export function toLayout(rows: LayoutRows): api.Layout | undefined {
     split_rows: valueOf(rows.splitRows),
     cell_padding: setOnly(rows.cellPadding),
     borders: rows.borders ?? undefined,
+    align_numbers: rows.alignNumbers || undefined,
   });
   if (tables) layout.tables = tables;
+  const lists = setOnly({ keep_with_intro: rows.keepWithIntro || undefined });
+  if (lists) layout.lists = lists;
   const images = setOnly({
     max_width: rows.imageWidth ?? undefined,
     align: rows.imageAlign ?? undefined,
@@ -544,9 +553,10 @@ const ALIGN_TEXTS: Record<string, MessageKey> = {
 };
 
 /**
- * The chips of the 4.7 rows: what the template does for each, as `Modèle : …` with its
- * style. The table rules stay hints (never in the accent colour); the captions have no
- * template state, as no template captions Formwork's pictures.
+ * The chips of the 4.7 and 4.12 rows: what the template does for each, as `Modèle : …`
+ * with its style. The table rules stay hints (never in the accent colour); the captions,
+ * the number columns and the lists kept with their introduction have no template state,
+ * as no template can carry them.
  */
 export function chips47(report: api.LayoutReport, lang: Language, t: Translate) {
   const unset: Chip = { text: t("layout.templateUnset"), on: false };
@@ -578,6 +588,8 @@ export function chips47(report: api.LayoutReport, lang: Language, t: Translate) 
         ? unset
         : valueChip(t(ALIGN_TEXTS[align] ?? "layout.alignLeft"), report.image_align.sources, lang, t),
     captions: { text: t("layout.captionsChip"), on: false },
+    alignNumbers: { text: t("layout.alignNumbersChip"), on: false },
+    keepWithIntro: { text: t("layout.keepWithIntroChip"), on: false },
     indent: indent === null ? unset : valueChip(indentText(indent, lang, t), report.first_line_indent.sources, lang, t),
     justify: ruleChip(report.justify, lang, t),
     lineSpacing: spacing === null ? unset : valueChip(spacingText(spacing, lang, t), report.line_spacing.sources, lang, t),
