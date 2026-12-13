@@ -564,15 +564,53 @@ fn enc_06_a_source_changed_or_removed_during_the_pdf_is_not_written_back() {
 }
 
 #[cfg(unix)]
+fn diagram_input(home: &Home) -> PathBuf {
+    install_themed_profile(home, "themed", false);
+    home.write(
+        "doc.md",
+        "---\nprofile: themed\n---\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn d17_keep_both_never_goes_back_to_a_deleted_input_or_earlier_suffix() {
+    let home = Home::new();
+    let input = diagram_input(&home);
+    let earlier = home.write("doc_2.md", "old");
+    let taken = home.work().join("doc_3.md");
+    let script = format!(
+        "rm '{}' '{}'; printf theirs > '{}'",
+        input.display(),
+        earlier.display(),
+        taken.display()
+    );
+    let mut asked = request(&input, &[Format::Docx]);
+    asked.output = Some(input.clone());
+    asked.diagram_cli = Some(meddling_cli(&home, &script));
+    asked.on_existing = OnExisting::KeepBoth;
+    asked.write_back = true;
+    asked.values.insert("client".into(), "ACME".into());
+
+    let store = home.store();
+    assert_eq!(
+        output_paths(&store, &asked).unwrap(),
+        std::slice::from_ref(&taken)
+    );
+    let out = convert(&store, &asked).unwrap();
+    assert_eq!(out.value.output, home.work().join("doc_4.md"));
+    assert!(!out.value.input_updated);
+    assert!(out.warnings.iter().any(|w| w.id == "ENC-06"));
+    assert_eq!(fs::read(taken).unwrap(), b"theirs");
+    assert_eq!(files(&home), ["doc_3.md", "doc_4.md"]);
+}
+
+#[cfg(unix)]
 #[test]
 fn d17_a_name_taken_while_converting_is_never_overwritten() {
     let home = Home::new();
-    install_themed_profile(&home, "themed", false);
+    let input = diagram_input(&home);
     let store = home.store();
-    let input = home.write(
-        "doc.md",
-        "---\nprofile: themed\n---\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
-    );
     let taken = home.work().join("doc.pdf");
     // The diagram is drawn after the names were found free and before anything is written.
     let script = format!(
