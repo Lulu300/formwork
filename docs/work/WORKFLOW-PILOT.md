@@ -1,6 +1,6 @@
 # Role guidance pilot
 
-The original root remains authoritative until the discovery test and parity review. The only CLAUDE instruction stays `@AGENTS.md`. A tool result alone never establishes parity.
+The original root governed the pilot through discovery and clarification. The only CLAUDE instruction stays `@AGENTS.md`. A tool result alone never establishes parity.
 
 ## Safeguard map
 
@@ -13,7 +13,7 @@ Each row identifies who still has to exercise judgment, including where a comman
 | Principles 5–7 | Author code review rules, also required of verifier. Public docs, purpose comments, same-commit updates, substantive tests for each pitfall, main public paths and fixes, shared setup and fixtures, tempfile and existing test binary. Metadata checks targets including the two exceptions. Clippy alone cannot judge coverage. |
 | Principles 8–9 | Root. Verifier checks every drop and fallback for a warning with the pitfall ID. Reject runtime network except the switchable §14 app update check. |
 | Private files | Root and trusted scope check. Synthetic fixtures only. Keep real samples local and out of Git, code, tests, docs and commits. Review contents even on allowed paths. |
-| Done means | Author formats. Both roles use [FW](FW.md#package-run) for strict locked Clippy, tests, formatting check, tooling and affected CLI and app suites. Verify every acceptance item, including additional checks. Review actual executions and skips. Reports to named files, ≤15 lines with changes, results, open points and cleanup. |
+| Done means | Author formats. Both roles use [FW](FW.md#done-means) for strict locked Clippy, tests, formatting check, tooling and affected CLI and app suites. Verify every acceptance item, including additional checks. Review actual executions and skips. Reports to named files, ≤15 lines with changes, results, open points and cleanup. |
 | Work packages | Root, author and PLAN flow. Ask on ambiguity, scope expansion or contract changes. One branch and worktree per package. Use scoped imperative commits. Check original Owns through history and working state. Coordinator approves WP-00 changes and checks dependency integration, overlap and narrower prose. |
 | Context limits | Root and author. Requested visual checks only, resize with `sips -Z 1000`. After four minutes waiting on CI, Mac runner or Word VM report outstanding checks and stop. If too large stop at a clean commit with remaining work and traps. |
 | Briefs and decisions | Coordinator writes one-page briefs with sections, IDs, dated verbatim decisions and splits oversized work. Independent verifier checks the quotes and behavior. |
@@ -39,14 +39,14 @@ The author used three fresh local clones without initial checkout, removed their
 
 ### Reading cost
 
-UTF-8 bytes read once per listed input, before (approved WP-162 base) → after (first guides commit and external draft). This is a fixed reading set for comparison, independent of chat history, caching or tokenization. Count the 11-byte CLAUDE import and root in both columns. Add each new role page and the code review section for verifiers. For both workers include FW through Verification and the Brief format and Verification sections of WORKFLOW-CHECKS. Include the PLAN verifier checklist for review. Charge the coordinator full PLAN, STATUS, WORKFLOW, GATE-WORKFLOW, WORKFLOW-CHECKS and FW for phase startup. Count actual brief and context output even when text repeats.
+UTF-8 bytes read once per listed input, before (approved WP-162 base) → after (clarified guides and tested draft). This is a fixed reading set for comparison, independent of chat history, caching or tokenization. Count the 11-byte CLAUDE import and root in both columns. Add each new role page and the code review section for verifiers. For both workers include FW through Verification and the Brief format and Verification sections of WORKFLOW-CHECKS. Include the PLAN verifier checklist for review. Charge the coordinator full PLAN, STATUS, WORKFLOW, GATE-WORKFLOW, WORKFLOW-CHECKS and FW for phase startup. Count actual brief and context output even when text repeats.
 
 | Reading set | Implementer | Verifier | Coordinator |
 |---|---:|---:|---:|
-| Routine guidance with references | 17,429 → 14,529 | 17,993 → 15,463 | 72,709 → 73,241 |
-| Rust including guidance | 73,498 → 70,598 | 74,062 → 71,532 | 128,778 → 129,310 |
-| UI including guidance | 108,850 → 105,950 | 109,414 → 106,884 | 164,130 → 164,662 |
-| Synthetic docs including guidance | 19,838 → 23,979 | 20,402 → 24,913 | 75,118 → 82,691 |
+| Routine guidance with references | 17,429 → 15,193 | 17,993 → 16,135 | 72,709 → 74,318 |
+| Rust including guidance | 73,498 → 71,262 | 74,062 → 72,204 | 128,778 → 130,387 |
+| UI including guidance | 108,850 → 106,614 | 109,414 → 107,556 | 164,130 → 165,739 |
+| Synthetic docs including guidance | 19,838 → 24,643 | 20,402 → 25,585 | 75,118 → 83,768 |
 
 The three brief, context and source bundles add 31,123 / 85,529 / 810 bytes respectively. Both historical runs include the SPEC file index, §15 and Static checks. Rust includes §5, all manifests and the toolchain. UI includes all of §14 (including Fields), TPL-41 in context, translator and tests. Add the reviewed diffs (24,946 / 5,892 / 1,599). The synthetic assignment explicitly asks for the original root, so charge its 7,041 bytes again only after replacement. These are instructions and inputs, excluding generated evidence, conditional recovery, release references and any independent reports. The root falls from 7,041 to 1,855 bytes. The target of halving routine reading is **missed** for every role. Keep required references visible.
 
@@ -81,6 +81,12 @@ For each gate probe a local main branch pointed at the exact candidate. A privat
 
 ### Evidence and discovery
 
-The local session scratch area retains `formwork-162-pilot/`. Each of `158/`, `159/` and `162/` contains the brief, context, checks, gate output and `proof/WP-<id>.{json,txt,log}` with the exact tree, tools and command records. See `replay.log`, `docs.log`, `bytes.json`, `summary.log`, `synthetic-gate.log`, `rollback.log` and `cleanup.log`. All disposable clones and their targets were removed. The author's link check resolved all three role paths and immediate references. Fresh independent discovery and the coordinator's infrastructure check remain pending.
+The local session scratch area retains `formwork-162-pilot/`. Each of `158/`, `159/` and `162/` contains the brief, context, checks, gate output and `proof/WP-<id>.{json,txt,log}` with the exact tree, tools and command records. See `replay.log`, `docs.log`, `bytes.json`, `summary.log`, `synthetic-gate.log`, `rollback.log` and `cleanup.log`. All disposable clones and their targets were removed. The author's link check resolved all three role paths and immediate references. The independent check below used a separate Mac session.
 
-**Activation deferred (FIX).** Keep the original root. A fresh Mac verifier still needs to recover the process from the draft and linked guides without the author's history. The coordinator must check the actual Forgejo tooling and record the results before activation. The external draft has SHA-256 `1fecd1b5c5504b1f7a08fa98a3e0c2e46db5b564f885c393b1e982eca2d419fe`. Once parity is demonstrated, activate it in a separate AGENTS.md-only commit and repeat verification and independent review at that tip.
+On 2026-12-13 the fresh Mac reader (`ctx_a5e23765c3bf`, report `162-discovery.md`) started at `40ae5b6e7a2a1eed32771817d28339c6e1647338` with the proposed 1,855-byte root overlaid. The session supplied that same text automatically. No earlier root, history, author chat, safeguard map or pilot report was used. Following the verifier link and repository references recovered the mandatory rules, Rust and UI commands, negative probes, manual recovery, gate and release limits. This was discovery only, without builds or approval.
+
+The reader flagged the missing Done means heading, abbreviated assignment IDs, npm order in historical probes, local script selection and gate job selection. The table above gives both full historical pairs. The role links now lead to [Done means](FW.md#done-means) and the required checks. FW clarifies CLI first, separate script coverage and coordinator ownership of immutable SHAs and the independent job list. Reading counts include those clarifications. Discovery covered the earlier guides with the identical root.
+
+The coordinator reported Forgejo push #1179 at `bcf154d09175710da13895507eb5e47ea0af2459` successful on all six jobs, including both named commands in tooling (14 s). The reported integrated Mac run took 198.089 s with 1,866 Rust, 47 Node, 485 Vitest and 119 native passes and 11 unavailable. This is prior integrated evidence. The authorized validation PR remains reserved for final integration.
+
+The coordinator cleared activation after clarification for exactly SHA-256 `1fecd1b5c5504b1f7a08fa98a3e0c2e46db5b564f885c393b1e982eca2d419fe`. Use a separate root-only commit. Verification and independent review remain required at the resulting tip.

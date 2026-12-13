@@ -1,6 +1,6 @@
 # Implementer
 
-Start clean at the assigned full base on `wp/xx-<slug>`. Follow [the trusted run](../FW.md#package-run) for `docs/work/WP-xx.md`. Stop on an assignment mismatch. Ask before guessing. If the task outgrows the brief, stop at a clean commit and report what remains and any traps.
+Start clean at the assigned full base on `wp/xx-<slug>`. Follow [Done means](../FW.md#done-means) for `docs/work/WP-xx.md`. Stop on an assignment mismatch. Ask before guessing. If the task outgrows the brief, stop at a clean commit and report what remains and any traps.
 
 ## Code review rules
 

@@ -8,7 +8,7 @@ Scope: V1 (phases 0–5, released as 1.0.0), V2 (phases 6–10, released as 2.0.
 |---|---|---|
 | [Coordinator](roles/coordinator.md) | A new session for each phase | Writes briefs, dispatches WPs, runs verifiers, merges, updates `STATUS.md` |
 | [Implementer](roles/implementer.md) | One agent per WP following [Models](#models) | Builds its brief. May delegate searches or work on separate files when authorized |
-| [Verifier](roles/verifier.md) | Fresh Mac agent per WP without the implementer's conversation | Runs [verification](FW.md#package-run), reads the diff and checks the acceptance criteria |
+| [Verifier](roles/verifier.md) | Fresh Mac agent per WP without the implementer's conversation | Runs [verification](FW.md#done-means), reads the diff and checks the acceptance criteria |
 | User | — | Approves each phase gate |
 
 ## Phases
@@ -116,7 +116,7 @@ WP-00 owns the contracts: public types and signatures. Later WPs implement the b
 
 1. The coordinator writes `docs/work/WP-xx.md` using [the current format](WORKFLOW-CHECKS.md#brief-format) for WP-156 through WP-165. The template below describes older briefs. Briefs for phase 1 and later depend on WP-00 contracts.
 2. The implementer works on branch `wp/xx-<slug>` in its own worktree.
-3. The implementer runs [the checks](FW.md#package-run) and writes a report to the named file. Each report is at most 15 lines. Keep detailed logs separately.
+3. The implementer runs [the checks](FW.md#done-means) and writes a report to the named file. Each report is at most 15 lines. Keep detailed logs separately.
 4. The fresh verifier receives the approved base, brief, exact tip and test output. It reviews `git diff "$base" "$tip"`, repeats verification and writes PASS or FIX to the named file.
 5. FIX: the implementer fixes, then back to step 4. After two FIX rounds, the coordinator asks the user.
 6. PASS: the coordinator merges into `main` and updates `STATUS.md`.
