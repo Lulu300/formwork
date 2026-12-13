@@ -11,7 +11,7 @@ use common::{
     pixel_png, plain_docx, reviewed_docx, template, template_with_first_heading,
     template_without_styles,
 };
-use formwork_core::profile::{BodyStart, ProfileStore, Target};
+use formwork_core::profile::{BodyStart, Field, ProfileStore, Target};
 use formwork_core::{FamilyPackage, Profile};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, DocumentChoice, Error, FamilyInfo, FolderChange,
@@ -906,6 +906,59 @@ fn explicit_values_and_the_first_heading_come_back_from_the_docx() {
     assert_eq!(
         markdown,
         "---\nprofile: corp\n---\n\n# From heading\n\nBody\n"
+    );
+}
+
+#[test]
+fn tpl_41_several_values_of_a_reserved_key_survive_a_write_back() {
+    let home = Home::new();
+    let mut profile = common::corp_profile();
+    let access = profile.fields.get_mut("access").unwrap();
+    (access.source, access.multiple) = (Some("status".into()), true);
+    let date = Field {
+        target: Some(Target::Property("Dates".into())),
+        multiple: true,
+        ..Field::default()
+    };
+    profile.fields.insert("date".into(), date);
+    let package = FamilyPackage::single(profile, "en".into(), template());
+    home.store().save(&package).unwrap();
+    let original = "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n---\n\nBody\n";
+    let input = home.write("doc.md", original);
+
+    // A key that holds one value refuses two, before anything is written.
+    let mut refused = request(&input);
+    refused.write_back = true;
+    refused
+        .values
+        .insert("date".into(), "2026-01-02\n2026-03-04".into());
+    let error = convert(&home.store(), &refused).unwrap_err();
+    assert!(error.to_string().contains("`date`"), "{error}");
+    assert_eq!(fs::read_to_string(&input).unwrap(), original);
+    assert_eq!(fs::read_dir(home.work()).unwrap().count(), 1);
+
+    // As `--set status=Alpha --set status=Bravo` gives them.
+    let mut with = request(&input);
+    with.write_back = true;
+    with.values.insert("access".into(), "Alpha\nBravo".into());
+    converted(&home, &with);
+    let written = fs::read_to_string(&input).unwrap();
+    assert!(written.contains("status: \"Alpha\\nBravo\"\n"), "{written}");
+
+    // The next conversion still shows two lines.
+    let mut again = request(&input);
+    again.output = Some(home.work().join("again.docx"));
+    let docx = converted(&home, &again).value.output;
+    let mut archive = zip::ZipArchive::new(fs::File::open(&docx).unwrap()).unwrap();
+    let mut document = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("word/document.xml").unwrap(),
+        &mut document,
+    )
+    .unwrap();
+    assert!(
+        document.contains(r#"Alpha</w:t><w:br/><w:t xml:space="preserve">Bravo"#),
+        "{document}"
     );
 }
 

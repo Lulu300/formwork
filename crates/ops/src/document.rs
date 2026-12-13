@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use formwork_core::front_matter::{self, FrontMatter};
+use formwork_core::front_matter::{self, FrontMatter, holds_several};
 use formwork_core::message;
 use formwork_core::profile::{DefaultDates, Field, Join};
 use formwork_core::profile::{ProfilePackage, ProfileStore};
@@ -42,7 +42,8 @@ pub struct FormField {
     /// The values the form offers, in template order: the options of a checkbox group or a
     /// drop-down list, or a list for another place; empty for free text.
     pub options: Vec<String>,
-    /// The field holds several values (TPL-41): its value has one per line.
+    /// The field holds several values (TPL-41): its value has one per line. Never for a
+    /// field that reads a key holding one value, such as `date`.
     pub multiple: bool,
     /// How the document shows the values of a `multiple` field: one per line, or on one
     /// line separated by commas.
@@ -124,7 +125,7 @@ pub(crate) fn form_fields(
             format: field.format.clone(),
             default: field.default.as_ref().and_then(|d| d.value(dates)),
             options: field.options.clone(),
-            multiple: field.multiple,
+            multiple: field.multiple && holds_several(field.source_or(key)),
             join: field.join.unwrap_or_default(),
             word: field.target.is_some(),
         })
@@ -313,5 +314,10 @@ mod tests {
         assert_eq!(field.value.as_deref(), Some("Plan\nBudget"));
         assert_eq!((field.multiple, field.join), (true, Join::Comma));
         assert_eq!(field.options, ["Plan", "Budget"]);
+
+        // A key that holds one value offers one.
+        profile.fields.get_mut("related").unwrap().source = Some("date".into());
+        let fields = form_fields(&profile, &front_matter, &DefaultDates::default(), false);
+        assert!(!fields[0].multiple);
     }
 }
