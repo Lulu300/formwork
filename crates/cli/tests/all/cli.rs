@@ -154,6 +154,68 @@ fn convert_sets_values_and_writes_them_back() {
     );
 }
 
+/// A Markdown file that cannot be written, read-only or held by another program, is left
+/// as it is: the output stays, `input_updated` is `false`, ENC-06 warns and the exit code
+/// is 2.
+#[test]
+fn enc_06_a_source_that_cannot_be_written_keeps_the_outputs() {
+    let home = Home::new();
+    let input = home.write("spec.md", SPEC);
+    let refused = |output: &str| {
+        let run = formwork(
+            &home,
+            &[
+                "convert",
+                "spec.md",
+                "--set",
+                "title=New",
+                "--write-back",
+                "--json",
+                "-o",
+                output,
+            ],
+        );
+        assert_eq!(run.code, 2, "{}", run.stderr);
+        let json = run.json();
+        assert_eq!(json["value"]["input_updated"], false, "{json}");
+        let warning = &json["warnings"][0];
+        assert_eq!(warning["id"], "ENC-06", "{json}");
+        assert!(
+            warning["message"]
+                .as_str()
+                .unwrap()
+                .contains("cannot be written"),
+            "{json}"
+        );
+        assert!(home.work().join(output).is_file());
+        assert_eq!(fs::read_to_string(&input).unwrap(), SPEC);
+    };
+
+    let mut permissions = fs::metadata(&input).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&input, permissions.clone()).unwrap();
+    // Running as root, permissions do not stop a write.
+    if fs::OpenOptions::new().write(true).open(&input).is_err() {
+        refused("read-only.docx");
+    }
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(&input, permissions).unwrap();
+
+    // A program that shares reads only, as Windows lets one do.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let _held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&input)
+            .unwrap();
+        refused("held.docx");
+    }
+}
+
 /// `--set version=…` equal to the version the cover shows, the highest `history` one, is
 /// written back all the same (FMT-10).
 #[test]

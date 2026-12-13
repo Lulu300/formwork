@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::document::default_dates;
 use crate::files::{
-    Claim, Source, ensure_absent, folder_of, format_of, read, read_text, write, write_new,
+    Claim, Replaced, Source, ensure_absent, folder_of, format_of, read, read_text, write, write_new,
 };
 use crate::naming::{docx_name, with_suffix};
 use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile, chosen_variant};
@@ -1268,12 +1268,19 @@ fn from_markdown(
 
             if let Some(source) = write_back.filter(|_| job.changed) {
                 let rewritten = front_matter::update(markdown, &job.front_matter)?;
-                converted.input_updated = source.replace(rewritten.value.as_bytes())?;
-                if converted.input_updated {
-                    warnings.extend(rewritten.warnings);
-                } else {
-                    let path = request.input.display();
-                    warnings.push(Warning::new(message::enc_06_source_changed(path)));
+                let path = request.input.display();
+                match source.write_back(rewritten.value.as_bytes())? {
+                    Replaced::Done => {
+                        converted.input_updated = true;
+                        warnings.extend(rewritten.warnings);
+                    }
+                    Replaced::Changed => {
+                        warnings.push(Warning::new(message::enc_06_source_changed(path)));
+                    }
+                    Replaced::Refused(error) => {
+                        let text = message::enc_06_source_refused(path, error);
+                        warnings.push(Warning::new(text));
+                    }
                 }
             }
             Ok(Output {

@@ -531,7 +531,8 @@ impl<'a> Document<'a> {
         })
     }
 
-    /// What the document shows for the field, at each place that holds it.
+    /// What the document shows for the field, at each place that holds it, its line
+    /// breaks as `\n` (TPL-41).
     fn read(&self, record: &FieldRecord) -> Result<Vec<Reading>, Error> {
         let not_found = || vec![Err(message::wrd_11_not_found(&record.key, &record.target))];
         let mut readings = Vec::new();
@@ -573,7 +574,10 @@ impl<'a> Document<'a> {
                 }
             }
         }
-        Ok(readings)
+        Ok(readings
+            .into_iter()
+            .map(|reading| reading.map(|text| lf_breaks(&text)))
+            .collect())
     }
 
     /// Reads one `text:` occurrence: the paragraph at its recorded position among those
@@ -632,6 +636,12 @@ fn control_texts(part: &Part, name: &str) -> Result<Vec<String>, Error> {
             _ => String::new(),
         })
         .collect())
+}
+
+/// `text` with each line ending Word saves (`\r\n` in a property, or a lone `\r`) as
+/// `\n`, the line break Formwork writes, so that an untouched value reads as recorded.
+fn lf_breaks(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 /// The paragraphs of a part with the surroundings of `place`, in order, with the value

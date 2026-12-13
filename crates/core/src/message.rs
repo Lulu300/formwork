@@ -508,6 +508,10 @@ catalog! {
         en: "{path} changed or disappeared during the conversion; it is left as it is, without the new values",
         fr: "{path} a changé ou disparu pendant la conversion ; il est laissé tel quel, sans les nouvelles valeurs",
     }
+    enc_06_source_refused(path, reason) "ENC-06.source-refused" {
+        en: "{path} cannot be written, as another program holds it or it is read-only ({reason}); it is left as it is, without the new values",
+        fr: "{path} ne peut pas être écrit, car un autre programme le tient ou il est en lecture seule ({reason}) ; il est laissé tel quel, sans les nouvelles valeurs",
+    }
     fld_02_own_toc() "FLD-02.own-toc" {
         en: "Document starts with its own table of contents; the template may add one",
         fr: "Le document commence par sa propre table des matières ; le modèle peut en ajouter une",

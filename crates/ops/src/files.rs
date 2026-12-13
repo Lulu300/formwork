@@ -13,7 +13,7 @@ mod claim;
 mod source;
 
 pub(crate) use claim::Claim;
-pub(crate) use source::Source;
+pub(crate) use source::{Replaced, Source};
 
 /// Reads a whole file.
 pub(crate) fn read(path: &Path) -> Result<Vec<u8>, Error> {
