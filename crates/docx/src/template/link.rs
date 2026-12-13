@@ -60,12 +60,16 @@ pub enum LinkBlock {
     Custom,
     /// No enabled field writes the property (`prop:`).
     NoField,
-    /// The value of `key`, which the property field reads, shows in no content control of
-    /// the template.
-    NoControl { key: String },
-    /// Every control that shows the value is bound to other data or holds no plain text;
-    /// `control` names the first one.
-    Control { control: String },
+    /// No content control in the template shows the property's value.
+    NoControl {
+        /// The front matter key that supplies the value.
+        key: String,
+    },
+    /// Every control that shows the value is bound to other data or holds no plain text.
+    Control {
+        /// The tag or title of the first such control.
+        control: String,
+    },
 }
 
 /// What binding the controls of some links would do in a template: the edits of each text

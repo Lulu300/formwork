@@ -11,6 +11,17 @@ rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Lulu300/formwork"
 
+# Seven members also forbid unsafe code and must mirror these rules (docs/work/RUST-CHECKS.md).
+[workspace.lints.rust]
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+
 [workspace.dependencies]
 formwork-core = { path = "crates/core" }
 formwork-docx = { path = "crates/docx" }

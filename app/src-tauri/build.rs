@@ -1,3 +1,5 @@
+//! Builds the Tauri app and embeds its Windows manifest in MSVC test binaries too.
+
 use std::env;
 use std::path::Path;
 

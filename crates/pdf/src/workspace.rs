@@ -21,7 +21,10 @@ enum Dir {
     /// A random folder, removed with its content when dropped.
     Temp(TempDir),
     /// A fixed folder that stays, but is emptied when dropped. Only Word on macOS uses it.
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    #[cfg_attr(
+        not(any(target_os = "macos", test)),
+        allow(dead_code, reason = "only Word on macOS and tests use a fixed folder")
+    )]
     Fixed(PathBuf),
 }
 
@@ -47,7 +50,10 @@ impl Workspace {
     /// asks the user for access to the exact folder it opens, so the folder must not change
     /// between exports (PDF-01). The caller holds the engine's lock, so the content belongs
     /// to a run that was killed: it is removed. Dropping the workspace empties it again.
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    #[cfg_attr(
+        not(any(target_os = "macos", test)),
+        allow(dead_code, reason = "only Word on macOS and tests use a fixed folder")
+    )]
     pub(crate) fn fixed(folder: &Path) -> io::Result<Self> {
         fs::create_dir_all(folder)?;
         // Word reports the resolved path of its documents, so use that one.

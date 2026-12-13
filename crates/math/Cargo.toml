@@ -17,6 +17,14 @@ quick-xml.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 
+# Mirror workspace lints here because Cargo rejects overrides of inherited lints.
 [lints.rust]
 missing_docs = "warn"
 unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"

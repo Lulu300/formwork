@@ -41,13 +41,20 @@ pub struct EditedTemplate {
 pub enum RenamedPlace {
     /// The header row of the version table, with its new cell texts.
     VersionHeader(Vec<String>),
-    /// The label of the checkbox group that the `choice:` field `key` targets.
-    GroupLabel { key: String, label: String },
-    /// The label after a box of the checkbox group of the `choice:` field `key`: its
-    /// option `old` is now `new`.
-    Option {
+    /// A renamed checkbox group.
+    GroupLabel {
+        /// The profile field whose `choice:` target names the group.
         key: String,
+        /// The group's new label in the template.
+        label: String,
+    },
+    /// A renamed option in a checkbox group.
+    Option {
+        /// The profile field whose `choice:` target names the group.
+        key: String,
+        /// The option as spelled in the profile.
         old: String,
+        /// The edited label after the checkbox in the template.
         new: String,
     },
 }

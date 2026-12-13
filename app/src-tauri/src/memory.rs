@@ -67,7 +67,13 @@ pub fn track_job(release_caches: bool) -> ActiveJob {
 }
 
 /// Whether at least one conversion or preview render is currently running.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        reason = "only WebView2 checks for active jobs before suspending"
+    )
+)]
 pub fn has_active_jobs() -> bool {
     ACTIVE_JOBS.load(Ordering::Acquire) > 0
 }
