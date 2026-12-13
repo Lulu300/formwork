@@ -6,7 +6,8 @@ use std::process::ExitCode;
 
 use clap::Args;
 use formwork_ops::{
-    BakeChange, BakeOutcome, BakeRequest, Error, KeptReason, LayoutKey, ProfileStore, StyleProperty,
+    BakeChange, BakeOutcome, BakeRequest, Error, KeptReason, LayoutKey, ProfileStore,
+    StyleProperty, TableWidth,
 };
 
 use crate::report;
@@ -144,6 +145,22 @@ fn change_text(change: &BakeChange) -> String {
         BakeChange::BodyStyle => "style \"Formwork Body\": body paragraph rules".to_owned(),
         BakeChange::HeadingNumbering { on } => format!("heading styles: numbering {}", state(*on)),
         BakeChange::TableBorders { style } => format!("style {style:?}: default table borders"),
+        BakeChange::TableWidth { style, width } => {
+            let width = match width {
+                TableWidth::Page => "full width",
+                TableWidth::Content => "fits its content",
+            };
+            format!("style {style:?}: table width {width}")
+        }
+        BakeChange::SplitRows { style, split } => {
+            let rows = if *split {
+                "may split"
+            } else {
+                "stay on one page"
+            };
+            format!("style {style:?}: rows {rows}")
+        }
+        BakeChange::CellPadding { style } => format!("style {style:?}: cell padding"),
         BakeChange::Language { style, from, to } => {
             format!("style {style:?}: language {from} → {to}")
         }
@@ -182,7 +199,12 @@ fn key(rule: LayoutKey) -> &'static str {
 fn reason(reason: KeptReason) -> &'static str {
     match reason {
         KeptReason::Tables => {
-            "Formwork writes it on each table it makes; no template part carries it (LAY-09)"
+            "Formwork applies it by the content of each table; no table style carries it \
+             (LAY-20)"
+        }
+        KeptReason::NoTableStyle => {
+            "the template lacks the profile's table style; Formwork adds its own to each \
+             document (LAY-09)"
         }
         KeptReason::Images => {
             "a template has no pictures in its body, so no part of it carries a picture rule \

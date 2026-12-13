@@ -12,6 +12,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Changed
 
+- Bake into the template: the table width, rows split across pages and cell padding now go into the template's table style, so they leave the profile, as the default borders already did; a template without the profile's table style keeps them, and says why (LAY-09). The bake window says whether each rule leaves the profile, why "Bake" is disabled when it is, what ticking a style language does, and offers to save first when other changes are not saved yet.
 - Word output: a table with no width rule now spans the page when the profile's table style is 100 % wide, and its rows stay whole when the style keeps them whole, in LibreOffice too (LAY-09). Other templates give the same tables as before.
 
 ### Fixed
@@ -22,6 +23,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 - `formwork-core`: `Field::multiple`, `Field::join` (`Join`), `ResolvedField::values`, `FrontMatter::items`, `front_matter::value_lines`; `formwork-ops`: `FormField::multiple` and `FormField::join`. A struct literal of `ResolvedField` or `FormField` needs the new fields.
 - `formwork-docx`: added `property_links`, `PropertyLink` and `LinkBlock`; `formwork-ops`: added `profile_links`, `template_links` and `LinkQuery`.
+- `formwork-core`: `LayoutRules::table_width` is an `Option<TableWidth>`, `None` following the table style. `formwork-docx`: `BakeChange::TableWidth`, `BakeChange::SplitRows`, `BakeChange::CellPadding` and `KeptReason::NoTableStyle`; `formwork-ops` re-exports `TableWidth`. A match on `BakeChange` or `KeptReason` needs the new variants.
 
 ## [4.11.0] - 2026-12-12
 

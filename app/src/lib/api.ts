@@ -265,6 +265,7 @@ export type LayoutKey =
 /** Why a rule stays in the profile after a bake (`formwork_docx::KeptReason`, LAY-09, LAY-11). */
 export type KeptReason =
   | "tables"
+  | "no_table_style"
   | "break_after"
   | "images"
   | "lists"
@@ -286,6 +287,10 @@ export type BakeChange =
   | { kind: "page_numbers" }
   /** The profile's table style gets the default borders (LAY-16). */
   | { kind: "table_borders"; style: string }
+  /** The profile's table style gets the table width, row splitting or cell padding (LAY-09, LAY-15). */
+  | { kind: "table_width"; style: string; width: TableWidth }
+  | { kind: "split_rows"; style: string; split: boolean }
+  | { kind: "cell_padding"; style: string }
   /** The style `Formwork Body` is added or changed to hold the body rules (LAY-17). */
   | { kind: "body_style" }
   /** The heading styles are numbered, or no longer (LAY-18). */

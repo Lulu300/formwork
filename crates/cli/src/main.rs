@@ -521,8 +521,9 @@ enum TemplateCommand {
         force: bool,
     },
     /// Write the variant's layout rules that a template can carry into its template (heading
-    /// page breaks, keep with next, widow control, TOC depth, page numbers); they then leave
-    /// the profile. The table rules stay. Lists the styles in another proofing language.
+    /// page breaks, keep with next, widow control, TOC depth, page numbers, and the table
+    /// width, split rows, cell padding and borders into its table style); they then leave
+    /// the profile. The others stay. Lists the styles in another proofing language.
     Bake(bake::BakeArgs),
     /// List the fixed texts of a variant's template (cover, TOC title, version table
     /// header, headers and footers) as YAML that `--apply` reads back, each field, Word

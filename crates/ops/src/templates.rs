@@ -789,8 +789,9 @@ pub struct BakeOutcome {
 
 /// Bakes the layout rules of a variant of the installed profile `id` into its template
 /// (L5, SPEC §10): the style and settings rules, the TOC depth and the page numbers, and
-/// the styles in another language that `align_language` names. The table rules stay in
-/// the profile (LAY-09). With `dry_run`, only reports. With `output`, writes the baked
+/// the styles in another language that `align_language` names. The table width, split
+/// rows, cell padding and borders go into the profile's table style (LAY-09). With
+/// `dry_run`, only reports. With `output`, writes the baked
 /// template there and installs nothing. Otherwise the baked template replaces the
 /// variant's through the replace-template path, and the rules it now follows leave the
 /// variant's `layout` and `page_numbers`, since detection sees them in the template. A bake

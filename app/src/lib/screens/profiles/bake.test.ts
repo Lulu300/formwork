@@ -2,7 +2,22 @@ import { describe, expect, it } from "vitest";
 
 import type * as api from "$lib/api";
 import { type Language, type MessageKey, translate } from "$lib/i18n";
-import { bakePlan, bakeRows, changeLines, changeRules, REASONS, RULE_NAMES, warningsOf, windowDraft, NO_RULES, type Rules, withRules } from "./bake";
+import {
+  bakePlan,
+  bakeRows,
+  blockedReason,
+  changeLines,
+  changeRules,
+  type Choice,
+  REASONS,
+  RULE_NAMES,
+  unseenChanges,
+  warningsOf,
+  windowDraft,
+  NO_RULES,
+  type Rules,
+  withRules,
+} from "./bake";
 
 const tr = (lang: Language) => (key: MessageKey, params?: Record<string, string | number>) =>
   translate(lang, key, params);
@@ -12,7 +27,7 @@ function outcome(changes: Partial<api.BakeOutcome> = {}): api.BakeOutcome {
   return {
     changes: [],
     removed: [],
-    kept: [{ rule: "table_width", reason: "tables" }],
+    kept: [{ rule: "align_numbers", reason: "tables" }],
     languages: [],
     layout: {},
     page_numbers: {},
@@ -113,11 +128,80 @@ describe("bake rows", () => {
     expect(withRules(rules, NO_RULES, ["keep_with_intro"]).layout).toEqual({ tables: { align_numbers: true } });
     const reason = (rule: api.LayoutKey, why: api.KeptReason) => `${tr("en")(RULE_NAMES[rule])}: ${tr("en")(REASONS[why])}`;
     expect(reason("align_numbers", "tables")).toBe(
-      "Right-align numbers: Formwork writes it on each table it makes: no template can carry it.",
+      "Right-align numbers: Formwork applies it by the content of each table: no style can carry it.",
     );
     expect(reason("keep_with_intro", "lists")).toBe(
       "Keep a list with its introduction: Formwork writes it on each list it makes, by its length: no style can carry it.",
     );
+  });
+
+  // The table rules go into the table style; without one, they stay and say why (LAY-09).
+  it("lay_09 lists the table style changes and the missing table style", () => {
+    const baked = outcome({
+      changes: [
+        { kind: "table_width", style: "Table Grid", width: "page" },
+        { kind: "split_rows", style: "Table Grid", split: false },
+        { kind: "cell_padding", style: "Table Grid" },
+      ],
+      removed: ["table_width", "split_rows", "cell_padding"],
+    });
+    const lines = (lang: Language) =>
+      bakeRows(baked).map((row) => [row.rule, ...changeLines(row.changes, lang, tr(lang))]);
+    expect(lines("fr")).toEqual([
+      ["table_width", "Table Grid : largeur, pleine largeur"],
+      ["split_rows", "Table Grid : couper les lignes entre deux pages, Non"],
+      ["cell_padding", "Table Grid : marges des cellules"],
+    ]);
+    expect(lines("en")[0]).toEqual(["table_width", "Table Grid: width, full width"]);
+    expect(tr("fr")(REASONS.no_table_style)).toMatch(/^Le modèle n’a pas le style de tableau du profil/);
+    expect(tr("en")(REASONS.no_table_style)).toMatch(/^The template lacks the profile's table style/);
+  });
+});
+
+describe("blocked reason", () => {
+  const row = (rule: api.LayoutKey) => ({ rule, changes: [], removed: true });
+  const choice = (over: Partial<Choice>): Choice => ({
+    rows: [],
+    kept: 0,
+    languages: 0,
+    excluded: [],
+    align: [],
+    rulesOn: true,
+    ...over,
+  });
+
+  it("is none once a rule or a style is ticked", () => {
+    expect(blockedReason(choice({ rows: [row("table_width")] }))).toBeNull();
+    expect(blockedReason(choice({ languages: 1, align: ["Quote"] }))).toBeNull();
+  });
+
+  it("says why the disabled button is off", () => {
+    const fr = tr("fr");
+    const why = (over: Partial<Choice>) => fr(blockedReason(choice(over)) ?? "bake.title");
+    // Everything unticked.
+    expect(why({ rows: [row("table_width")], excluded: ["table_width"] })).toBe(
+      "« Intégrer » est désactivé : cochez au moins une règle.",
+    );
+    expect(why({ rows: [row("table_width")], excluded: ["table_width"], languages: 2 })).toBe(
+      "« Intégrer » est désactivé : cochez au moins une règle ou un style.",
+    );
+    // Only styles to offer, rules that all stay, no rule at all, the rules turned off.
+    expect(blockedReason(choice({ languages: 1 }))).toBe("bake.blockedStylesOnly");
+    expect(why({ kept: 1 })).toMatch(/aucune de ces règles ne peut aller dans ce modèle/);
+    expect(blockedReason(choice({}))).toBe("bake.blockedNoRules");
+    expect(blockedReason(choice({ rulesOn: false }))).toBe("bake.blockedOff");
+  });
+});
+
+describe("unseen changes", () => {
+  it("leave out the layout and the bakes, which the bake takes as edited", () => {
+    const changes = [
+      { kind: "layout", lang: "fr" },
+      { kind: "bake", lang: "fr" },
+      { kind: "name" },
+      { kind: "typography", lang: "fr" },
+    ] as const;
+    expect(unseenChanges([...changes]).map((change) => change.kind)).toEqual(["name", "typography"]);
   });
 });
 

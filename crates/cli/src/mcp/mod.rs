@@ -914,7 +914,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Write the layout rules of a variant that its Word template can carry into the template (heading page breaks, keep with next, widow control, TOC depth, page numbers), through the replace_template path: the rules the template now follows leave the profile (`removed`); the table rules and the others stay (`kept`, with a reason, LAY-09). Lists the styles whose proofing language differs from the variant's (`languages`); those named in align_language take it. With dry_run, only reports; with output, writes the fixed template there and installs nothing."
+        description = "Write the layout rules of a variant that its Word template can carry into the template (heading page breaks, keep with next, widow control, TOC depth, page numbers; the table width, split rows, cell padding and borders into its table style), through the replace_template path: the rules the template now follows leave the profile (`removed`); the others stay (`kept`, with a reason, LAY-09). Lists the styles whose proofing language differs from the variant's (`languages`); those named in align_language take it. With dry_run, only reports; with output, writes the fixed template there and installs nothing."
     )]
     fn bake_template(
         &self,
