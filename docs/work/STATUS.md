@@ -19,7 +19,7 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 | [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | todo |
 | [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | todo |
 
-One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fresh independent Mac reviews. Wave 2 uses this scheduling commit as its approved base. WP-159b is advisory. WP-163a/b, WP-164a/b and WP-165 stay reserved. After user approval, 4.13 is proposed separately for output consistency, file safety, responsive MCP and measured resource use.
+One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fresh independent Mac reviews. WP-157 and WP-159 use `b2799bf9`. WP-158 starts from the coordinator amendment to its brief after the read-only probe at `b2799bf9`. WP-159b is advisory. WP-163a/b, WP-164a/b and WP-165 stay reserved. After user approval, 4.13 is proposed separately for output consistency, file safety, responsive MCP and measured resource use.
 
 ### Review log
 
