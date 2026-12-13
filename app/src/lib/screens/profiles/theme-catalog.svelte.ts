@@ -4,6 +4,7 @@
 // template. Theme pages come from the `formwork` CLI, which caches them in the Formwork
 // folder, so a page asked for again comes back at once.
 
+import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 
 import * as api from "$lib/api";
@@ -46,8 +47,8 @@ export function loadGallery(language: Language): void {
 /** Generation counter so a `loadSystemFonts()` answer arriving after `releaseSystemFonts()` is ignored. */
 let systemFontsToken = 0;
 
-/** Reads the font families of this computer while a font menu needs them. */
-export function loadSystemFonts(): void {
+/** Reads the font families of this computer, unless read or being read already. */
+function loadSystemFonts(): void {
   if (themes.system !== null) return;
   const token = ++systemFontsToken;
   themes.system = [];
@@ -62,9 +63,18 @@ export function loadSystemFonts(): void {
 }
 
 /** Releases the OS font family list when no font menu is mounted. */
-export function releaseSystemFonts(): void {
+function releaseSystemFonts(): void {
   systemFontsToken += 1;
   themes.system = null;
+}
+
+/** Holds the font families of this computer while the calling component is mounted; call it during its setup. */
+export function useSystemFonts(): void {
+  $effect(() => {
+    // Loading reads and writes `themes.system`: tracked, the effect would restart itself without end.
+    untrack(loadSystemFonts);
+    return releaseSystemFonts;
+  });
 }
 
 /** The built-in theme words of each language read so far; `undefined` until read. Reactive. */

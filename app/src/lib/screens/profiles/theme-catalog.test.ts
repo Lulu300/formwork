@@ -1,22 +1,14 @@
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { build, type Rollup } from "vite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "$lib/api";
-import {
-  MAX_COVERS,
-  clearCovers,
-  loadGallery,
-  loadSystemFonts,
-  loadThemeCover,
-  releaseSystemFonts,
-  themeCover,
-  themes,
-} from "./theme-catalog.svelte";
+import { MAX_COVERS, clearCovers, loadGallery, loadThemeCover, themeCover, themes } from "./theme-catalog.svelte";
 
 vi.mock("$lib/api", async (original) => ({
   ...(await original<typeof import("$lib/api")>()),
   themePreview: vi.fn(),
   themeGallery: vi.fn(),
-  systemFonts: vi.fn(),
 }));
 
 /** A profile family named `id`; Acme is made up. */
@@ -64,20 +56,69 @@ describe("theme covers", () => {
   });
 });
 
+/**
+ * The harness built with this module for the browser, where effects run: its `$lib/api`
+ * asks `systemFonts` for the fonts.
+ */
+async function buildHarness(
+  systemFonts: () => Promise<string[]>,
+): Promise<typeof import("./theme-catalog.harness.svelte")> {
+  vi.stubGlobal("formworkSystemFonts", systemFonts);
+  const built = await build({
+    configFile: false,
+    logLevel: "silent",
+    plugins: [
+      {
+        name: "fake-api",
+        enforce: "pre",
+        resolveId: (id) => (id === "$lib/api" ? "\0api" : null),
+        load: (id) => (id === "\0api" ? "export const systemFonts = () => formworkSystemFonts();" : null),
+      },
+      svelte({ configFile: false }),
+    ],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: "src/lib/screens/profiles/theme-catalog.harness.svelte.ts", formats: ["iife"], name: "harness" },
+      // `api.themeCatalog` and the other calls the fake leaves out are never made.
+      rolldownOptions: { onwarn: () => {} },
+    },
+  });
+  const [{ output }] = built as Rollup.RollupOutput[];
+  // Evaluated here rather than imported: Vitest would load it as a server module.
+  return new Function(`${output[0].code}; return harness;`)();
+}
+
 describe("system fonts", () => {
-  it("loads on demand, releases on unmount and ignores stale answers", async () => {
-    releaseSystemFonts();
-    let resolveFonts!: (fonts: string[]) => void;
-    vi.mocked(api.systemFonts).mockReset().mockImplementation(
-      () => new Promise((resolve) => (resolveFonts = resolve)),
-    );
-    loadSystemFonts();
-    expect(themes.system).toEqual([]);
-    releaseSystemFonts();
+  it("are asked once per mount, released on unmount, and stale answers are ignored", async () => {
+    const answers: ((fonts: string[]) => void)[] = [];
+    const systemFonts = vi.fn(() => new Promise<string[]>((resolve) => answers.push(resolve)));
+    const { mount, flushSync, themes } = await buildHarness(systemFonts);
+    const answer = async (n: number, fonts: string[]) => {
+      answers[n](fonts);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      flushSync();
+    };
+
+    const unmount = mount();
+    expect(systemFonts).toHaveBeenCalledTimes(1);
+    await answer(0, ["Acme Sans"]);
+    expect(themes.system).toEqual(["Acme Sans"]);
+    expect(systemFonts).toHaveBeenCalledTimes(1);
+    unmount();
     expect(themes.system).toBeNull();
-    resolveFonts(["Helvetica"]);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Unmounted before its answer: the late list is dropped.
+    mount()();
+    await answer(1, ["Stale"]);
     expect(themes.system).toBeNull();
+
+    const last = mount();
+    await answer(2, ["Acme Serif"]);
+    expect(themes.system).toEqual(["Acme Serif"]);
+    expect(systemFonts).toHaveBeenCalledTimes(3);
+    last();
+    vi.unstubAllGlobals();
   });
 });
 
