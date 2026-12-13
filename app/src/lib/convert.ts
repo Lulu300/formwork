@@ -381,10 +381,22 @@ export function prefill(
 
 /**
  * The values once the form changed, e.g. to another variant: the new fields are
- * prefilled, and the values of the fields it lacks stay for a switch back.
+ * prefilled, and the values of the fields it lacks stay for a switch back. A value that is
+ * the default of the `before` form, unedited, gives way to the new form's default.
  */
-export function switchValues(fields: FormField[], values: Record<string, string>): Record<string, string> {
-  return { ...values, ...prefill(fields, values) };
+export function switchValues(
+  fields: FormField[],
+  values: Record<string, string>,
+  before: FormField[] = [],
+): Record<string, string> {
+  const defaults = new Map(before.map((field) => [field.key, field]));
+  const typed = Object.fromEntries(
+    Object.entries(values).filter(([key, value]) => {
+      const old = defaults.get(key);
+      return !old || !isDefaultShown(old, value);
+    }),
+  );
+  return { ...values, ...prefill(fields, typed) };
 }
 
 /**
@@ -406,14 +418,16 @@ export function reloadValues(
 
 /**
  * The values once a form is loaded: with the `previous` fields, the document changed on
- * disk (`reloadValues`); without, the profile or variant changed (`switchValues`).
+ * disk (`reloadValues`); without, the profile or variant changed (`switchValues`, given the
+ * fields `shown` before).
  */
 export function loadedValues(
   previous: FormField[] | null,
   loaded: FormField[],
   values: Record<string, string>,
+  shown: FormField[] = [],
 ): Record<string, string> {
-  return previous ? reloadValues(previous, loaded, values) : switchValues(loaded, values);
+  return previous ? reloadValues(previous, loaded, values) : switchValues(loaded, values, shown);
 }
 
 /**

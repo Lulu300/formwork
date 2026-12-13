@@ -1,9 +1,12 @@
 <!-- A list that takes several choices: a button shows the chosen values as chips, and opens
      a popover of check boxes. Tab and Space work as on any check box, Escape closes. -->
 <script lang="ts">
+  import { tick } from "svelte";
+
   import { t } from "$lib/i18n/current.svelte";
   import { toggleChoice } from "./choices";
   import Icon from "./Icon.svelte";
+  import { placePopup, watchPopup } from "./popover";
 
   interface Props {
     options: string[];
@@ -21,6 +24,23 @@
   let open = $state(false);
   let root = $state<HTMLDivElement>();
   let button = $state<HTMLButtonElement>();
+  let popup = $state<HTMLDivElement>();
+  let upwards = $state(false);
+
+  /** Puts the list against the window under the button, so that no card clips it. */
+  function place() {
+    if (button && popup) upwards = placePopup(button, popup);
+  }
+
+  $effect(() => {
+    if (open) return watchPopup(() => (open = false), place, () => popup);
+  });
+
+  async function toggle() {
+    open = !open;
+    await tick();
+    place();
+  }
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key !== "Escape" || !open) return;
@@ -47,7 +67,7 @@
     aria-haspopup="true"
     aria-expanded={open}
     aria-controls={listId}
-    onclick={() => (open = !open)}
+    onclick={toggle}
   >
     <span class="chips">
       {#each values as value (value)}<span class="chip">{value}</span>{:else}<span class="none">—</span>{/each}
@@ -55,7 +75,7 @@
     <span class="chevron"><Icon name="chevron" size={12} /></span>
   </button>
   {#if open}
-    <div class="list" id={listId} role="group" aria-label={t("form.chooseSeveral")}>
+    <div bind:this={popup} class="list" class:upwards id={listId} role="group" aria-label={t("form.chooseSeveral")}>
       {#each [...options, ...values.filter((value) => !options.includes(value))] as option (option)}
         <label class="option">
           <input type="checkbox" checked={values.includes(option)} onchange={() => onchange(toggleChoice(options, values, option))} />
@@ -68,7 +88,6 @@
 
 <style>
   .multi {
-    position: relative;
     min-width: 0;
   }
 
@@ -132,17 +151,23 @@
   }
 
   .list {
-    position: absolute;
+    position: fixed;
     z-index: 60;
-    top: calc(100% + 5px);
-    right: 0;
-    left: 0;
-    max-height: 240px;
+    top: var(--list-top);
+    left: var(--list-left);
+    min-width: var(--list-min-width);
+    max-width: min(420px, calc(100vw - 16px));
+    max-height: min(240px, var(--list-room));
     padding: 5px;
     overflow-y: auto;
     border-radius: 10px;
     background: var(--menu-bg);
     box-shadow: var(--shadow-menu);
+  }
+
+  .list.upwards {
+    top: auto;
+    bottom: var(--list-bottom);
   }
 
   .option {

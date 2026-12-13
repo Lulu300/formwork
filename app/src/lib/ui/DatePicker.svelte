@@ -5,6 +5,7 @@
   import { tick } from "svelte";
 
   import { t } from "$lib/i18n/current.svelte";
+  import { placePopup, watchPopup } from "./popover";
   import { isoDay, monthWeeks, parseDay, shiftDay, weekStartOf } from "./calendar";
   import Icon from "./Icon.svelte";
 
@@ -35,6 +36,17 @@
   let focused = $state("");
   let root = $state<HTMLDivElement>();
   let trigger = $state<HTMLButtonElement>();
+  let popup = $state<HTMLDivElement>();
+  let upwards = $state(false);
+
+  /** Puts the calendar against the window under its button, aligned to the button's right edge. */
+  function place() {
+    if (trigger && popup) upwards = placePopup(trigger, popup, "end");
+  }
+
+  $effect(() => {
+    if (open) return watchPopup(() => (open = false), place);
+  });
 
   const locale = $derived(lang || "en");
   const weeks = $derived(monthWeeks(shown.year, shown.month, weekStartOf(locale)));
@@ -57,6 +69,7 @@
     focused = isoDay(at.year, at.month, at.day);
     open = true;
     await tick();
+    place();
     focusDay();
   }
 
@@ -66,7 +79,7 @@
   }
 
   function focusDay() {
-    root?.querySelector<HTMLElement>(`[data-day="${focused}"]`)?.focus();
+    root?.querySelector<HTMLElement>(`[data-day="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   /** Shows the month of `day` and puts the keyboard on it. */
@@ -76,6 +89,7 @@
     focused = day;
     shown = { year: at.year, month: at.month };
     await tick();
+    place();
     focusDay();
   }
 
@@ -128,7 +142,7 @@
     <Icon name="calendar" size={15} />
   </button>
   {#if open}
-    <div class="popup" role="dialog" aria-label={label} tabindex="-1" {onkeydown}>
+    <div bind:this={popup} class="popup" class:upwards role="dialog" aria-label={label} tabindex="-1" {onkeydown}>
       <div class="bar">
         <button type="button" class="step" aria-label={t("form.previousMonth")} onclick={() => month(-1)}>
           <Icon name="chevron-left" size={14} />
@@ -168,7 +182,6 @@
 
 <style>
   .picker {
-    position: relative;
     flex: none;
   }
 
@@ -197,10 +210,10 @@
   }
 
   .popup {
-    position: absolute;
+    position: fixed;
     z-index: 60;
-    top: calc(100% + 5px);
-    right: 0;
+    top: var(--list-top);
+    left: var(--list-left);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -210,6 +223,11 @@
     border-radius: 10px;
     background: var(--menu-bg);
     box-shadow: var(--shadow-menu);
+  }
+
+  .popup.upwards {
+    top: auto;
+    bottom: var(--list-bottom);
   }
 
   .bar {

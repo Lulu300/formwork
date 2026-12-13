@@ -362,6 +362,14 @@ describe("required fields", () => {
     expect(formValues(deadline, { deadline: "20 décembre 2026" })).toEqual({ deadline: "20 décembre 2026" });
   });
 
+  it("gives the new variant's default to an unedited default, and keeps an edited value", () => {
+    const french = [field("owner", { default: "Direction" }), field("client", { default: "Acme" })];
+    const english = [field("owner", { default: "Operations" }), field("client", { default: "Beta" })];
+    const values = { ...prefill(french), client: "Typed" };
+    expect(switchValues(english, values, french)).toEqual({ owner: "Operations", client: "Typed" });
+    expect(loadedValues(null, english, values, french).owner).toBe("Operations");
+  });
+
   it("keeps what the user edited over a default when the document reloads", () => {
     const before = [field("owner", { default: "Acme" })];
     const after = [field("owner", { value: "Beta", default: "Acme" })];

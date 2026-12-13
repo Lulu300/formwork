@@ -22,6 +22,7 @@
 
   import Icon from "./Icon.svelte";
   import { listKey, typeahead } from "./listbox";
+  import { placePopup, watchPopup } from "./popover";
 
   interface Props {
     options: SelectOption[];
@@ -56,11 +57,6 @@
   const enabled = $derived(options.map((option) => !option.disabled));
   const shown = $derived(options[selected]);
 
-  /** Space between the list and its trigger. */
-  const GAP = 5;
-  /** Space kept between the list and the window edges. */
-  const EDGE = 8;
-
   // Keep the option the keyboard is on in view, scrolling the list only: the page under a
   // list placed against the window must not move.
   $effect(() => {
@@ -75,16 +71,7 @@
   // away from its trigger, e.g. over the top bar; it follows its trigger when the window
   // changes size.
   $effect(() => {
-    if (!open) return;
-    const close = (event: Event) => {
-      if (event.target !== list) open = false;
-    };
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", place);
-    return () => {
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", place);
-    };
+    if (open) return watchPopup(() => (open = false), place, () => list);
   });
 
   async function show(at: number) {
@@ -100,18 +87,7 @@
 
   /** Puts the shown list under its trigger, or above it when there is more room there. */
   function place() {
-    if (!button || !popup) return;
-    const trigger = button.getBoundingClientRect();
-    const below = window.innerHeight - trigger.bottom - GAP - EDGE;
-    const above = trigger.top - GAP - EDGE;
-    upwards = below < 240 && above > below;
-    const set = (name: string, px: number) => popup?.style.setProperty(name, `${Math.round(px)}px`);
-    set("--list-min-width", trigger.width);
-    set("--list-room", upwards ? above : below);
-    set("--list-top", trigger.bottom + GAP);
-    set("--list-bottom", window.innerHeight - trigger.top + GAP);
-    // Aligned with the trigger, moved left when it would cross the window's right edge.
-    set("--list-left", Math.max(EDGE, Math.min(trigger.left, window.innerWidth - popup.offsetWidth - EDGE)));
+    if (button && popup) upwards = placePopup(button, popup);
   }
 
   function choose(index: number) {
