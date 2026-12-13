@@ -1,5 +1,35 @@
-NO-GO. It turns GO once code finding 1 is fixed in a FIX branch with a test and passes a verifier. The "fix before release" items (code 2, docs 1 to 4 and 6) can go into that FIX or into WP-155, but they must land before 4.12.0 is published.
+GO. Nothing blocks any more. Publishing still needs Windows lint run 3630 green, WP-155's doc findings 1, 2, 3 and 5, its release checks, and the brief correction in new finding 3.
 
+# Re-review (main cffe2c59: FIX-69 merge 35a21767, FIX-70 merge b72d3cd2; read-only, 2026-12-13)
+
+## Earlier findings
+
+| Finding | Status | Where |
+|---|---|---|
+| Code 1 (multi-value field with options becomes a drop-down when marked) | Resolved | `mark.rs`: a list or date picker only for one value, a multiple field gets `w:text` (`w:multiLine` with `join: line`), and `retype` switches both ways on save and re-mark. `isDropDown` leaves out `cc:formwork:` marks and reads `Place::drop_down`. Tests in `marks.rs` and `marking.rs`; Word VM per STATUS. |
+| Code 2 (Layout hint read from sample tables) | Resolved | `layout_report.rs` reports from `TableStyleFacts` alone; `tableChip` and MCP `guide.md:39` follow. |
+| Code 3 (bake changes the template's own tables) | Resolved | Behaviour kept by design, now said in the bake window (`bake.tableStyle`), LAY-09 and `profile.md`. |
+| Code 4 (repeated `--set` joined for every key) | Resolved | Refused unless the form's effective `multiple` is set (`main.rs` `several_values`); `cli.md` says so. |
+| Code 5 (one edit could fail the whole read) | Resolved | `WRD-11.several-values` warns and keeps the old value (`read_back.rs`). |
+| Code 6 (UI text) | Resolved | ’ in `fr.json:374` and `:408`; "Table Grid" shows as "Grille du tableau". |
+| Doc 4 (comma ambiguity) | Resolved | TPL-41, `profile.md` and the `fields.joinCommaHint` hint in fr and en. |
+| Doc 6 (stale table sentences) | Resolved | `md-to-docx.md:40`, LAY-09, `profile.md`. |
+| Docs 1, 2, 3, 5 | Assigned to WP-155 | Doc 2 is partly done: `RuleSource::SampleTable` and `Place::drop_down` are now in CHANGELOG "Library API". |
+
+## New findings from FIX-69 and FIX-70
+
+1. **Marking reads the raw `multiple` flag; the rest of the app reads the effective one.** `mark.rs` (`spec`, around line 187) uses `field.multiple` as written. The form, the repeated `--set` check and the editor use `multiple && holds_several(source)`. So a hand-written `multiple: true` on a field that reads `date` or `version` turns its date picker or list into text at the next save or re-mark, even though the conversion refuses several values there. The editor cannot set this, and it comes back when the flag is turned off. Severity: later. Fix: apply the same `holds_several` rule in `spec`.
+2. **A no-op table rule is still not marked "no effect".** Since the report now says what an unset rule writes, a rule equal to it changes nothing (the same direct width is written either way; bake `redundant()` agrees and removes it). The core `LayoutReport` doc, `profile.md:144` and the chips still say a table rule is "never a no-op", so it is never marked "no effect". This is consistent and harmless, just less informative. Severity: none.
+3. **The WP-155 brief and CHANGELOG need corrections.** Severity: fix before release (brief and CHANGELOG).
+   - The brief's upgrade check expects 4.11.0 to drop `multiple` and `join` "and nothing else". Per doc 1, 4.11 also drops `options.toc_update_on_open`, `tables.align_numbers` and `lists.keep_with_intro`, and the 4.11 app drops `options` on fields other than `choice:`. The brief should expect those losses.
+   - `CHANGELOG.md:31` is an empty line that splits the "Fixed" list before the FIX-69 entry.
+
+Cross-package checks that passed:
+- Marking kinds vs the editor's `drop_down` flag vs the FIX-412c refusals: reserved keys are checked before drop-downs; another tool's real drop-down still disables the switch; a field with no places loaded only falls back to the TPL-41 first-value warning, never a silent loss.
+- The style-only report vs WP-152's "Comme le modèle" chips and WP-153's `redundant()`: all three use the same `full_width` / `cant_split`.
+- Removing `RuleSource::SampleTable`: no reader is left in Rust, TypeScript, the CLI or MCP. Its i18n strings are gone. Only reports are serialized, never profile files.
+
+# Earlier review (main 1cb2d037): NO-GO, turned GO above
 # Gate 4.12 review (main 1cb2d037, read-only, 2026-12-13)
 
 ## Code findings
