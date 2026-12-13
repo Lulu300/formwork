@@ -1,8 +1,57 @@
 # Status history
 
-Finished work and the phase log up to 2026-12-13 (4.12.0). The current state is in `docs/work/STATUS.md`.
+Finished work and the phase log through WORKFLOW on 2026-12-13. The current state is in `docs/work/STATUS.md`.
 
 ## Phase log
+
+### WORKFLOW engineering phase
+
+The user closed WORKFLOW on 2026-12-13 after [GATE-WORKFLOW](../GATE-WORKFLOW.md) passed. The seven core packages, advisory WP-159b and test correction WP-162a were reviewed and merged. The coordinator used Astra 6.3 for authors and independent Mac reviewers. No release or version change.
+
+#### Review log
+
+- WP-156 at `618165a9` from `72d608aa` received FIX on the Mac. An unstaged case-only rename of a tracked ignored file escaped detection, and the header test rejected a valid thirteenth brief.
+- Fresh Mac PASS at `e162f3e2`, merged in `4903c984`. Both regressions closed, 13/13 header mutations caught, scope checks 0.42–0.78 s over ten runs under load. Formatting, strict Clippy and 22 Node tests passed. Rust reported 1,875 successes with no ignored tests. Early returns were not measured in this bootstrap run. Nonfatal macOS linker warning for `__eh_frame`. Removed the merged branch and worktree including 6.8 GiB of build files.
+- WP-157 at `8cfea499` received FIX. The gate accepted a missing app or CLI suite when both the plan and the results omitted it. Native app tests also need a built CLI to avoid silent early returns. Isolating Office during review made 19 additional LibreOffice cases unavailable.
+- Fresh Mac PASS at `9ab3a056`. The gate derives suites independently from historical Git and Cargo inputs. Every app suite builds and checks the CLI. Verified with 48 synthetic runs, 30 Node passes and 1,866 Rust passes with 9 unavailable. LibreOffice ran. Removed the merged branch and worktree.
+- WP-158 Mac PASS at `d855ee21`. Metadata and lint parity confirmed across 13 members. All seven unsafe bans retained. Six negative probes and a deliberate manifest mismatch failed as intended. Formatting, strict workspace, default and native Clippy, CLI build, web checks, Node 22/22 and Vitest 484/484 passed. Rust default 1,866 passed and 9 unavailable, native 119 passed and 2 unavailable. Windows lint must pass on the merged Rust wave before WP-160.
+- WP-159 Mac PASS at `a49b6ad0`. Five catalog defects detected, valid reordered or repeated names accepted, 1,351 keys per language. Node 22/22, Vitest 485/485, Svelte, production build, formatting, CLI build and both strict Clippy runs passed. Rust default 1,866 passed and 9 unavailable, native 119 passed and 2 unavailable. All three CLI-dependent cases ran. npm reported three pre-existing advisories, one each at low, moderate and high severity.
+
+- Wave 2 integrated in order through `8bf6eeb8`. After each app merge on main, Svelte, production build, standalone CLI build, strict native Clippy and native tests passed. Each native run exercised all three CLI cases and reported 119 passes plus two cases requiring Word to be absent.
+- At `88cfe775`, Forgejo Windows lint #1175 and push #1176 (Linux, app, dependencies, MSRV) passed. Local integrated verification completed in 408 s under load. Formatting, both Clippy runs, CLI build, Svelte and production build passed. Node 30/30, Vitest 485/485, Rust 1,866 passed and 9 unavailable, native 119 passed and 2 unavailable. The push app job still uses a placeholder page until WP-160.
+- Stored exact-tip execution evidence and independent reports for WP-156 through WP-159. Historical replays with the approved WP-157 tool confirmed 1,866 Rust passes and 9 unavailable on all three earlier assignments. Removed the replay and merged worktrees and branches. WP-159b uses `88cfe775`. WP-160 starts from this scheduling commit after the verified wave 2 merges and Windows PASS. The assignments are independent. Merge WP-159b first and keep WP-161 behind WP-160.
+
+- WP-159b at `d2620c73` received FIX. Stacked attributes hid the actual item and a sibling lint's reason could improve a `dead_code` score. Fresh Mac PASS at `b214328b` after both regressions were fixed. Node 36/36, Rust 1,866 passed and 9 unavailable. The [historical report](../QUALITY.md) reproduces the 13-line `has_footnote` pair. The report's own code adds three complexity findings and no new duplicates, export candidates or suppressions.
+- WP-160 Mac PASS at `f81ef64e` with 1,866 Rust, 33 Node, 485 Vitest and 119 native passes, 11 unavailable. The 98 routing cases missed no required jobs. Full coverage selects 263 extra jobs relative to the replay minimum. Integrated `./fw ci tooling` passed 39/39 including WP-159b. Removed both merged branches and worktrees. Actual push, PR and manual job evidence remains with the coordinator.
+
+- At `36258449` (WP-161 base), Forgejo push #1177 passed all six jobs including the real app job. Manual Linux lint #1178 passed both selected jobs. The PR event is still unobserved. Full integrated Mac verification passed with 1,866 Rust, 39 Node, 485 Vitest and 119 native cases, 11 unavailable. The standalone CLI was present for native tests.
+
+- WP-161 at `24431fde` received FIX. Synthetic probes showed that the script suite could read private inputs via tracked paths, symlinks or external shell sources. It also truncated Mac scripts after blank lines and treated fenced shebang examples as launchers. No real private files were used. The coordinator amended WP-161 before further edits to reuse the existing tracked-index validator. Rebase the single local candidate commit onto the amendment and review the entire new diff.
+
+- WP-161 at `cd60c288` from `4b7084dd` fixed all four script findings. Review found test-only workflow reads bypassing validation before the scripts suite ran. The same reader existed in route.test.mjs. The second amendment limits both test readers to shared validation and related regressions.
+
+- WP-161 fresh Mac PASS at `2036d1c1` from `1865c1c5` after FIX 2. All 69 unsafe input probes refused access before reading content. Rust 1,866, Node 47, Vitest 485 and native 119 passed, 11 unavailable. On integrated main, 47 tooling tests and the script suite passed across 15 files, five workflows, 41 Bash steps and five Mac eval bodies. PowerShell remains outside lint coverage. Removed the merged branch and worktree including 11 GiB of build files.
+- WP-162 uses `bcf154d0`. Keep the existing root until the three pilot assignments demonstrate parity and a fresh reader recovers the rules. At this base all six push jobs passed in Forgejo #1179, including tooling with both script linters in 14 s. Full integrated Mac verification took 198 s with 1,866 Rust, 47 Node, 485 Vitest and 119 native passes, 11 unavailable. The user authorized one validation PR on the verified integration. See [the limits](../WORKFLOW.md#user-decisions).
+
+- WP-162 Mac PASS at `72dc774b`. [The pilot](../WORKFLOW-PILOT.md) records three real verified examples, negative tests, first-time discovery, clarified guidance and rollback. The 1,855-byte root preserves the safeguards. Reading including references missed the 50% reduction target for every role. Rust 1,866 and Node 47 passed with 9 unavailable. Removed the discovery and package worktrees and branches. All eight packages have independent Mac approval. The separate integration review, final CI and user decision remain open.
+
+- At `60a4c672` the integrated Mac checks and independent integration review passed with 2,517 cases executed and 11 unavailable. Forgejo PR #1 passed all six CI jobs (#1180). macOS tests (#1182), Linux lint (#1183) and Windows lint (#1184) passed. Windows tests #1181 failed on the pre-existing PDF-16 timestamp fixture before the later app and PDF steps. GATE-WORKFLOW is FIX pending WP-162a, fresh integrated evidence and user decision. Use this scheduling commit as the immutable correction base.
+- The coordinator consulted the user late on WP-161, after merging the independently approved second correction. The user confirmed retention on 2026-12-13 with "Oui, conserver WP-161 tel que vérifié". This resolves the escalation raised at integration review.
+
+- WP-162a targeted regression passed on Mac. The fixed eight-package list rejects this extra ID in `verify`. Preserve the rejection and use trusted scope before and after each run, the three named partial records covering all four suites and a separate full integration run on a disposable clone at the exact candidate. The latter passed in 546 s with 2,517 executed and 11 unavailable. No tool or evidence ID changes. Repeat the integrated checks on main and real PR after independent approval.
+
+- WP-162a independent Mac PASS at `33fef60a` from `e1dde58c`. The test backdates the synthetic list and checks both timestamps without opening a directory. All eight original assertions retained. Both sets of 11 command records match the full clone run. The named test passed 1/1. Removed the disposable clone, merged branch and worktree. Repeat integration review, Windows lint, PR, push and platform checks at the new revision. Record WP-162a separately from the eight built-in entries at the gate.
+
+- Final integration at `4086ebc9` received a fresh independent Mac PASS. Both runs executed 2,517 tests with 11 unavailable. Windows #1189 passed the corrected PDF-16 case and all six PDFs. Manual runs #1185–1187, PR #1188–1189 and main push #1190 passed. All 31 required entries matched the tested revision. The coordinator closed PR #1 without merging and removed the branch. All package worktrees and branches were removed. The [gate report](../GATE-WORKFLOW.md) records limits, cleanup and the subsequent user decision.
+
+#### Baseline
+
+- Integrated base `e188ff0784333a2bbd884b4fabb7b9824ad9d607`. Clean main matched origin, with no competing branches, worktrees or active Formwork workers. Apple silicon, 18 logical cores, one-minute load 14.23, 176 GiB available. AGENTS.md measured 7,041 bytes and 1,177 words.
+- Git 2.54.0 (Apple Git-157), Node 24.14.0, npm 11.9.0, rustc and Cargo 1.100.1, Clippy 0.1.100, rustfmt 1.11.0-stable.
+- Keep formatting, strict all-target Clippy and Cargo tests, plus npm check for app changes and native app Clippy and tests on main. Locked metadata confirms 12 default members of 13, excluding formwork-app. Existing CI covers Linux, app Clippy, dependencies and MSRV. Keep Windows lint after Rust waves and manual review until parity.
+- Recent integration `7542dacf` (FIX-72) changed both app translations and four Markdown files. Of 80 first-parent diffs ending at the base, 51 touched only docs/ or Markdown, 19 touched .rs and 23 touched app/ (overlap possible). The WP-142 × WP-143 failure in GATE-4.11 remains the app regression case.
+
+### 4.12.0
 
 4.12.0 phase (2026-12-13), "the app feedback of 2026-12-12" (`docs/work/V4.12.md`, eleven points), approved on 2026-12-12 ("Pour tout le reste je suis d'accord, il faut inscrire tout ça, ce sera pour la prochaine phase") and started on 2026-12-13. User choices: several values per field "Réglage par champ (Recommandé)"; Word TOC page numbers "Option dans le profil"; publishing "Publier si tout est vert"; before publishing "Corriger puis publier (Recommandé)" (FIX-72, repackage); the Appearance tab remeasure skipped ("Tu peux skip le test de charge [...]"). Packages, each merged after a verifier PASS:
 - **Fields with several values** (WP-147 Opus, WP-149, FIX-69 Opus): `multiple`, `join`, `options` for any field (TPL-41); a marked multi-value field is a multi-line text control, never a drop-down; a repeated `--set` on a single-value key is refused.

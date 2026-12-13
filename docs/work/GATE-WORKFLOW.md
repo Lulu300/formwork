@@ -1,9 +1,10 @@
 # GATE-WORKFLOW — Engineering phase review
 
-**Technical PASS. User decision pending.** The eight scheduled packages and the separate PDF-16 correction passed independent Mac review. The final gate command accepted all 31 required CI entries with no pending, failed or stale proof. No open blocking FIX. See the [schedule and decisions](WORKFLOW.md), [pilot](WORKFLOW-PILOT.md) and [status](STATUS.md).
+**GO on 2026-12-13.** The eight scheduled packages and the separate PDF-16 correction passed independent Mac review. The final gate command accepted all 31 required CI entries with no pending, failed or stale proof. No open blocking FIX. See the [schedule and decisions](WORKFLOW.md), [pilot](WORKFLOW-PILOT.md) and [status](STATUS.md).
 
 ## User decisions
 
+- 2026-12-13: "Parfait, tu as mon GO pour clôturer cette phase stp."
 - 2026-12-13: "Je suis d'accord avec toi, peux-tu preparer cette phase intermediaire, comme ça on peut la commencer des que possible"
 - 2026-12-13: "Par exemple avoir le plus de verifications statiques pour eviter de surcharger les agnts de regles a lire et a suivre dans les ficheirs AGENTS.md pour ne pas polluer leur contexte."
 - 2026-12-13: "Oui, conserver WP-161 tel que vérifié" in response to "PLAN.md demande de te consulter après deux cycles de correction. J’ai intégré WP-161 après le PASS de la troisième revue sans te consulter à ce moment-là. Les deux corrections protègent la lecture des scripts et des tests contre les chemins privés. Les 69 essais de refus ont réussi. Valides-tu le maintien de WP-161 dans WORKFLOW ?"
@@ -69,10 +70,10 @@ Windows lint #1175 passed after the Rust wave on `88cfe775`. Push #1177 and manu
 
 ### Handoff
 
-The coordinator missed the two-FIX consultation before merging WP-161. The user subsequently approved retaining the verified change on 2026-12-13. The short root and all three role guides are active. The coordinator closed PR #1 without merging, commenting or requesting review, deleted its temporary branch and verified the same main SHA on Forgejo and the public GitHub mirror. All package worktrees and their local branches, the disposable discovery checkout, clones and build targets were removed. The final main cleanup freed 11.6 GiB. No phase artifacts or residual Formwork containers or volumes were found in the final CI inventory. Keep the 16 MiB session evidence through the user decision. Existing app directories and shared caches were retained. No release, installer or tag was created.
+The coordinator missed the two-FIX consultation before merging WP-161. The user subsequently approved retaining the verified change on 2026-12-13. The short root and all three role guides are active. The coordinator closed PR #1 without merging, commenting or requesting review, deleted its temporary branch and verified the same main SHA on Forgejo and the public GitHub mirror. All package worktrees and their local branches, the disposable discovery checkout, clones and build targets were removed. The final main cleanup freed 11.6 GiB. No phase artifacts or residual Formwork containers or volumes were found in the final CI inventory. The coordinator removed the 16 MiB temporary evidence directory after recording the results and receiving GO. Existing app directories and shared caches were retained. No release, installer or tag was created.
 
-WP-163a/b, WP-164a/b and WP-165 remain reserved. After user approval, a separate session can plan 4.13 for output consistency, file safety, responsive MCP and measured resource use. This gate authorizes no product work.
+WP-163a/b, WP-164a/b and WP-165 remain reserved. On request, a separate session can plan 4.13 for output consistency, file safety, responsive MCP and measured resource use. This gate authorizes no product work.
 
 ## Decision
 
-The coordinator recommends closing WORKFLOW. User approval remains pending. The 4.12 release decision does not authorize a new release.
+The user approved closure on 2026-12-13 after the technical PASS recorded in `46be6b81`. WORKFLOW is closed. No application release or work on 4.13 was authorized by this decision.

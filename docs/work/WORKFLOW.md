@@ -1,8 +1,8 @@
 # Engineering phase after 4.12
 
-**Active since 2026-12-13.** See [STATUS.md](STATUS.md) for verified tips and current assignments. Give each agent a compact assignment, automate the objective checks and retain independent review. This phase ends at an engineering gate. It has no application release, version bump or 4.13 implementation.
+**Closed on 2026-12-13 with user GO.** See [GATE-WORKFLOW](GATE-WORKFLOW.md) for verified revisions and results and [STATUS.md](STATUS.md) for the handoff. The original schedule below records the starting state. No application release, version bump or 4.13 implementation.
 
-## Start in a fresh session
+## Original start procedure
 
 1. Confirm GATE-4.12, WP-155 and the 4.12 handoff are complete in [STATUS.md](STATUS.md) or its archive. Start from the integrated release history on main. Keep the 4.12 release tag unchanged. If this plan was prepared on a side branch, integrate its documentation commit after the handoff. Verify that no reserved ID or branch name has since been taken.
 2. Read AGENTS.md, [PLAN.md](PLAN.md) and this page. Make WORKFLOW the active phase in STATUS and copy the seven core rows below. Keep unrelated open points and the completed release history. The coordinator updates that table, never the implementers.

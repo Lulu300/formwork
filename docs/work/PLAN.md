@@ -84,7 +84,7 @@ WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Ma
 
 ## Engineering phase between 4.12 and 4.13
 
-See [WORKFLOW.md](WORKFLOW.md) for entry conditions and dispatch. The [engineering gate](GATE-WORKFLOW.md) covers WP-156 through WP-162 including advisory WP-159b. WP-163a/b, WP-164a/b and WP-165 remain reserved. No release or 4.13 work is authorized here. End the session at the phase boundary. Start the next phase separately only after user approval.
+The user approved [GATE-WORKFLOW](GATE-WORKFLOW.md) on 2026-12-13. [WORKFLOW](WORKFLOW.md) covered WP-156 through WP-162, advisory WP-159b and the separate PDF-16 test correction WP-162a. WP-163a/b, WP-164a/b and WP-165 remain reserved. See [STATUS](STATUS.md) for the handoff. Start a new session for 4.13 only at the user's request.
 
 ## Module owners
 
