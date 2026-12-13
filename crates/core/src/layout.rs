@@ -965,9 +965,6 @@ pub enum RuleSource {
     },
     /// The document defaults (`w:docDefaults`) or the settings part.
     DocDefaults,
-    /// The tables of the template's sample content, which never reach the tables Formwork
-    /// writes. Kept for the stored report format; the table rules no longer report it.
-    SampleTable,
     /// The template's TOC field.
     TocField,
     /// A page or section break in the template content.

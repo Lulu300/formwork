@@ -414,7 +414,6 @@
   "layout.sourceStyle": "style {names}",
   "layout.sourceStyles": "styles {names}",
   "layout.sourceDefaults": "paramètres par défaut du document",
-  "layout.sourceTables": "tableaux d’exemple",
   "layout.sourceToc": "champ de la table des matières",
   "layout.sourcePageBreak": "saut de page",
   "layout.tablesContent": "Style de tableau du modèle : ajustés au contenu",

@@ -35,6 +35,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Library API
 
+- `formwork-core`: removed `RuleSource::SampleTable`; the layout report's `table_width` and `split_rows` now come from the table style alone, and a template without a table style reports `On` with no source.
 - `formwork-core`: `Field::multiple`, `Field::join` (`Join`), `ResolvedField::values`, `FrontMatter::items`, `front_matter::value_lines`; `formwork-ops`: `FormField::multiple` and `FormField::join`. A struct literal of `ResolvedField` or `FormField` needs the new fields.
 - `formwork-docx`: added `property_links`, `PropertyLink` and `LinkBlock`; `formwork-ops`: added `profile_links`, `template_links` and `LinkQuery`.
 - `formwork-core`: `LayoutRules::table_width` is an `Option<TableWidth>`, `None` following the table style. `formwork-docx`: `BakeChange::TableWidth`, `BakeChange::SplitRows`, `BakeChange::CellPadding` and `KeptReason::NoTableStyle`; `formwork-ops` re-exports `TableWidth`. A match on `BakeChange` or `KeptReason` needs the new variants.

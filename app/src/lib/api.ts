@@ -181,8 +181,6 @@ export type RuleSource =
   /** `name` as the template stores it, e.g. `heading 1`. */
   | { kind: "style"; name: string }
   | { kind: "doc_defaults" }
-  /** The template's sample tables, which never reach the tables Formwork writes. */
-  | { kind: "sample_table" }
   | { kind: "toc_field" }
   | { kind: "page_break" };
 

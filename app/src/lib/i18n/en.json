@@ -414,7 +414,6 @@
   "layout.sourceStyle": "style {names}",
   "layout.sourceStyles": "styles {names}",
   "layout.sourceDefaults": "document defaults",
-  "layout.sourceTables": "sample tables",
   "layout.sourceToc": "table of contents field",
   "layout.sourcePageBreak": "page break",
   "layout.tablesContent": "Template table style: fitted to content",

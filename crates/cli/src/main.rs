@@ -1598,7 +1598,6 @@ fn rule_text(rule: &RuleReport, on: &str, off: &str) -> String {
         .map(|source| match source {
             RuleSource::Style { name } => format!("style {name:?}"),
             RuleSource::DocDefaults => "document defaults".into(),
-            RuleSource::SampleTable => "sample tables".into(),
             RuleSource::TocField => "TOC field".into(),
             RuleSource::PageBreak => "page break".into(),
         })
@@ -1830,7 +1829,12 @@ mod tests {
     #[test]
     fn the_layout_text_names_each_state_and_source() {
         let mut report = LayoutReport {
-            table_width: rule(TemplateState::Off, vec![RuleSource::SampleTable]),
+            table_width: rule(
+                TemplateState::Off,
+                vec![RuleSource::Style {
+                    name: "Table Grid".into(),
+                }],
+            ),
             widow_control: rule(TemplateState::Mixed, vec![RuleSource::DocDefaults]),
             page_break_after_toc: rule(TemplateState::On, vec![RuleSource::PageBreak]),
             toc_levels: Some(2),
@@ -1840,7 +1844,7 @@ mod tests {
         let text = layout_text(&report, Some("fr"));
         for line in [
             "\n# Layout: what the template of the fr variant already does",
-            "\n#   tables.width: page (sample tables), a hint only\n",
+            "\n#   tables.width: page (style \"Table Grid\"), a hint only\n",
             "\n#   tables.split_rows: unset\n",
             "\n#   tables.align_numbers: never: only the Markdown aligns the columns of the \
              tables Formwork writes (LAY-20)\n",

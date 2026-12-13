@@ -331,7 +331,6 @@ function sourcesText(sources: api.RuleSource[], lang: Language, t: Translate): s
   }
   const others: Record<Exclude<api.RuleSource["kind"], "style">, MessageKey> = {
     doc_defaults: "layout.sourceDefaults",
-    sample_table: "layout.sourceTables",
     toc_field: "layout.sourceToc",
     page_break: "layout.sourcePageBreak",
   };
