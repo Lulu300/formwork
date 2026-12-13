@@ -10,7 +10,7 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 
 | Package | Deliverable | Model | Wave | Requires | State |
 |---|---|---|---|---|---|
-| [WP-156](WP-156.md) | Read the brief and check the actual scope | Astra 6.3 | 1 | 4.12 closed | in progress |
+| [WP-156](WP-156.md) | Read the brief and check the actual scope | Astra 6.3 | 1 | 4.12 closed | review (`618165a9`) |
 | [WP-157](WP-157.md) | Run checks and collect evidence | Astra 6.3 | 2 | WP-156 | todo |
 | [WP-158](WP-158.md) | Enforce high-signal Rust lints | Astra 6.3 | 2 | WP-156 | todo |
 | [WP-159](WP-159.md) | Catch unused UI code and translation drift | Astra 6.3 | 2 | WP-156 | todo |
