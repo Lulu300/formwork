@@ -19,6 +19,7 @@ import {
   listedProperties,
   languageCounts,
   languageName,
+  multipleSwitch,
   newRow,
   patternKeys,
   propertyRow,
@@ -183,6 +184,49 @@ describe("field rows", () => {
     expect(isDropDown({ target: "cc:Pays", options: ["France"] })).toBe(true);
     expect(isDropDown({ target: "cc:formwork:pays", options: [] })).toBe(false);
     expect(isDropDown({ target: "text:PAYS", options: ["France"] })).toBe(false);
+  });
+
+  it("tpl_41 lets the user turn off an incompatible setting without changing it on load", () => {
+    const fields = {
+      due: { target: "text:DUE", source: "date", multiple: true, join: "comma" as const },
+      country: { target: "cc:Country", options: ["France"], multiple: true },
+    };
+    const [due, country] = toRows(fields);
+    expect(multipleSwitch(due)).toEqual({ disabled: false, hint: "fields.multipleReserved" });
+    expect(multipleSwitch(country)).toEqual({ disabled: false, hint: "fields.multipleDropdown" });
+    expect(toFields([due, country])).toEqual({ fields });
+    country.multiple = false;
+    expect(multipleSwitch(country)).toEqual({ disabled: true, hint: "fields.multipleDropdown" });
+    country.options = [];
+    expect(multipleSwitch(country).disabled).toBe(false);
+  });
+
+  it.each([
+    ["date", "2026-12-13"],
+    ["version", '"1.2"'],
+    ["lang", "fr-FR"],
+    ["profile", "acme-report"],
+    ["toc", "true"],
+    ["history", "[]"],
+    ["formwork", "{}"],
+  ])("tpl_41 blocks several values for %s and fields reading it", (key, example) => {
+    for (const row of [newRow(` ${key} `, {}), newRow("alias", { source: key })]) {
+      expect(multipleSwitch(row)).toEqual({ disabled: true, hint: "fields.multipleReserved" });
+      expect(yamlExample({ ...row, multiple: true }, "Label", "2026-12-13")).toBe(`${key}: ${example}`);
+    }
+  });
+
+  it.each(["title", "subtitle", "status"])("tpl_41 shows lines of one quoted string for %s", (source) => {
+    const row = newRow("date", { source, options: ['A: "B"'], multiple: true, join: "comma" });
+    expect(multipleSwitch(row)).toEqual({ disabled: false, hint: "fields.multipleHint" });
+    expect(yamlExample(row, "Label", "")).toBe(`${source}: "A: \\"B\\"\\n…"`);
+    expect(yamlExample({ ...row, multiple: false }, "Label", "")).toBe(`${source}: "A: \\"B\\""`);
+  });
+
+  it.each(["author", "scope"])("tpl_41 keeps a list for %s, quoting an item that contains a comma", (key) => {
+    const row = newRow(key, { multiple: true });
+    expect(multipleSwitch(row).disabled).toBe(false);
+    expect(yamlExample(row, "Smith, Pat", "")).toBe(`${key}: ["Smith, Pat", …]`);
   });
 
   it("show the Markdown line a field reads", () => {

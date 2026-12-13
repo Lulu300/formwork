@@ -263,6 +263,7 @@
   "fields.optionAdd": "Ajouter la valeur",
   "fields.multiple": "Plusieurs valeurs",
   "fields.multipleHint": "Le formulaire permet d’en choisir ou d’en saisir plusieurs.",
+  "fields.multipleReserved": "La clé Markdown « {key} » est réservée. Pour saisir plusieurs valeurs, utilisez un champ avec une clé personnalisée.",
   "fields.multipleDropdown": "Une liste déroulante Word ne contient qu’une valeur. Retirez les valeurs pour utiliser un autre type d’emplacement.",
   "fields.join": "Dans le document",
   "fields.joinLine": "Une par ligne",

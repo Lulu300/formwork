@@ -13,11 +13,11 @@
     type FieldRow,
     type FieldState,
     VERSION_FORMATS,
+    fieldSource,
     formatKind,
     fromLdml,
-    isDropDown,
+    multipleSwitch,
     standardProperty,
-    targetKind,
     uniqueKey,
     yamlExample,
   } from "$lib/profiles";
@@ -83,17 +83,18 @@
     { value: "none", label: t("fields.defaultNone") },
   ]);
   const property = $derived(standardProperty(row));
+  const source = $derived(fieldSource(row));
   /** Another field reads the same Markdown key: the form shows it once (SPEC §6.1, property fields). */
-  const twin = $derived(row.base.source !== undefined && row.base.source !== row.key ? row.base.source : null);
+  const twin = $derived(source !== row.key.trim() ? source : null);
   const freeText = $derived(kind === "date" && row.format === FREE_TEXT);
   /** A free-text `date` shows empty in Formwork 4.0.3 and earlier (SPEC §6.2). */
-  const readsDate = $derived((row.base.source ?? row.key) === "date");
-  const yaml = $derived(yamlExample(row, row.label.trim() || fieldLabel(row.key), today()));
+  const readsDate = $derived(source === "date");
+  const yaml = $derived(yamlExample(row, row.label.trim() || fieldLabel(source), today()));
   const JOINS = $derived<{ value: Join; label: string }[]>([
     { value: "line", label: t("fields.joinLine") },
     { value: "comma", label: t("fields.joinComma") },
   ]);
-  const dropDown = $derived(isDropDown(row));
+  const multiple = $derived(multipleSwitch(row));
 
   // The examples of the date formats, written by the engine in the variant's language.
   $effect(() => {
@@ -201,7 +202,7 @@
     <p class="hint">{t("fields.optionsHint")}</p>
     <OptionList id="{id}-options" bind:values={row.options} />
 
-    <Switch bind:checked={row.multiple} disabled={dropDown && !row.multiple} hint={dropDown ? t("fields.multipleDropdown") : t("fields.multipleHint")}>
+    <Switch bind:checked={row.multiple} disabled={multiple.disabled} hint={t(multiple.hint, { key: source })}>
       {t("fields.multiple")}
     </Switch>
     {#if row.multiple}
