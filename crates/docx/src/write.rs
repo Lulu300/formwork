@@ -218,7 +218,10 @@ fn toc_xml(
         .filter(|(e, _)| (1..=depth).contains(&e.level))
         .collect();
     let (begin, end) = match field {
-        Some(instruction) => field_runs(instruction, ""),
+        Some(instruction) => {
+            let (begin, end) = field_runs(instruction, "");
+            (mark_toc_dirty(profile, &begin), end)
+        }
         None => Default::default(),
     };
     if shown.is_empty() {
@@ -342,6 +345,16 @@ pub(crate) fn field_runs(instruction: &str, rpr: &str) -> (String, String) {
         ),
         format!(r#"<w:r>{rpr}<w:fldChar w:fldCharType="end"/></w:r>"#),
     )
+}
+
+/// `begin_runs`, which start with the `begin` mark of a TOC field, flagged so that Word
+/// fills the page numbers when it opens the file, if the profile asks for it (FLD-01).
+pub(crate) fn mark_toc_dirty(profile: &Profile, begin_runs: &str) -> String {
+    let flag = r#"w:dirty="true""#;
+    if profile.options.toc_update_on_open != Some(true) || begin_runs.contains(flag) {
+        return begin_runs.to_owned();
+    }
+    begin_runs.replacen("<w:fldChar ", &format!("<w:fldChar {flag} "), 1)
 }
 
 /// Start of the `w:id` attribute that numbers bookmarks.

@@ -474,6 +474,30 @@ fn tpl_10_toc_keeps_its_control_and_code_and_gets_new_entries() {
 }
 
 #[test]
+fn fld_01_a_template_toc_is_dirty_only_when_the_profile_asks() {
+    let rebuilt = |on: Option<bool>| {
+        let mut package = Package::open(&template()).unwrap();
+        let document = part(&package, "word/document.xml");
+        let mut profile = profile();
+        profile.options.toc_update_on_open = on;
+        toc::rebuild(
+            &document,
+            &mut package,
+            &profile,
+            &headings(),
+            &mut Vec::new(),
+        )
+        .unwrap()
+        .unwrap()
+    };
+    assert!(!rebuilt(None).contains("w:dirty"));
+    assert!(!rebuilt(Some(false)).contains("w:dirty"));
+    let xml = rebuilt(Some(true));
+    assert_eq!(xml.matches(r#"w:dirty="true""#).count(), 1);
+    assert!(xml.contains(r#"<w:fldChar w:dirty="true" w:fldCharType="begin"/>"#));
+}
+
+#[test]
 fn tpl_12_core_properties_are_reset() {
     let core = part(&filled(), "docProps/core.xml");
     for expected in [
