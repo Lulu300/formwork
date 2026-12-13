@@ -587,7 +587,6 @@ describe("linking a property field (TPL-40)", () => {
     keywords: { target: "prop:Keywords", disabled: true },
   };
   const all = rows(FIELDS);
-  const row = (key: string) => all.find((candidate) => candidate.key === key)!;
 
   const state = (property: string, blocked: api.LinkBlock | null = null): api.PropertyLink => ({
     property,
