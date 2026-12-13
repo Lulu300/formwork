@@ -1522,7 +1522,7 @@ async fn reports_the_layout_and_saves_its_rules() {
     let report = &shown["layout_report"]["en"];
     assert_eq!(
         report["table_width"],
-        json!({ "state": "unset", "sources": [] })
+        json!({ "state": "on", "sources": [] })
     );
     assert_eq!(report["page_break_before"].as_array().unwrap().len(), 6);
     assert_eq!(report["toc_levels"], Value::Null);

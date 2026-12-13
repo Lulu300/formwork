@@ -23,24 +23,6 @@ fn styled(id: &str, text: &str) -> String {
     format!(r#"<w:p><w:pPr><w:pStyle w:val="{id}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#)
 }
 
-/// A one-cell sample table of `width` type (`auto`, `pct`, `dxa`, or none), its rows
-/// given as `w:trPr` content.
-fn sample_table(width: Option<&str>, rows: &[&str]) -> String {
-    let width = width.map_or_else(String::new, |kind| {
-        format!(r#"<w:tblPr><w:tblW w:w="0" w:type="{kind}"/></w:tblPr>"#)
-    });
-    let rows: String = rows
-        .iter()
-        .map(|trpr| {
-            format!(
-                "<w:tr><w:trPr>{trpr}</w:trPr><w:tc>{}</w:tc></w:tr>",
-                p("x")
-            )
-        })
-        .collect();
-    format!(r#"<w:tbl>{width}<w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>{rows}</w:tbl>"#)
-}
-
 /// A paragraph style with its `w:basedOn` and `w:pPr` content.
 fn style(id: &str, name: &str, based_on: Option<&str>, ppr: &str) -> String {
     let based_on = based_on.map_or_else(String::new, |base| {
@@ -131,6 +113,9 @@ fn a_template_that_says_nothing_leaves_every_rule_unset() {
         report,
         LayoutReport {
             cell_padding: word_padding(),
+            // Without a table style, tables fit their content and rows may split (LAY-09).
+            table_width: rule(TemplateState::On, vec![]),
+            split_rows: rule(TemplateState::On, vec![]),
             ..LayoutReport::default()
         }
     );
@@ -217,77 +202,30 @@ fn widow_control_comes_from_the_body_style_else_the_document_defaults() {
 }
 
 #[test]
-fn table_rules_come_from_the_sample_tables_of_the_body() {
-    let hint = |state| rule(state, vec![RuleSource::SampleTable]);
-    let plain = styles("", "", &[]);
-    let keep = "<w:cantSplit/>";
-    let auto = report(&sample_table(Some("auto"), &[keep, keep]), &plain);
-    assert_eq!(auto.table_width, hint(TemplateState::On));
-    assert_eq!(auto.split_rows, hint(TemplateState::Off));
-    // No `w:tblW` is an automatic width.
-    let missing = report(&sample_table(None, &[""]), &plain);
-    assert_eq!(missing.table_width, hint(TemplateState::On));
-    assert_eq!(missing.split_rows, RuleReport::default());
-
-    let pct = report(
-        &sample_table(Some("pct"), &[r#"<w:cantSplit w:val="0"/>"#]),
-        &plain,
-    );
-    assert_eq!(pct.table_width, hint(TemplateState::Off));
-    assert_eq!(pct.split_rows, hint(TemplateState::On));
-    let both = format!(
-        "{}{}",
-        sample_table(Some("dxa"), &[keep]),
-        sample_table(Some("auto"), &[""])
-    );
-    let mixed = report(&both, &plain);
-    assert_eq!(mixed.table_width, hint(TemplateState::Mixed));
-    assert_eq!(mixed.split_rows, hint(TemplateState::Mixed));
-
-    // A table outside the body is no sample.
-    let cover = report_with(
-        &format!(
-            "{}{}{}",
-            sample_table(Some("pct"), &[keep]),
-            toc(None),
-            p("Text")
-        ),
-        &plain,
-        None,
-        &profile_for(BodyStart::AfterToc),
-    );
-    assert_eq!(cover.table_width, RuleReport::default());
-    assert_eq!(cover.split_rows, RuleReport::default());
-}
-
-#[test]
-fn lay_09_the_table_style_comes_before_the_sample_tables() {
+fn lay_09_table_rules_come_from_the_table_style_alone() {
     let table_style = |props: &str| {
         format!(
             r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/>{props}</w:style>"#
         )
     };
-    // Samples that fit their content and may split, under a 100 % wide style that keeps
-    // rows whole: what an unset width and split rows write is the style's.
-    let sample = sample_table(Some("auto"), &[r#"<w:cantSplit w:val="0"/>"#]);
+    let grid = || vec![named("Table Grid")];
+    // A 100 % wide style that keeps rows whole: full width, rows kept.
     let wide = table_style(
         r#"<w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:trPr><w:cantSplit/></w:trPr>"#,
     );
-    let found = report(&sample, &styles("", "", &[wide]));
-    assert_eq!(
-        found.table_width,
-        rule(TemplateState::Off, vec![named("Table Grid")])
-    );
-    assert_eq!(
-        found.split_rows,
-        rule(TemplateState::Off, vec![named("Table Grid")])
-    );
-    // A style that says nothing leaves the samples to speak.
-    let plain = report(&sample, &styles("", "", &[table_style("")]));
-    assert_eq!(
-        plain.table_width,
-        rule(TemplateState::On, vec![RuleSource::SampleTable])
-    );
+    let found = report(&p("Text"), &styles("", "", &[wide]));
+    assert_eq!(found.table_width, rule(TemplateState::Off, grid()));
+    assert_eq!(found.split_rows, rule(TemplateState::Off, grid()));
+    // A style that says nothing: fit to content, rows may split.
+    let plain = report(&p("Text"), &styles("", "", &[table_style("")]));
+    assert_eq!(plain.table_width, rule(TemplateState::On, grid()));
+    assert_eq!(plain.split_rows, rule(TemplateState::On, grid()));
+    // Sample tables that span the page and keep rows whole never count: they never reach
+    // the tables Formwork writes.
+    let sample = r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#;
+    let samples = report(sample, &styles("", "", &[table_style("")]));
+    assert_eq!(samples.table_width, rule(TemplateState::On, grid()));
+    assert_eq!(samples.split_rows, rule(TemplateState::On, grid()));
 }
 
 #[test]
@@ -533,15 +471,6 @@ fn widow_control_of_a_missing_body_style_comes_from_normal() {
 }
 
 #[test]
-fn a_width_without_a_type_spans_the_page() {
-    let table = r#"<w:tbl><w:tblPr><w:tblW w:w="9000"/></w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#;
-    assert_eq!(
-        report(table, &styles("", "", &[])).table_width,
-        rule(TemplateState::Off, vec![RuleSource::SampleTable])
-    );
-}
-
-#[test]
 fn tpl_18_a_continuous_section_after_the_toc_is_no_break() {
     // A section's type is in the `w:sectPr` that ends it: here the one after the body.
     let section = |kind: &str| format!("<w:p><w:pPr><w:sectPr>{kind}</w:sectPr></w:pPr></w:p>");
@@ -567,6 +496,9 @@ fn the_synthetic_template_reports_its_toc_and_nothing_else() {
         LayoutReport {
             toc_levels: Some(2),
             cell_padding: word_padding(),
+            // Without a table style, tables fit their content and rows may split (LAY-09).
+            table_width: rule(TemplateState::On, vec![]),
+            split_rows: rule(TemplateState::On, vec![]),
             ..LayoutReport::default()
         }
     );

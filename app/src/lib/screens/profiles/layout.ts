@@ -386,30 +386,16 @@ export function pageBreakChip(report: api.LayoutReport, lang: Language, t: Trans
 }
 
 /**
- * The chip of a table rule. What an unset rule writes follows the table style, else the
- * template's sample tables, which never reach the tables Formwork writes (LAY-09).
+ * The chip of a table rule: what an unset rule writes, which only the table style decides
+ * (LAY-09). The template's sample tables never reach the tables Formwork writes.
  */
 export function tableChip(rule: "width" | "split", report: api.LayoutReport, t: Translate): Chip {
-  // Without a table style that says so or a sample table, no table rule can say anything.
-  if (report.table_width.state === "unset" && report.split_rows.state === "unset") {
-    return { text: t("layout.tablesNone"), on: false };
-  }
-  const keys: Record<"width" | "split", Record<api.TemplateState, MessageKey>> = {
-    width: {
-      on: "layout.tablesContent",
-      off: "layout.tablesPage",
-      mixed: "layout.tablesMixed",
-      unset: "layout.tablesNone",
-    },
-    split: {
-      on: "layout.rowsSplit",
-      off: "layout.rowsKept",
-      mixed: "layout.tablesMixed",
-      unset: "layout.templateUnset",
-    },
-  };
-  const state = rule === "width" ? report.table_width.state : report.split_rows.state;
-  return { text: t(keys[rule][state]), on: false };
+  const fits = (rule === "width" ? report.table_width : report.split_rows).state !== "off";
+  const keys = {
+    width: ["layout.tablesContent", "layout.tablesPage"],
+    split: ["layout.rowsSplit", "layout.rowsKept"],
+  } as const;
+  return { text: t(keys[rule][fits ? 0 : 1]), on: false };
 }
 
 /** The chip of the TOC depth: the levels the template's TOC lists, or that it has none. */

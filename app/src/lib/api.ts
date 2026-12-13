@@ -210,9 +210,9 @@ export interface ValueReport<T> {
 
 /** What a variant's template already does for each layout rule (`formwork_core::layout::LayoutReport`). */
 export interface LayoutReport {
-  /** `on` when the sample tables fit their content: a hint only. */
+  /** What an unset width writes, from the table style: `on` fits the content, `off` is full width. */
   table_width: RuleReport;
-  /** `off` when the rows of the sample tables never split: a hint only. */
+  /** What unset split rows write, from the table style: `off` keeps rows whole. */
   split_rows: RuleReport;
   /** One per heading level, level 1 first. */
   page_break_before: RuleReport[];

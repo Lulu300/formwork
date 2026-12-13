@@ -1664,7 +1664,7 @@ fn inspect_and_profile_show_print_the_layout_report() {
     assert_ne!(run.code, 1, "{}", run.stderr);
     for line in [
         "\n\n# Layout: what the template already does (unset: it does not say)\n",
-        "\n#   tables.width: unset\n",
+        "\n#   tables.width: content, a hint only\n",
         "\n#   headings.page_break_before: level 1 on (style \"heading 1\"); other levels unset\n",
         "\n#   toc_levels: no TOC in the template\n",
         "\n#   outside the body, a level 1 heading rule also reaches \"Acme annual report\" \

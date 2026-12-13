@@ -227,23 +227,15 @@ describe("layout chips", () => {
     expect(pageBreakChip(report(), "fr", fr).text).toBe("Le modèle ne précise rien");
   });
 
-  it("give the sample tables as a hint only, never as done", () => {
+  it("give what an unset table rule writes, from the table style", () => {
     const tables = (width: api.RuleReport, split: api.RuleReport) => report({ table_width: width, split_rows: split });
-    expect(tableChip("width", tables(on(), unset), fr)).toEqual({
-      text: "Tableaux du modèle : ajustés au contenu",
+    expect(tableChip("width", tables(on("Table Grid"), on("Table Grid")), fr)).toEqual({
+      text: "Style de tableau du modèle : ajustés au contenu",
       on: false,
     });
-    expect(tableChip("width", tables(off(), unset), fr).text).toBe("Tableaux du modèle : pleine largeur");
-    expect(tableChip("split", tables(off(), off()), en).text).toBe("Template tables: rows never split");
-    expect(tableChip("split", tables(on(), { state: "mixed", sources: [] }), en).text).toBe(
-      "Template tables: both",
-    );
-    // Sample tables whose rows set nothing, and no sample table at all, read apart.
-    expect(tableChip("split", tables(on(), unset), fr).text).toBe("Le modèle ne précise rien");
-    expect(tableChip("width", report(), fr).text).toBe("Pas de tableau d’exemple dans le modèle");
-    expect(tableChip("split", report(), fr).text).toBe("Pas de tableau d’exemple dans le modèle");
-    // A table style that keeps rows whole speaks even without a width (LAY-09).
-    expect(tableChip("split", tables(unset, off()), fr).text).toBe("Tableaux du modèle : lignes jamais coupées");
+    expect(tableChip("width", tables(off(), on()), fr).text).toBe("Style de tableau du modèle : pleine largeur");
+    expect(tableChip("split", tables(off(), off()), en).text).toBe("Template table style: rows never split");
+    expect(tableChip("split", tables(off(), on()), en).text).toBe("Template table style: rows may split");
   });
 
   it("give the TOC depth and the break after it", () => {
