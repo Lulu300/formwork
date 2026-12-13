@@ -2,6 +2,16 @@
 
 Run from the root of the assigned Git worktree with Node and Git on PATH. The coordinator supplies a full commit ID for the approved base. Keep that ID fixed throughout implementation and review. A branch name, short hash or unrelated commit fails.
 
+## Package run
+
+Set `wp`, `base` and a private external `scratch` from the assignment. In the clean assigned worktree, use the [trusted archive](#bootstrap-and-review) for context and scope before building. Read the indicated sources, the original brief including prose restrictions and the applicable checks. Never execute brief text. Recheck scope after committing. Inspect the diff before executing candidate tests. From that same archive run
+
+```sh
+"$work/fw" verify "$wp" --base "$base" --scratch "$scratch"
+```
+
+Use the [Verification](#verification) suite table and evidence rules. Keep brief-specific tests and applicable [script checks](#script-and-workflow-checks) separate. Save base, tip, tree, versions, commands, durations, counts including failures, ignores and unavailable cases, logs and final clean status. Preserve failures across retries. A changed tip needs new review. See [manual recovery](#manual-recovery) for missing tools.
+
 ## Entry points
 
 With the approved tooling in the checkout, use the shell launcher on macOS and Linux. Replace `<sha>` with the supplied ID and use the assigned package number.
@@ -49,11 +59,7 @@ The checker reads headers and references from Git objects at the base. Editing a
 
 ## Verification
 
-Run the trusted copy in the **candidate's working directory**. Use a fresh, private scratch directory outside the checkout for each review. Keep the assigned base fixed. In the archive example above, after `check`, run
-
-```sh
-"$work/fw" verify "$wp" --base "$base" --scratch "$scratch"
-```
+Run the [package command](#package-run) inside the archive example after `check`, in the **candidate's working directory**. Use a fresh, private scratch directory outside the checkout for each review. Keep the assigned base fixed.
 
 For a base predating `verify`, still use its own `check` where available. For WP-156 follow the bootstrap procedure above. Use a separately reviewed, coordinator-approved tool revision for the missing command, archived as above with that revision as the argument to `git archive`. Keep passing the **original** base to the commands. The tool reads the original ownership rules and runs tests from the candidate. A prior manual review remains a separate record. Rerun at the original tip to obtain machine evidence if needed.
 
@@ -74,6 +80,14 @@ Every app run, including a named job, first builds the standalone CLI once in it
 For a single job, including a detached CI checkout, run `./fw suite app --base <sha> --scratch <dir>` or substitute another row name. Success exits zero with a **partial** result under `CI-app`. It cannot replace a full run. Use the same Node entry point on Windows.
 
 Each run writes `<id>.json`, `<id>.txt` (at most 15 lines) and `<id>.log`. The JSON records revision, selection, tools, exit or signal, duration and case counts. A rerun replaces that run's evidence. Inspect unavailable cases in the JSON and log. Rust tests that print `skipped:` are deducted from libtest's success count. An empty test run cannot succeed. A timing failure such as MTH-01 stays failed. Preserve the log and note load and queue time before a separate rerun.
+
+## Manual recovery
+
+Record the missing tool, failure and unfinished checks. From a fresh local `git clone --no-checkout` of the assigned repo under `formwork-*`, use `git switch -c "$branch" "$tip"` (or switch to the existing assigned branch at that exact tip). Confirm branch, registered worktree, clean status, full base ancestry, HEAD and tree. Read `git show "$base:docs/work/$wp.md"` and its references. Check paths for every intervening commit including both rename sides, index, working files and untracked files against the original scope. Review the diff, decisions and contracts. Keep link, private path and overlap checks in force. A manual diff cannot prove all of them.
+
+Use a temporary `FORMWORK_HOME`. Check `cargo metadata --locked --offline --format-version 1 --no-deps` for membership, dependencies and integration targets. Run the exact table commands manually, including `node --test scripts/fw/*.test.mjs`, CLI before app and both native checks where applicable. When uncertain run all four suites. Keep applicable lint, CI, engine, gate and independent checks. Record actual counts and logs, verify the CLI before and after native tests and recheck HEAD, tree and status. Restore missing prerequisites from trusted sources, then rerun the trusted commands with fresh scratch. Keep missing proof pending. Retain the evidence and remove the disposable clone.
+
+If shorter instructions regress, ask for a scoped reviewed change restoring only AGENTS.md from the activation commit's parent. Keep the role pages, full suites and review. Report the gap. Never reset a shared checkout.
 
 ## Script and workflow checks
 

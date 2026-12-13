@@ -6,9 +6,9 @@ Scope: V1 (phases 0–5, released as 1.0.0), V2 (phases 6–10, released as 2.0.
 
 | Role | Who | Does |
 |---|---|---|
-| Coordinator | Main Claude Code session, a new one for each phase | Writes briefs, dispatches WPs, runs verifiers, merges, updates `STATUS.md` |
-| Implementer | One agent per WP, on the model given in the Model column | Builds its brief. May spawn subagents for searches, or for sub-parts that touch separate files |
-| Verifier | A fresh Sonnet agent per WP, without the implementer's conversation | Runs "Done means", reads the diff and checks the acceptance criteria |
+| [Coordinator](roles/coordinator.md) | A new session for each phase | Writes briefs, dispatches WPs, runs verifiers, merges, updates `STATUS.md` |
+| [Implementer](roles/implementer.md) | One agent per WP following [Models](#models) | Builds its brief. May delegate searches or work on separate files when authorized |
+| [Verifier](roles/verifier.md) | Fresh Mac agent per WP without the implementer's conversation | Runs [verification](FW.md#package-run), reads the diff and checks the acceptance criteria |
 | User | — | Approves each phase gate |
 
 ## Phases
@@ -84,7 +84,7 @@ WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Ma
 
 ## Engineering phase between 4.12 and 4.13
 
-See [WORKFLOW.md](WORKFLOW.md) for entry conditions, the dispatch table and the [engineering gate](GATE-WORKFLOW.md). WP-156 through WP-162 form the core. WP-163a/b, WP-164a/b and WP-165 are prepared extensions. Keep WP-155 for 4.12.0. The table in WORKFLOW.md assigns Opus to WP-156, WP-157, WP-160, WP-162, WP-164b and WP-165, and Sonnet to the remaining packages. Use fresh Sonnet verifiers on the Mac. The user's Astra 6.3 option is quoted in the phase plan. Use the existing workflow to bootstrap WP-156 in a new session after 4.12.
+See [WORKFLOW.md](WORKFLOW.md) for entry conditions and dispatch. The [engineering gate](GATE-WORKFLOW.md) covers WP-156 through WP-162 including advisory WP-159b. WP-163a/b, WP-164a/b and WP-165 remain reserved. No release or 4.13 work is authorized here. End the session at the phase boundary. Start the next phase separately only after user approval.
 
 ## Module owners
 
@@ -114,10 +114,10 @@ WP-00 owns the contracts: public types and signatures. Later WPs implement the b
 
 ## Flow for one WP
 
-1. The coordinator writes `docs/work/WP-xx.md` from the template below. Briefs for phase 1 and later are written after WP-00, because they depend on its contracts.
+1. The coordinator writes `docs/work/WP-xx.md` using [the current format](WORKFLOW-CHECKS.md#brief-format) for WP-156 through WP-165. The template below describes older briefs. Briefs for phase 1 and later depend on WP-00 contracts.
 2. The implementer works on branch `wp/xx-<slug>` in its own worktree.
-3. The implementer runs the "Done means" checks (AGENTS.md) and writes its report to a file the coordinator names (final chat replies can arrive truncated).
-4. The verifier receives the brief, `git diff main...wp/xx-<slug>` and the test output. It writes PASS or FIX to a file the coordinator names.
+3. The implementer runs [the checks](FW.md#package-run) and writes a report to the named file. Each report is at most 15 lines. Keep detailed logs separately.
+4. The fresh verifier receives the approved base, brief, exact tip and test output. It reviews `git diff "$base" "$tip"`, repeats verification and writes PASS or FIX to the named file.
 5. FIX: the implementer fixes, then back to step 4. After two FIX rounds, the coordinator asks the user.
 6. PASS: the coordinator merges into `main` and updates `STATUS.md`.
 
@@ -161,24 +161,27 @@ Out of scope:
 4. Only owned paths changed. Contracts are unchanged, unless a change was approved.
 5. AGENTS.md principles hold: no dead code, no duplicated logic, comments match the code.
 
-Report: `PASS`, or `FIX` with numbered items (`file:line` and the problem). At most 20 lines.
+Report `PASS`, or `FIX` with numbered items (`file:line` and the problem). At most 15 lines.
 
 ## Models
 
 | Model | Used for |
 |---|---|
-| Opus | WP-00, WP-04, WP-07, WP-08, WP-10, WP-12, WP-14, WP-17, WP-18, WP-19, WP-21, WP-29, their verifiers, phase gate reviews |
-| Sonnet | All other WPs and their verifiers |
-| Haiku | Boilerplate, first drafts of docs |
+| Opus | Implementers marked Opus by the phase table and integration and contract reviews at phase gates |
+| Sonnet | All other implementers and all fresh independent Mac WP verifiers by default |
+| Astra 6.3 | [User-authorized engineering phase exception](WORKFLOW.md#user-decisions) when needed, including fresh independent Mac reviews. Assigned to WP-159b |
+
+Pass the model explicitly on every spawn. Record the choice. Exceptions do not waive independence or Mac placement.
 
 ## CI
 
-Forgejo Actions, `.forgejo/workflows/ci.yml` (set up in WP-00).
+Forgejo Actions uses Rust 1.100.1 from `rust-toolchain.toml`. Linux images pin Node 24.22.3. See [CI routing](FW.md#ci-routing) for job selection and required evidence.
 
 | Job | Runner | Runs |
 |---|---|---|
-| linux | Always-on Linux runner | fmt, clippy, test, perf, LibreOffice check; `msrv` job: `cargo +1.92 check` |
-| macos | The user's Mac, started on demand (label `macos-arm64`) | test, app checks; `package` job: the macOS installer |
-| windows | Windows VM on the home server (label `windows`), Node installed, no Word yet | test (from WP-18) |
+| CI | Linux `ubuntu-latest`, Ubuntu 24.04 images except 22.04 for app | tooling, cli, linux, app, dependencies, msrv (`cargo +1.95 check`) |
+| Linux | Ubuntu 22.04 | app and packaging |
+| macOS | User's Mac on demand (`macos-arm64`) | engine and app checks, optional installer |
+| Windows | Home server VM (`windows`) | probe, lint, tests or package by event and selection |
 
 The Linux and Windows runners are global Forgejo runners; the Mac runner is the user's laptop, started on demand.
