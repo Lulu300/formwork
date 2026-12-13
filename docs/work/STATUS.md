@@ -6,7 +6,7 @@ Last release: **4.12.0 on 2026-12-13** (tag `v4.12.0`, GitHub Releases). Release
 
 ## Next proposed phase — 4.13
 
-No phase is active. Start a new coordinator session only when requested. The proposed packages are **output consistency**, **file safety**, **responsive MCP** and **measured resource use**. Their IDs, scope and briefs remain to be agreed. No 4.13 work has started.
+No phase is active. Start a new coordinator session only when requested. The proposed packages are **output consistency**, **file safety**, **responsive MCP** and **measured resource use**. Detailed audit findings and design notes for **measured resource use** and **responsive MCP** are recorded in [V4.13](V4.13.md). Package IDs, final scope and briefs remain to be agreed. No 4.13 work has started.
 
 Read [PLAN](PLAN.md), the [coordinator guide](roles/coordinator.md) and the open points below. The engineering extensions WP-163a/b, WP-164a/b and WP-165 stay reserved. The verification tool currently has a fixed package list. See the [gate correction](GATE-WORKFLOW.md#gate-correction) before relying on it for additional IDs.
 
