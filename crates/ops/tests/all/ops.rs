@@ -996,6 +996,60 @@ fn tpl_41_several_values_of_a_reserved_key_survive_a_write_back() {
     );
 }
 
+/// Word saves a line break in a property as `\r\n`: an untouched value of several lines
+/// reads back as written, without a WRD-11 warning and without a `\r` (TPL-41).
+#[test]
+fn wrd_11_line_endings_word_saves_in_properties_read_back_unchanged() {
+    let home = Home::new();
+    let mut profile = common::corp_profile();
+    let access = profile.fields.get_mut("access").unwrap();
+    (access.source, access.multiple) = (Some("status".into()), true);
+    // The core property of `status` without `multiple`, as `inspect` names it.
+    for (key, source, property, multiple) in [
+        ("status-2", "status", "Status", false),
+        ("related", "related", "Related", true),
+    ] {
+        let field = Field {
+            source: Some(source.into()),
+            target: Some(Target::Property(property.into())),
+            multiple,
+            ..Field::default()
+        };
+        profile.fields.insert(key.into(), field);
+    }
+    let package = FamilyPackage::single(profile, "en".into(), template());
+    home.store().save(&package).unwrap();
+    let input = home.write(
+        "doc.md",
+        "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\nstatus: \"Alpha\\nBravo\"\nrelated: [A, B]\n---\n\nBody\n",
+    );
+    let docx = converted(&home, &request(&input)).value.output;
+    let saved = common::rewrite_parts(fs::read(&docx).unwrap(), |name, xml| {
+        Some(match name {
+            "docProps/core.xml" | "docProps/custom.xml" => {
+                assert!(
+                    xml.contains("Alpha\nBravo") || xml.contains("A\nB"),
+                    "{xml}"
+                );
+                xml.replace("Alpha\nBravo", "Alpha\r\nBravo")
+                    .replace("A\nB", "A\rB")
+            }
+            _ => xml,
+        })
+    });
+    let saved_path = home.work().join("saved.docx");
+    fs::write(&saved_path, saved).unwrap();
+    let back = converted(&home, &request(&saved_path));
+    assert!(!ids(&back).contains(&"WRD-11"), "{:?}", back.warnings);
+    let markdown = fs::read_to_string(back.value.output).unwrap();
+    assert!(!markdown.contains('\r'), "{markdown:?}");
+    assert!(
+        markdown.contains("status: \"Alpha\\nBravo\"\n"),
+        "{markdown}"
+    );
+    assert!(markdown.contains("related: [A, B]\n"), "{markdown}");
+}
+
 /// The form shows the title the leading heading gives. Converting without values, as the
 /// app does when the form is left as shown, leaves the Markdown as it is and names the
 /// output, and the title comes back as the heading. A title typed in the form wins
