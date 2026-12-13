@@ -18,7 +18,7 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 | [WP-160](WP-160.md) | Check the actual integrated app on pushes and PRs | Astra 6.3 | 3 | WP-157, WP-158, WP-159 | done (`1aac3636`, PR pending) |
 | [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | done (`9a624e11`, Forgejo PASS) |
 | [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | done (`ec9102a5`) |
-| [WP-162a](WP-162a.md) | Portable PDF-16 timestamp fixture | Astra 6.3 | gate FIX | WP-162 | review (`33fef60a` from `e1dde58c`) |
+| [WP-162a](WP-162a.md) | Portable PDF-16 timestamp fixture | Astra 6.3 | gate FIX | WP-162 | done (`c2176fbc`, Windows rerun pending) |
 
 One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fresh independent Mac reviews. WP-157 and WP-159 use `b2799bf9`. WP-158 uses `04165910` after the read-only probe at `b2799bf9`. WP-159b is advisory. WP-163a/b, WP-164a/b and WP-165 stay reserved. After user approval, 4.13 is proposed separately for output consistency, file safety, responsive MCP and measured resource use.
 
@@ -53,6 +53,8 @@ One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fres
 - The coordinator consulted the user late on WP-161, after merging the independently approved second correction. The user confirmed retention on 2026-12-13 with "Oui, conserver WP-161 tel que vérifié". This resolves the escalation raised at integration review.
 
 - WP-162a targeted regression passed on Mac. The fixed eight-package list rejects this extra ID in `verify`. Preserve the rejection and use trusted scope before and after each run, the three named partial records covering all four suites and a separate full integration run on a disposable clone at the exact candidate. The latter passed in 546 s with 2,517 executed and 11 unavailable. No tool or evidence ID changes. Repeat the integrated checks on main and real PR after independent approval.
+
+- WP-162a independent Mac PASS at `33fef60a` from `e1dde58c`. The test backdates the synthetic list and checks both timestamps without opening a directory. All eight original assertions retained. Both sets of 11 command records match the full clone run. The named test passed 1/1. Removed the disposable clone, merged branch and worktree. Repeat integration review, Windows lint, PR, push and platform checks at the new revision. Record WP-162a separately from the eight built-in entries at the gate.
 
 ### Baseline
 
