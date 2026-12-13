@@ -5,8 +5,9 @@
      (LAY-02). Rows no template can carry say that "As the template" changes nothing
      (LAY-12). The page numbers group sets the variant's `page_numbers` record, which the
      same switch turns off. Three options follow the rules: the page break after the TOC,
-     the TOC fill on open and one proofing language (`align_proofing`, TPL-14). "Bake into the template…" writes the
-     rules into the variant's Word template (L5). The rules come in groups: tables (with the
+     the TOC fill on open and one proofing language (`align_proofing`, TPL-14).
+     "Bake into the template…" writes the rules into the variant's Word template (L5). The
+     rules come in groups: tables (with the
      4.7 cell padding and default borders), headings (with the numbering), body text (the
      4.7 indent, justification and line spacing, LAY-17), images (4.7, LAY-13, LAY-14,
      LAY-19) and the document; lengths show and are typed in centimetres. -->
