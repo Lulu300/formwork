@@ -494,6 +494,8 @@ export interface ProfilePlace {
   label: string;
   /** Inspection proposes a field for it. */
   proposed: boolean;
+  /** A content control that is a Word drop-down list, which holds one value (TPL-41). */
+  drop_down?: boolean;
   /** Keys of the edited fields that write there. */
   used_by: string[];
 }

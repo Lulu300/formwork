@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use formwork_core::front_matter::{field_date_format, ldml_to_word};
 use formwork_core::message::{self, Text};
-use formwork_core::profile::{Field, Target};
+use formwork_core::profile::{Field, Join, Target};
 use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 use quick_xml::escape::unescape;
 
@@ -131,8 +131,9 @@ struct Spec<'p> {
 
 /// The type of a mark.
 enum Kind {
-    /// Plain text (`w:text`).
-    Text,
+    /// Plain text (`w:text`), taking several lines (`w:multiLine`) for a field whose
+    /// values show one per line (TPL-41).
+    Text { multi_line: bool },
     /// A date picker in this Word format and language (`w:date`).
     Date { format: String, lid: Option<String> },
     /// A drop-down list of these items (`w:dropDownList`).
@@ -188,8 +189,13 @@ fn spec<'p>(
                     format,
                     lid: lid.clone(),
                 },
-                None if !field.options.is_empty() => Kind::List(field.options.clone()),
-                None => Kind::Text,
+                // A drop-down list holds one item: a field with several values stays text.
+                None if !field.options.is_empty() && !field.multiple => {
+                    Kind::List(field.options.clone())
+                }
+                None => Kind::Text {
+                    multi_line: field.multiple && field.join.unwrap_or_default() == Join::Line,
+                },
             }
         }
     };
@@ -867,7 +873,8 @@ fn refresh(sdt: &Element, xml: &str, spec: &Spec, typed: bool, hidden: bool) -> 
 
 /// The edits that give the mark `sdt` the type of `kind`: the field's date format and
 /// language, or its options as list items. Plain text replaces a date or a list only:
-/// the field's format and options are authoritative (STUDY-74 §1.5).
+/// the field's format and options are authoritative (STUDY-74 §1.5). A plain text mark
+/// of a field with values one per line also takes several lines (TPL-41).
 fn retype(sdt: &Element, pr: &Element, xml: &str, kind: &Kind) -> Vec<Edit> {
     let current = pr
         .children
@@ -876,8 +883,24 @@ fn retype(sdt: &Element, pr: &Element, xml: &str, kind: &Kind) -> Vec<Edit> {
     let name = current.map(|c| c.name.as_str());
     let new = match kind {
         Kind::Boxes => return Vec::new(),
-        Kind::Text => match name {
-            Some("w:date" | "w:dropDownList" | "w:comboBox") => "<w:text/>".to_owned(),
+        Kind::Text { multi_line } => match current {
+            Some(text) if text.name == "w:text" => {
+                let several = matches!(
+                    text.attr(xml, "w:multiLine").as_deref(),
+                    Some("1" | "true" | "on")
+                );
+                if !multi_line || several {
+                    return Vec::new();
+                }
+                return set_attr(text, xml, "w:multiLine", Some("1"))
+                    .into_iter()
+                    .collect();
+            }
+            Some(other)
+                if ["w:date", "w:dropDownList", "w:comboBox"].contains(&other.name.as_str()) =>
+            {
+                plain_text_type(*multi_line)
+            }
             _ => return Vec::new(),
         },
         Kind::Date { format, lid } => match current.filter(|c| c.name == "w:date") {
@@ -924,10 +947,19 @@ fn date_edits(date: &Element, xml: &str, format: &str, lid: Option<&str>) -> Vec
 /// The type element of a new mark.
 fn type_element(kind: &Kind) -> String {
     match kind {
-        Kind::Text => "<w:text/>".to_owned(),
+        Kind::Text { multi_line } => plain_text_type(*multi_line),
         Kind::Date { format, lid } => date_element(format, lid.as_deref()),
         Kind::List(items) => list_element("w:dropDownList", items),
         Kind::Boxes => String::new(),
+    }
+}
+
+/// A plain text type, taking several lines when `multi_line`.
+fn plain_text_type(multi_line: bool) -> String {
+    if multi_line {
+        r#"<w:text w:multiLine="1"/>"#.to_owned()
+    } else {
+        "<w:text/>".to_owned()
     }
 }
 

@@ -366,11 +366,11 @@ fn chosen(record: &FieldRecord, text: &str) -> Reading {
 }
 
 /// Puts a value read back into the front matter: empty removes the key; a list is split
-/// with its separator (FMT-06, TPL-41) and extra values on a single-value key are refused;
-/// a date, or each date of a list, is read like any date (FMT-07), in the field format or a
-/// form usual in `lang` (the document language, else the variant's), and written ISO;
-/// anything else, a version included, is kept as written. `several` says the field has
-/// several values. The inner error is a date that cannot be read, which leaves the front
+/// with its separator (FMT-06, TPL-41); a date, or each date of a list, is read like any
+/// date (FMT-07), in the field format or a form usual in `lang` (the document language,
+/// else the variant's), and written ISO; anything else, a version included, is kept as
+/// written. `several` says the field has several values. The inner error is a date that
+/// cannot be read, or extra values on a single-value key (WRD-11): either leaves the front
 /// matter as it was.
 fn set(
     front_matter: &mut FrontMatter,
@@ -403,14 +403,15 @@ fn set(
         && !holds_several(key)
     {
         // A scalar can already contain the recorded comma, e.g. "1.0, draft".
-        // Only additional items count as a list edit. Keep lone punctuation verbatim.
+        // Only additional items count as a list edit, which a key holding one value
+        // cannot take: it keeps its value. Keep lone punctuation verbatim.
         let parts = split_list(value, separator);
         if parts.len() <= 1
             || (separator == ", " && parts.len() <= split_list(&record.text, separator).len())
         {
             vec![value.to_owned()]
         } else {
-            parts
+            return Ok(Err(message::wrd_11_several_values(&record.key, key)));
         }
     } else if let Some(separator) = separator {
         // A value may hold the punctuation of its separator (`1,5` in a list joined with

@@ -1253,6 +1253,10 @@ fn english_texts_are_unchanged() {
             r#"field date is not read back: "soon" is not a date in the format dd/MM/yyyy; the embedded value is kept"#,
         ),
         (
+            wrd_11_several_values("release", "version"),
+            "field release is not read back: version holds one value, but Word shows several; the embedded value is kept",
+        ),
+        (
             wrd_11_untraceable("title", "text:TITRE"),
             "field title: text:TITRE cannot be found again in the generated document, so a change made to it in Word will not be read back",
         ),

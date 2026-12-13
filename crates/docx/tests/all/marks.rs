@@ -381,6 +381,54 @@ fn tpl_29_remark_retags_rewrites_and_moves_marks() {
 }
 
 #[test]
+fn tpl_41_a_field_of_several_values_with_options_is_marked_as_multi_line_text() {
+    const MULTI_LINE: &str = r#"<w:text w:multiLine="1"/></w:sdtPr><w:sdtContent><w:r><w:t xml:space="preserve">[Statut]</w:t>"#;
+    const LIST: &str =
+        r#"<w:dropDownList><w:listItem w:displayText="Brouillon" w:value="Brouillon"/>"#;
+    let status = |template: &[u8]| {
+        let document = part(template, "word/document.xml");
+        let start = document
+            .find(r#"<w:tag w:val="formwork:status"/>"#)
+            .unwrap();
+        document[start..start + document[start..].find("</w:sdt>").unwrap()].to_owned()
+    };
+    let mut profile = marks_profile();
+    profile.fields["status"].multiple = true;
+    let first = mark(&template(), &profile, "fr").unwrap().value;
+    assert!(status(&first.template).contains(MULTI_LINE));
+
+    // A drop-down list made earlier turns into text when the field takes several values,
+    // and back into a list when it no longer does; a second pass changes nothing.
+    let (listed, mut profile) = marked();
+    assert!(status(&listed.template).contains(LIST));
+    profile.fields["status"].multiple = true;
+    let text = remark(&listed.template, &profile, "fr")
+        .unwrap()
+        .value
+        .template;
+    assert!(status(&text).contains(MULTI_LINE), "{}", status(&text));
+    assert!(!status(&text).contains("w:dropDownList"));
+    let again = remark(&text, &profile, "fr").unwrap().value.template;
+    assert_eq!(again, text);
+    profile.fields["status"].multiple = false;
+    let back = remark(&text, &profile, "fr").unwrap().value.template;
+    assert!(status(&back).contains(LIST), "{}", status(&back));
+
+    // One line separated by commas keeps a single-line text control.
+    profile.fields["status"].multiple = true;
+    profile.fields["status"].join = Some(formwork_core::profile::Join::Comma);
+    let comma = remark(&listed.template, &profile, "fr")
+        .unwrap()
+        .value
+        .template;
+    assert!(
+        status(&comma).contains("<w:text/></w:sdtPr>"),
+        "{}",
+        status(&comma)
+    );
+}
+
+#[test]
 fn tpl_29_a_place_split_into_its_own_field_retags_its_mark() {
     let mut profile = marks_profile();
     profile.fields.shift_remove("approver");

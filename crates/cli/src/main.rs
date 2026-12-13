@@ -697,7 +697,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             ExitCode::SUCCESS
         }
         Command::Convert(args) => {
-            let request = args.request();
+            let request = args.request(&store)?;
             let mut output = formwork_ops::convert(&store, &request)?;
             formwork_ops::warn_unused_pdf_engine(&request, &mut output);
             // A failed PDF next to a written document still fails the command (D18).
@@ -1309,9 +1309,11 @@ pub(crate) fn layout_reports(package: &FamilyPackage) -> LayoutReports {
 }
 
 impl ConvertArgs {
-    /// The ops request.
-    fn request(self) -> ConvertRequest {
-        ConvertRequest {
+    /// The ops request. A `--set` key given more than once must name a field with several
+    /// values (TPL-41).
+    fn request(self, store: &ProfileStore) -> Result<ConvertRequest, Error> {
+        let several = self.several_values(store)?;
+        Ok(ConvertRequest {
             input: self.file,
             output: self.output,
             output_dir: None,
@@ -1329,7 +1331,7 @@ impl ConvertArgs {
             theme: self.theme,
             lang: self.lang,
             pdf_engine: self.pdf_engine.map(PdfEngine::from),
-            values: explicit_values(self.values),
+            values: explicit_values(self.values, &several)?,
             allow_missing: self.allow_missing,
             on_existing: match self.on_existing {
                 None | Some(Existing::Fail) => OnExisting::Fail,
@@ -1342,7 +1344,34 @@ impl ConvertArgs {
             skip_layout: self.layout == Switch::Off,
             diagram_cli: diagrams::helper(),
             cancel: Default::default(),
+        })
+    }
+
+    /// The keys of the fields that take several values in this conversion, as the form
+    /// lists them (never on a key holding one value, such as `date`). Looked up only when
+    /// a `--set` key is given more than once; a built-in theme and a Word file have none.
+    fn several_values(&self, store: &ProfileStore) -> Result<Vec<String>, Error> {
+        let keys: Vec<&str> = self.values.iter().map(|(key, _)| key.as_str()).collect();
+        let repeated = (1..keys.len()).any(|i| keys[..i].contains(&keys[i]));
+        if !repeated
+            || self.theme.is_some()
+            || formwork_ops::format_of(&self.file)? != Format::Md
+            || formwork_ops::document_choice(&self.file)?.theme.is_some()
+        {
+            return Ok(Vec::new());
         }
+        let form = formwork_ops::form(
+            store,
+            &self.file,
+            self.profile.as_deref(),
+            self.lang.as_deref(),
+        )?;
+        Ok(form
+            .fields
+            .into_iter()
+            .filter(|field| field.multiple)
+            .map(|field| field.key)
+            .collect())
     }
 }
 
@@ -1781,22 +1810,27 @@ fn file_stem(path: &Path) -> String {
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
 }
 
-/// The `--set` values by key, in order. A key given several times holds one value per
-/// line, as a field with several values takes them (TPL-41).
-fn explicit_values(pairs: Vec<(String, String)>) -> IndexMap<String, String> {
+/// The `--set` values by key, in order. A key of `several` given more than once holds one
+/// value per line, as a field with several values takes them; any other key given more
+/// than once is refused, as a key holding one value refuses several (TPL-41).
+fn explicit_values(
+    pairs: Vec<(String, String)>,
+    several: &[String],
+) -> Result<IndexMap<String, String>, Error> {
     let mut values: IndexMap<String, String> = IndexMap::new();
     for (key, value) in pairs {
         match values.get_mut(&key) {
-            Some(lines) => {
+            Some(lines) if several.contains(&key) => {
                 lines.push('\n');
                 lines.push_str(&value);
             }
+            Some(_) => return Err(Error::Usage(message::usage_single_value(&key))),
             None => {
                 values.insert(key, value);
             }
         }
     }
-    values
+    Ok(values)
 }
 
 /// Parses `--set key=value`.
@@ -1816,15 +1850,25 @@ mod tests {
     }
 
     #[test]
-    fn tpl_41_a_repeated_set_gives_one_value_per_line() {
+    fn tpl_41_a_repeated_set_gives_one_value_per_line_only_for_several_values() {
         let pair = |key: &str, value: &str| (key.to_owned(), value.to_owned());
-        let values = explicit_values(vec![
-            pair("related", "Plan"),
-            pair("title", "Spec"),
-            pair("related", "Budget"),
-        ]);
+        let several = ["related".to_owned()];
+        let values = explicit_values(
+            vec![
+                pair("related", "Plan"),
+                pair("title", "Spec"),
+                pair("related", "Budget"),
+            ],
+            &several,
+        )
+        .unwrap();
         assert_eq!(values["related"], "Plan\nBudget");
         assert_eq!(values["title"], "Spec");
+        // A key holding one value given twice is refused, not joined or replaced.
+        let refused = explicit_values(vec![pair("date", "A"), pair("date", "B")], &several);
+        let error = refused.unwrap_err();
+        assert!(matches!(error, Error::Usage(_)), "{error}");
+        assert_eq!(error.text().arg("key"), Some("date"));
     }
 
     #[test]

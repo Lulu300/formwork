@@ -2,7 +2,7 @@ import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 
 import FieldsSection from "$lib/components/FieldsSection.svelte";
-import type { FormField, ProfileField } from "$lib/api";
+import type { FormField, ProfileField, ProfilePlace } from "$lib/api";
 import { toRows } from "$lib/profiles";
 import FieldEditor from "./FieldEditor.svelte";
 
@@ -40,12 +40,12 @@ function section(properties: FormField[], missing: string[] = []): string {
   }).body;
 }
 
-/** The open editor of the row `key` of `fields`. */
-function editor(fields: Record<string, ProfileField>, key: string): string {
+/** The open editor of the row `key` of `fields`, in a template with `places`. */
+function editor(fields: Record<string, ProfileField>, key: string, places: ProfilePlace[] = []): string {
   const row = toRows(fields).find((candidate) => candidate.key === key)!;
   const props = {
     row,
-    places: [],
+    places,
     taken: [],
     labels: {},
     lang: "en",
@@ -109,9 +109,33 @@ describe("values of a field in the profile editor", () => {
     expect(body).toContain("On one line, separated by commas");
   });
 
+  /** A content control of the template, a Word drop-down list. */
+  const dropDown = (target: string): ProfilePlace => ({
+    target,
+    kind: "control",
+    part: "cover",
+    text: "France",
+    occurrence: 1,
+    label: "",
+    proposed: true,
+    drop_down: true,
+    used_by: [],
+  });
+
   it("tpl_41 turns off several values for a Word drop-down list, and says why", () => {
-    const body = editor({ pays: { target: "cc:Pays", options: ["France", "Italie"] } }, "pays");
+    const fields = { pays: { target: "cc:Pays", options: ["France", "Italie"] } };
+    const body = editor(fields, "pays", [dropDown("cc:Pays")]);
     expect(body).toContain("holds one value");
     expect(body).toMatch(/<button[^>]*role="switch"[^>]*disabled/);
+  });
+
+  it("tpl_41 offers several values for a marked field with options, and warns about commas", () => {
+    const scope = { target: "cc:formwork:scope", options: ["Europe", "Asie"] };
+    const body = editor({ scope }, "scope", [dropDown("cc:formwork:scope")]);
+    expect(body).toContain("The form lets you pick or write more than one.");
+    expect(body).not.toMatch(/<button[^>]*role="switch"[^>]*disabled/);
+    const comma = editor({ scope: { ...scope, multiple: true, join: "comma" } }, "scope");
+    expect(comma).toContain("comes back as two values");
+    expect(editor({ scope: { ...scope, multiple: true } }, "scope")).not.toContain("comes back as two values");
   });
 });

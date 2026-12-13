@@ -167,6 +167,14 @@ fn tpl_27_every_control_type_inspects_with_its_settings() {
         .collect();
     assert!(controls.contains(&"cc:item".to_owned()));
     assert!(!controls.contains(&"cc:items".to_owned()));
+    // TPL-41: only a drop-down list is flagged, as it holds one item; a combo box takes
+    // any text.
+    let drop_downs: Vec<String> = places
+        .iter()
+        .filter(|place| place.drop_down)
+        .map(|place| place.target.to_string())
+        .collect();
+    assert_eq!(drop_downs, ["cc:status", "cc:classification"]);
 }
 
 #[test]
@@ -482,16 +490,20 @@ fn tpl_41_word_edits_respect_a_single_value_source() {
             _ => xml,
         })
     };
-    // A recorded separator still applies without the original profile setting.
+    // A recorded separator still applies without the original profile setting: an extra
+    // value is not read back, with a warning, and the key keeps its value.
     profile.fields.get_mut("code").unwrap().multiple = false;
     for edited in [
         edit("Code: 1,5<", "Code: 1,5, 2,0<"),
         edit("Project: 1,5<", "Project: 1,5</w:t><w:br/><w:t>2,0<"),
     ] {
-        let error =
-            formwork_docx::docx_to_markdown(&edited, &profile, std::path::Path::new("back.md"))
-                .unwrap_err();
-        assert_eq!(error.text().arg("key"), Some("version"));
+        let (markdown, warnings) = back(&edited, &profile);
+        assert!(markdown.contains("version: \"1,5\"\n"), "{markdown}");
+        let refused = warnings
+            .iter()
+            .find(|w| w.text.arg("key") == Some("version"))
+            .unwrap_or_else(|| panic!("no warning for version in {warnings:?}"));
+        assert_eq!(refused.id, "WRD-11");
     }
     let (markdown, _) = back(&edit("Code: 1,5<", "Code: 2,0<"), &profile);
     assert!(markdown.contains("version: \"2,0\"\n"), "{markdown}");

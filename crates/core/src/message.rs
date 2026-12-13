@@ -1388,6 +1388,10 @@ catalog! {
         en: "field {field} is not read back: {value} is not a date in the format {format}; the embedded value is kept",
         fr: "Le champ {field} n’est pas relu : {value} n’est pas une date au format {format} ; la valeur enregistrée est gardée",
     }
+    wrd_11_several_values(field, key) "WRD-11.several-values" {
+        en: "field {field} is not read back: {key} holds one value, but Word shows several; the embedded value is kept",
+        fr: "Le champ {field} n’est pas relu : {key} n’accepte qu’une valeur, mais Word en affiche plusieurs ; la valeur enregistrée est gardée",
+    }
     wrd_11_untraceable(field, target) "WRD-11.untraceable" {
         en: "field {field}: {target} cannot be found again in the generated document, so a change made to it in Word will not be read back",
         fr: "Champ {field} : {target} est introuvable dans le document généré ; une modification faite dans Word ne sera donc pas relue",
