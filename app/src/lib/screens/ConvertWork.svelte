@@ -363,9 +363,10 @@
       const loaded = await api.form(path, profile.id, profile.lang);
       if (!fresh()) return false;
       // The fields shown before the file changed, taken before `form` is replaced.
-      const previous = changed ? (form?.fields ?? null) : null;
+      const shown = form?.fields ?? [];
+      const previous = changed ? shown : null;
       form = loaded;
-      values = loadedValues(previous, loaded.fields, values);
+      values = loadedValues(previous, loaded.fields, values, shown);
     } catch (e) {
       if (!fresh()) return false;
       loadError = describe(e);
@@ -627,6 +628,7 @@
             bind:values
             {missing}
             bind:writeBack
+            lang={session.profile.lang}
           />
         {/if}
       {:else}

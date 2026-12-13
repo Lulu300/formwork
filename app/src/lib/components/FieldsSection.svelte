@@ -1,14 +1,19 @@
 <!-- 03 Document fields (Markdown input): the fields of the profile variant under their
-     labels, prefilled from the front matter, with how many are filled, and the box that
+     labels, prefilled from the front matter or else the profile default (marked "default"
+     until edited), each with the widget that fits: a list, a multiple choice, one value per
+     line, or a calendar beside a date. Above them, how many are filled; below, the box that
      saves the values to the Markdown file. The title and subtitle take the full width; the
      other fields go in columns, one when the card is narrow. The document property fields
      (4.10) are in a group of their own, closed until the document or a missing field needs it. -->
 <script lang="ts">
   import type { FormField } from "$lib/api";
-  import { fileName, filledCount } from "$lib/convert";
-  import { t } from "$lib/i18n/current.svelte";
+  import { fileName, filledCount, isDefaultShown, valueLines } from "$lib/convert";
+  import { dateFormatOf } from "$lib/form-dates";
+  import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import MultiSelect from "$lib/ui/MultiSelect.svelte";
   import Select from "$lib/ui/Select.svelte";
+  import DateField from "./DateField.svelte";
 
   interface Props {
     /** The Markdown file the values come from. */
@@ -23,9 +28,11 @@
     /** Keys of the required fields still empty. */
     missing: string[];
     writeBack: boolean;
+    /** The language of the profile variant, for the day and month names of a calendar. */
+    lang?: string;
   }
 
-  let { input, fields, properties = [], labels, values = $bindable(), missing, writeBack = $bindable() }: Props = $props();
+  let { input, fields, properties = [], labels, values = $bindable(), missing, writeBack = $bindable(), lang = "" }: Props = $props();
 
   const id = (key: string) => `field-${key}`;
   /** The card's width in CSS pixels: below 600, columns would wrap long labels on several lines. */
@@ -41,24 +48,55 @@
   const shown = $derived(open || properties.some((field) => missing.includes(field.key)));
   const groupFilled = $derived(filledCount(properties, values));
 
-  function choices(field: FormField) {
-    const empty = field.default ? t("form.default", { value: field.default }) : "—";
-    return [{ value: "", label: empty }, ...field.options.map((option) => ({ value: option, label: option }))];
+  /**
+   * The choices of a single-choice list: the options, and the value shown when it is none of
+   * them. Without a default, an empty choice leaves the field to the template.
+   */
+  function choices(field: FormField, value: string) {
+    const listed = [...field.options, ...(value && !field.options.includes(value) ? [value] : [])];
+    return [...(field.default ? [] : [{ value: "", label: "—" }]), ...listed.map((option) => ({ value: option, label: option }))];
   }
 </script>
 
 {#snippet cell(field: FormField)}
+  {@const date = dateFormatOf(field)}
   <div class="cell">
     <label class="label" for={id(field.key)}>
       {labels[field.key]}
       {#if field.required}<span class="required">· {t("form.required")}</span>{/if}
+      {#if isDefaultShown(field, values[field.key])}<span class="default">· {t("form.default")}</span>{/if}
     </label>
-    {#if field.options.length > 0}
+    {#if field.options.length > 0 && field.multiple}
+      <MultiSelect
+        id={id(field.key)}
+        options={field.options}
+        values={valueLines(values[field.key] ?? "")}
+        onchange={(chosen) => (values[field.key] = chosen.join("\n"))}
+      />
+    {:else if field.options.length > 0}
       <Select
         id={id(field.key)}
-        options={choices(field)}
+        options={choices(field, values[field.key] ?? "")}
         value={values[field.key] ?? ""}
         onchange={(value) => (values[field.key] = value)}
+      />
+    {:else if field.multiple}
+      <textarea
+        id={id(field.key)}
+        rows="3"
+        bind:value={values[field.key]}
+        placeholder={t("form.onePerLine")}
+        required={field.required && !field.default}
+        aria-invalid={missing.includes(field.key)}
+      ></textarea>
+    {:else if date}
+      <DateField
+        id={id(field.key)}
+        {field}
+        format={date}
+        bind:value={values[field.key]}
+        lang={lang || uiLanguage()}
+        invalid={missing.includes(field.key)}
       />
     {:else}
       <input
@@ -66,7 +104,6 @@
         type="text"
         class:title={field.key === "title"}
         bind:value={values[field.key]}
-        placeholder={field.default ? t("form.default", { value: field.default }) : ""}
         required={field.required && !field.default}
         aria-invalid={missing.includes(field.key)}
       />
@@ -163,7 +200,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(var(--form-cols, 2), minmax(0, 1fr));
-    align-items: end;
+    align-items: start;
     gap: 16px 18px;
   }
 
@@ -185,8 +222,15 @@
     text-transform: uppercase;
   }
 
-  .required {
+  .required,
+  .default {
     color: var(--jade);
+  }
+
+  textarea {
+    min-height: 72px;
+    line-height: 1.45;
+    resize: vertical;
   }
 
   input.title {
