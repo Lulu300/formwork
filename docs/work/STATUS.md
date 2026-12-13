@@ -18,7 +18,7 @@ User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a 
 | WP-151 amounts right-aligned, lists kept with their intro | 7, 8 | Opus | 1 | done | Merged ad0dde7b after verifier PASS; Word VM checked |
 | WP-154 Word TOC page numbers | 11 | Sonnet | 1 | in progress | Word asks with `w:dirty`; user chose "Option dans le profil" (2026-12-13), brief rewritten |
 | WP-148 conversion form widgets | 1–4 | Sonnet | 2 | in progress | |
-| WP-149 field editor: options, several values, date default | 2–4 | Sonnet | 2 | in progress | |
+| WP-149 field editor: options, several values, date default | 2–4 | Sonnet | 2 | done | Merged 7e716ab3 after verifier FIX (dead TagInput) then fix |
 | WP-152 "Comme le modèle" on every layout setting | 9 | Sonnet | 2 | ready | After WP-154 (same Layout tab) |
 | WP-153 table layout baked into the table style, bake dialog | 10 | Opus | 2 | in progress | |
 | GATE-4.12 | — | Opus | 3 | todo | Brief written at the gate |
