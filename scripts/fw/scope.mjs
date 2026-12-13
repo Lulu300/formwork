@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadBriefs, references } from "./brief.mjs";
 
@@ -75,13 +75,26 @@ function checkWorktree(brief, briefs) {
   }
 }
 
-function checkLinks(path, pattern = false) {
+// Git can miss an unstaged case change when the new spelling is ignored.
+// List only verified parents of tracked entries, once per directory.
+function checkPath(path, { pattern = false, directories } = {}) {
   let prefix = "";
   for (const part of path.split("/")) {
     if (pattern && part.includes("*")) break;
+    const parent = prefix || ".";
     prefix = prefix ? prefix + "/" + part : part;
     const stat = lstatSync(prefix, { throwIfNoEntry: false });
     if (!stat) break;
+    if (directories) {
+      if (!directories.has(parent)) {
+        directories.set(parent, new Set(readdirSync(parent).map(name => name.normalize("NFC"))));
+      }
+      if (!directories.get(parent).has(part.normalize("NFC"))) {
+        throw new Error("Case alias for tracked path: " + JSON.stringify(prefix));
+      }
+      // Only changed leaf links are rejected. Never descend through a parent link.
+      if (prefix === path) break;
+    }
     if (stat.isSymbolicLink()) throw new Error("Symlink in scope: " + JSON.stringify(prefix));
     if (!stat.isDirectory()) break;
   }
@@ -103,7 +116,7 @@ export function assignment(id, base) {
   const brief = briefs.get(id);
   if (!brief) throw new Error("Unknown current package: " + id);
   checkWorktree(brief, briefs);
-  for (const pattern of brief.owns) checkLinks(pattern, true);
+  for (const pattern of brief.owns) checkPath(pattern, { pattern: true });
   return { brief, sources: references(brief, read) };
 }
 
@@ -144,6 +157,7 @@ function collect(changes, origin, ...args) {
 export function checkScope(brief, base) {
   const changes = new Map();
   const names = new Map();
+  const directories = new Map();
   collect(changes, "history", "log", "--format=", "--root", "--diff-merges=first-parent", base + "..HEAD");
   collect(changes, "index", "diff-index", "--cached", "HEAD");
   // Reject private entries before any comparison that might open a working file.
@@ -152,6 +166,7 @@ export function checkScope(brief, base) {
     checkPrivate(path);
     checkAlias(names, path);
     if (!entry.startsWith("H ")) throw new Error("Cannot verify unmerged or hidden index entries");
+    checkPath(path, { directories });
   }
   collect(changes, "working tree", "diff");
   for (const path of records("ls-files", "-z", "--others", "--exclude-standard")) {
@@ -160,7 +175,7 @@ export function checkScope(brief, base) {
 
   const errors = [];
   for (const [path, origins] of changes) {
-    checkLinks(path);
+    checkPath(path);
     checkAlias(names, path);
     if (!brief.owns.some(pattern => matches(pattern, path, true))) {
       errors.push("Outside " + brief.id + " (" + [...origins].join(", ") + "): " + JSON.stringify(path));

@@ -15,18 +15,39 @@ function parse(text) {
   return loadBriefs(["docs/work/WP-156.md"], () => text).get(id);
 }
 
-test("all twelve current headers resolve, including subsections and empty lists", () => {
-  const briefs = loadBriefs(paths, path => {
+function checkHeaders(files, readHeader) {
+  const expected = new Set();
+  for (const path of files) {
+    const match = /^docs\/work\/(WP-(\d+)[a-z]?)\.md$/.exec(path);
+    if (match && Number(match[2]) >= 156 && Number(match[2]) <= 165) expected.add(match[1]);
+  }
+  const briefs = loadBriefs(files, path => {
     assert.doesNotMatch(path, /WP-155/);
-    return read(path);
+    return readHeader(path);
   });
-  assert.equal(briefs.size, 12);
+  assert.deepEqual(new Set(briefs.keys()), expected);
   for (const item of briefs.values()) {
     assert.equal(references(item, read).length, item.spec.length + item.pitfalls.length);
   }
+  return briefs;
+}
+
+test("all discovered current headers resolve, including subsections and empty lists", () => {
+  const briefs = checkHeaders(paths, read);
   assert.match(references(briefs.get("WP-163b"), read)[0], /front-matter\.md:\d+ ### 6\.2 /);
   assert.throws(() => references({ spec: ["§55"], pitfalls: [] }, read), /cannot uniquely resolve/);
   assert.throws(() => references({ spec: [], pitfalls: ["ENC-99"] }, read), /cannot uniquely resolve/);
+});
+
+test("an additional WP-159b can depend on an existing brief and resolve its references", () => {
+  const path = "docs/work/WP-159b.md";
+  const extra = template.replaceAll("WP-156", "WP-159b")
+    .replace("wp/156-brief-checks", "wp/159b-synthetic")
+    .replace('"dependsOn": []', '"dependsOn": ["WP-159"]');
+  const extended = checkHeaders(new Set([...paths, path]), name => name === path ? extra : read(name));
+  const added = extended.get("WP-159b");
+  assert.deepEqual(added.dependsOn, ["WP-159"]);
+  assert.deepEqual(references(added, read), references(brief, read));
 });
 
 test("context retains instructions and exact dated quotes once, with only requested sources", () => {

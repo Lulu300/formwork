@@ -23,7 +23,9 @@ Both commands validate the current phase's headers, dependencies, selected refer
 - `context` prints the approved goal, dependencies, scope, section locations, pitfall rows, dated quotes, acceptance and exclusions. Read each section at the indicated file and line in the approved base.
 - `check` exits nonzero on a violation. It checks every commit since the base, the index, unstaged changes and non-ignored untracked files. A revert cannot hide a prior violation. Renames count as both a deletion and an addition. Check before building and again before handoff.
 
-Patterns match whole repo-relative names with exact case. A single `*` stays within one component and `**/` covers zero or more directories. A listed Cargo.toml also grants the root Cargo.lock. Changed links, aliases, unmerged or hidden index entries and tracked private paths fail closed. Keep local `samples/` ignored. The check never stages or removes files.
+Patterns match whole repo-relative names with exact case. A single `*` stays within one component and `**/` covers zero or more directories. A listed Cargo.toml also grants the root Cargo.lock.
+
+The checker compares tracked filenames and their parent directories with the spelling on disk, even when an ignore rule matches the new name. It accepts equivalent Unicode normalization forms in this comparison. Changed links, aliases, unmerged or hidden index entries and tracked private paths fail closed. Keep local `samples/` ignored. The check never stages or removes files.
 
 ## Bootstrap and review
 

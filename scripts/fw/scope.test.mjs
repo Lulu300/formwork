@@ -122,6 +122,29 @@ test("case-only moves within a wildcard are aliases even on a folding filesystem
   fail(/alias/);
 });
 
+test("unstaged case-only moves of tracked ignored files and parents cannot disappear", t => {
+  const { git, path, head, write, commit, ok, fail } = repository(t);
+  const parent = "cafe\u0301";
+  write(".gitignore", "samples/\n*.ignored\n");
+  write("outside.ignored");
+  write(parent + "/inside.ignored");
+  git("add", "-f", ".gitignore", "outside.ignored", parent + "/inside.ignored");
+  commit();
+  const base = head();
+  ok("check", base);
+  for (const [from, to] of [["outside.ignored", "OUTSIDE.ignored"], [parent, "Cafe\u0301"]]) {
+    renameSync(path(from), path(to));
+    const folding = existsSync(path(from));
+    if (folding) {
+      assert.equal(git("diff", "--name-only"), "");
+      assert.equal(git("-c", "core.ignorecase=false", "ls-files", "--others", "--exclude-standard"), "");
+      t.diagnostic("Git reported no change for " + from + " -> " + to);
+    }
+    fail(folding ? /alias/ : /Outside/, "check", base);
+    renameSync(path(to), path(from));
+  }
+});
+
 test("a hidden index entry cannot suppress the working copy check", t => {
   const { git, write, fail } = repository(t);
   git("update-index", "--assume-unchanged", "outside");
@@ -184,6 +207,13 @@ test("a symlink cannot authorize a target outside the worktree", { skip: process
   commit();
   fail(/Symlink.*history/);
   assert.equal(readFileSync(path("../target"), "utf8"), "unchanged");
+});
+
+test("tracked spelling checks stop at symlinked parents outside the assignment", t => {
+  const { path, fail } = repository(t);
+  renameSync(path("docs"), path("../docs"));
+  symlinkSync(path("../docs"), path("docs"), "junction");
+  fail(/Symlink.*docs/);
 });
 
 test("an ancestor link is rejected even when Git only sees a missing file", t => {
