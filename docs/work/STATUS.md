@@ -14,7 +14,7 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 | [WP-157](WP-157.md) | Run checks and collect evidence | Astra 6.3 | 2 | WP-156 | done (`dc2c62e3`) |
 | [WP-158](WP-158.md) | Enforce high-signal Rust lints | Astra 6.3 | 2 | WP-156 | done (`7bb13b84`, Windows PASS) |
 | [WP-159](WP-159.md) | Catch unused UI code and translation drift | Astra 6.3 | 2 | WP-156 | done (`8bf6eeb8`) |
-| [WP-159b](WP-159b.md) | Report new or worsened code quality findings | Astra 6.3 | 2b | WP-157, WP-158, WP-159 | in progress |
+| [WP-159b](WP-159b.md) | Report new or worsened code quality findings | Astra 6.3 | 2b | WP-157, WP-158, WP-159 | review (`d2620c73`) |
 | [WP-160](WP-160.md) | Check the actual integrated app on pushes and PRs | Astra 6.3 | 3 | WP-157, WP-158, WP-159 | in progress |
 | [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | todo |
 | [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | todo |
