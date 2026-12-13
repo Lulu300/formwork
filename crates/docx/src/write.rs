@@ -567,6 +567,8 @@ struct Writer<'a> {
     diagram_media: HashMap<String, Media>,
     /// The look of each callout style a list in an alert takes, by style id (QUO-03).
     callouts: HashMap<String, Callout>,
+    /// What each table style says, by style id, read once (LAY-09, LAY-16).
+    table_styles: HashMap<String, TableStyleFacts>,
     next_drawing_id: u32,
     footnotes: Option<Footnotes>,
     code_languages: Vec<Option<String>>,
@@ -640,6 +642,7 @@ impl<'a> Writer<'a> {
             pictures: HashMap::new(),
             diagram_media: HashMap::new(),
             callouts: HashMap::new(),
+            table_styles: HashMap::new(),
             next_drawing_id,
             footnotes: None,
             code_languages: Vec::new(),
@@ -1273,7 +1276,13 @@ impl<'a> Writer<'a> {
         let columns = grid.first().map_or(1, Vec::len).max(1);
         let indent = ctx.indent();
         let width = self.text_width.saturating_sub(indent);
-        let fits = self.layout.table_width == TableWidth::Content;
+        // Unset width and split rows follow the table style, written on each table so that
+        // LibreOffice, which reads neither from a style, gives the same table (LAY-09).
+        let style = self.table_style_facts(&table_style)?;
+        let fits = match self.layout.table_width {
+            Some(table_width) => table_width == TableWidth::Content,
+            None => !style.full_width,
+        };
         let equal_width = width / columns as u32;
         // LibreOffice draws the header rule under each header row, Word under the last.
         let header_rule = if table.header_rows > 1 {
@@ -1283,6 +1292,7 @@ impl<'a> Writer<'a> {
         };
         let cell_ctx = Ctx::fresh(ctx.part, StyleRole::TableText);
         let cant_split = match self.layout.split_rows {
+            Toggle::Template if style.cant_split == Some(true) => "<w:cantSplit/>",
             Toggle::Template => "",
             Toggle::On => r#"<w:cantSplit w:val="0"/>"#,
             Toggle::Off => "<w:cantSplit/>",
@@ -1370,7 +1380,7 @@ impl<'a> Writer<'a> {
         } else {
             String::new()
         };
-        let borders = self.default_borders(&table_style)?;
+        let borders = self.default_borders(style.borders.is_some());
         let cell_margins = cell_margins(self.layout.cell_padding);
         *out += &format!(
             r#"<w:tbl><w:tblPr><w:tblStyle w:val="{}"/>{table_width}{table_indent}{borders}<w:tblLayout w:type="autofit"/>{cell_margins}<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>"#,
@@ -1385,20 +1395,23 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// The `w:tblBorders` of `layout.tables.borders`, when the table style `style` draws no
-    /// border; empty otherwise (LAY-16).
-    fn default_borders(&self, style: &str) -> Result<String, Error> {
-        let Some(borders) = self.layout.table_borders else {
-            return Ok(String::new());
-        };
-        let drawn = table_style_facts(self.package, Some(style))?
-            .borders
-            .is_some();
-        Ok(if drawn {
-            String::new()
-        } else {
-            default_borders(borders)
-        })
+    /// What the table style `id` says about borders, width and rows, read once per style.
+    fn table_style_facts(&mut self, id: &str) -> Result<TableStyleFacts, Error> {
+        if let Some(facts) = self.table_styles.get(id) {
+            return Ok(facts.clone());
+        }
+        let facts = table_style_facts(self.package, Some(id))?;
+        self.table_styles.insert(id.to_owned(), facts.clone());
+        Ok(facts)
+    }
+
+    /// The `w:tblBorders` of `layout.tables.borders`, when the table style draws no border
+    /// (`drawn`); empty otherwise (LAY-16).
+    fn default_borders(&self, drawn: bool) -> String {
+        match self.layout.table_borders {
+            Some(borders) if !drawn => default_borders(borders),
+            _ => String::new(),
+        }
     }
 
     /// A TOC field listing the document headings down to the layout's depth, else

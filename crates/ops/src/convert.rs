@@ -1440,7 +1440,7 @@ fn docx_profile(
 #[cfg(test)]
 mod tests {
     use formwork_core::family::built_in_default;
-    use formwork_core::layout::{Layout, LayoutRules, TableWidth};
+    use formwork_core::layout::{Layout, LayoutRules};
     use formwork_core::theme::Theme;
 
     use super::*;
@@ -1692,10 +1692,7 @@ mod tests {
 
         skip_rules(&ConvertRequest::default(), &mut package);
         assert_eq!(package.profile, installed);
-        assert_eq!(
-            package.profile.layout.rules().table_width,
-            TableWidth::Content
-        );
+        assert_eq!(package.profile.layout.rules().table_width, None);
 
         let request = ConvertRequest {
             skip_layout: true,

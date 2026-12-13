@@ -1121,6 +1121,51 @@ fn lay_16_default_borders_go_on_tables_whose_style_draws_none() {
 }
 
 #[test]
+fn lay_09_unset_width_and_split_rows_follow_the_table_style() {
+    let table = table_of(&["a", "b"], &[&["1", "2"]]);
+    let write = |layout: serde_json::Value, styles: &str| {
+        tables_with_layout(std::slice::from_ref(&table), layout, styles)
+    };
+    let unset = serde_json::json!({});
+    // A style with neither a 100 % width nor `w:cantSplit` writes the table as before:
+    // it fits its content and its rows may split, as an explicit `content` writes it.
+    let plain = table_style(r#"<w:tblW w:w="0" w:type="auto"/>"#, "");
+    let fitted = write(unset.clone(), &plain);
+    assert_eq!(
+        fitted,
+        write(
+            serde_json::json!({ "tables": { "width": "content" } }),
+            &plain
+        )
+    );
+    assert_eq!(fitted, write(unset.clone(), ""));
+    assert!(fitted.contains(r#"<w:tblW w:w="0" w:type="auto"/>"#));
+    assert!(!fitted.contains("cantSplit"));
+    // A full-width style gives the table `page` writes, on every engine (LibreOffice
+    // reads no width from a style); the strict `100%` form counts too.
+    let page = write(serde_json::json!({ "tables": { "width": "page" } }), &plain);
+    for width in [r#"w:w="5000" w:type="pct""#, r#"w:w="100%" w:type="pct""#] {
+        let full = table_style(&format!("<w:tblW {width}/>"), "");
+        assert_eq!(write(unset.clone(), &full), page, "{width}");
+        // An explicit rule wins over the style.
+        let content = serde_json::json!({ "tables": { "width": "content" } });
+        assert_eq!(write(content, &full), fitted, "{width}");
+    }
+    // A style that keeps rows whole: each row gets `w:cantSplit`, as `split_rows: false`
+    // writes it; `split_rows: true` still lets them split.
+    let whole = table_style("", "<w:trPr><w:cantSplit/></w:trPr>");
+    let kept = write(unset, &whole);
+    assert_eq!(count(&kept, "<w:cantSplit/>"), 2);
+    let no_split = serde_json::json!({ "tables": { "split_rows": false } });
+    assert_eq!(kept, write(no_split, &whole));
+    let split = write(
+        serde_json::json!({ "tables": { "split_rows": true } }),
+        &whole,
+    );
+    assert_eq!(count(&split, r#"<w:cantSplit w:val="0"/>"#), 2);
+}
+
+#[test]
 fn tbl_11_default_borders_add_no_cell_borders_to_a_two_row_header() {
     let layout = serde_json::json!({ "tables": { "borders": "grid" } });
     let xml = tables_with_layout(
