@@ -122,16 +122,26 @@ function complexity(path, lines, coverage, add) {
   }
 }
 
-function suppressions(path, code, add) {
-  for (const match of code.matchAll(/#!?\s*\[[^\]]*?\b(?:allow|expect)\s*\([^)\]]*\bdead_code\b[^\]]*\]/g)) {
+function suppressions(path, code, coverage, add) {
+  for (const match of code.matchAll(/#!?\s*\[[^\]]*\]/g)) {
     const [attr] = match;
-    const target = attr.startsWith("#!") ? "module" :
-      code.slice(match.index + attr.length).trim().replace(/^pub\([^)]+\) /, "").split(/[\n({:;]/, 1)[0].trim();
-    const conditional = /\bcfg_attr\b/.test(attr);
-    const reason = /\breason\s*=/.test(attr);
+    const clauses = attr.match(/\b(?:allow|expect)\s*\([^()]*\bdead_code\b[^()]*\)/g);
+    if (!clauses) continue;
     const line = code.slice(0, match.index).split("\n").length;
-    const value = (conditional ? 1 : 3) + (reason ? 0 : 1);
-    add("deadCode", [path, target], { value, path, line, target, conditional, reason });
+    // Outer attributes share the following item, regardless of their order.
+    const item = code.slice(match.index + attr.length).replace(/^(?:\s*#\s*\[[^[\]]*\])*/, "").trimStart();
+    const target = attr.startsWith("#!") ? "module" :
+      item.replace(/^pub\([^)]+\) /, "").split(/[\n({:;]/, 1)[0].trim();
+    if (!/^\w/.test(target)) {
+      coverage.unavailable.push({ path, line, reason: "No recognized dead_code target" });
+      continue;
+    }
+    const conditional = /\bcfg_attr\b/.test(attr);
+    for (const clause of clauses) {
+      const reason = /\breason\s*=/.test(clause);
+      const value = (conditional ? 1 : 3) + (reason ? 0 : 1);
+      add("deadCode", [path, target], { value, path, line, target, conditional, reason });
+    }
   }
 }
 
@@ -144,7 +154,7 @@ function declarations(files, coverage, add) {
     const code = mask(text, rust);
     const lines = code.split("\n");
     complexity(path, lines, coverage, add);
-    if (rust) suppressions(path, code, add);
+    if (rust) suppressions(path, code, coverage, add);
     // Count exact name mentions conservatively, including imports, re-exports and markup.
     const names = new Map();
     for (const [name] of code.matchAll(identifier)) {

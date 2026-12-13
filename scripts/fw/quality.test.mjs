@@ -74,6 +74,61 @@ test("each advisory tracks shifts, new, worse, better and resolved findings by i
   }
 });
 
+test("suppression identity follows the item through stacked attributes and earlier insertions", t => {
+  const { write, commit, compare } = repository(t);
+  const justified = '#[allow(dead_code, reason = "future")]\n';
+  function snapshot(alpha, beta) {
+    write("crates/demo/src/types.rs", [
+      alpha + "#[derive(Debug)]", "struct Alpha;",
+      beta + "#[derive(Debug)]", "struct Beta;",
+      "#[allow(dead_code)]", "#[cfg(test)]", '#[path = "helpers.rs"]', "mod common;",
+      "#[allow(dead_code)]", "#[custom([nested])]", "struct Unknown;",
+    ].join("\n"));
+    return commit();
+  }
+  const first = snapshot(justified, "");
+  const moved = snapshot("", justified);
+  const inserted = snapshot("#[allow(dead_code)]\n", justified);
+  function changes(base, tip) {
+    const result = compare(base, tip);
+    assert.deepEqual(result.tip.unavailable.map(f => f.reason), ["No recognized dead_code target"]);
+    return result.findings.map(f => [(f.after ?? f.before).target, f.change]).sort();
+  }
+  assert.deepEqual(changes(first, moved), [
+    ["mod common", "unchanged"], ["struct Alpha", "resolved"], ["struct Beta", "added"],
+  ]);
+  assert.deepEqual(changes(moved, inserted), [
+    ["mod common", "unchanged"], ["struct Alpha", "added"], ["struct Beta", "unchanged"],
+  ]);
+});
+
+test("only the dead_code clause's own reason improves a conditional suppression", t => {
+  const { write, commit, compare } = repository(t);
+  function snapshot(sibling, own) {
+    const other = sibling ? ', reason = "unrelated"' : "";
+    const reason = own ? ', reason = "platform"' : "";
+    write("crates/demo/src/lib.rs", [
+      "#[cfg_attr(unix, allow(dead_code" + reason + "), allow(unused_variables" + other + "))]",
+      "fn alpha() {}",
+      "#[cfg_attr(unix, allow(unused_variables" + other + "), expect(dead_code" + reason + "))]",
+      "fn beta() {}",
+    ].join("\n"));
+    return commit();
+  }
+  const initial = snapshot(false, false);
+  const sibling = snapshot(true, false);
+  const both = snapshot(true, true);
+  for (const [from, to, change, value] of [[initial, sibling, "unchanged", 2], [sibling, both, "improved", 1]]) {
+    const rows = compare(from, to).findings;
+    assert.deepEqual(rows.map(f => f.after.target), ["fn alpha", "fn beta"]);
+    for (const row of rows) {
+      assert.equal(row.change, change);
+      assert.equal(row.before.value, 2);
+      assert.equal(row.after.value, value);
+    }
+  }
+});
+
 test("registration, API boundaries, platforms, re-exports and Svelte use are conservative", t => {
   const { write, commit, compare } = repository(t);
   write("app/src-tauri/src/commands.rs", [
