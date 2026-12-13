@@ -1743,6 +1743,44 @@ fn an_edited_family_keeps_its_templates_and_the_order_of_its_fields() {
     assert_eq!(listed(&app, CORP)["name"], CORP);
 }
 
+/// TPL-40: the editor asks which properties can be linked with the fields being edited, and
+/// a saved link stays in the profile.
+#[test]
+fn tpl_40_link_states_come_with_their_reason_and_a_saved_link_is_kept() {
+    let app = TestApp::new();
+    let fields = json!({
+        "title": { "target": "text:TITRE" },
+        "title-2": { "source": "title", "target": "prop:Title" },
+    });
+    let query = json!({ "fields": fields, "linked": ["Title"], "names": ["Title", "Author"] });
+    let states = app
+        .invoke(
+            "profile_links",
+            json!({ "id": CORP, "lang": "en", "query": query }),
+        )
+        .expect("links");
+    assert_eq!(
+        states,
+        json!([
+            { "property": "Title", "linked": true, "blocked": { "reason": "no_control", "key": "title" } },
+            { "property": "Author", "linked": false, "blocked": { "reason": "no_field" } },
+        ])
+    );
+
+    let mut family = listed(&app, CORP);
+    family["variants"]["en"]["linked_properties"] = json!(["Title"]);
+    app.invoke("save_profile", json!({ "family": family }))
+        .expect("save");
+    assert_eq!(
+        installed(&app.home.store(), CORP).profile.linked_properties,
+        ["Title"]
+    );
+    assert_eq!(
+        listed(&app, CORP)["variants"]["en"]["linked_properties"],
+        json!(["Title"])
+    );
+}
+
 #[test]
 fn languages_are_added_given_a_template_and_removed() {
     let app = TestApp::new();

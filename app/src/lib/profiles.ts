@@ -374,60 +374,146 @@ export function targetName(target: string): string {
   return targetKind(target) === "text" ? name.replace(/#\d+$/, "") : name;
 }
 
-/** The standard document properties (SPEC §6.1): the only ones a field can be linked to (TPL-40). */
-const STANDARD_PROPERTIES = [
-  "title",
-  "subject",
-  "author",
-  "creator",
-  "keywords",
-  "comments",
-  "description",
-  "category",
-  "status",
-  "company",
-  "manager",
-  "publishdate",
-  "abstract",
-  "companyaddress",
-  "companyphone",
-  "companyfax",
-  "companyemail",
+/**
+ * The standard document properties a new profile gets a field for (SPEC §6.1, "Property
+ * fields"), in that order: the property, the field's key, and the front matter key it reads
+ * when not its own.
+ */
+const PROPERTY_FIELDS: { name: string; key: string; source?: string }[] = [
+  { name: "Title", key: "title" },
+  { name: "Subject", key: "subject", source: "subtitle" },
+  { name: "Author", key: "author" },
+  { name: "Keywords", key: "keywords" },
+  { name: "Description", key: "description" },
+  { name: "Category", key: "category" },
+  { name: "Status", key: "status" },
+  { name: "Company", key: "company" },
+  { name: "Manager", key: "manager" },
+  { name: "Abstract", key: "abstract" },
+  { name: "PublishDate", key: "publish-date" },
+  { name: "CompanyAddress", key: "company-address" },
+  { name: "CompanyPhone", key: "company-phone" },
+  { name: "CompanyFax", key: "company-fax" },
+  { name: "CompanyEmail", key: "company-email" },
 ];
+
+/** Other names of two standard properties (SPEC §6.1). */
+const PROPERTY_ALIASES: Record<string, string> = { creator: "Author", comments: "Description" };
+
+/** The properties every conversion writes from the document (TPL-12), with or without a field. */
+const ALWAYS_WRITTEN = ["Title", "Subject", "Author"];
+
+/**
+ * The name a standard property goes by (`creator` → `Author`, `title` → `Title`), `null`
+ * for a custom property: the standard ones are the only ones a field can be linked to (TPL-40).
+ */
+function standardName(name: string): string | null {
+  const lower = name.toLowerCase();
+  return PROPERTY_ALIASES[lower] ?? PROPERTY_FIELDS.find((p) => p.name.toLowerCase() === lower)?.name ?? null;
+}
+
+/** `a` and `b` name the same property: `Author` and `creator`, `Mood` and `mood`. */
+export function sameProperty(a: string, b: string): boolean {
+  return (standardName(a) ?? a.toLowerCase()) === (standardName(b) ?? b.toLowerCase());
+}
 
 /** The standard property a row writes to (`prop:Title` → `Title`), `null` for any other row. */
 export function standardProperty(row: Pick<FieldRow, "target">): string | null {
   if (targetKind(row.target) !== "prop") return null;
   const name = targetName(row.target);
-  return STANDARD_PROPERTIES.includes(name.toLowerCase()) ? name : null;
+  return standardName(name) ? name : null;
 }
 
-/** Why a property field cannot be linked: a custom property, a disabled field, or a value shown in no content control. */
-export type LinkBlock = "custom" | "disabled" | "control";
+/** The rows that write the standard property `name`, under any of its names. */
+function rowsOf(name: string, rows: FieldRow[]): FieldRow[] {
+  return rows.filter((row) => {
+    const written = standardProperty(row);
+    return written !== null && sameProperty(written, name);
+  });
+}
 
 /**
- * Why the `prop:` row cannot be linked to its property, `null` when it can (TPL-40): the
- * controls are those of the enabled fields reading the same Markdown key.
+ * The properties the Fields tab lists with their link (TPL-40): those every conversion
+ * writes (TPL-12), those a field writes and those the variant links, standard ones in
+ * their usual order, then the custom ones it links.
  */
-export function linkBlock(row: FieldRow, rows: FieldRow[]): LinkBlock | null {
-  if (!standardProperty(row)) return "custom";
-  if (row.state === "disabled") return "disabled";
-  const source = row.base.source ?? row.key;
-  const shown = rows.some(
-    (other) =>
-      other.state !== "disabled" &&
-      targetKind(other.target) === "cc" &&
-      (other.base.source ?? other.key) === source,
-  );
-  return shown ? null : "control";
+export function listedProperties(rows: FieldRow[], linked: string[]): string[] {
+  const named = [...rows.map(standardProperty), ...linked].filter((name): name is string => name !== null);
+  const standard = new Set([...ALWAYS_WRITTEN, ...named.map(standardName)]);
+  const custom = linked.filter((name) => standardName(name) === null);
+  return [...PROPERTY_FIELDS.map((p) => p.name).filter((name) => standard.has(name)), ...custom];
+}
+
+/**
+ * A new optional field that writes the standard property `name`, as a new profile gets it
+ * (SPEC §6.1): under its usual key, or `key-2` reading that key when `taken` holds it.
+ */
+export function propertyRow(name: string, taken: string[]): FieldRow {
+  const usual = PROPERTY_FIELDS.find((p) => p.name === standardName(name))!;
+  const reads = usual.source ?? usual.key;
+  const key = uniqueKey(usual.key, taken);
+  const field: api.ProfileField = { target: `prop:${usual.name}` };
+  if (key !== reads) field.source = reads;
+  return newRow(key, field);
+}
+
+/** What the Fields tab says about a property that cannot be linked, and what to do about it. */
+export interface LinkReason {
+  key: MessageKey;
+  params: Record<string, string>;
+  /** The fix is to add the field that writes the property (`propertyRow`). */
+  add: boolean;
+}
+
+/**
+ * Why the property `name` cannot be linked, in plain words (TPL-40), from the engine's
+ * `block`: no field writes it (or its field is disabled), no Word input box shows its
+ * value, or the one that does cannot follow it; or it is a custom property.
+ */
+export function linkReason(name: string, block: api.LinkBlock, rows: FieldRow[]): LinkReason {
+  switch (block.reason) {
+    case "custom":
+      return { key: "fields.linkCustom", params: { name }, add: false };
+    case "no_field": {
+      const disabled = rowsOf(name, rows).length > 0;
+      return { key: disabled ? "fields.linkDisabled" : "fields.linkNoField", params: { name }, add: !disabled };
+    }
+    case "no_control":
+      return { key: "fields.linkNoControl", params: { name, key: block.key }, add: false };
+    case "control":
+      return { key: "fields.linkControl", params: { name, control: block.control }, add: false };
+  }
+}
+
+/** How the Fields tab shows the link switch of a property. */
+export interface LinkSwitch {
+  checked: boolean;
+  disabled: boolean;
+  /** Why it cannot be linked and what to do; `null` when it can, or until the engine answers. */
+  reason: LinkReason | null;
+}
+
+/**
+ * The link switch of the property `name` (TPL-40): on only when the variant links it and
+ * the engine can make the link, which a key saved in `linked` alone does not show;
+ * enabled only when the link can be made, else off with the reason. `state` is the
+ * engine's answer, `undefined` until it comes.
+ */
+export function linkSwitch(
+  name: string,
+  state: api.PropertyLink | undefined,
+  linked: string[],
+  rows: FieldRow[],
+): LinkSwitch {
+  if (!state) return { checked: false, disabled: true, reason: null };
+  if (state.blocked) return { checked: false, disabled: true, reason: linkReason(name, state.blocked, rows) };
+  return { checked: linked.some((other) => sameProperty(other, name)), disabled: false, reason: null };
 }
 
 /** The names of `linked` that an enabled standard property row still writes to, in their order. */
 export function keptLinks(linked: string[], rows: FieldRow[]): string[] {
-  const live = rows
-    .filter((row) => row.state !== "disabled")
-    .map((row) => standardProperty(row)?.toLowerCase());
-  return linked.filter((name) => live.includes(name.toLowerCase()));
+  const enabled = rows.filter((row) => row.state !== "disabled");
+  return linked.filter((name) => rowsOf(name, enabled).length > 0);
 }
 
 /** The version formats (SPEC §10), with the first version each gives. */

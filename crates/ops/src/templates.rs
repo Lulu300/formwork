@@ -12,7 +12,7 @@ use formwork_core::layout::{Layout, LayoutReport, PageNumbers};
 use formwork_core::profile::{Field, FieldDefault, OptionAliases, ProfileStore, Target};
 use formwork_core::template_text::{TemplateText, TextEdit};
 use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily, Warning, message};
-use formwork_docx::{BakeReport, MatchedTarget, Place, RenamedPlace};
+use formwork_docx::{BakeReport, MatchedTarget, Place, PropertyLink, RenamedPlace};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -99,6 +99,56 @@ pub fn profile_places(
     let (profile, template) = variant_template(&package, &key)?;
     let places = formwork_docx::template_places(&template)?;
     Ok(places_used_by(places, &profile.fields))
+}
+
+/// The fields and linked properties being edited, and the properties to ask about: what
+/// [`profile_links`] and [`template_links`] check against a template.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct LinkQuery {
+    /// The fields of the variant being edited.
+    pub fields: IndexMap<String, Field>,
+    /// The properties the variant being edited links (`linked_properties`).
+    pub linked: Vec<String>,
+    /// The properties to report, by name.
+    pub names: Vec<String>,
+}
+
+/// Whether each property of `query` can be linked to the places that show it in the
+/// template of a variant of the installed profile `id` (`lang`, else the default variant),
+/// with the fields being edited, and the TPL-40 reason when it cannot (SPEC §6.1).
+pub fn profile_links(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+    query: LinkQuery,
+) -> Result<Vec<PropertyLink>, Error> {
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let (profile, template) = variant_template(&package, &key)?;
+    links_in(&template, profile, query)
+}
+
+/// [`profile_links`] for the template file `path` of a profile not installed yet.
+pub fn template_links(path: &Path, query: LinkQuery) -> Result<Vec<PropertyLink>, Error> {
+    let template = read(path)?;
+    // Only the fields and links count: the proposal stands for the rest.
+    let proposal = formwork_docx::inspect(&template)?.value;
+    links_in(&template, proposal, query)
+}
+
+/// [`formwork_docx::property_links`] of `template` with `profile` given the fields and
+/// links of `query`.
+fn links_in(
+    template: &[u8],
+    profile: Profile,
+    query: LinkQuery,
+) -> Result<Vec<PropertyLink>, Error> {
+    let profile = Profile {
+        fields: query.fields,
+        linked_properties: query.linked,
+        ..profile
+    };
+    formwork_docx::property_links(template, &profile, &query.names)
 }
 
 /// What the template of a variant of the installed profile `id` (`lang`, else the default

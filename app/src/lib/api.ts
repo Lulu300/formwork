@@ -848,6 +848,36 @@ export const templatePlaces = (file: string, fields: Record<string, ProfileField
 export const profilePlaces = (id: string, lang: string, fields: Record<string, ProfileField>) =>
   invoke<ProfilePlace[]>("profile_places", { id, lang, fields });
 
+/** The fields and links being edited, and the properties to ask about (`formwork_ops::LinkQuery`). */
+export interface LinkQuery {
+  fields: Record<string, ProfileField>;
+  linked: string[];
+  names: string[];
+}
+
+/** Why a document property cannot be linked (TPL-40, `formwork_docx::LinkBlock`). */
+export type LinkBlock =
+  | { reason: "custom" | "no_field" }
+  | { reason: "no_control"; key: string }
+  | { reason: "control"; control: string };
+
+/** Whether a document property can be linked to the places that show it (`formwork_docx::PropertyLink`). */
+export interface PropertyLink {
+  property: string;
+  /** The variant links it, under this name or another of its names. */
+  linked: boolean;
+  /** Why it cannot be linked; `null` when it can. */
+  blocked: LinkBlock | null;
+}
+
+/** Whether each property of `query` can be linked in a template file, for a profile not installed yet. */
+export const templateLinks = (file: string, query: LinkQuery) =>
+  invoke<PropertyLink[]>("template_links", { file, query });
+
+/** Whether each property of `query` can be linked in the template of an installed variant. */
+export const profileLinks = (id: string, lang: string, query: LinkQuery) =>
+  invoke<PropertyLink[]>("profile_links", { id, lang, query });
+
 /** What the template of an installed variant already does for each layout rule. */
 export const templateLayout = (id: string, lang: string) =>
   invoke<LayoutReport>("template_layout", { id, lang });

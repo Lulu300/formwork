@@ -10,9 +10,14 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Layout: two new Word settings, also in the app's Layout tab. `tables.align_numbers` right-aligns table columns that hold only numbers or amounts, even without `---:` in the Markdown (LAY-20). `lists.keep_with_intro` keeps a list on the page of the paragraph that introduces it, and moves a list of up to 8 items to the next page whole (LAY-21).
 - Templates: fields with several values. A field with `multiple: true` takes a YAML list in the front matter, or one value per line in `--set` (repeated), MCP `values` or the app, and Word shows them one per line or, with `join: comma`, on one line separated by commas; a checkbox group checks a box for each, and DOCX → MD gives them back as a list. `options` now lists the values to pick from for any field, not only a checkbox group (TPL-41).
 
+### Fixed
+
+- App: the profile editor no longer shows a document property as kept in sync when it is not. "Linked document properties" in the Fields tab lists Title, Subject, Author and the other properties the profile writes or links, profiles made before 4.10 included; a switch is on only when the link can be made in the template, and otherwise is off with the reason and what to do, such as "Add the field". A conversion now warns when the field that shows a linked property names a control the template does not have (TPL-40).
+
 ### Library API
 
 - `formwork-core`: `Field::multiple`, `Field::join` (`Join`), `ResolvedField::values`, `FrontMatter::items`, `front_matter::value_lines`; `formwork-ops`: `FormField::multiple` and `FormField::join`. A struct literal of `ResolvedField` or `FormField` needs the new fields.
+- `formwork-docx`: added `property_links`, `PropertyLink` and `LinkBlock`; `formwork-ops`: added `profile_links`, `template_links` and `LinkQuery`.
 
 ## [4.11.0] - 2026-12-12
 

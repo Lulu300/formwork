@@ -14,11 +14,13 @@ import {
   importCount,
   isOn,
   keptLinks,
-  linkBlock,
+  linkSwitch,
+  listedProperties,
   languageCounts,
   languageName,
   newRow,
   patternKeys,
+  propertyRow,
   profileDetails,
   profileTitle,
   remarkedLanguages,
@@ -482,14 +484,70 @@ describe("linking a property field (TPL-40)", () => {
   const all = rows(FIELDS);
   const row = (key: string) => all.find((candidate) => candidate.key === key)!;
 
-  it("links a standard property whose key shows in a content control", () => {
-    expect(linkBlock(row("title-2"), all)).toBeNull();
+  const state = (property: string, blocked: api.LinkBlock | null = null): api.PropertyLink => ({
+    property,
+    linked: false,
+    blocked,
+  });
+  const reasonOf = (name: string, blocked: api.LinkBlock, rows = all) =>
+    linkSwitch(name, state(name, blocked), ["Title"], rows).reason;
+
+  it("lists the properties every conversion writes, those a field writes and those linked", () => {
+    expect(listedProperties(all, [])).toEqual(["Title", "Subject", "Author", "Keywords", "Company"]);
+    // A profile made before 4.10 has no property field: the author is listed all the same.
+    expect(listedProperties(rows({ owner: { target: "cc:formwork:owner" } }), ["creator", "Mood"])).toEqual([
+      "Title",
+      "Subject",
+      "Author",
+      "Mood",
+    ]);
   });
 
-  it("says why a property cannot be linked", () => {
-    expect(linkBlock(row("mood"), all)).toBe("custom");
-    expect(linkBlock(row("keywords"), all)).toBe("disabled");
-    expect(linkBlock(row("company"), all)).toBe("control");
+  it("shows a property on only when it is linked and the engine can make the link", () => {
+    expect(linkSwitch("Title", state("Title"), ["title"], all)).toEqual({ checked: true, disabled: false, reason: null });
+    expect(linkSwitch("Title", state("Title"), [], all)).toEqual({ checked: false, disabled: false, reason: null });
+    // Saved as linked, but the link cannot be made: off and disabled, never on.
+    const blocked = linkSwitch("Company", state("Company", { reason: "no_control", key: "company" }), ["Company"], all);
+    expect(blocked).toMatchObject({ checked: false, disabled: true });
+    // A control the rows alone cannot judge (a date picker): the engine's answer decides.
+    const control = linkSwitch("Title", state("Title", { reason: "control", control: "Date" }), ["Title"], all);
+    expect(control).toMatchObject({ checked: false, disabled: true });
+    // Until the engine answers, the switch stays off.
+    expect(linkSwitch("Title", undefined, ["Title"], all)).toEqual({ checked: false, disabled: true, reason: null });
+  });
+
+  it("says in plain words why each TPL-40 case cannot be linked, and what to do", () => {
+    expect(reasonOf("Mood", { reason: "custom" })).toEqual({ key: "fields.linkCustom", params: { name: "Mood" }, add: false });
+    expect(reasonOf("Author", { reason: "no_field" })).toEqual({
+      key: "fields.linkNoField",
+      params: { name: "Author" },
+      add: true,
+    });
+    expect(reasonOf("Keywords", { reason: "no_field" })).toEqual({
+      key: "fields.linkDisabled",
+      params: { name: "Keywords" },
+      add: false,
+    });
+    expect(reasonOf("Company", { reason: "no_control", key: "company" })).toEqual({
+      key: "fields.linkNoControl",
+      params: { name: "Company", key: "company" },
+      add: false,
+    });
+    expect(reasonOf("Title", { reason: "control", control: "Date" })).toEqual({
+      key: "fields.linkControl",
+      params: { name: "Title", control: "Date" },
+      add: false,
+    });
+  });
+
+  it("adds the field of a property as a new profile gets it", () => {
+    const fields = (key: string, taken: string[]) => {
+      const row = propertyRow(key, taken);
+      return [row.key, toField(row)];
+    };
+    expect(fields("Title", ["title"])).toEqual(["title-2", { source: "title", target: "prop:Title" }]);
+    expect(fields("Subject", [])).toEqual(["subject", { source: "subtitle", target: "prop:Subject" }]);
+    expect(fields("Author", [])).toEqual(["author", { target: "prop:Author" }]);
   });
 
   it("keeps only the links of enabled standard property fields", () => {
@@ -497,6 +555,7 @@ describe("linking a property field (TPL-40)", () => {
       "title",
       "Company",
     ]);
+    expect(keptLinks(["creator"], rows({ author: { target: "prop:Author" } }))).toEqual(["creator"]);
   });
 
   it("lists a changed link as an unsaved change", () => {

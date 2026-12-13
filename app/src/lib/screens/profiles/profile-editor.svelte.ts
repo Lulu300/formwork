@@ -23,6 +23,7 @@ import {
   keptLinks,
   type OptionsMapping,
   remarkedLanguages,
+  sameProperty,
   splitRow,
   toField,
   toFields,
@@ -822,9 +823,7 @@ export class ProfileEditor {
   setLinked(lang: string, name: string, on: boolean): void {
     const variant = this.family.variants[lang];
     if (!variant) return;
-    const others = (variant.linked_properties ?? []).filter(
-      (linked) => linked.toLowerCase() !== name.toLowerCase(),
-    );
+    const others = (variant.linked_properties ?? []).filter((linked) => !sameProperty(linked, name));
     variant.linked_properties = on ? [...others, name] : others;
     if (variant.linked_properties.length === 0)
       delete variant.linked_properties;

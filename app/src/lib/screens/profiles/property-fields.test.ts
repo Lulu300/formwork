@@ -40,19 +40,11 @@ function section(properties: FormField[], missing: string[] = []): string {
   }).body;
 }
 
-/** The open editor of the row `key` of `fields`, among all of them. */
-function editor(
-  fields: Record<string, ProfileField>,
-  key: string,
-  linked = false,
-): string {
-  const rows = toRows(fields);
-  const row = rows.find((candidate) => candidate.key === key)!;
+/** The open editor of the row `key` of `fields`. */
+function editor(fields: Record<string, ProfileField>, key: string): string {
+  const row = toRows(fields).find((candidate) => candidate.key === key)!;
   const props = {
     row,
-    rows,
-    linked,
-    onlink: () => {},
     places: [],
     taken: [],
     labels: {},
@@ -85,28 +77,14 @@ describe("document properties in the conversion form", () => {
   });
 });
 
-describe("linking a property in the profile editor (TPL-40)", () => {
+describe("a property field in the profile editor", () => {
   const fields: Record<string, ProfileField> = {
     title: { target: "cc:formwork:title" },
-    "title-2": { source: "title", target: "prop:Title" },
     company: { target: "prop:Company" },
-    mood: { target: "prop:Mood" },
   };
 
-  it("offers the switch with its explanation for a property that can be linked", () => {
-    const body = editor(fields, "title-2");
-    expect(body).toContain('role="switch"');
-    expect(body).toContain("Word updates the document property");
-    expect(body).toContain("shows the Markdown key title");
-  });
-
-  it("says why instead of a switch for a property that cannot be linked", () => {
-    expect(editor(fields, "mood")).not.toContain('role="switch"');
-    expect(editor(fields, "mood")).toContain("custom property");
+  it("leaves the link to the list of document properties (TPL-40)", () => {
     expect(editor(fields, "company")).not.toContain('role="switch"');
-    expect(editor(fields, "company")).toContain(
-      "No enabled field with a Word input box",
-    );
   });
 
   it("disables a property field instead of deleting it", () => {

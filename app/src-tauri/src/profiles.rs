@@ -9,9 +9,9 @@ use formwork_core::layout::{Layout, PageNumbers};
 use formwork_core::profile::Field;
 use formwork_ops::{
     AddedVariant, BakeOutcome, BakeRequest, BundleEntry, CurrentPreview, EditedTexts, Error,
-    FamilyInfo, ImportChoice, ImportedProfile, LayoutReport, Mapping, MarkReport, Output,
-    PdfEngine, Preview, Profile, ProfileFamily, ProfilePlace, ProfileStore, Replaced,
-    TemplateCheck, TemplateText, TemplateVersion, TextEdit, Typography,
+    FamilyInfo, ImportChoice, ImportedProfile, LayoutReport, LinkQuery, Mapping, MarkReport,
+    Output, PdfEngine, Preview, Profile, ProfileFamily, ProfilePlace, ProfileStore, PropertyLink,
+    Replaced, TemplateCheck, TemplateText, TemplateVersion, TextEdit, Typography,
 };
 use indexmap::IndexMap;
 use tauri::State;
@@ -98,6 +98,30 @@ pub fn profile_places(
     let places = ui.value(formwork_ops::profile_places(&store, &id, Some(&lang)))?;
     let places = places.into_iter().map(|place| place.place).collect();
     Ok(formwork_ops::places_used_by(places, &fields))
+}
+
+/// Whether each property `query` names can be linked to the places that show it in the
+/// template of a variant of an installed profile, with the fields being edited, and the
+/// TPL-40 reason when it cannot: the Fields tab shows it next to each property.
+#[tauri::command(async)]
+pub fn profile_links(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+    query: LinkQuery,
+) -> Result<Vec<PropertyLink>, CommandError> {
+    ui.value(formwork_ops::profile_links(&store, &id, Some(&lang), query))
+}
+
+/// [`profile_links`] for a template file: for a profile not installed yet.
+#[tauri::command(async)]
+pub fn template_links(
+    ui: State<'_, UiLanguage>,
+    file: PathBuf,
+    query: LinkQuery,
+) -> Result<Vec<PropertyLink>, CommandError> {
+    ui.value(formwork_ops::template_links(&file, query))
 }
 
 /// What the template of the variant `lang` of an installed profile already does for each

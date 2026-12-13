@@ -501,6 +501,21 @@ describe("the check of a replaced template", () => {
     expect(editor.family.variants.fr).not.toHaveProperty("linked_properties");
   });
 
+  it("tpl_40 saves a link that is on, and unlinks a property under another of its names", async () => {
+    installed.variants.fr.fields = {
+      author: { target: "cc:formwork:author" },
+      "author-2": { source: "author", target: "prop:Author" },
+    };
+    installed.variants.fr.linked_properties = ["creator"];
+    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    const editor = new ProfileEditor("acme");
+    editor.setLinked("fr", "Title", true);
+    await editor.save();
+    expect(vi.mocked(api.saveProfile).mock.calls[0][0].variants.fr.linked_properties).toEqual(["creator"]);
+    editor.setLinked("fr", "Author", false);
+    expect(editor.family.variants.fr).not.toHaveProperty("linked_properties");
+  });
+
   it("tpl_29 splits a field over its places, the new fields following it", () => {
     installed.variants.fr.fields = { signature: { label: "Signature", target: "text:Prénom NOM et rôle" } };
     const editor = new ProfileEditor("acme");
