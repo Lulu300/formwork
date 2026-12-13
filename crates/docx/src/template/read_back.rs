@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use formwork_core::EmbeddedMetadata;
 use formwork_core::front_matter::{
-    ResolvedField, Value, date_lang, field_date_format, is_date_format, read_date,
+    ResolvedField, Value, date_lang, field_date_format, holds_several, is_date_format, read_date,
 };
 use formwork_core::message::{self, Text};
 use formwork_core::metadata::{FieldRecord, TextOccurrence};
@@ -254,7 +254,8 @@ pub(crate) fn read_back(
             }
         };
         let old = front_matter.text(&record.source, profile);
-        if let Err(reason) = set(front_matter, record, &value, lang.as_deref())? {
+        let several = profile.fields.get(&record.key).is_some_and(|f| f.multiple);
+        if let Err(reason) = set(front_matter, record, several, &value, lang.as_deref())? {
             warnings.push(Warning::new(reason));
             continue;
         }
@@ -350,9 +351,11 @@ pub(crate) fn plain_title(
 }
 
 /// The value a differing reading gives: for a `choice:` target, its only checked option,
-/// or every checked option, one per line, when its values are a list (TPL-41).
+/// or every checked option, one per line, when its values are a list (TPL-41) and its key
+/// [holds several](holds_several).
 fn chosen(record: &FieldRecord, text: &str) -> Reading {
-    if !matches!(record.target, Target::Choice(_)) || record.separator.as_deref() == Some("\n") {
+    let list = record.separator.as_deref() == Some("\n") && holds_several(&record.source);
+    if list || !matches!(record.target, Target::Choice(_)) {
         return Ok(text.trim().to_owned());
     }
     match text.lines().collect::<Vec<_>>().as_slice() {
@@ -362,55 +365,121 @@ fn chosen(record: &FieldRecord, text: &str) -> Reading {
     }
 }
 
-/// Puts a value read back into the front matter: empty removes the key; a date is read
-/// like any date (FMT-07), in the field format or a form usual in `lang` (the document
-/// language, else the variant's), and written ISO; a list is split with its separator
-/// (FMT-06); anything else, a version included, is kept as written. The inner error is a
-/// date that cannot be read, which leaves the front matter as it was.
+/// Puts a value read back into the front matter: empty removes the key; a list is split
+/// with its separator (FMT-06, TPL-41) and extra values on a single-value key are refused;
+/// a date, or each date of a list, is read like any date (FMT-07), in the field format or a
+/// form usual in `lang` (the document language, else the variant's), and written ISO;
+/// anything else, a version included, is kept as written. `several` says the field has
+/// several values. The inner error is a date that cannot be read, which leaves the front
+/// matter as it was.
 fn set(
     front_matter: &mut FrontMatter,
     record: &FieldRecord,
+    several: bool,
     value: &str,
     lang: Option<&str>,
 ) -> Result<Result<(), Text>, Error> {
     let key = &record.source;
-    let date_format = record.format.as_deref().filter(|f| is_date_format(f));
     if value.is_empty() {
         front_matter.remove(key);
-    } else if let Some(format) = date_format {
-        let Some(date) = read_date(value, format, lang) else {
+        return Ok(Ok(()));
+    }
+    let separator = record.separator.as_deref();
+    let date_format = record.format.as_deref().filter(|f| is_date_format(f));
+    let items = if let Some(format) = date_format {
+        let dates = match separator.filter(|_| holds_several(key)) {
+            Some(separator) => read_dates(value, separator, format, lang),
+            None => read_date(value, format, lang).map(|date| vec![date]),
+        };
+        let Some(dates) = dates else {
             return Ok(Err(message::wrd_11_bad_date(
                 &record.key,
                 format!("{value:?}"),
                 format,
             )));
         };
-        front_matter.set(key, &date)?;
-    } else if let Some(separator) = &record.separator {
-        front_matter.set_list(key, split_list(value, separator))?;
+        dates
+    } else if let Some(separator) = separator
+        && !holds_several(key)
+    {
+        // A scalar can already contain the recorded comma, e.g. "1.0, draft".
+        // Only additional items count as a list edit. Keep lone punctuation verbatim.
+        let parts = split_list(value, separator);
+        if parts.len() <= 1
+            || (separator == ", " && parts.len() <= split_list(&record.text, separator).len())
+        {
+            vec![value.to_owned()]
+        } else {
+            parts
+        }
+    } else if let Some(separator) = separator {
+        // A value may hold the punctuation of its separator (`1,5` in a list joined with
+        // `, `): then only the separator as written splits.
+        let punctuation = separator.trim();
+        let as_written =
+            several || (front_matter.items(key).iter()).any(|item| item.contains(punctuation));
+        let pattern = if as_written {
+            separator
+        } else {
+            lenient(separator)
+        };
+        split_list(value, pattern)
     } else {
-        front_matter.set(key, value)?;
+        vec![value.to_owned()]
+    };
+    match (separator, items.as_slice()) {
+        (None, [item]) => front_matter.set(key, item)?,
+        _ => front_matter.set_list(key, items)?,
     }
     Ok(Ok(()))
 }
 
-/// The items of a list read back, split with the `separator` it was joined with (FMT-06)
-/// and trimmed. A separator made of punctuation only also matches without its spaces
-/// (`, ` matches `,`); one with letters (` and `) must match as written, so that names
-/// holding those letters stay whole.
-fn split_list(value: &str, separator: &str) -> Vec<String> {
+/// The pattern that also splits a list typed by hand: a `separator` made of punctuation
+/// only matches without its spaces (`, ` matches `,`); one with letters (` and `) must
+/// match as written, so that names holding those letters stay whole.
+fn lenient(separator: &str) -> &str {
     let trimmed = separator.trim();
-    let pattern = if trimmed.is_empty() || trimmed.chars().any(char::is_alphabetic) {
+    if trimmed.is_empty() || trimmed.chars().any(char::is_alphabetic) {
         separator
     } else {
         trimmed
-    };
+    }
+}
+
+/// The items of a list read back, split at `pattern` (FMT-06) and trimmed.
+fn split_list(value: &str, pattern: &str) -> Vec<String> {
     value
         .split(pattern)
         .map(str::trim)
         .filter(|item| !item.is_empty())
         .map(str::to_owned)
         .collect()
+}
+
+/// The dates of a list read back, ISO. At least one date must be present and each date
+/// must parse. A date holding the separator (`MMMM d, yyyy` joined with `, `) stays whole.
+fn read_dates(
+    value: &str,
+    separator: &str,
+    format: &str,
+    lang: Option<&str>,
+) -> Option<Vec<String>> {
+    let pattern = lenient(separator);
+    let mut dates = Vec::new();
+    // The start of a date that the pattern cut in two.
+    let mut pending: Option<String> = None;
+    for part in value.split(pattern) {
+        let text = match pending.take() {
+            Some(start) => start + pattern + part,
+            None if part.trim().is_empty() => continue,
+            None => part.to_owned(),
+        };
+        match read_date(text.trim(), format, lang) {
+            Some(date) => dates.push(date),
+            None => pending = Some(text),
+        }
+    }
+    (pending.is_none() && !dates.is_empty()).then_some(dates)
 }
 
 /// The parts fields are read from (main document, headers, footers), with the generated
@@ -616,15 +685,24 @@ fn label_of(
 
 #[cfg(test)]
 mod tests {
-    use super::split_list;
+    use super::{lenient, read_dates, split_list};
 
     #[test]
     fn fmt_06_lists_split_with_their_separator() {
-        let and = split_list("Alexandre Martin and Paul Durand", " and ");
+        let split = |value, separator| split_list(value, lenient(separator));
+        let and = split("Alexandre Martin and Paul Durand", " and ");
         assert_eq!(and, ["Alexandre Martin", "Paul Durand"]);
-        let comma = split_list("Jean Dupont,Marie Martin ,  Paul Durand", ", ");
+        let comma = split("Jean Dupont,Marie Martin ,  Paul Durand", ", ");
         assert_eq!(comma, ["Jean Dupont", "Marie Martin", "Paul Durand"]);
-        let slash = split_list("Jean Dupont / Marie Martin", " / ");
+        let slash = split("Jean Dupont / Marie Martin", " / ");
         assert_eq!(slash, ["Jean Dupont", "Marie Martin"]);
+    }
+
+    #[test]
+    fn tpl_41_a_date_holding_the_separator_stays_whole() {
+        let dates = |value| read_dates(value, ", ", "MMMM d, yyyy", Some("en"));
+        let two = dates("December 3, 2026, January 4, 2027");
+        assert_eq!(two.unwrap(), ["2026-12-03", "2027-01-04"]);
+        assert_eq!(dates("December 3, 2026, soon"), None);
     }
 }

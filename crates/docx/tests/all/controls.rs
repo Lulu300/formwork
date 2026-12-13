@@ -415,6 +415,131 @@ fn tpl_41_several_values_fill_and_read_back_as_a_list() {
 }
 
 #[test]
+fn tpl_41_each_date_of_a_list_edited_in_word_comes_back_iso() {
+    let (mut profile, markdown) = several_values();
+    for key in ["project", "code"] {
+        profile.fields.get_mut(key).unwrap().format = Some("dd/MM/yyyy".into());
+    }
+    let dates = "[2026-01-02, 2026-03-04]";
+    let markdown = markdown
+        .replace("[Orbis, Atlas]", dates)
+        .replace("[C-7, C-8]", dates);
+    let (output, _) = convert(profile.clone(), controls_template(), &markdown);
+    let br = r#"<w:br/><w:t xml:space="preserve">"#;
+    // The second date of each list, typed again in Word.
+    let typed = |second: &str| {
+        edit_parts(&output, |name, xml| match name {
+            "word/document.xml" => xml
+                .replace(&format!("{br}04/03/2026<"), &format!("{br}{second}<"))
+                .replace(", 04/03/2026<", &format!(", {second}<")),
+            _ => xml,
+        })
+    };
+    let (back_markdown, _) = back(&typed("06/05/2026"), &profile);
+    for key in ["project", "code"] {
+        let lines = format!("{key}:\n  - 2026-01-02\n  - 2026-05-06\n");
+        assert!(
+            back_markdown.contains(&lines),
+            "{lines} not in {back_markdown}"
+        );
+    }
+
+    // A value that is no date keeps the embedded dates, with a warning.
+    let (back_markdown, warnings) = back(&typed("someday"), &profile);
+    let bad = warnings
+        .iter()
+        .filter(|w| w.text.key() == "WRD-11.bad-date");
+    assert_eq!(bad.count(), 2, "{warnings:?}");
+    let kept = format!("code: {dates}\n");
+    assert!(back_markdown.contains(&kept), "{back_markdown}");
+
+    // Punctuation alone is an invalid date edit, not a cleared field.
+    for edit in [",", ", ,"] {
+        let edited = edit_parts(&output, |name, xml| match name {
+            "word/document.xml" => xml.replace("02/01/2026, 04/03/2026<", &format!("{edit}<")),
+            _ => xml,
+        });
+        let (markdown, warnings) = back(&edited, &profile);
+        assert!(
+            warnings.iter().any(|w| w.text.key() == "WRD-11.bad-date"),
+            "{warnings:?}"
+        );
+        assert!(markdown.contains(&kept), "{markdown}");
+    }
+}
+
+#[test]
+fn tpl_41_word_edits_respect_a_single_value_source() {
+    let (mut profile, markdown) = several_values();
+    for key in ["project", "code"] {
+        profile.fields.get_mut(key).unwrap().source = Some("version".into());
+    }
+    let markdown = markdown.replace("title:", "version: \"1,5\"\ntitle:");
+    let (output, _) = convert(profile.clone(), controls_template(), &markdown);
+    let edit = |from: &str, to: &str| {
+        edit_parts(&output, |name, xml| match name {
+            "word/document.xml" => xml.replace(from, to),
+            _ => xml,
+        })
+    };
+    // A recorded separator still applies without the original profile setting.
+    profile.fields.get_mut("code").unwrap().multiple = false;
+    for edited in [
+        edit("Code: 1,5<", "Code: 1,5, 2,0<"),
+        edit("Project: 1,5<", "Project: 1,5</w:t><w:br/><w:t>2,0<"),
+    ] {
+        let error =
+            formwork_docx::docx_to_markdown(&edited, &profile, std::path::Path::new("back.md"))
+                .unwrap_err();
+        assert_eq!(error.text().arg("key"), Some("version"));
+    }
+    let (markdown, _) = back(&edit("Code: 1,5<", "Code: 2,0<"), &profile);
+    assert!(markdown.contains("version: \"2,0\"\n"), "{markdown}");
+
+    // The full separator may already occur in a scalar.
+    profile.fields.get_mut("code").unwrap().multiple = true;
+    let markdown = markdown.replace("2,0", "2,0, draft");
+    let (output, _) = convert(profile.clone(), controls_template(), &markdown);
+    let edited = edit_parts(&output, |name, xml| match name {
+        "word/document.xml" => xml.replace("Code: 2,0, draft<", "Code: 2,0, final<"),
+        _ => xml,
+    });
+    let (markdown, _) = back(&edited, &profile);
+    assert!(markdown.contains("version: \"2,0, final\"\n"), "{markdown}");
+}
+
+#[test]
+fn tpl_41_a_value_holding_a_comma_or_a_reserved_key_keeps_its_values() {
+    let (mut profile, markdown) = several_values();
+    profile.fields.get_mut("project").unwrap().source = Some("subtitle".into());
+    let markdown = markdown
+        .replace("[C-7, C-8]", r#"["Rate 1,5", Budget]"#)
+        .replace("title:", "subtitle: \"Alpha\\nBravo\"\ntitle:");
+    let (output, _) = convert(profile.clone(), controls_template(), &markdown);
+    let edited = edit_parts(&output, |name, xml| match name {
+        "word/document.xml" => xml
+            .replace("Budget<", "Costs, 2,5<")
+            .replace("Bravo<", "Charlie<"),
+        _ => xml,
+    });
+    let (back_markdown, _) = back(&edited, &profile);
+    for lines in [
+        "code:\n  - Rate 1,5\n  - Costs\n  - 2,5\n",
+        "subtitle: \"Alpha\\nCharlie\"\n",
+    ] {
+        assert!(
+            back_markdown.contains(lines),
+            "{lines} not in {back_markdown}"
+        );
+    }
+
+    // The recorded values alone keep theirs whole, without the profile's setting.
+    profile.fields.get_mut("code").unwrap().multiple = false;
+    let (back_markdown, _) = back(&edited, &profile);
+    assert!(back_markdown.contains("  - Rate 1,5\n"), "{back_markdown}");
+}
+
+#[test]
 fn tpl_41_a_checkbox_group_checks_and_reads_back_each_value() {
     let (profile, markdown) = several_values();
     let markdown = markdown.replace("access: [Open, Restricted]\n", "access: [Open, Banana]\n");

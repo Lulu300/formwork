@@ -26,7 +26,7 @@ Besides the options, `formwork:` holds two document choices (4.1): `theme`, a bu
 
 **Value resolution order:** explicit value (app form, `--set`, MCP argument) → front matter → profile default → empty. The document's value always wins over a default, whatever its kind: fixed text, conversion day or file day (V3 D8).
 
-**Several values (4.12, TPL-41).** A field with `multiple: true` (§6.1) reads a YAML list (`related: [Spec A, Spec B]`, or one `- item` per line); a scalar is one value. An explicit value holds one value per line (`--set` given once per value, MCP `values`), and so does a fixed default; empty lines are left out. Write-back and DOCX → MD write the values as a YAML list. `author` stays a list joined with the author separator (FMT-06) in a field without `multiple`.
+**Several values (4.12, TPL-41).** A field with `multiple: true` (§6.1) reads a YAML list (`related: [Spec A, Spec B]`, or one `- item` per line); a scalar is one value. An explicit value holds one value per line (`--set` given once per value, MCP `values`), and so does a fixed default; empty lines are left out. Write-back and DOCX → MD write the values as a YAML list. The reserved keys other than `author` take no list: `title`, `subtitle` and `status` keep several values as one text with one per line (`status: "Alpha\nBravo"`), read back as several by such a field; `date`, `version`, `lang`, `profile` and `toc` hold one value, and several are an error before anything is written. `author` stays a list joined with the author separator (FMT-06) in a field without `multiple`.
 
 **Missing required field:** the app asks for it. CLI and MCP return an error listing the missing keys, unless `--allow-missing` is set.
 

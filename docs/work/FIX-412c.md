@@ -4,6 +4,8 @@ Read SPEC §6.1 multiple, §6.2 write-back, §8 changed values and §10 fields. 
 
 Owns: crates/core/src/{front_matter,profile,family}.rs and family/tests.rs, crates/docx/src/template/{read_back,fill}.rs and synthetic/read_back.rs, crates/docx/tests/all/{controls,docx_round_trip}.rs, crates/ops/src/document.rs (form fields only), crates/ops/tests/all/ops.rs (multi-value tests only), corresponding sentences of docs/spec/{profile,front-matter,docx-to-md}.md and docs/pitfalls/TPL.md. Avoid overlap with WP-154 options and FIX-412b. No app changes.
 
+Coordinator-approved addition to Owns: `crates/core/src/message.rs` and `crates/core/src/message/tests.rs` for the localized single-value error only.
+
 ## User decisions
 
 - 2026-12-13: "Je suis d'accord avec toi. Peux-tu me donner le message a l'agent qui fait actuellement des taches puis lancer des agnts pour les nouveaux poitns a mettre dans cette phase ?"

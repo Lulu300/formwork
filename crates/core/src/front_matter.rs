@@ -987,12 +987,18 @@ impl FrontMatter {
     }
 
     /// Sets a key to a list, e.g. authors read back from Word (FMT-06). `author` takes the
-    /// list, a custom key becomes a YAML list; another reserved key takes the items joined
-    /// with `, `, as [`set`](Self::set) does.
+    /// list and a custom key becomes a YAML list. `title`, `subtitle` and `status` hold one
+    /// text, which takes the items one per line, so they stay apart (TPL-41). Several items
+    /// for a key that [cannot hold them](holds_several) are an error.
     pub fn set_list(&mut self, key: &str, items: Vec<String>) -> Result<(), Error> {
-        if key == "author" {
-            self.author = items;
-            return Ok(());
+        check_value_count(key, items.len())?;
+        match key {
+            "author" => {
+                self.author = items;
+                return Ok(());
+            }
+            "title" | "subtitle" | "status" => return self.set(key, &items.join("\n")),
+            _ => {}
         }
         self.set(key, &items.join(", "))?;
         if let Some((_, value)) = self.custom.iter_mut().find(|(name, _)| name == key) {
@@ -1026,7 +1032,8 @@ impl FrontMatter {
     /// Applies explicit values (`--set`, app form, MCP argument), which win over the front
     /// matter (SPEC §6.2). A value keyed by a profile field sets the key the field reads
     /// (its `source`); any other key is set as written, e.g. a custom key. The value of a
-    /// `multiple` field holds one value per line and sets a list (TPL-41).
+    /// `multiple` field holds one value per line and sets them as
+    /// [`set_list`](Self::set_list) does, which fails for a key that holds one value (TPL-41).
     ///
     /// Empty values and values equal to the current text are skipped, so an unchanged
     /// author list stays a list. Returns whether anything changed.
@@ -1057,34 +1064,30 @@ impl FrontMatter {
         Ok(changed)
     }
 
-    /// The values `key` holds: the items of a list without the empty ones, or its text as
-    /// one value; none when it is empty. A field with several values reads them (TPL-41).
+    /// The values `key` holds: the items of a list without the empty ones, the lines of
+    /// `title`, `subtitle` or `status`, else its text as one value; none when it is empty.
+    /// A field with several values reads them (TPL-41).
     pub fn items(&self, key: &str) -> Vec<String> {
-        let list = match key {
-            "author" => Some(self.author.clone()),
-            "title" | "subtitle" | "date" | "version" | "status" | "lang" | "profile" | "toc" => {
-                None
+        let one = || text_of(self, key, "").into_iter().collect();
+        let list: Vec<String> = match key {
+            "author" => self.author.clone(),
+            "title" | "subtitle" | "status" => {
+                return value_lines(&text_of(self, key, "").unwrap_or_default());
             }
             _ => match self.custom.iter().find(|(name, _)| name == key) {
-                Some((_, Value::List(items))) => Some(
-                    items
-                        .iter()
-                        .filter_map(|item| match item {
-                            Value::Scalar(text) => Some(text.clone()),
-                            _ => None,
-                        })
-                        .collect(),
-                ),
-                _ => None,
+                Some((_, Value::List(items))) => items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::Scalar(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => return one(),
             },
         };
-        match list {
-            Some(items) => items
-                .into_iter()
-                .filter(|item| !item.trim().is_empty())
-                .collect(),
-            None => text_of(self, key, "").into_iter().collect(),
-        }
+        list.into_iter()
+            .filter(|item| !item.trim().is_empty())
+            .collect()
     }
 
     /// The text a profile field reads from `key`, or `None` when it is empty.
@@ -1263,6 +1266,25 @@ fn quote_if_needed(text: &str) -> String {
     }
 }
 
+/// Whether the front matter key `key` can hold the several values of a field (TPL-41):
+/// `author` and the custom keys as a list, `title`, `subtitle` and `status` as lines of
+/// their text. The other reserved keys hold one value: a date, a version, a switch or a
+/// name Formwork reads.
+pub fn holds_several(key: &str) -> bool {
+    !matches!(
+        key,
+        "date" | "version" | "lang" | "profile" | "toc" | "history" | "formwork"
+    )
+}
+
+/// Reject extra values before either storing them or joining them for display (TPL-41).
+fn check_value_count(key: &str, count: usize) -> Result<(), Error> {
+    if count > 1 && !holds_several(key) {
+        return Err(Error::Usage(message::usage_single_value(key)));
+    }
+    Ok(())
+}
+
 /// The values an explicit value or a default gives a field with several values: one per
 /// line, trimmed, without the empty lines (TPL-41).
 pub fn value_lines(text: &str) -> Vec<String> {
@@ -1278,7 +1300,8 @@ pub fn value_lines(text: &str) -> Vec<String> {
 /// Order: `explicit` value (`--set`, app form, MCP argument), then front matter,
 /// then profile default, then empty (SPEC §6.2): the document's value always wins (D8).
 /// A `multiple` field takes the lines of an explicit value or default and the items of a
-/// front matter list, each formatted, joined as its `join` says (TPL-41).
+/// front matter list, each formatted, joined as its `join` says (TPL-41). Several values
+/// for a source that holds one fail with [`Error::Usage`].
 /// A date default counts only once [`settle_date_defaults`] has replaced it with its day.
 /// Dates are formatted with the field format, month and day names following the
 /// document `lang`, else `variant_lang`, the language of the profile variant ([`date_lang`],
@@ -1320,6 +1343,7 @@ pub fn resolve_fields(
             if values.is_empty() {
                 values = default().as_deref().map(value_lines).unwrap_or_default();
             }
+            check_value_count(source, values.len())?;
             let values: Vec<String> = values.into_iter().map(&mut format).collect();
             (values.join(field.separator()), values)
         } else {
@@ -2851,6 +2875,54 @@ mod tests {
     }
 
     #[test]
+    fn tpl_41_several_values_of_a_reserved_key_stay_apart_or_are_refused() {
+        let several = |name: &'static str| {
+            (
+                name,
+                field(name, |f| {
+                    f.multiple = true;
+                    f.join = Some(crate::profile::Join::Comma);
+                }),
+            )
+        };
+        let profile = profile(vec![several("status"), several("date")]);
+        let explicit = |key: &str| vec![(key.to_owned(), "Alpha\nBravo".to_owned())];
+        let mut fm = FrontMatter::default();
+        assert!(fm.apply_values(&profile, &explicit("status")).unwrap());
+        // Written and read again, the two values are still two.
+        let rendered = fm.render();
+        assert_eq!(rendered, "---\nstatus: \"Alpha\\nBravo\"\n---\n");
+        let again = parsed(&rendered).value.0;
+        assert_eq!(again.items("status"), ["Alpha", "Bravo"]);
+        let out = resolve_fields(&profile, &again, &[], false, "en").unwrap();
+        assert_eq!(out.value[0].values, ["Alpha", "Bravo"]);
+        assert!(!fm.apply_values(&profile, &explicit("status")).unwrap());
+        let refused = fm.apply_values(&profile, &explicit("date")).unwrap_err();
+        assert!(refused.to_string().contains("`date`"), "{refused}");
+        assert_eq!(fm.date, None);
+    }
+
+    #[test]
+    fn tpl_41_a_single_value_source_refuses_multiple_values_only_when_used() {
+        let release = field("Release", |f| {
+            f.multiple = true;
+            f.source = Some("version".into());
+            f.default = Some(FieldDefault::Fixed("A\nB".into()));
+        });
+        let profile = profile(vec![("release", release)]);
+        let mut fm = FrontMatter::default();
+        let error = resolved(&profile, &fm, &[]).unwrap_err();
+        assert_eq!(error.text().arg("key"), Some("version"));
+
+        // A document value wins over an invalid default, as does a single explicit value.
+        fm.version = Some("1,5".into());
+        assert_eq!(texts(&resolved(&profile, &fm, &[]).unwrap()), ["1,5"]);
+        let explicit = |value| resolved(&profile, &fm, &[("release", value)]);
+        assert_eq!(texts(&explicit("2,0").unwrap()), ["2,0"]);
+        assert_eq!(explicit("A\nB").unwrap_err().text(), error.text());
+    }
+
+    #[test]
     fn set_rejects_structured_keys_and_bad_booleans() {
         let mut fm = FrontMatter::default();
         for (key, value) in [("history", "x"), ("formwork", "x"), ("toc", "maybe")] {
@@ -3327,12 +3399,13 @@ mod tests {
         fm.set_list("author", vec!["A".into(), "B".into()]).unwrap();
         fm.set_list("tags", vec!["y".into(), "z".into()]).unwrap();
         fm.set_list("title", vec!["U".into(), "V".into()]).unwrap();
+        assert!(fm.set_list("date", vec!["U".into(), "V".into()]).is_err());
         assert_eq!(fm.author, ["A", "B"]);
         assert_eq!(
             fm.custom[0],
             ("tags".to_string(), Value::List(vec![text("y"), text("z")]))
         );
-        assert_eq!(fm.title.as_deref(), Some("U, V"));
+        assert_eq!(fm.title.as_deref(), Some("U\nV"));
         fm.remove("title");
         fm.remove("tags");
         fm.remove("author");
