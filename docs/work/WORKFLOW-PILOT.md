@@ -26,3 +26,59 @@ Each row identifies who still has to exercise judgment, including where a comman
 ## Activation and recovery
 
 The root size, routine reading reduction and warm scope latency are tuning targets. Every safeguard above is mandatory. Missing parity keeps the original instructions and requires FIX. Activate only in a final root-only commit. For regression follow [manual recovery](FW.md#manual-recovery) with the full checks.
+
+## Local replay on 2026-12-13
+
+The author used three fresh local clones without initial checkout, removed their remotes and switched to each exact assigned branch. Git, Node and the launcher came from outside the candidates. The reviewed launcher and modules were archived from integrated WP-161 at `9a624e118cb8b59b2e4f4ffdb0941bed00151c8b`. Both historical tips predate the verification command. The archived tool read each original assignment and executed the candidate's tests. The docs case used a separate synthetic base derived from `bcf154d09175710da13895507eb5e47ea0af2459`, then added only the implementer guide from `e258e28530eae9ee39b25f0ad59a24f20612a4b0`.
+
+| Case and branch | Immutable base | Candidate |
+|---|---|---|
+| Rust `wp/158-rust-lints` | `04165910fae4e6071ad71d3b12fc0d53b6529f11` | `d855ee214ad2bdaa91231c874efb7a63254d4c2b` |
+| UI `wp/159-web-checks` | `b2799bf9964dc5de923d31a632612712b70c0aa6` | `a49b6ad06002efa73968deb8899ebb5868eb906d` |
+| Synthetic docs `wp/162-role-guidance` | `27f94e7f562fcbc40ad9c750e4eb7e21d6855683` | `ad7383330f183977a7198991e30519daa3fac4ac` |
+
+### Reading cost
+
+UTF-8 bytes read once per listed input, before (approved WP-162 base) → after (first guides commit and external draft). This is a fixed reading set for comparison, independent of chat history, caching or tokenization. Count the 11-byte CLAUDE import and root in both columns. Add each new role page and the code review section for verifiers. For both workers include FW through Verification and the Brief format and Verification sections of WORKFLOW-CHECKS. Include the PLAN verifier checklist for review. Charge the coordinator full PLAN, STATUS, WORKFLOW, GATE-WORKFLOW, WORKFLOW-CHECKS and FW for phase startup. Count actual brief and context output even when text repeats.
+
+| Reading set | Implementer | Verifier | Coordinator |
+|---|---:|---:|---:|
+| Routine guidance with references | 17,429 → 14,529 | 17,993 → 15,463 | 72,709 → 73,241 |
+| Rust including guidance | 73,498 → 70,598 | 74,062 → 71,532 | 128,778 → 129,310 |
+| UI including guidance | 108,850 → 105,950 | 109,414 → 106,884 | 164,130 → 164,662 |
+| Synthetic docs including guidance | 19,838 → 23,979 | 20,402 → 24,913 | 75,118 → 82,691 |
+
+The three brief, context and source bundles add 31,123 / 85,529 / 810 bytes respectively. Both historical runs include the SPEC file index, §15 and Static checks. Rust includes §5, all manifests and the toolchain. UI includes all of §14 (including Fields), TPL-41 in context, translator and tests. Add the reviewed diffs (24,946 / 5,892 / 1,599). The synthetic assignment explicitly asks for the original root, so charge its 7,041 bytes again only after replacement. These are instructions and inputs, excluding generated evidence, conditional recovery, release references and any independent reports. The root falls from 7,041 to 1,855 bytes. The target of halving routine reading is **missed** for every role. Keep required references visible.
+
+### Execution
+
+One run per case on an 18-core Mac with separate cold targets, two Rust test threads, three build jobs, offline caches and disposable Formwork homes. Git 2.54.0, Node 24.14.0, npm 11.9.0 where selected, Cargo and Rust 1.100.1. Times are local wall seconds. Queue measures the shared build lock separately. Check columns show first, immediate repeat and clean post-verification calls. Peak is the largest observed clone allocation in KiB sampled about every ten seconds including queue. The one-minute load range shows contention. These are pilot observations, unsuitable for release claims or percentiles.
+
+| Case | Context | Check / warm / post | Queue | Verify | Gate | Peak KiB (samples) | Load |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Rust | 0.245 | 0.367 / 0.364 / 0.282 | 86.536 | 586.006 | 0.513 | 11,685,668 (65) | 11.5–99.2 |
+| UI | 0.246 | 0.583 / 0.883 / 0.337 | 409.589 | 492.858 | 0.540 | 11,717,440 (88) | 11.7–75.7 |
+| Docs | 0.532 | 0.646 / 0.698 / 0.307 | 494.624 | 414.212 | 0.520 | 7,220,952 (89) | 13.5–95.5 |
+
+All three warm checks met the ten-second target. No false scope alarms on 27 / 5 / 1 changed paths. Three complete verifications, no retries, zero failed or ignored tests. All passed format and strict locked Clippy. Both historical runs built the standalone CLI, prepared the locked app, ran Svelte (zero warnings or errors), Vitest, production build and separate strict native Clippy and tests with CLI presence confirmed.
+
+| Case | Rust passed / unavailable | Node passed | Vitest passed | Native passed / unavailable | JSON / summary / log bytes |
+|---|---:|---:|---:|---:|---:|
+| Rust | 1,866 / 9 | 22 | 484 | 119 / 2 | 3,664 / 555 / 306,881 |
+| UI | 1,866 / 9 | 22 | 485 | 119 / 2 | 3,663 / 555 / 306,876 |
+| Docs | 1,866 / 9 | 47 | Outside plan | Outside plan | 2,126 / 360 / 253,587 |
+
+Each Rust run lacked local schemas (1) and render inputs (1), skipped a Word-absent case (1), interactive Word (2) and ONLYOFFICE (4). Each app run skipped two Word-absent cases. LibreOffice ran headlessly. The linker warned about `__eh_frame` size during tests and standalone builds. The 78-document corpus reported four known failures and zero new failures. The 47 tooling tests also exercised altered approvals, private paths, empty selections and cancellations. Preserve the outstanding platform, corpus and engine requirements.
+
+For each gate probe a local main branch pointed at the exact candidate. A private partial ledger contained just that assignment and real execution proof. All three returned 1 with the independent report, other assignments, FIX register, integrated proof and CI selection pending. No failed or stale entries. No external CI, review, merge or phase decision occurred in this pilot.
+
+### Faults and recovery
+
+- Each untracked `formwork-unowned.txt` stopped scope checking with exit 1. Removing that synthetic file restored clean input. The first docs clone inherited the desired branch name. Recreated the empty clone with its inherited branch renamed locally before creating the fixture branch. No assignment changed.
+- Hiding Node from PATH stopped docs context with exit 127. Checked the original brief, branch, ancestry, tree, commit paths, diff, index and working state by hand, then ran offline Cargo metadata. Restoring PATH recovered context and allowed the same trusted checks. No manual result substitutes for required proof.
+- The archived gate test in a disposable synthetic repository supplied all eight fake package records, integration and CI fixtures. With complete inputs the command returned 0 for coordinator consideration. Changing only the tip in the synthetic WP-158 PASS returned 1 and named the stale review. This exercises the decision logic only. No human or CI approval is inferred.
+- In a separate disposable clone, activating only the proposed root preserved the single import and all role paths. Restoring just AGENTS.md from the activation parent on a new branch reproduced tree `5a904621fb533f12b64a4b2220ddf5a52751b71d` exactly. No shared checkout was reset.
+
+### Evidence and discovery
+
+The local session scratch area retains `formwork-162-pilot/`. Each of `158/`, `159/` and `162/` contains the brief, context, checks, gate output and `proof/WP-<id>.{json,txt,log}` with the exact tree, tools and command records. See `replay.log`, `docs.log`, `bytes.json`, `summary.log`, `synthetic-gate.log`, `rollback.log` and `cleanup.log`. All disposable clones and their targets were removed. The author's link check resolved all three role paths and immediate references. Fresh independent discovery and the coordinator's infrastructure check remain pending.
