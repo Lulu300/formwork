@@ -32,7 +32,7 @@ Styles missing from the template are added from Formwork defaults. Callout style
 
 **Body TOC.** A `<!-- toc -->` marker anywhere in the body, nested in a quote, an alert or a list included, is the body's TOC: `toc: true` adds no other one. When the template has a TOC, every marker is dropped and the template TOC is used.
 
-**Page numbers of the TOC.** The TOC entries are pre-filled; the page numbers are the stored ones until a refresh. With `toc_update_on_open: true` the TOC field (a template TOC too) carries `w:dirty="true"`: Word then asks "update the fields?" on opening and, on Oui, fills the numbers (FLD-01). Unset or `false`, the field is written as before. PDFs get their numbers from the engine either way.
+**Page numbers of the TOC.** The TOC entries are pre-filled; the page numbers are the stored ones until a refresh. With `toc_update_on_open: true` the TOC field (a template TOC too) carries `w:dirty="true"`: Word then asks "update the fields?" on opening, may ask how to update the table of contents, and fills the numbers (FLD-01). Unset or `false`, the field is written as before. PDFs get their numbers from the engine either way.
 
 **Page break after the TOC.** Unless `page_break_after_toc` is `false`, the body starts on a new page after the template TOC or a body TOC, without doubling a break already there; a continuous section break is no break (TPL-18).
 

@@ -11,7 +11,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Layout: two new Word settings, also in the app's Layout tab. `tables.align_numbers` right-aligns table columns that hold only numbers or amounts, even without `---:` in the Markdown (LAY-20). `lists.keep_with_intro` keeps a list on the page of the paragraph that introduces it, and moves a list of up to 8 items to the next page whole (LAY-21).
 - Templates: fields with several values. A field with `multiple: true` takes a YAML list in the front matter, or one value per line in `--set` (repeated), MCP `values` or the app, and Word shows them one per line or, with `join: comma`, on one line separated by commas; a checkbox group checks a box for each, and DOCX → MD gives them back as a list. `options` now lists the values to pick from for any field, not only a checkbox group (TPL-41).
 - App: the field editor offers values to choose from for any field (add, rename, reorder, remove), a "Several values" switch with how they are written (one per line, or on one line separated by commas), and the conversion date as the first date default. A Word drop-down list keeps its items in the editor, which could lose them before; renaming a value keeps its old text as an alias.
-- Profile option `toc_update_on_open` (Layout tab, off by default): Word asks, on opening, whether to update the fields, then fills the TOC page numbers.
+- Profile option `toc_update_on_open` (Layout tab, off by default): Word asks, on opening, whether to update the fields, and may then ask how to update the table of contents; after that it fills the page numbers.
 
 ### Changed
 
