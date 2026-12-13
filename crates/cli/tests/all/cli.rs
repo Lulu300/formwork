@@ -101,13 +101,57 @@ fn convert_sets_values_and_writes_them_back() {
     );
     assert_ne!(run.code, 1, "{}", run.stderr);
     assert!(home.work().join("out.docx").is_file());
-    let text = fs::read_to_string(input).unwrap();
+    let text = fs::read_to_string(&input).unwrap();
     assert!(text.starts_with("---\ntitle: New title\n"), "{text}");
     assert!(text.ends_with("---\n\nBody\n"), "{text}");
 
     let bad = formwork(&home, &["convert", "spec.md", "--set", "no-equals"]);
     assert_eq!(bad.code, 1);
     assert!(bad.stderr.contains("KEY=VALUE"), "{}", bad.stderr);
+
+    // TPL-41: a field with one value given twice is refused before anything is written.
+    let twice = formwork(
+        &home,
+        &[
+            "convert",
+            "spec.md",
+            "--set",
+            "title=A",
+            "--set",
+            "title=B",
+            "--write-back",
+            "-o",
+            "twice.docx",
+        ],
+    );
+    assert_eq!(twice.code, 1);
+    assert!(twice.stderr.contains("`title`"), "{}", twice.stderr);
+    assert!(!home.work().join("twice.docx").exists());
+    assert_eq!(fs::read_to_string(&input).unwrap(), text);
+
+    // A field with several values takes one per `--set`.
+    let mut corp = common::corp_profile();
+    corp.fields["access"].multiple = true;
+    home.store().save(&common::package(corp)).unwrap();
+    let both = formwork(
+        &home,
+        &[
+            "convert",
+            "spec.md",
+            "--set",
+            "access=Internal",
+            "--set",
+            "access=Public",
+            "-o",
+            "both.docx",
+        ],
+    );
+    assert_ne!(both.code, 1, "{}", both.stderr);
+    let xml = document_xml(&home.work().join("both.docx"));
+    assert!(
+        xml.contains("Internal</w:t><w:br/><w:t") && xml.contains(">Public<"),
+        "{xml}"
+    );
 }
 
 /// `--set version=…` equal to the version the cover shows, the highest `history` one, is

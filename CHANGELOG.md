@@ -28,6 +28,8 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Fields with several values keep them on a second conversion. Dates edited in Word come back as ISO dates, a decimal comma in a value is kept, and an invalid date edit keeps the earlier values with a warning (WRD-11). A field that reads a single-value key such as `title` refuses extra values and says why (FIX-412c).
 - App: the field editor follows the key a field reads (its source or its own key): it offers "Several values" only where that key accepts them, says why otherwise, lets an incompatible setting be turned off, and shows a YAML example that matches (FIX-412c2).
 
+- Templates: a field with options and several values works in a marked profile. Its Word control stays a text control, one value per line (or on one line with `join: comma`), instead of becoming a drop-down list that kept only the first value (a date field with several values likewise stays text instead of a date picker), and the app's field editor now offers "Several values" for it; turning "Several values" off makes the control a drop-down list again. A `--set` given twice for a key that takes one value is refused instead of joining the two, and extra values typed in Word for such a key keep the earlier value with a warning (WRD-11) instead of failing the read. The editor says that a value holding ", " comes back as two after an edit in Word with commas, and advises one per line (FIX-69, TPL-41).
+
 ### Compatibility
 
 - Formwork 4.11 and older drop `multiple` and `join` when they save a profile: keep the 4.12 profile file until every editor of the profile has 4.12.
@@ -36,6 +38,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 - `formwork-core`: `Field::multiple`, `Field::join` (`Join`), `ResolvedField::values`, `FrontMatter::items`, `front_matter::value_lines`; `formwork-ops`: `FormField::multiple` and `FormField::join`. A struct literal of `ResolvedField` or `FormField` needs the new fields.
 - `formwork-docx`: added `property_links`, `PropertyLink` and `LinkBlock`; `formwork-ops`: added `profile_links`, `template_links` and `LinkQuery`.
+- `formwork-docx`: `Place::drop_down` (serialized only when true, also in `ProfilePlace` and MCP `template_places`): the place is a Word drop-down list. A struct literal of `Place` needs the new field.
 - `formwork-core`: `LayoutRules::table_width` is an `Option<TableWidth>`, `None` following the table style. `formwork-docx`: `BakeChange::TableWidth`, `BakeChange::SplitRows`, `BakeChange::CellPadding` and `KeptReason::NoTableStyle`; `formwork-ops` re-exports `TableWidth`. A match on `BakeChange` or `KeptReason` needs the new variants.
 
 ## [4.11.0] - 2026-12-12

@@ -94,7 +94,7 @@
     { value: "line", label: t("fields.joinLine") },
     { value: "comma", label: t("fields.joinComma") },
   ]);
-  const multiple = $derived(multipleSwitch(row));
+  const multiple = $derived(multipleSwitch(row, places));
 
   // The examples of the date formats, written by the engine in the variant's language.
   $effect(() => {
@@ -208,6 +208,9 @@
     {#if row.multiple}
       <span class="caption" id="{id}-join">{t("fields.join")}</span>
       <SegmentedControl options={JOINS} bind:value={row.join} labelledby="{id}-join" />
+      {#if row.join === "comma"}
+        <p class="hint">{t("fields.joinCommaHint")}</p>
+      {/if}
     {/if}
 
     {#if property}

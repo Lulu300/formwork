@@ -180,25 +180,47 @@ describe("field rows", () => {
     expect(renamedAliases({}, [{ ...row, options: ["Libre"] }, row])).toEqual({});
   });
 
-  it("tpl_41 cannot hold several values in a Word drop-down list", () => {
-    expect(isDropDown({ target: "cc:Pays", options: ["France"] })).toBe(true);
-    expect(isDropDown({ target: "cc:formwork:pays", options: [] })).toBe(false);
-    expect(isDropDown({ target: "text:PAYS", options: ["France"] })).toBe(false);
+  /** A place of the template for `target`; `drop_down` for a Word drop-down list. */
+  const control = (target: string, drop_down?: boolean): api.ProfilePlace => ({
+    target,
+    kind: "control",
+    part: "cover",
+    text: "",
+    occurrence: 1,
+    label: "",
+    proposed: false,
+    used_by: [],
+    ...(drop_down ? { drop_down } : {}),
+  });
+  const places = [control("cc:Pays", true), control("cc:Audience"), control("cc:formwork:pays", true)];
+
+  it("tpl_41 cannot hold several values in another tool's Word drop-down list", () => {
+    expect(isDropDown({ target: "cc:Pays" }, places)).toBe(true);
+    // A combo box takes any text, and Formwork chooses the kind of its own marks.
+    expect(isDropDown({ target: "cc:Audience" }, places)).toBe(false);
+    expect(isDropDown({ target: "cc:formwork:pays" }, places)).toBe(false);
+    expect(isDropDown({ target: "text:PAYS" }, places)).toBe(false);
   });
 
   it("tpl_41 lets the user turn off an incompatible setting without changing it on load", () => {
     const fields = {
       due: { target: "text:DUE", source: "date", multiple: true, join: "comma" as const },
-      country: { target: "cc:Country", options: ["France"], multiple: true },
+      country: { target: "cc:Pays", options: ["France"], multiple: true },
     };
     const [due, country] = toRows(fields);
-    expect(multipleSwitch(due)).toEqual({ disabled: false, hint: "fields.multipleReserved" });
-    expect(multipleSwitch(country)).toEqual({ disabled: false, hint: "fields.multipleDropdown" });
+    expect(multipleSwitch(due, places)).toEqual({ disabled: false, hint: "fields.multipleReserved" });
+    expect(multipleSwitch(country, places)).toEqual({ disabled: false, hint: "fields.multipleDropdown" });
     expect(toFields([due, country])).toEqual({ fields });
     country.multiple = false;
-    expect(multipleSwitch(country)).toEqual({ disabled: true, hint: "fields.multipleDropdown" });
+    expect(multipleSwitch(country, places)).toEqual({ disabled: true, hint: "fields.multipleDropdown" });
+    // Without values, the control is still a drop-down list.
     country.options = [];
-    expect(multipleSwitch(country).disabled).toBe(false);
+    expect(multipleSwitch(country, places).disabled).toBe(true);
+  });
+
+  it("tpl_41 offers several values for a marked field with options", () => {
+    const [scope] = toRows({ scope: { target: "cc:formwork:pays", options: ["Europe", "Asie"] } });
+    expect(multipleSwitch(scope, places)).toEqual({ disabled: false, hint: "fields.multipleHint" });
   });
 
   it.each([
@@ -211,21 +233,21 @@ describe("field rows", () => {
     ["formwork", "{}"],
   ])("tpl_41 blocks several values for %s and fields reading it", (key, example) => {
     for (const row of [newRow(` ${key} `, {}), newRow("alias", { source: key })]) {
-      expect(multipleSwitch(row)).toEqual({ disabled: true, hint: "fields.multipleReserved" });
+      expect(multipleSwitch(row, [])).toEqual({ disabled: true, hint: "fields.multipleReserved" });
       expect(yamlExample({ ...row, multiple: true }, "Label", "2026-12-13")).toBe(`${key}: ${example}`);
     }
   });
 
   it.each(["title", "subtitle", "status"])("tpl_41 shows lines of one quoted string for %s", (source) => {
     const row = newRow("date", { source, options: ['A: "B"'], multiple: true, join: "comma" });
-    expect(multipleSwitch(row)).toEqual({ disabled: false, hint: "fields.multipleHint" });
+    expect(multipleSwitch(row, [])).toEqual({ disabled: false, hint: "fields.multipleHint" });
     expect(yamlExample(row, "Label", "")).toBe(`${source}: "A: \\"B\\"\\n…"`);
     expect(yamlExample({ ...row, multiple: false }, "Label", "")).toBe(`${source}: "A: \\"B\\""`);
   });
 
   it.each(["author", "scope"])("tpl_41 keeps a list for %s, quoting an item that contains a comma", (key) => {
     const row = newRow(key, { multiple: true });
-    expect(multipleSwitch(row).disabled).toBe(false);
+    expect(multipleSwitch(row, []).disabled).toBe(false);
     expect(yamlExample(row, "Smith, Pat", "")).toBe(`${key}: ["Smith, Pat", …]`);
   });
 

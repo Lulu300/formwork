@@ -48,6 +48,10 @@ pub struct Place {
     pub label: String,
     /// `inspect` proposes a field for it.
     pub proposed: bool,
+    /// A content control that is a drop-down list (`w:dropDownList`): it holds one item,
+    /// so a field with several values gets only the first there (TPL-41).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub drop_down: bool,
 }
 
 /// The kind of a [`Place`].
@@ -554,18 +558,20 @@ impl<'a> Parsed<'a> {
             } else {
                 (name, 1)
             };
+            // A drop-down list is placed like a checkbox group: its options by position.
+            let items = match ControlKind::of(sdt, xml) {
+                ControlKind::DropDown(items) => Some(items),
+                _ => None,
+            };
             let place = self.place(part, Target::ContentControl(name), PlaceKind::Control);
             let place = Place {
                 text,
                 occurrence,
                 label: self.label_left(part, sdt.span.start),
+                drop_down: items.is_some(),
                 ..place
             };
-            // A drop-down list is placed like a checkbox group: its options by position.
-            let options = match ControlKind::of(sdt, xml) {
-                ControlKind::DropDown(items) => items,
-                _ => Vec::new(),
-            };
+            let options = items.unwrap_or_default();
             let at = (!options.is_empty())
                 .then(|| self.paragraph_at(part, sdt.span.start).map(|i| (part, i)))
                 .flatten();
@@ -826,6 +832,7 @@ impl<'a> Parsed<'a> {
             occurrence: 1,
             label: String::new(),
             proposed: false,
+            drop_down: false,
         }
     }
 }

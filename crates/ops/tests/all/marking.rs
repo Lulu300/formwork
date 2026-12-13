@@ -291,6 +291,32 @@ fn tpl_29_a_format_and_options_change_rewrites_the_marks() {
     assert_eq!(template_of(&store, "fr"), after);
 }
 
+#[test]
+fn tpl_41_a_field_of_several_values_with_options_keeps_a_multi_line_text_mark() {
+    let home = Home::new();
+    let (store, _) = install(&home, ACME, &ACME_FR, "fr");
+    // The properties of the title mark in the saved template.
+    let title_pr = |store: &ProfileStore| {
+        let xml = part(&template_of(store, "fr"), "word/document.xml");
+        let tag = xml.find(r#"<w:tag w:val="formwork:title"/>"#).unwrap();
+        xml[tag..tag + xml[tag..].find("</w:sdtPr>").unwrap()].to_owned()
+    };
+    edit_fields(&store, |fields| {
+        fields["title"].options = vec!["Plan".into(), "Budget".into()];
+        fields["title"].multiple = true;
+    });
+    let pr = title_pr(&store);
+    assert!(pr.contains(r#"<w:text w:multiLine="1"/>"#), "{pr}");
+    assert!(!pr.contains("w:dropDownList"), "{pr}");
+    // One value again: the mark becomes a drop-down list of the options.
+    edit_fields(&store, |fields| fields["title"].multiple = false);
+    let pr = title_pr(&store);
+    assert!(
+        pr.contains(r#"<w:dropDownList><w:listItem w:displayText="Plan""#),
+        "{pr}"
+    );
+}
+
 fn part(docx: &[u8], name: &str) -> String {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(docx)).unwrap();
     std::io::read_to_string(zip.by_name(name).unwrap()).unwrap()

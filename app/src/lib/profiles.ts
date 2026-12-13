@@ -342,11 +342,13 @@ export function renamedAliases(aliases: api.OptionAliases, rows: FieldRow[]): ap
 }
 
 /**
- * A Word drop-down list will hold the field: a `cc:` place with values is marked as one
- * (TPL-28), and a drop-down list holds one value, so the field cannot hold several (TPL-41).
+ * A Word drop-down list holds the field, which then cannot hold several values (TPL-41):
+ * another tool's control that is one in the template. A `cc:formwork:` mark is left out:
+ * Formwork makes it a drop-down list only for a field with one value (TPL-28).
  */
-export function isDropDown(row: Pick<FieldRow, "target" | "options">): boolean {
-  return targetKind(row.target) === "cc" && row.options.length > 0;
+export function isDropDown(row: Pick<FieldRow, "target">, places: api.ProfilePlace[]): boolean {
+  if (targetKind(row.target) !== "cc" || row.target.startsWith("cc:formwork:")) return false;
+  return places.some((place) => place.target === row.target && place.drop_down === true);
 }
 
 /** How a check box field took the options of its new place: by position, or not, since the counts differ. */
@@ -499,10 +501,13 @@ function valueShape(key: string): "single" | "lines" | "list" {
   return ["title", "subtitle", "status"].includes(key) ? "lines" : "list";
 }
 
-/** An incompatible setting stays editable until the user turns it off (TPL-41). */
-export function multipleSwitch(row: FieldRow): { disabled: boolean; hint: MessageKey } {
+/**
+ * Whether "Several values" can be turned on for `row`, whose template has `places`. An
+ * incompatible setting stays editable until the user turns it off (TPL-41).
+ */
+export function multipleSwitch(row: FieldRow, places: api.ProfilePlace[]): { disabled: boolean; hint: MessageKey } {
   if (valueShape(fieldSource(row)) === "single") return { disabled: !row.multiple, hint: "fields.multipleReserved" };
-  if (isDropDown(row)) return { disabled: !row.multiple, hint: "fields.multipleDropdown" };
+  if (isDropDown(row, places)) return { disabled: !row.multiple, hint: "fields.multipleDropdown" };
   return { disabled: false, hint: "fields.multipleHint" };
 }
 
