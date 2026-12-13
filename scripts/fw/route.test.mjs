@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { workflowFixtures } from "./script-checks.mjs";
 
 const launcher = fileURLToPath(new URL("../fw.mjs", import.meta.url));
-const workflow = name => readFileSync(new URL("../../.forgejo/workflows/" + name + ".yml", import.meta.url),
-  "utf8").replaceAll("\r\n", "\n");
+const { workflow } = workflowFixtures();
 const ci = workflow("ci");
 const linux = workflow("linux");
 const windows = workflow("windows");

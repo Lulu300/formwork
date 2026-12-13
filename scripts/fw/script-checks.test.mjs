@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { complete, runChecks } from "./checks.mjs";
-import { scriptInputs, scriptTools, scriptVersion } from "./script-checks.mjs";
+import { scriptInputs, scriptTools, scriptVersion, workflowFixtures } from "./script-checks.mjs";
 
-const workflow = name => readFileSync(new URL("../../.forgejo/workflows/" + name + ".yml", import.meta.url),
-  "utf8").replaceAll("\r\n", "\n");
+const { files, workflow } = workflowFixtures();
 const unix = { skip: process.platform === "win32" && "Requires a POSIX host" };
 
 function scratch(t) {
@@ -89,26 +88,101 @@ function pinned(t) {
 
 const extra = ".forgejo/workflows/extra file.yaml";
 const sample = run => "on: push\njobs:\n  example:\n    runs-on: ubuntu-latest\n    steps:\n      - " + run + "\n";
+const clean = '#!/bin/sh\necho "$1"\n';
+const fixtureFiles = {
+  ...files, [extra]: sample("run: true"), fw: clean, "scripts/package-paths.sh": clean, "with spaces": clean,
+};
 
-function fixture(t) {
+function fixture(t, contents = fixtureFiles) {
   const cwd = process.cwd();
   const dir = scratch(t);
-  const inputs = scriptInputs();
-  for (const folder of ["scripts", "ci", ".forgejo/workflows"]) mkdirSync(join(dir, folder), { recursive: true });
-  for (const path of [...inputs.workflows.files, "ci/actionlint.yaml"]) copyFileSync(path, join(dir, path));
   process.chdir(dir);
   t.after(() => process.chdir(cwd));
-  const clean = '#!/bin/sh\necho "$1"\n';
-  for (const path of ["fw", "scripts/package-paths.sh", "with spaces"]) writeFileSync(path, clean);
+  for (const [path, content] of Object.entries(contents)) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+  }
   writeFileSync("example.md", "# Example\n\n```sh\n" + clean + "```\n");
   writeFileSync(".gitignore", "samples/\n");
   mkdirSync("samples");
-  writeFileSync(extra, sample("run: true"));
   const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
   git("init", "-q");
   git("add", ".");
   return git;
 }
+
+test("direct Node workflow tests reject unsafe checkouts before reading or running excerpts", unix, t => {
+  const workflows = ".forgejo/workflows";
+  const git = fixture(t, Object.fromEntries(Object.keys(files).map(path => [path, sample("run: true")])));
+  mkdirSync("scripts/fw", { recursive: true });
+  const readers = ["script-checks.test.mjs", "route.test.mjs"];
+  for (const name of [...readers, "script-checks.mjs", "checks.mjs", "scope.mjs", "brief.mjs"]) {
+    copyFileSync(join(import.meta.dirname, name), join("scripts/fw", name));
+  }
+  const marker = "SYNTHETIC_WORKFLOW_ONLY";
+  const payload = `  tooling:
+    apt-get install ${marker} "$(touch executed)"
+    ldd synthetic | grep libssl
+    header=$(printf x
+      | /usr/bin/formwork render-diagrams)
+  cli:
+`;
+  writeFileSync("samples/synthetic.yml", payload);
+  // Observe attempted reads, including ones whose result never reaches an assertion.
+  writeFileSync("trace.mjs", `
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+for (const method of ["readFileSync", "openSync", "copyFileSync"]) {
+  const original = fs[method];
+  fs[method] = (path, ...args) => {
+    if (/\\.ya?ml$/.test(String(path))) fs.writeFileSync("read", "yes");
+    return original(path, ...args);
+  };
+}
+syncBuiltinESMExports();
+`);
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  // A safe control must trigger the trace in the checkout, even when launched from a subdirectory.
+  execFileSync(process.execPath, ["--import", "../trace.mjs", "--input-type=module", "-e",
+    'import { workflowFixtures } from "./fw/script-checks.mjs"; workflowFixtures()'], { cwd: "scripts", env });
+  assert.ok(existsSync("read"));
+  rmSync("read");
+  function reject(reason) {
+    for (const reader of readers) {
+      const args = ["--import", "./trace.mjs", "--test",
+        "--test-name-pattern=^(Linux checks|tooling installs|push and PR)", "scripts/fw/" + reader];
+      const result = spawnSync(process.execPath, args, { encoding: "utf8", env });
+      const output = result.stdout + result.stderr;
+      assert.equal(existsSync("read"), false, reader + " read YAML");
+      assert.equal(existsSync("executed"), false, reader + " ran an excerpt");
+      assert.ok(!output.includes(marker), reader + " printed an ignored marker");
+      assert.equal(result.status, 1, output);
+      assert.match(output, reason);
+    }
+  }
+  for (const name of ["linux", "ci", "windows"]) {
+    const path = join(workflows, name + ".yml");
+    renameSync(path, "saved");
+    symlinkSync("../../samples/synthetic.yml", path);
+    git("add", path);
+    reject(/Non-regular lint input in index/);
+    rmSync(path);
+    renameSync("saved", path);
+    git("add", path);
+  }
+  renameSync(workflows, "samples/linked");
+  symlinkSync("../samples/linked", workflows);
+  reject(/Missing or linked lint input/);
+  rmSync(workflows);
+  renameSync("samples/linked", workflows);
+  const ci = join(workflows, "ci.yml");
+  rmSync(ci);
+  reject(/Missing or linked lint input/);
+  git("rm", "--cached", "-q", ci);
+  writeFileSync(ci, payload);
+  reject(/Missing workflow: ci/);
+});
 
 test("private names, linked scripts, workflows, config and linked parents fail before input reads", unix, t => {
   const git = fixture(t);
@@ -163,10 +237,9 @@ test("real lint checks cover Forgejo exceptions, first-line launchers, inline sh
   assert.ok(result.checks[1].inputs.includes(extra));
   assert.equal(result.checks[2].inputs.length, 5);
   function rejects(path, content, message) {
-    const previous = readFileSync(path);
     writeFileSync(path, content);
     const invalid = check();
-    writeFileSync(path, previous);
+    writeFileSync(path, fixtureFiles[path]);
     assert.equal(invalid.ok, false, invalid.output);
     assert.match(invalid.output, message);
   }
