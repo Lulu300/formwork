@@ -386,7 +386,7 @@
   "layout.tocBreak": "Saut de page après la table des matières",
   "layout.tocBreakHint": "Le corps du document commence sur une nouvelle page.",
   "layout.tocUpdate": "Remplir les numéros à l'ouverture dans Word (Word posera une question)",
-  "layout.tocUpdateHint": "Word demande s'il faut mettre à jour les champs, puis remplit les numéros de page de la table des matières. Les PDF ont toujours les leurs.",
+  "layout.tocUpdateHint": "Word pose deux questions à l'ouverture (mettre à jour les champs, puis la table des matières), puis remplit les numéros de page. Les PDF ont toujours les leurs.",
   "layout.proofing": "Une seule langue de vérification",
   "layout.proofingHint": "Word vérifie tous les styles en {language}, sauf le code et les styles jamais vérifiés.",
   "layout.templateOn": "Le modèle le fait déjà",

@@ -386,7 +386,7 @@
   "layout.tocBreak": "Page break after the table of contents",
   "layout.tocBreakHint": "The body of the document starts on a new page.",
   "layout.tocUpdate": "Fill page numbers when Word opens the file (Word asks a question)",
-  "layout.tocUpdateHint": "Word asks whether to update the fields, then fills the page numbers of the table of contents. PDFs always get theirs.",
+  "layout.tocUpdateHint": "Word asks two questions when it opens the file (update the fields, then update the table of contents), then fills the page numbers. PDFs always get theirs.",
   "layout.proofing": "One proofing language",
   "layout.proofingHint": "Word checks every style in {language}, except code and styles never checked.",
   "layout.templateOn": "The template already does it",
