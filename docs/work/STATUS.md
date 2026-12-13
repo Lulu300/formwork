@@ -21,8 +21,8 @@ User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a 
 | WP-154 Word TOC page numbers | 11 | Sonnet | 1 | done | Word asks with `w:dirty`; user chose "Option dans le profil" (2026-12-13); `options.toc_update_on_open` merged 88c50dfa after verifier PASS; Word asks twice, then fills the numbers |
 | WP-148 conversion form widgets | 1–4 | Sonnet | 2 | done | Merged e055b5c1 after verifier PASS |
 | WP-149 field editor: options, several values, date default | 2–4 | Sonnet | 2 | done | Merged 7e716ab3 after verifier FIX (dead TagInput) then fix |
-| WP-152 "Comme le modèle" on every layout setting | 9 | Sonnet | 2 | in progress | |
-| WP-153 table layout baked into the table style, bake dialog | 10 | Opus | 2 | in progress | |
+| WP-152 "Comme le modèle" on every layout setting | 9 | Sonnet | 2 | done | Merged after verifier PASS; table width row included |
+| WP-153 table layout baked into the table style, bake dialog | 10 | Opus | 2 | done | Merged 401cb99b after verifier PASS; unset width/split rows now follow the table style (LAY-09). Gate notes: baking changes the template's own tables using the style (as borders did); Layout tab "Modèle :" hint for width/split reads sample tables, not the style (`layout_report.rs`); "Table Grid" shown untranslated (`layout.ts`) |
 | FIX-412a Appearance font loop | — | user's session | 2 | in progress (outside this session) | Branch `fix/412a-*`; the gate waits for its verification report |
 | FIX-412b safe concurrent writes | — | user's session | 2 | in progress (outside this session) | Branch `fix/412b-*`; the gate waits for its verification report |
 | FIX-412c multi-value round trips | — | user's session | 2 | in progress (outside this session) | Branch `fix/412c-*`; overlaps WP-147/148 areas; the gate waits for its verification report |
