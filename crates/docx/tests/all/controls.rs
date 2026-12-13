@@ -452,6 +452,60 @@ fn tpl_41_each_date_of_a_list_edited_in_word_comes_back_iso() {
     assert_eq!(bad.count(), 2, "{warnings:?}");
     let kept = format!("code: {dates}\n");
     assert!(back_markdown.contains(&kept), "{back_markdown}");
+
+    // Punctuation alone is an invalid date edit, not a cleared field.
+    for edit in [",", ", ,"] {
+        let edited = edit_parts(&output, |name, xml| match name {
+            "word/document.xml" => xml.replace("02/01/2026, 04/03/2026<", &format!("{edit}<")),
+            _ => xml,
+        });
+        let (markdown, warnings) = back(&edited, &profile);
+        assert!(
+            warnings.iter().any(|w| w.text.key() == "WRD-11.bad-date"),
+            "{warnings:?}"
+        );
+        assert!(markdown.contains(&kept), "{markdown}");
+    }
+}
+
+#[test]
+fn tpl_41_word_edits_respect_a_single_value_source() {
+    let (mut profile, markdown) = several_values();
+    for key in ["project", "code"] {
+        profile.fields.get_mut(key).unwrap().source = Some("version".into());
+    }
+    let markdown = markdown.replace("title:", "version: \"1,5\"\ntitle:");
+    let (output, _) = convert(profile.clone(), controls_template(), &markdown);
+    let edit = |from: &str, to: &str| {
+        edit_parts(&output, |name, xml| match name {
+            "word/document.xml" => xml.replace(from, to),
+            _ => xml,
+        })
+    };
+    // A recorded separator still applies without the original profile setting.
+    profile.fields.get_mut("code").unwrap().multiple = false;
+    for edited in [
+        edit("Code: 1,5<", "Code: 1,5, 2,0<"),
+        edit("Project: 1,5<", "Project: 1,5</w:t><w:br/><w:t>2,0<"),
+    ] {
+        let error =
+            formwork_docx::docx_to_markdown(&edited, &profile, std::path::Path::new("back.md"))
+                .unwrap_err();
+        assert_eq!(error.text().arg("key"), Some("version"));
+    }
+    let (markdown, _) = back(&edit("Code: 1,5<", "Code: 2,0<"), &profile);
+    assert!(markdown.contains("version: \"2,0\"\n"), "{markdown}");
+
+    // The full separator may already occur in a scalar.
+    profile.fields.get_mut("code").unwrap().multiple = true;
+    let markdown = markdown.replace("2,0", "2,0, draft");
+    let (output, _) = convert(profile.clone(), controls_template(), &markdown);
+    let edited = edit_parts(&output, |name, xml| match name {
+        "word/document.xml" => xml.replace("Code: 2,0, draft<", "Code: 2,0, final<"),
+        _ => xml,
+    });
+    let (markdown, _) = back(&edited, &profile);
+    assert!(markdown.contains("version: \"2,0, final\"\n"), "{markdown}");
 }
 
 #[test]

@@ -336,6 +336,10 @@ catalog! {
         en: "{path} must end in .{extension} to hold the file it names",
         fr: "{path} doit se terminer par .{extension} pour contenir le fichier qu’il désigne",
     }
+    usage_single_value(key) "usage.single-value" {
+        en: "the key `{key}` accepts only one value. Remove the extra values (TPL-41)",
+        fr: "La clé `{key}` n’accepte qu’une seule valeur. Supprimez les valeurs en trop (TPL-41)",
+    }
     usage_built_in_profile(id) "usage.built-in-profile" {
         en: "{id} is the built-in profile and cannot be removed; install a profile with this id to replace it",
         fr: "{id} est le profil intégré et ne peut pas être supprimé ; installez un profil avec cet identifiant pour le remplacer",

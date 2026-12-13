@@ -366,7 +366,7 @@ fn chosen(record: &FieldRecord, text: &str) -> Reading {
 }
 
 /// Puts a value read back into the front matter: empty removes the key; a list is split
-/// with its separator (FMT-06, TPL-41) where the key [holds several](holds_several) values;
+/// with its separator (FMT-06, TPL-41) and extra values on a single-value key are refused;
 /// a date, or each date of a list, is read like any date (FMT-07), in the field format or a
 /// form usual in `lang` (the document language, else the variant's), and written ISO;
 /// anything else, a version included, is kept as written. `several` says the field has
@@ -384,10 +384,10 @@ fn set(
         front_matter.remove(key);
         return Ok(Ok(()));
     }
-    let separator = record.separator.as_deref().filter(|_| holds_several(key));
+    let separator = record.separator.as_deref();
     let date_format = record.format.as_deref().filter(|f| is_date_format(f));
     let items = if let Some(format) = date_format {
-        let dates = match separator {
+        let dates = match separator.filter(|_| holds_several(key)) {
             Some(separator) => read_dates(value, separator, format, lang),
             None => read_date(value, format, lang).map(|date| vec![date]),
         };
@@ -399,6 +399,19 @@ fn set(
             )));
         };
         dates
+    } else if let Some(separator) = separator
+        && !holds_several(key)
+    {
+        // A scalar can already contain the recorded comma, e.g. "1.0, draft".
+        // Only additional items count as a list edit. Keep lone punctuation verbatim.
+        let parts = split_list(value, separator);
+        if parts.len() <= 1
+            || (separator == ", " && parts.len() <= split_list(&record.text, separator).len())
+        {
+            vec![value.to_owned()]
+        } else {
+            parts
+        }
     } else if let Some(separator) = separator {
         // A value may hold the punctuation of its separator (`1,5` in a list joined with
         // `, `): then only the separator as written splits.
@@ -443,8 +456,8 @@ fn split_list(value: &str, pattern: &str) -> Vec<String> {
         .collect()
 }
 
-/// The dates of a list read back, ISO; `None` when one cannot be read. A date whose format
-/// holds the separator (`MMMM d, yyyy` in a list joined with `, `) stays whole.
+/// The dates of a list read back, ISO. At least one date must be present and each date
+/// must parse. A date holding the separator (`MMMM d, yyyy` joined with `, `) stays whole.
 fn read_dates(
     value: &str,
     separator: &str,
@@ -466,7 +479,7 @@ fn read_dates(
             None => pending = Some(text),
         }
     }
-    pending.is_none().then_some(dates)
+    (pending.is_none() && !dates.is_empty()).then_some(dates)
 }
 
 /// The parts fields are read from (main document, headers, footers), with the generated

@@ -990,17 +990,13 @@ impl FrontMatter {
     /// text, which takes the items one per line, so they stay apart (TPL-41). Several items
     /// for a key that [cannot hold them](holds_several) are an error.
     pub fn set_list(&mut self, key: &str, items: Vec<String>) -> Result<(), Error> {
+        check_value_count(key, items.len())?;
         match key {
             "author" => {
                 self.author = items;
                 return Ok(());
             }
             "title" | "subtitle" | "status" => return self.set(key, &items.join("\n")),
-            _ if !holds_several(key) && items.len() > 1 => {
-                return Err(bad(format!(
-                    "`{key}` holds one value, so it cannot take several (TPL-41)"
-                )));
-            }
             _ => {}
         }
         self.set(key, &items.join(", "))?;
@@ -1280,6 +1276,14 @@ pub fn holds_several(key: &str) -> bool {
     )
 }
 
+/// Reject extra values before either storing them or joining them for display (TPL-41).
+fn check_value_count(key: &str, count: usize) -> Result<(), Error> {
+    if count > 1 && !holds_several(key) {
+        return Err(Error::Usage(message::usage_single_value(key)));
+    }
+    Ok(())
+}
+
 /// The values an explicit value or a default gives a field with several values: one per
 /// line, trimmed, without the empty lines (TPL-41).
 pub fn value_lines(text: &str) -> Vec<String> {
@@ -1295,7 +1299,8 @@ pub fn value_lines(text: &str) -> Vec<String> {
 /// Order: `explicit` value (`--set`, app form, MCP argument), then front matter,
 /// then profile default, then empty (SPEC §6.2): the document's value always wins (D8).
 /// A `multiple` field takes the lines of an explicit value or default and the items of a
-/// front matter list, each formatted, joined as its `join` says (TPL-41).
+/// front matter list, each formatted, joined as its `join` says (TPL-41). Several values
+/// for a source that holds one fail with [`Error::Usage`].
 /// A date default counts only once [`settle_date_defaults`] has replaced it with its day.
 /// Dates are formatted with the field format, month and day names following the
 /// document `lang`, else `variant_lang`, the language of the profile variant ([`date_lang`],
@@ -1337,6 +1342,7 @@ pub fn resolve_fields(
             if values.is_empty() {
                 values = default().as_deref().map(value_lines).unwrap_or_default();
             }
+            check_value_count(source, values.len())?;
             let values: Vec<String> = values.into_iter().map(&mut format).collect();
             (values.join(field.separator()), values)
         } else {
@@ -2892,6 +2898,26 @@ mod tests {
         let refused = fm.apply_values(&profile, &explicit("date")).unwrap_err();
         assert!(refused.to_string().contains("`date`"), "{refused}");
         assert_eq!(fm.date, None);
+    }
+
+    #[test]
+    fn tpl_41_a_single_value_source_refuses_multiple_values_only_when_used() {
+        let release = field("Release", |f| {
+            f.multiple = true;
+            f.source = Some("version".into());
+            f.default = Some(FieldDefault::Fixed("A\nB".into()));
+        });
+        let profile = profile(vec![("release", release)]);
+        let mut fm = FrontMatter::default();
+        let error = resolved(&profile, &fm, &[]).unwrap_err();
+        assert_eq!(error.text().arg("key"), Some("version"));
+
+        // A document value wins over an invalid default, as does a single explicit value.
+        fm.version = Some("1,5".into());
+        assert_eq!(texts(&resolved(&profile, &fm, &[]).unwrap()), ["1,5"]);
+        let explicit = |value| resolved(&profile, &fm, &[("release", value)]);
+        assert_eq!(texts(&explicit("2,0").unwrap()), ["2,0"]);
+        assert_eq!(explicit("A\nB").unwrap_err().text(), error.text());
     }
 
     #[test]
