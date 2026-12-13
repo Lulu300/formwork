@@ -18,7 +18,8 @@
   import SearchField from "$lib/ui/SearchField.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select from "$lib/ui/Select.svelte";
-  import { exportProfileFile, isProfileFile } from "./actions";
+  import DeleteDialog from "./DeleteDialog.svelte";
+  import { deleteProfile, exportProfileFile, isProfileFile } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
   import { listView } from "./list-view.svelte";
   import PreviewWindow from "./PreviewWindow.svelte";
@@ -26,6 +27,7 @@
   import { plural } from "./shared";
 
   let previewing = $state<api.ProfileFamily | null>(null);
+  let deleting = $state<api.ProfileFamily | null>(null);
   let error = $state<string | null>(null);
 
   const profiles = $derived(listView.withOutputs(shownProfiles()));
@@ -167,6 +169,7 @@
                 onpreview={() => (previewing = profile)}
                 onedit={() => edit(profile)}
                 onexport={() => attempt(() => exportProfileFile(profile))}
+                ondelete={() => (deleting = profile)}
               />
             {/each}
           </div>
@@ -192,6 +195,15 @@
   />
 {/if}
 
+{#if deleting}
+  {@const profile = deleting}
+  <DeleteDialog
+    {profile}
+    ondelete={() => attempt(() => deleteProfile(profile))}
+    onexport={() => attempt(() => exportProfileFile(profile))}
+    onclose={() => (deleting = null)}
+  />
+{/if}
 
 <style>
   .card {

@@ -12,7 +12,7 @@
   import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
   import { type Parts, languageCards } from "$lib/parts";
   import { LANGUAGES, TEMPLATE_EXTENSIONS, languageName, patternKeys, usedValues } from "$lib/profiles";
-  import { languageInText, noteWarnings, profileList, reloadProfiles } from "$lib/profiles.svelte";
+  import { languageInText, noteWarnings, profileList } from "$lib/profiles.svelte";
   import { confirm } from "$lib/ui/alerts.svelte";
   import Button from "$lib/ui/Button.svelte";
   import DropZone from "$lib/ui/DropZone.svelte";
@@ -21,7 +21,7 @@
   import Switch from "$lib/ui/Switch.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
-  import { exportProfileFile, newMarkdownDocument } from "./actions";
+  import { deleteProfile, exportProfileFile, newMarkdownDocument } from "./actions";
   import AddLanguageDialog from "./AddLanguageDialog.svelte";
   import AddThemeDialog from "./AddThemeDialog.svelte";
   import BodyStartDialog from "./BodyStartDialog.svelte";
@@ -246,9 +246,7 @@
   const remove = () =>
     attempt(async () => {
       if (editor.id === null) return;
-      await api.removeProfile(editor.id);
-      await reloadProfiles();
-      showToast({ message: t("delete.done", { name: family.name }) });
+      await deleteProfile(editor.saved);
       onremoved();
     });
 

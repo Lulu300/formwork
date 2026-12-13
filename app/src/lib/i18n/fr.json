@@ -24,6 +24,7 @@
   "profiles.preview": "Aperçu",
   "profiles.edit": "Modifier",
   "profiles.export": "Exporter…",
+  "profiles.delete": "Supprimer…",
   "profiles.exported": "Profil « {name} » exporté.",
   "profiles.dropProfile": "Déposez ici un fichier .formwork-profile ou .formwork-profiles pour l’importer.",
   "preview.heading": "Aperçu du modèle",
