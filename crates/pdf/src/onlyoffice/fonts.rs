@@ -460,17 +460,6 @@ mod tests {
 
     use super::*;
 
-    /// Sets the change time of `path`.
-    fn touch(path: &Path, time: SystemTime) {
-        File::options()
-            .write(true)
-            .open(path)
-            .or_else(|_| File::open(path))
-            .unwrap()
-            .set_modified(time)
-            .unwrap();
-    }
-
     #[test]
     fn the_default_folders_of_each_os() {
         let home = Path::new("/h");
@@ -520,18 +509,22 @@ mod tests {
         let listed = nested.join("Listed.ttf");
         fs::write(&listed, "").unwrap();
         let list = dir.path().join("AllFonts.js");
-        fs::write(&list, "").unwrap();
+        // Backdate the list so we never need to open a directory as a file.
+        File::create(&list)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
         let log = format!("ONLYOFFICE_FONTS_VERSION_15\n{}\n", listed.display());
         fs::write(dir.path().join(SCAN_LOG), log).unwrap();
         let folders = [fonts.clone(), dir.path().join("missing")];
         let known = dir.path().join("known.txt");
         assert!(!is_stale(&list, &known, &folders));
 
-        // Touched files and a new file that is no font.
-        let later = SystemTime::now() + Duration::from_secs(60);
-        touch(&listed, later);
+        // Both the listed font and the folder with a new README are newer than the list.
         fs::write(nested.join("README.txt"), "").unwrap();
-        touch(&nested, later);
+        let list_time = modified(&list).unwrap();
+        assert!(modified(&listed).unwrap() > list_time);
+        assert!(modified(&nested).unwrap() > list_time);
         assert!(!is_stale(&list, &known, &folders), "nothing new to list");
 
         // A new font file, its extension in any case.
