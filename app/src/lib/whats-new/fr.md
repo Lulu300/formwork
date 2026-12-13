@@ -20,8 +20,7 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
 - Un profil peut être supprimé directement depuis la liste.
 - Les propriétés de document liées ne s'affichent que si elles fonctionnent, et disent pourquoi sinon.
 - Les montants des tableaux sont alignés à droite, et une liste reste sur la même page que la phrase qui l'introduit.
-- Chaque réglage de mise en page propose « Comme le modèle », et la mise en forme des tableaux peut être intégrée au modèle.
-- Word peut remplir les numéros de page de la table des matières à l'ouverture du document (en option).
+- Chaque réglage de mise en page propose « Comme le modèle », la mise en forme des tableaux peut être intégrée au modèle, et Word peut remplir les numéros de page de la table des matières à l'ouverture du document (en option).
 
 ## 4.11.0
 

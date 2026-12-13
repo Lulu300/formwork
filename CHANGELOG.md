@@ -32,7 +32,8 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Compatibility
 
-- Formwork 4.11 and older drop `multiple` and `join` when they save a profile: keep the 4.12 profile file until every editor of the profile has 4.12.
+- Formwork 4.11 and older drop these 4.12 keys when they save a profile: `multiple` and `join` on a field, `options.toc_update_on_open`, `tables.align_numbers` and `lists.keep_with_intro` of the layout. The 4.11 app also drops the `options` list of a field whose target is not a `choice:` content control, since 4.12 uses it for date and text fields too. Keep the 4.12 profile file until every editor of the profile has 4.12.
+- A 4.12 bake removes `tables.width: page` from a profile whose template table style carries the width. A 4.11 user then gets content-width tables from that profile, because 4.11 writes a direct table width and Word ignores the style's (LAY-09).
 
 ### Library API
 
@@ -41,6 +42,8 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - `formwork-docx`: added `property_links`, `PropertyLink` and `LinkBlock`; `formwork-ops`: added `profile_links`, `template_links` and `LinkQuery`.
 - `formwork-docx`: `Place::drop_down` (serialized only when true, also in `ProfilePlace` and MCP `template_places`): the place is a Word drop-down list. A struct literal of `Place` needs the new field.
 - `formwork-core`: `LayoutRules::table_width` is an `Option<TableWidth>`, `None` following the table style. `formwork-docx`: `BakeChange::TableWidth`, `BakeChange::SplitRows`, `BakeChange::CellPadding` and `KeptReason::NoTableStyle`; `formwork-ops` re-exports `TableWidth`. A match on `BakeChange` or `KeptReason` needs the new variants.
+- `formwork-core`: `Options::toc_update_on_open`, `Layout::lists` (`ListLayout`), `TableLayout::align_numbers` and `LayoutRules::{align_numbers, keep_list_intro}` are new public fields: a struct literal of any of these types needs them. Added `front_matter::holds_several`. `FrontMatter::set_list` now joins the items of `title`, `subtitle` and `status` with a newline and refuses extra values for the other single-value keys.
+- `formwork-docx`: `LayoutKey::AlignNumbers`, `LayoutKey::KeepWithIntro` and `KeptReason::Lists` are new variants of exhaustive enums; `KeptReason::Tables` now means only the number columns.
 
 ## [4.11.0] - 2026-12-12
 

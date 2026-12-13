@@ -20,8 +20,7 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
 - A profile can be deleted straight from the list.
 - Linked document properties are shown only when they work, and say why when they do not.
 - Amounts in tables line up on the right, and a list stays on the same page as the sentence that introduces it.
-- Every layout setting has "As the template", and table layout can be baked into the template.
-- Word can fill the table of contents page numbers when the document opens (optional).
+- Every layout setting has "As the template", table layout can be baked into the template, and Word can fill the table of contents page numbers when a document opens (optional).
 
 ## 4.11.0
 
