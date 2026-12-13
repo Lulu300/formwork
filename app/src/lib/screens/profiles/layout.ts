@@ -25,7 +25,8 @@ export const TOC_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 export interface LayoutRows {
   /** `false`: no rule applies, the table width included, as in Formwork 3.0. */
   enabled: boolean;
-  tableWidth: api.TableWidth;
+  /** `template`: unset, the table style's width applies. */
+  tableWidth: api.TableWidth | "template";
   splitRows: Choice;
   pageBreaks: Choice;
   /** The levels that start a new page while `pageBreaks` is `on`, in order. */
@@ -73,7 +74,7 @@ export function toRows(layout: api.Layout | undefined): LayoutRows {
   const after = layout?.headings?.page_break_after ?? [];
   return {
     enabled: layout?.enabled !== false,
-    tableWidth: layout?.tables?.width ?? "content",
+    tableWidth: layout?.tables?.width ?? "template",
     splitRows: choiceOf(layout?.tables?.split_rows),
     pageBreaks: breaks === undefined ? "template" : breaks.length > 0 ? "on" : "off",
     levels: breaks ?? [],
@@ -107,14 +108,14 @@ function setOnly<T extends object>(record: T): { [K in keyof T]?: NonNullable<T[
 
 /**
  * The `layout` record of the rows, `undefined` when it sets nothing, so a variant without
- * one stays without one. "Fit to content" is the default, so it is left out. Rules turned
- * off keep their values, for when they are turned on again.
+ * one stays without one. Rules turned off keep their values, for when they are turned on
+ * again.
  */
 export function toLayout(rows: LayoutRows): api.Layout | undefined {
   const layout: api.Layout = {};
   if (!rows.enabled) layout.enabled = false;
   const tables = setOnly({
-    width: rows.tableWidth === "page" ? ("page" as const) : undefined,
+    width: rows.tableWidth === "template" ? undefined : rows.tableWidth,
     split_rows: valueOf(rows.splitRows),
     cell_padding: setOnly(rows.cellPadding),
     borders: rows.borders ?? undefined,
@@ -268,11 +269,12 @@ export const pageShared = (report: api.LayoutReport | null) => report?.page_numb
 /** Whether the page break after the TOC is on: the default when the option is absent. */
 export const breaksAfterToc = (options: api.VariantOptions) => options.page_break_after_toc !== false;
 
-/** Whether the layout rows, the page numbers or the page break after the TOC differ between two variants. */
+/** Whether the layout rows, the page numbers or the TOC options (page break, fill on open) differ between two variants. */
 function layoutChanged(before: api.Variant, after: api.Variant): boolean {
   const record = (variant: api.Variant) =>
     JSON.stringify([toLayout(toRows(variant.layout)) ?? {}, toPageNumbers(toPageRows(variant.page_numbers)) ?? {}]);
-  return record(before) !== record(after) || breaksAfterToc(before.options) !== breaksAfterToc(after.options);
+  const options = (variant: api.Variant) => [breaksAfterToc(variant.options), variant.options.toc_update_on_open === true];
+  return record(before) !== record(after) || JSON.stringify(options(before)) !== JSON.stringify(options(after));
 }
 
 /** One line of the summary of unsaved changes: one of `changes`, a variant's layout, or a bake into its template. */
