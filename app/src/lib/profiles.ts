@@ -488,17 +488,45 @@ export function propertyRow(name: string, taken: string[], labelOf: (key: string
   return newRow(key, field);
 }
 
-/**
- * The Markdown line a field reads, as the editor shows it: the key it reads (its `source`
- * for a second field of a property), then a sample of what it takes: today for a date, `"1.2"`
- * for a version, the first option, else its `name`; a list when the field holds several values.
- */
+/** The Markdown key read by the field, after the editor trims the key on save. */
+export function fieldSource(row: Pick<FieldRow, "key" | "base">): string {
+  return row.base.source ?? row.key.trim();
+}
+
+/** How the key stores several values, matching front_matter::holds_several (TPL-41). */
+function valueShape(key: string): "single" | "lines" | "list" {
+  if (["date", "version", "lang", "profile", "toc", "history", "formwork"].includes(key)) return "single";
+  return ["title", "subtitle", "status"].includes(key) ? "lines" : "list";
+}
+
+/** An incompatible setting stays editable until the user turns it off (TPL-41). */
+export function multipleSwitch(row: FieldRow): { disabled: boolean; hint: MessageKey } {
+  if (valueShape(fieldSource(row)) === "single") return { disabled: !row.multiple, hint: "fields.multipleReserved" };
+  if (isDropDown(row)) return { disabled: !row.multiple, hint: "fields.multipleDropdown" };
+  return { disabled: false, hint: "fields.multipleHint" };
+}
+
+/** Keep plain names readable and quote text that could change meaning in a YAML flow list. */
+function yamlText(text: string): string {
+  const plain = /^\p{L}[\p{L}\p{N} ._-]*$/u.test(text) && !/^(true|false|null)$/i.test(text);
+  return plain && text === text.trim() ? text : JSON.stringify(text);
+}
+
+/** Show the Markdown key and a sample in the form it reads, even for an incompatible profile. */
 export function yamlExample(row: FieldRow, name: string, today: string): string {
+  const key = fieldSource(row);
+  if (key === "toc") return `toc: ${row.options[0] === "false" ? "false" : "true"}`;
+  if (key === "history") return "history: []";
+  if (key === "formwork") return "formwork: {}";
+
   const kind = formatKind(row);
-  const key = row.base.source ?? row.key;
-  const sample =
-    kind === "date" && row.format !== FREE_TEXT ? today : kind === "version" ? '"1.2"' : (row.options[0] ?? name);
-  return row.multiple ? `${key}: [${sample}, …]` : `${key}: ${sample}`;
+  const fallback = key === "lang" ? "fr-FR" : key === "profile" ? "acme-report" : name;
+  const date = kind === "date" && row.format !== FREE_TEXT;
+  const sample = date ? today : kind === "version" ? "1.2" : (row.options[0] ?? fallback);
+  const shape = row.multiple ? valueShape(key) : "single";
+  if (shape === "lines") return `${key}: ${JSON.stringify(sample + "\n…")}`;
+  const value = date ? sample : yamlText(sample);
+  return `${yamlText(key)}: ${shape === "list" ? `[${value}, …]` : value}`;
 }
 
 /** What the Fields tab says about a property that cannot be linked, and what to do about it. */
@@ -581,7 +609,7 @@ export const DATE_FORMATS = ["dd/MM/yyyy", "d MMMM yyyy", "d MMM yyyy", "MM/yy",
 export function formatKind(row: Pick<FieldRow, "key" | "format" | "base">): "date" | "version" | null {
   if (VERSION_FORMATS.some((version) => version.format === row.format)) return "version";
   if (row.format) return "date";
-  const key = row.base.source ?? row.key;
+  const key = fieldSource(row);
   return key === "version" ? "version" : key === "date" ? "date" : null;
 }
 

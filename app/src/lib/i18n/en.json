@@ -263,6 +263,7 @@
   "fields.optionAdd": "Add the value",
   "fields.multiple": "Several values",
   "fields.multipleHint": "The form lets you pick or write more than one.",
+  "fields.multipleReserved": "The reserved Markdown key “{key}” cannot hold several field values. Use a field with a custom key instead.",
   "fields.multipleDropdown": "A Word drop-down list holds one value. Remove the values to use another kind of place.",
   "fields.join": "In the document",
   "fields.joinLine": "One per line",
