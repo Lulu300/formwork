@@ -8,6 +8,8 @@ Current phase: **4.12**, the app feedback of 2026-12-12 (`docs/work/V4.12.md`), 
 
 User instruction of 2026-12-13: "Please keep the 4.12 gate open. I am starting three isolated fixes under fix/412a-*, fix/412b-* and fix/412c-* for the Appearance font loop, safe concurrent writes and multi-value round trips. Please continue WP-148/152/153/154, avoid duplicating these fixes and wait for their verification reports before publishing. You retain ownership of main, integration, the Windows lint and the release."
 
+User instruction of 2026-12-13 (handoff of the four fixes): "Please integrate the local branches in order [...] add FIX-412c2 to STATUS, update the changelog and run the integrated app, Windows lint, Word and release gates on main. Keep publication on hold for any missing evidence or failed check. The engineering review and roadmap are proposals for later sessions."
+
 User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a text place "Réglage par champ (Recommandé)"; publishing "Publier si tout est vert" (pre-approved once the gate and the release checks pass).
 
 ## Phase 4.12 packages
@@ -23,10 +25,11 @@ User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a 
 | WP-149 field editor: options, several values, date default | 2–4 | Sonnet | 2 | done | Merged 7e716ab3 after verifier FIX (dead TagInput) then fix |
 | WP-152 "Comme le modèle" on every layout setting | 9 | Sonnet | 2 | done | Merged after verifier PASS; table width row included |
 | WP-153 table layout baked into the table style, bake dialog | 10 | Opus | 2 | done | Merged 401cb99b after verifier PASS; unset width/split rows now follow the table style (LAY-09). Gate notes: baking changes the template's own tables using the style (as borders did); Layout tab "Modèle :" hint for width/split reads sample tables, not the style (`layout_report.rs`); "Table Grid" shown untranslated (`layout.ts`) |
-| FIX-412a Appearance font loop | — | user's session | 2 | in progress (outside this session) | Branch `fix/412a-*`; the gate waits for its verification report |
-| FIX-412b safe concurrent writes | — | user's session | 2 | in progress (outside this session) | Branch `fix/412b-*`; the gate waits for its verification report |
-| FIX-412c multi-value round trips | — | user's session | 2 | in progress (outside this session) | Branch `fix/412c-*`; overlaps WP-147/148 areas; the gate waits for its verification report |
-| GATE-4.12 | — | Opus | 3 | todo | Brief written at the gate; stays open until FIX-412a/b/c reports are in |
+| FIX-412a Appearance font loop | — | user's session | 2 | done | Merged f303805b (`fix/412a-fonts` c7b8b591) after independent Mac review PASS |
+| FIX-412b safe concurrent writes | — | user's session | 2 | done | Merged 5555a15f (`fix/412b-writes` e732c04d) after independent Mac review PASS (after revision); 11 file-race checks |
+| FIX-412c multi-value round trips | — | user's session | 2 | done | Merged a611df9b (`fix/412c-fields` 1378ac78) after independent Mac review PASS (after revision) |
+| FIX-412c2 field editor follows the source key | — | user's session | 2 | done | Merged d57d21ca (`fix/412c2-field-editor` c51c299e) after independent Mac review PASS |
+| GATE-4.12 | — | Opus | 3 | todo | FIX-412a/b/c/c2 reports in (`~/Downloads/formwork-412-review/formwork-handoff.md`, outside the repo). Integrated main d57d21ca: fmt, both clippy, 1,871 + 121 Rust, 482 vitest, svelte check, production build pass. Still to run: Windows lint on the integrated revision, release build tab test (CPU, footprint, helpers on a quiet machine), Word save + second conversion (date, decimal, repeated status), source replacement on Windows with the file open and on a shared volume, then the normal gate (schema, LibreOffice, PDF, Word, installers). Publication on hold for any missing evidence or failed check (user, 2026-12-13) |
 | WP-155 release 4.12.0 | — | Sonnet | 3 | todo | Brief written at the gate |
 
 ## Open points (not in 4.12)
