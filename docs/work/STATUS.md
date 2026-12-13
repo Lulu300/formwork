@@ -10,7 +10,7 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 
 | Package | Deliverable | Model | Wave | Requires | State |
 |---|---|---|---|---|---|
-| [WP-156](WP-156.md) | Read the brief and check the actual scope | Astra 6.3 | 1 | 4.12 closed | review (`618165a9`) |
+| [WP-156](WP-156.md) | Read the brief and check the actual scope | Astra 6.3 | 1 | 4.12 closed | in progress (FIX 1) |
 | [WP-157](WP-157.md) | Run checks and collect evidence | Astra 6.3 | 2 | WP-156 | todo |
 | [WP-158](WP-158.md) | Enforce high-signal Rust lints | Astra 6.3 | 2 | WP-156 | todo |
 | [WP-159](WP-159.md) | Catch unused UI code and translation drift | Astra 6.3 | 2 | WP-156 | todo |
@@ -19,6 +19,10 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 | [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | todo |
 
 One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fresh independent Mac reviews. WP-156 alone owns the files in its [brief](WP-156.md#owns-and-dependencies) on `wp/156-brief-checks` from this activation commit. Prepare WP-159b after WP-156 for advisory code quality comparisons. WP-163a/b, WP-164a/b and WP-165 stay reserved. After user approval, 4.13 is proposed separately for output consistency, file safety, responsive MCP and measured resource use.
+
+### Review log
+
+- WP-156 at `618165a9` from `72d608aa` received FIX on the Mac. An unstaged case-only rename of a tracked ignored file escaped detection, and the header test rejected a valid thirteenth brief. Formatting, strict Clippy, 1,875 Rust tests and 19 Node tests passed before those probes. The macOS linker warned about the size of `__eh_frame`. Both findings require regression tests and fresh review.
 
 ### Baseline
 
