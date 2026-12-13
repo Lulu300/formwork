@@ -14,6 +14,14 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.12.0
+
+- Fields in the form show their default value, and a field can be a list with one or several choices, take several values, or offer a calendar for dates.
+- A profile can be deleted straight from the list.
+- Linked document properties are shown only when they work, and say why when they do not.
+- Amounts in tables line up on the right, and a list stays on the same page as the sentence that introduces it.
+- Every layout setting has "As the template", table layout can be baked into the template, and Word can fill the table of contents page numbers when a document opens (optional).
+
 ## 4.11.0
 
 - On Windows, a minimized app no longer holds on to your folders, and a USB drive can be ejected.

@@ -14,6 +14,14 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.12.0
+
+- Les champs du formulaire montrent leur valeur par défaut ; un champ peut être une liste à un ou plusieurs choix, prendre plusieurs valeurs, ou proposer un calendrier pour les dates.
+- Un profil peut être supprimé directement depuis la liste.
+- Les propriétés de document liées ne s'affichent que si elles fonctionnent, et disent pourquoi sinon.
+- Les montants des tableaux sont alignés à droite, et une liste reste sur la même page que la phrase qui l'introduit.
+- Chaque réglage de mise en page propose « Comme le modèle », la mise en forme des tableaux peut être intégrée au modèle, et Word peut remplir les numéros de page de la table des matières à l'ouverture du document (en option).
+
 ## 4.11.0
 
 - Sous Windows, une application réduite ne retient plus vos dossiers, et une clé USB peut être éjectée.

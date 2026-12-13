@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.11. For installation and a first conversion, start with the [README](../README.md#install); the 4.11.0 installers are `Formwork-4.11.0-macos-universal.pkg` (macOS), `Formwork-4.11.0-windows-x64-setup.exe` (Windows), `formwork_4.11.0_amd64.deb` and `formwork-4.11.0-linux-x64.tar.gz` (Linux), and `Formwork-4.11.0-linux-x86_64.AppImage` (Linux, see the [README](../README.md#install) for its CLI). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.12. For installation and a first conversion, start with the [README](../README.md#install); the 4.12.0 installers are `Formwork-4.12.0-macos-universal.pkg` (macOS), `Formwork-4.12.0-windows-x64-setup.exe` (Windows), `formwork_4.12.0_amd64.deb` and `formwork-4.12.0-linux-x64.tar.gz` (Linux), and `Formwork-4.12.0-linux-x86_64.AppImage` (Linux, see the [README](../README.md#install) for its CLI). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -76,6 +76,24 @@ Other keys:
 | any other | `client: ACME` | A custom key. A profile can map it to a place in its template. It is kept when you convert back. |
 
 A field with no value takes the profile's [default](#editing-profileyaml) for it, if it has one: a fixed text, or for a date the day of the conversion or of the file. A required field with no value stops the conversion and the error names the missing keys. Give the value in the front matter or with `--set key=value`. With `--allow-missing` the conversion goes on and the template text stays in place, with a warning. An optional field without a value is left empty in Word.
+
+### Fields with several values
+
+A field of a profile can take several values (4.12, `multiple`). In the front matter it is a list; on the command line, repeat the key:
+
+```yaml
+scope:
+  - Billing
+  - Invoices
+```
+
+```sh
+formwork convert report.md --set scope=Billing --set scope=Invoices
+```
+
+A key that holds one value (the title, a date, the version, a field without several values) refuses a repeat, with an error that names the key, instead of keeping the last value. Word shows the values one per line or, when the field says `join: comma`, on one line separated by commas; a group of check boxes checks one box per value. A field can also offer values to pick from (`options`) in any kind of place, not only check boxes; a value outside the list is written with a TPL-41 warning, except in a group of check boxes, which leaves its boxes as they are. In a marked profile, such a field keeps a text control in Word, not a drop-down list, since a drop-down list holds one item (TPL-41).
+
+Coming back from Word, the values return as a list. A date edited in Word comes back as an ISO date, a decimal comma (`1,5`) stays one value, and an edit that cannot be read (an invalid date, extra values for a key that holds one) keeps the earlier values with a WRD-11 warning. With `join: comma`, a value that holds a comma and a space (`Paris, France`) comes back as two values after an edit in Word, with no warning: use one value per line for such texts.
 
 ### Fields edited in Word
 
@@ -341,10 +359,10 @@ formwork convert report.md --layout off
 | `--profile <id>` | Profile to use. Default: the `profile` of the front matter, else the profile stored in the DOCX, else `default`. |
 | `--lang <lang>` | The language variant of the profile, e.g. `fr` or `fr-FR`. Default: the document's language, else the profile's default language. See [Language variants](#language-variants). |
 | `--theme <id>` | Convert with a built-in theme instead of a profile (`paper`, `article`, `report`, `memo`, `spec`, `docs` or `handout`), with the field values of the front matter. See [Themes](#themes). |
-| `--set key=value` | A field value that wins over the front matter. Repeat it for several fields. |
+| `--set key=value` | A field value that wins over the front matter. Repeat it for several fields. Repeat the same key to give a [field with several values](#fields-with-several-values) one value per `--set`; a key that holds one value refuses a repeat. |
 | `--allow-missing` | Convert even if required fields are empty. |
-| `--write-back` | Write the `--set` values into the Markdown front matter. The body is not touched. |
-| `--on-existing <rule>` | What to do when an output file exists: `fail` (the default: the command stops and names the file), `replace`, or `keep-both`, which adds the first `_2`, `_3`… under which every output of the conversion is free, so they keep one base name (`report_2.docx`, `report_2.pdf`). The input file is never overwritten. |
+| `--write-back` | Write the `--set` values into the Markdown front matter. The body is not touched. The file is replaced only if it still holds what the conversion read: edited or removed meanwhile, it is left alone, the outputs stay, and the conversion warns ENC-06 (exit code 2, `input_updated: false` with `--json`). A program that saves between that check and the replacement is not seen: turn write-back off while another editor is saving the file. |
+| `--on-existing <rule>` | What to do when an output file exists: `fail` (the default: the command stops and names the file), `replace`, or `keep-both`, which adds the first `_2`, `_3`… under which every output of the conversion is free, so they keep one base name (`report_2.docx`, `report_2.pdf`). The input file is never overwritten. While a conversion runs, its output names are held with empty files, so two conversions at once never take the same name (under `fail` the later one stops, under `keep-both` it takes the next suffix). A conversion that was killed can leave such an empty file; check that it belongs to a failed job and delete it, or the next `fail` conversion stops on "exists". |
 | `--force` | The same as `--on-existing replace`. |
 | `--typography <on\|off>` | `off` skips the [typography](#typography) rules of the profile for this conversion, hyphenation included. Default: `on`. |
 | `--layout <on\|off>` | `off` skips the [layout](#layout) rules of the profile for this conversion, the table width included: tables span the page with equal columns, as in Formwork 3. Default: `on`. |
@@ -460,7 +478,7 @@ formwork profile save corp --mapping fr-fields.yaml --lang fr
 - `variant remove` removes a variant. The last one cannot be removed. When the default variant goes, the first remaining one becomes the default, with a PRF-04 warning.
 - `template replace` gives a variant (`--lang`, else the default one) a new template and prints a report as YAML: the fields `found` in the new template, the fields `matched` at the same position in a template that is the same document translated (each with its old target as `moved_from`, see [Language variants](#language-variants)), the fields `lost` (they are disabled and keep their target, so you can fix them) and the `new` places, which become suggestions. Then it prints the check of the new template, made without Word or LibreOffice: whether it still has the place where the body starts (TPL-21), a place for each field (TPL-20), and whether a test document with every field and the version table converts and reads back as written (TPL-23). Each problem says how to fix it. `--dry-run` prints the report and the check, and saves nothing. The variant's preview images are removed, since they show the old template.
 - After a replace, Formwork keeps the previous template, fields and settings of that variant until you choose: `template accept` keeps the new template and deletes the previous one; `template restore` puts the previous one back exactly as it was (only that variant, if you changed the profile otherwise since). `template check` checks a variant's template again, for example after a fix. The previous template is never exported, and Formwork versions before 4.1 do not see it. Removing that language, importing or forcing a new profile over it, or changing its template again (a bake, for example) ends the wait: the template in place is kept.
-- `template bake` writes the variant's layout rules into its template (see [Layout](#layout)). Since 4.7 it also puts the body rules into a `Formwork Body` style, the heading numbering into the heading styles and the default borders into the table style; the cell padding, the picture rules and the captions stay in the profile.
+- `template bake` writes the variant's layout rules into its template (see [Layout](#layout)). Since 4.7 it also puts the body rules into a `Formwork Body` style, the heading numbering into the heading styles and the default borders into the table style; since 4.12 it also puts the table width, the rows kept whole and the cell padding into the table style of the profile (LAY-09); the picture rules and the captions stay in the profile. The table style also draws the template's own tables that use it, so baking changes them too.
 - `template texts` and `template copy` edit the Word template's fixed texts and give a language another language's template (see "Template texts and translation" below).
 - `template mark` marks the fields of a variant in its template (see [Marked fields](#marked-fields)); `template export --marked|--original -o <file>` writes the marked copy the profile works with, or your file as you gave it.
 - `save` saves an edited `profile.yaml` over an installed profile and keeps its templates. The file is either a whole profile, as `profile show` prints it (a variant it leaves out stays as it is), or the settings of one variant (`body`, `fields`, `version_table`, `styles`, `options`, `typography`, `layout`), saved to `--lang`, else to the default variant. Settings of one variant need only the parts that change: a part left out keeps its installed value, so `typography:` with its rules alone changes only the typography, and `layout:` alone only the layout. A part is saved whole: `layout:` with one rule leaves the variant with that rule only. `version_table: null` removes the version table; any other part set to null or left empty (`fields:`) keeps its installed value, while an empty map (`fields: {}`) clears it. A file that sets no part is an error. Settings of one variant need no `id`, `name` or `template`, so a 2.0 `profile.yaml` can be saved as it is.
@@ -584,7 +602,7 @@ Then the **work screen**, in four cards:
 
 1. **File**, with "Change…".
 2. **Profile**, with its cover (click it to see the template pages large), "Change", and the language switch, which reloads the fields and keeps what you typed.
-3. **Document fields**, under their labels, prefilled from the front matter, with how many are filled, and the box that writes the values back to the front matter. The title field shows the title the conversion will use: the front matter `title`, else the leading `# Heading`. The version field shows the version the cover will show, and a choice written in another language shows as the option it checks. Left as shown, these are not written back, and the title stays in the heading; a value you type wins.
+3. **Document fields**, under their labels, prefilled from the front matter, with how many are filled, and the box that writes the values back to the front matter. The title field shows the title the conversion will use: the front matter `title`, else the leading `# Heading`. The version field shows the version the cover will show, and a choice written in another language shows as the option it checks. Left as shown, these are not written back, and the title stays in the heading; a value you type wins. A field with a profile default shows it as its value, marked "par défaut" until you edit it, and writes it to the Markdown only if you change it. A field with values to pick from is a list (a multiple-choice list when it takes several values), a field with several values and no list is a box with one value per line, and a date field has a calendar that writes the day in the field's format.
 4. **Output**: the formats (Word and PDF for a Markdown file, Markdown and PDF for a Word file), the folder with "Modify…", and the exact names of the files the conversion will write.
 
 Convert stays off while a required field is empty; "Convert anyway" converts with the template text left in place. The **result** lists each file written, with "Open" and "Show in folder", what else happened and the warnings by ID. When the document is written but its PDF fails, the result says so, shows the engine's message, and offers "Retry the PDF". When an output exists, the app asks whether to keep both (it shows the name the new file gets) or replace it; "Don't ask again" saves the answer in the Settings.
@@ -593,7 +611,7 @@ The **organization** pill of the top bar narrows the profile lists of the picker
 
 ### Profiles
 
-The profiles, as cards with their cover, grouped by organization or by kind, with a search and a language filter. Each card offers Preview (the pages in large, per language), Edit and Export. Drop a `.formwork-profile` or `.formwork-profiles` file on the tab to import it: each profile of the file shows as new or already installed, with both modification dates, and an installed one is replaced, kept both (under `<id>-2`) or skipped.
+The profiles, as cards with their cover, grouped by organization or by kind, with a search and a language filter. Each card offers Preview (the pages in large, per language), Edit, Export and Delete (after a confirmation, without opening the editor). Drop a `.formwork-profile` or `.formwork-profiles` file on the tab to import it: each profile of the file shows as new or already installed, with both modification dates, and an installed one is replaced, kept both (under `<id>-2`) or skipped.
 
 **New Markdown document**, on the Convert home page (then pick a profile), under the languages of the editor's General section, and in the Profile card of the Convert work screen, writes a [starter](#start-a-document) for the profile and a language: choose where to save it, then "Show in folder".
 
@@ -602,9 +620,9 @@ The profiles, as cards with their cover, grouped by organization or by kind, wit
 **The editor** has five sections (the Appearance one shows for a profile with a theme), and the preview of the language shown on the side, with "Open in Word":
 
 - **General**: name, organization and kind (suggested from the values in use), the outputs the profile makes (Word, theme or both) in the header, a "Commencez ici" start area while the profile is empty, and one card per language with a Word line and a Theme line, each with its buttons and a "⋯" menu: add a language (a copy of the one shown, with a choice to open its theme words afterwards), replace its template (the app shows the fields found, lost and new before it applies), make it the default, or remove it; the Word line's "⋯" menu also holds "Template texts…" (4.7: the template's fixed texts, one line each, with the original text beside it, fields and page numbers as chips that stay in place; "Changed only" lists the lines you edited, and "Back to the original" resets one) and "Copy the XX template" (the language takes another language's template, then the check of a replace shows, with the texts left untranslated); where the body starts (at the body marker, after the table of contents, at the first Heading 1, or in place of the whole template) is in the Word line's menu. The Theme line's menu resets the language's texts or copies them from another language.
-- **Fields**: each field's label and Markdown key, its place picked among the template's places (input boxes, document properties, template texts, check boxes), its state (required, optional, disabled), a date format (presets, or a custom one typed with French letters `JJ`, `MM`, `AAAA`…) or the format of the first version, the default value used when the document has none (for a date: the conversion day, the file's day, a fixed value or none) and the allowed values of check boxes. Suggested fields, found in the template but not used, can be added in one click, or take the place of a field with "Associate with…" (“Associer à…”): pick a disabled field, or another field of the same kind, and it moves there instead of a new field being added.
+- **Fields**: each field's label and Markdown key, its place picked among the template's places (input boxes, document properties, template texts, check boxes), its state (required, optional, disabled), a date format (presets, or a custom one typed with French letters `JJ`, `MM`, `AAAA`…) or the format of the first version, the default value used when the document has none (for a date: the conversion day, the file's day, a fixed value or none) and the values to pick from, for any field (add, rename, reorder or remove them; renaming a value keeps its old text as an alias; a Word drop-down list keeps its items here). A "Several values" switch, offered only where the key the field reads accepts several, sets how they are written, one per line or on one line separated by commas, and the editor shows the YAML example that matches. The conversion day is the first choice of a date default. The "Linked document properties" list shows each property the profile writes or links; a switch is on only when the link can work, and says why when it cannot. Suggested fields, found in the template but not used, can be added in one click, or take the place of a field with "Associate with…" (“Associer à…”): pick a disabled field, or another field of the same kind, and it moves there instead of a new field being added.
 - **Typography**: the rules of the language shown, each at its language default until you change it, with a sample sentence as the conversion writes it, and the "Formulas" and "Mermaid diagrams" switches (`math: false`, `mermaid: false` when off). For a profile with a theme, a "Word ⛓ Theme" control links the theme outputs to these rules (the default); unlinking gives the theme its own copy, edited per language, and linking again asks first (`formwork profile typography unlink|link`).
-- **Layout** ("Mise en page" in French; in the rail of a narrow window, "Layout" in English and "Pages" in French): "Apply these rules", then the [layout](#layout) rules of the language shown in groups (tables, headings, body text, pictures, document), including cell padding, default borders, heading numbering, the body text rules, picture width and alignment, captions and the page break after the table of contents. Each row says what the template already does, marks a choice that changes nothing ("no effect"), and warns when a heading page break also reaches a paragraph outside the body, such as the cover title.
+- **Layout** ("Mise en page" in French; in the rail of a narrow window, "Layout" in English and "Pages" in French): "Apply these rules", then the [layout](#layout) rules of the language shown in groups (tables, headings, body text, pictures, document), including cell padding, default borders, numbers right-aligned, lists kept with their introduction, the table of contents page numbers ("Word asks, then fills them on open", off by default), heading numbering, the body text rules, picture width and alignment, captions and the page break after the table of contents. Every row offers "Comme le modèle" ("as the template"), and reads "Comme le modèle (rien n'est changé)" where no template can carry the setting. Each row says what the template already does, marks a choice that changes nothing ("no effect"), and warns when a heading page break also reaches a paragraph outside the body, such as the cover title.
 - **Appearance** ("Apparence"; for a profile with a theme): what is the same for every language (base theme, accent, fonts, logo, cover, contents, numbering, custom files), then "Textes de la langue" behind the language selector: header, footer, notice ("Mention"), cover note ("Note de garde") and closing text ("Texte de fin"). A language that sets none shows the default's, written as a "Comme FR : …" hint; clearing a text stores `""`, which shows nothing. "Mots du thème" opens the 26 words the theme writes (Contents, Page, alert titles…): search, "modified only", reset, and the note about a language with no built-in words (SMP-19). "Retirer le thème…" is at the bottom.
 
 Name, organization, kind, output names, fields, typography, layout and appearance are a draft until you click Save; leaving with changes lists them and asks. Adding or removing a language and replacing a template change the installed profile at once, and the editor says so. After a replace, a panel shows the check of the new template: each problem with a button to its fix ("Place it again" opens the field, "Change where the body starts" the General section), the fields matched at the same position with Undo, then "Keep the new template" and "Go back to the previous template" ("Garder le nouveau modèle", "Revenir au modèle précédent"). You can leave the editor first: the panel comes back on your next visit until you choose. Previews are made in the background, through the PDF engine of the Settings, when a profile is created or imported without images, a language is added or a template replaced; a failed preview keeps the template and offers Retry. A preview made before a later change of the profile (layout, typography, template) says it is out of date and offers "Update the preview".
@@ -738,7 +756,7 @@ A 2.0 profile is read as it is: a profile with one variant, in the language of i
 
 ### Profiles made with Formwork 3.0, or with a later Formwork
 
-A 3.0 profile is read as it is: it has no `layout:` part, so it converts as before, except that tables now fit their content and that formulas and Mermaid diagrams are drawn (see [Upgrading from 3.0](../README.md#upgrading-from-30)). Formwork 3.0.x reads a 4.0 profile and converts without its layout rules, but drops them when it imports or saves the profile.
+A 3.0 profile is read as it is: it has no `layout:` part, so it converts as before, except that tables now fit their content (unless the template's table style is 100 % wide) and that formulas and Mermaid diagrams are drawn (see [Upgrading from 3.0](../README.md#upgrading-from-30)). Formwork 3.0.x reads a 4.0 profile and converts without its layout rules, but drops them when it imports or saves the profile.
 
 A profile may also hold what a later Formwork adds, such as the themes of 4.1: keys and package files Formwork 4.0 does not know are kept through every edit, save, export, import and template replace. A profile in format 3, which only Formwork 4.1 reads, is skipped by `profile list` and by a bundle import with a PRF-06 warning; importing it alone is an error. An unknown package file with an unsafe name, or past 64 MB in all, is left out with a PRF-07 warning.
 
@@ -957,17 +975,18 @@ Hyphenation is off in every language: Word hyphenates the whole document, the te
 
 ## Layout
 
-Each variant can set layout rules, which the conversion applies to the Word output; the template itself never changes. A rule left out leaves the template as it is, with one exception: **since Formwork 4.0, tables fit their content** in every profile. Set `width: page` to get the 3.0 tables back, which span the page with equal columns.
+Each variant can set layout rules, which the conversion applies to the Word output; the template itself never changes. A rule left out leaves the template as it is, with one exception: **since Formwork 4.0, tables fit their content** unless the template says otherwise: since 4.12, a table with no width rule spans the page when the template's table style is 100 % wide, and its rows stay whole when that style keeps them whole (LAY-09). Set `width: page` to get the 3.0 tables back, which span the page with equal columns, or `width: content` to fit the text whatever the style says.
 
 ```yaml
 layout:                    # in a variant; every key is optional
   tables:
-    width: content         # content (default) or page
+    width: content         # content or page; unset follows the table style
     split_rows: false      # false: a table row never splits across two pages
     cell_padding:          # 4.7: space between a cell's border and its text, 0 to 2 cm
       horizontal: 0.2cm    # left and right
       vertical: 0.05cm     # top and bottom
     borders: grid          # 4.7: grid or horizontal, for a table style that draws no border
+    align_numbers: true    # 4.12: columns of numbers and amounts right-aligned
   images:                  # 4.7: pictures alone in their paragraph, diagrams included
     max_width: 80          # percent of the text width, 10 to 100
     align: center          # left, center or right
@@ -981,6 +1000,8 @@ layout:                    # in a variant; every key is optional
     page_break_after: [1]  # the content after each heading of these levels starts a new page
     keep_with_next: true   # a heading stays on the page of the paragraph after it
     numbering: false       # 4.7: true numbers the headings, false removes the template's numbers
+  lists:                   # 4.12
+    keep_with_intro: true  # a list stays on the page of the paragraph that introduces it
   widow_control: true      # widow and orphan control
   toc_levels: 3            # the table of contents lists heading levels 1 to 3
 ```
@@ -990,6 +1011,8 @@ The rules on and off are both real choices: `keep_with_next: false` removes what
 **Page break after a heading** (4.5). `page_break_after: [1]` makes what follows each level 1 heading start a new page, for instance a heading alone above a cover note. OOXML has no "break after" setting, so Formwork writes a page break paragraph of its own after the heading, which leaves the heading and its table of contents entry clean. No break is added when the next block already starts a page (a page break, a heading with `page_break_before`, or the end of the document), so no page is left blank. A heading in a quote, an alert or a list gets none, with a LAY-12 warning, since a break would split its container. No template can do it, so the report shows `never` and the rule always applies; `profile template bake` keeps it in the profile. Back in Markdown, such a break is not shown, so the text is unchanged. Set it with `profile save` (`layout.headings.page_break_after`), the MCP `save_profile`, or in the app's Layout tab, row "Page break after headings" ("Saut de page après les titres"), with one box per level.
 
 **Tables** (4.7). `cell_padding` sets the space between the border of a cell and its text, `horizontal` for left and right and `vertical` for top and bottom, each from 0 to 2 cm (`0.2cm`, `3mm`); a side left out follows the table style. `borders` draws `grid` (every line) or `horizontal` (lines between rows and above and below) on the tables you write, but only when the template's table style draws none: a style that already has borders keeps them, and `profile template bake` puts the borders into that style. Both rules apply to the tables of the body, never to the version table or to the template's own tables.
+
+**Numbers and lists** (4.12). `align_numbers: true` right-aligns each column of a body table whose cells hold only numbers or amounts (`1 234,50 €`, `1,234.50`, `-12 %`), header included, even when the Markdown has no `---:`; a column the Markdown aligns keeps its alignment (LAY-20). `keep_with_intro: true` keeps the paragraph before a list on the page of its first item, and moves a list of up to 8 items to the next page whole with it (LAY-21). Both apply to the Word output and its PDF only, never to themes, and no template can hold them, so they are never baked.
 
 **Body text** (4.7). `body` sets the first-line indent (`0` removes the template's), justification and line spacing (`1.15` is 15 % more than single) of the body paragraphs: those of the text itself, not the cover, the tables, the lists, the quotes, the alerts or the footnotes, and not a paragraph that holds only a picture or a formula. Formwork puts the rules on a paragraph style of its own, `Formwork Body`, based on the template's body style, so the cover and the tables keep their look. A paragraph you add after one in Word takes the same style, and the way back reads it as a paragraph.
 
@@ -1013,7 +1036,7 @@ The rules on and off are both real choices: `keep_with_next: false` removes what
 #   outside the body, a level 1 heading rule also reaches "Annual report" (style "heading 1")
 ```
 
-The table lines only hint at what the template's sample tables do: Formwork writes its own tables. The page break after the table of contents is the `page_break_after_toc` [option](#options). MCP agents get the same report as `layout_report` from `get_profile` and `inspect_template`.
+The table width and split rows lines say what an unset setting writes, from the template's table style alone (100 % wide, rows that cannot split): Formwork writes its own tables, so the sample tables of the template do not count. The page break after the table of contents is the `page_break_after_toc` [option](#options). MCP agents get the same report as `layout_report` from `get_profile` and `inspect_template`.
 
 **Turning it off.** `formwork convert --layout off` (MCP `layout: false`) skips every rule for one conversion, the table width included. `enabled: false` in a variant's `layout` turns it off for that variant.
 
@@ -1038,13 +1061,13 @@ formwork profile template bake corp --lang fr              # install the baked t
 formwork profile template bake corp -o corp-fixed.docx     # a fixed copy for the template's owner
 ```
 
-The heading page breaks, keep with next and widow control go into the template's styles, the TOC depth into its table of contents, and the page numbers into its footers. The rules the template then follows leave the profile, since the report now sees them in the template, and the documents you convert stay the same. Some rules stay in the profile, and the command says why: the table rules always (no part of a template carries them, LAY-09), a TOC depth when the template has no TOC, page numbers when whether the first page is a cover depends on the document, and a rule the template still contradicts as a conversion sees it, for example through the look learned from its sample paragraphs or a heading style it lacks. Without `-o`, the template is replaced as `template replace` does it, and the previews are made again. `-o` writes the fixed template and changes nothing else; it never overwrites a file without `--force`.
+The heading page breaks, keep with next and widow control go into the template's styles, the TOC depth into its table of contents, and the page numbers into its footers. The table width, rows kept whole, cell padding and default borders go into the profile's table style, which also draws the template's own tables that use it (cover, header, version table), so they change in every later output. The rules the template then follows leave the profile, since the report now sees them in the template, and the documents you convert stay the same. Some rules stay in the profile, and the command says why: the number columns, the lists kept with their introduction and the table rules when the template has no table style of the profile (LAY-09), a TOC depth when the template has no TOC, page numbers when whether the first page is a cover depends on the document, and a rule the template still contradicts as a conversion sees it, for example through the look learned from its sample paragraphs or a heading style it lacks. Without `-o`, the template is replaced as `template replace` does it, and the previews are made again. `-o` writes the fixed template and changes nothing else; it never overwrites a file without `--force`.
 
 A bake changes the template and not the original: `profile template export --original` still writes your file without the baked rules.
 
 The command also lists the styles whose spell-check language differs from the variant's, such as English headings in a French template. Formwork never changes them on its own: some templates set another language on purpose. Add `--align-language "heading 1"` for each style to align. Code styles and styles that turn spell-checking off are never listed (LAY-10).
 
-In the app, "Intégrer au modèle…" in the Layout tab shows the same lists with a box for each, saves a copy of the current template first unless you untick it, and can export the fixed template. The result is a draft until you click Save.
+In the app, "Intégrer au modèle…" in the Layout tab shows the same lists with a box for each, says for each rule whether it leaves the profile and why "Bake" is disabled when it is, and offers to save first when other changes are not saved, saves a copy of the current template first unless you untick it, and can export the fixed template. The result is a draft until you click Save.
 
 ### One proofing language
 
@@ -1086,6 +1109,16 @@ The warnings of the 4.0 features:
 | PRF-06 | A profile needs a later Formwork (format 3, written by Formwork 4.1 or later): `profile list` and a bundle import skip it; importing it alone is an error. |
 | PRF-07 | A file of a profile package that this version does not know has an unsafe name, or would take those files past 64 MB in all: it is left out. |
 
+The warnings of 4.12:
+
+| ID | When |
+|---|---|
+| TPL-41 | A field with several values or a list of choices meets a place that holds one text: a value outside the list of a text place is written as given, a drop-down list gets the first value only, a value that no check box matches leaves the boxes as they are. A repeated `--set` for a key that holds one value is an error. |
+| ENC-06 | The Markdown was edited or removed while a conversion wrote its outputs: `--write-back` and `version bump` leave it as it is now, the outputs stay, `input_updated` is `false` in JSON and the exit code is 2. |
+| WRD-11 | A field edited in Word cannot be read as a whole: an invalid date or extra values for a key that holds one keep the earlier values. |
+
+The layout rules `tables.align_numbers` (LAY-20) and `lists.keep_with_intro` (LAY-21) give no warning of their own.
+
 The warnings of 4.4:
 
 | ID | When |
@@ -1112,7 +1145,7 @@ The warnings of the 4.1 and 4.2 features:
 | TPL-24 to TPL-26 | A repeating section left as it is (24), a value that is not a choice of a drop-down list (25), a date control in another language than the variant's (26). |
 | TPL-27 to TPL-29 | Marked fields: a mark that Word or LibreOffice moved or flattened (27), a template that cannot take the marks (28), and a field that no longer matches its mark after an edit (29). |
 | TPL-30 | A content control is bound to data by an XPath prefix that its binding does not declare (`w:prefixMappings`). Formwork names the control and the prefix at `inspect`, `profile new`, `profile template check`, a template replace and `variant add --template`, and leaves the binding unchanged. LibreOffice before 24.2 cannot open such a document. |
-| LAY-06 to LAY-11 | Page numbers and baking: a number that shares its line with other content is left as it is (06), a number that also reaches the cover (07), a number with its own text replaced (08), the table rules that stay in the profile (09), a style in another proofing language (10), a rule the template still contradicts after baking (11). |
+| LAY-06 to LAY-11 | Page numbers and baking: a number that shares its line with other content is left as it is (06), a number that also reaches the cover (07), a number with its own text replaced (08), the table rules that stay in the profile when the template has no table style (09), a style in another proofing language (10), a rule the template still contradicts after baking (11). |
 | LAY-12 | A heading of a level set in `page_break_after` sits in a quote, an alert or a list: it gets no page break after it, since the break would split its container. |
 | LNK-10 | A link that runs code (`javascript:`, `vbscript:`, `data:`) keeps its text only, in every output. |
 | TXT-12 | Characters a Word document cannot hold become U+FFFD, with one warning that lists them. |
@@ -1122,6 +1155,9 @@ The layout rules give no warning of their own: `inspect` and `profile show --lay
 
 ## Known limitations
 
+- **Saving the Markdown at the same moment as a conversion.** Write-back and `version bump` compare the file with what was read and replace it atomically, so an edit made earlier is kept (ENC-06). An editor that saves between the comparison and the replacement is not seen: coordinate shared work and turn write-back off while another editor is saving. The replacement keeps the permissions of the file, not Finder tags or hard links, and a symbolic link to it is kept.
+- **Empty files left by a killed conversion.** The output names are held with empty files while a conversion runs. A killed process may leave them; check that an empty file belongs to a failed job before deleting it, or the next `fail` conversion stops on "exists".
+- **Commas in a value.** With `join: comma`, a value that holds a comma and a space comes back as two values after an edit in Word, with no warning. Use one value per line (see [Fields with several values](#fields-with-several-values)).
 - **Watched folders on Windows.** While the app window is shown, a folder it watches (the profile folder, a pinned folder, the folder of the open file) may block renaming or deleting its parent folder. A minimized window holds no folder.
 - **ONLYOFFICE's font refresh needs `Xvfb` on Linux** (package `xvfb`), and the app must have been opened once for its font list. Without them the PDF uses the old list, with a warning (PDF-13, PDF-16).
 - **Field values edited in Word are not read back from a DOCX made by Formwork 1.0.** The version table of a DOCX made before 4.0.4 is found by its header and read back against the history embedded in it. See [Fields edited in Word](#fields-edited-in-word).
