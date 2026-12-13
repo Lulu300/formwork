@@ -35,7 +35,7 @@ User decisions of 2026-12-13 (word for word in `V4.12.md`): several values in a 
 | FIX-69 several values picked from a list in a marked profile | 2 | Opus | 3 | done | Merged 35a21767 after verifier PASS; Word VM: two values on two lines (line) and one line (comma); repeated `--set` on a single-value key refused |
 | FIX-70 Layout hints follow the table style, bake window, UI text | 9, 10 | Sonnet | 3 | done | Merged b72d3cd2 after verifier FIX (three spec lines) then fix; `RuleSource::SampleTable` removed |
 | FIX-71 line breaks after a Word save, locked Markdown on write-back | — | Opus | 3 | done | Merged e7529d94 after verifier PASS; Word VM: no `\r`, no WRD-11; locked source exit 2 + ENC-06 |
-| FIX-72 the Word TOC hint says what Word really asks | 11 | Sonnet | 3 | in progress | Then repackage, re-verify signatures and latest.json, remeasure the Appearance tab on a quiet machine |
+| FIX-72 the Word TOC hint says what Word really asks | 11 | Sonnet | 3 | done (verifier PASS) | Then repackage, re-verify signatures and latest.json, remeasure the Appearance tab on a quiet machine |
 | WP-155 release 4.12.0 | — | Sonnet | 3 | done (part 2 merged cd2f80af) | Part 1 merged 041295ff after verifier PASS (version 4.12.0, what's new, docs, gate docs 1–3, 5): docs, version, Mac checks, Word and SMB checks done. Package runs on 6d08ca79 with the dist profile: windows.yml 3643, linux.yml 3644, macos.yml 3645 (Windows lint 3642). Left: update files, release build tab test, screen checks, "updated" window, Word's two TOC prompts on screen, memory on a quiet machine (load never under 18) |
 
 ## Open points (not in 4.12)
