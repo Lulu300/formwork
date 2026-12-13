@@ -12,7 +12,7 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 |---|---|---|---|---|---|
 | [WP-156](WP-156.md) | Read the brief and check the actual scope | Astra 6.3 | 1 | 4.12 closed | done (`4903c984`) |
 | [WP-157](WP-157.md) | Run checks and collect evidence | Astra 6.3 | 2 | WP-156 | review (`9ab3a056` after FIX 1) |
-| [WP-158](WP-158.md) | Enforce high-signal Rust lints | Astra 6.3 | 2 | WP-156 | review (`d855ee21`) |
+| [WP-158](WP-158.md) | Enforce high-signal Rust lints | Astra 6.3 | 2 | WP-156 | review (Mac PASS `d855ee21`, awaiting merge) |
 | [WP-159](WP-159.md) | Catch unused UI code and translation drift | Astra 6.3 | 2 | WP-156 | review (PASS `a49b6ad0`, awaiting merge) |
 | [WP-159b](WP-159b.md) | Report new or worsened code quality findings | Astra 6.3 | 2b | WP-157, WP-158, WP-159 | todo |
 | [WP-160](WP-160.md) | Check the actual integrated app on pushes and PRs | Astra 6.3 | 3 | WP-157, WP-158, WP-159 | todo |
@@ -27,6 +27,7 @@ One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fres
 - Fresh Mac PASS at `e162f3e2`, merged in `4903c984`. Both regressions closed, 13/13 header mutations caught, scope checks 0.42–0.78 s over ten runs under load. Formatting, strict Clippy and 22 Node tests passed. Rust reported 1,875 successes with no ignored tests. Early returns were not measured in this bootstrap run. Nonfatal macOS linker warning for `__eh_frame`. Removed the merged branch and worktree including 6.8 GiB of build files.
 - WP-157 at `8cfea499` received FIX. The gate accepted a missing app or CLI suite when both the plan and the results omitted it. Native app tests also need a built CLI to avoid silent early returns. The author recorded 1,866 Rust passes and 9 unavailable cases. Isolating Office during review made 19 additional LibreOffice cases unavailable. The Node suite passed 29/29. Require fresh evidence for both regressions.
 
+- WP-158 Mac PASS at `d855ee21`. Metadata and lint parity confirmed across 13 members. All seven unsafe bans retained. Six negative probes and a deliberate manifest mismatch failed as intended. Formatting, strict workspace, default and native Clippy, CLI build, web checks, Node 22/22 and Vitest 484/484 passed. Rust default 1,866 passed and 9 unavailable, native 119 passed and 2 unavailable. Windows lint must pass on the merged Rust wave before WP-160.
 - WP-159 Mac PASS at `a49b6ad0`. Five catalog defects detected, valid reordered or repeated names accepted, 1,351 keys per language. Node 22/22, Vitest 485/485, Svelte, production build, formatting, CLI build and both strict Clippy runs passed. Rust default 1,866 passed and 9 unavailable, native 119 passed and 2 unavailable. All three CLI-dependent cases ran. npm reported three pre-existing advisories, one each at low, moderate and high severity.
 
 ### Baseline
