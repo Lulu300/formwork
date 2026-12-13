@@ -1,8 +1,22 @@
 # Status history
 
-Finished work and the phase log up to 2026-12-12 (4.11.0). The current state is in `docs/work/STATUS.md`.
+Finished work and the phase log up to 2026-12-13 (4.12.0). The current state is in `docs/work/STATUS.md`.
 
 ## Phase log
+
+4.12.0 phase (2026-12-13), "the app feedback of 2026-12-12" (`docs/work/V4.12.md`, eleven points), approved on 2026-12-12 ("Pour tout le reste je suis d'accord, il faut inscrire tout ça, ce sera pour la prochaine phase") and started on 2026-12-13. User choices: several values per field "Réglage par champ (Recommandé)"; Word TOC page numbers "Option dans le profil"; publishing "Publier si tout est vert"; before publishing "Corriger puis publier (Recommandé)" (FIX-72, repackage); the Appearance tab remeasure skipped ("Tu peux skip le test de charge [...]"). Packages, each merged after a verifier PASS:
+- **Fields with several values** (WP-147 Opus, WP-149, FIX-69 Opus): `multiple`, `join`, `options` for any field (TPL-41); a marked multi-value field is a multi-line text control, never a drop-down; a repeated `--set` on a single-value key is refused.
+- **Conversion form** (WP-148): defaults shown, lists, multiple choice, multi-line boxes, date calendar.
+- **Profile list delete** (WP-150), **linked properties that looked synced** (FIX-68 Opus, TPL-40).
+- **Layout** (WP-151 Opus, WP-152, WP-153 Opus, FIX-70): `tables.align_numbers` (LAY-20), `lists.keep_with_intro` (LAY-21), "Comme le modèle" on every setting, table width/split/padding baked into the table style (LAY-09), hints from the table style alone.
+- **Word TOC page numbers** (WP-154, FIX-72): `options.toc_update_on_open` sets `w:dirty`; Word asks to update the fields (once in the release check, twice in WP-154's run), so the hint names the first question and says a second may follow.
+- **The user's own fixes** (FIX-412a font loop, FIX-412b safe concurrent writes, FIX-412c multi-value round trips, FIX-412c2 field editor), reviewed on the user's Mac and integrated in order.
+- **FIX-71** (Opus): `\r\n` after a Word save reads as `\n`; a locked Markdown file on write-back gives ENC-06, exit 2.
+- **Gate** (Opus, `docs/work/GATE-4.12.md`): NO-GO (a multi-value field with options became a drop-down when marked) → FIX-69, FIX-70, WP-155 docs; re-review GO on cffe2c59.
+- **Pitfall IDs added**: TPL-41, LAY-20, LAY-21.
+- **Release** (WP-155): validation on the Mac and the Windows VM (Word, SMB loopback share), what's-new texts, docs, version, RELEASE.md packaged checks; memory within noise of 4.11.0 (idle about 87–97 MB).
+
+Release 4.12.0 was published on GitHub Releases on 2026-12-13 under the user's pre-approval. Packages with the dist profile on 0ee17e0a (after FIX-72): windows.yml 3654, linux.yml 3655, macos.yml 3656 (a first build on 6d08ca79, runs 3643 to 3645, was redone for FIX-72); tag `v4.12.0` on 04e57da4 (the dated CHANGELOG); 16 assets, `latest.json` with six platforms; four `.sig` verified against the public key and checksums checked before publishing. Windows `lint` green (3620, 3623, 3630, 3642).
 
 4.11.0 phase (2026-12-12), "the nine open points of 2026-12-12" (`docs/work/V4.11.md`), approved on 2026-12-12 ("Dis-moi, peux-tu lancer la nouvelle phase? Je veux qu'on prenne tous les points qui sont encore dans les sujets ouverts, s'il te plaît"). User choices: Windows watch "Réduite + éjection", Linux ONLYOFFICE refresh "Mesurer puis choisir", publishing "Publier si tout est vert". Packages, each merged after a verifier PASS:
 - **Bound copies in Markdown-made DOCX** (FIX-63): the TPL-38 sync runs after the fill, silently; FIX-66 put the field results after it (round 1 FIX: the body was counted twice).
