@@ -16,8 +16,8 @@ Started 2026-12-13 on the local Mac. [Schedule and decisions](WORKFLOW.md) · [C
 | [WP-159](WP-159.md) | Catch unused UI code and translation drift | Astra 6.3 | 2 | WP-156 | done (`8bf6eeb8`) |
 | [WP-159b](WP-159b.md) | Report new or worsened code quality findings | Astra 6.3 | 2b | WP-157, WP-158, WP-159 | done (`1662c118`) |
 | [WP-160](WP-160.md) | Check the actual integrated app on pushes and PRs | Astra 6.3 | 3 | WP-157, WP-158, WP-159 | done (`1aac3636`, PR pending) |
-| [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | review (`2036d1c1` after FIX 2, base `1865c1c5`) |
-| [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | todo |
+| [WP-161](WP-161.md) | Check shell scripts and Forgejo workflows | Astra 6.3 | 4 | WP-160 | done (`9a624e11`, Forgejo pending) |
+| [WP-162](WP-162.md) | Pilot the smaller root instructions and adopt them last | Astra 6.3 | 5 | WP-161 | in progress |
 
 One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fresh independent Mac reviews. WP-157 and WP-159 use `b2799bf9`. WP-158 uses `04165910` after the read-only probe at `b2799bf9`. WP-159b is advisory. WP-163a/b, WP-164a/b and WP-165 stay reserved. After user approval, 4.13 is proposed separately for output consistency, file safety, responsive MCP and measured resource use.
 
@@ -42,6 +42,9 @@ One coordinator owns this table. Use `gpt-6.3-astra` for implementation and fres
 - WP-161 at `24431fde` received FIX. Synthetic probes showed that the script suite could read private inputs via tracked paths, symlinks or external shell sources. It also truncated Mac scripts after blank lines and treated fenced shebang examples as launchers. No real private files were used. The coordinator amended WP-161 before further edits to reuse the existing tracked-index validator. Rebase the single local candidate commit onto the amendment and review the entire new diff.
 
 - WP-161 at `cd60c288` from `4b7084dd` fixed all four script findings. Review found test-only workflow reads bypassing validation before the scripts suite ran. The same reader existed in route.test.mjs. The second amendment limits both test readers to shared validation and related regressions.
+
+- WP-161 fresh Mac PASS at `2036d1c1` from `1865c1c5` after FIX 2. All 69 unsafe input probes refused access before reading content. Rust 1,866, Node 47, Vitest 485 and native 119 passed, 11 unavailable. On integrated main, 47 tooling tests and the script suite passed across 15 files, five workflows, 41 Bash steps and five Mac eval bodies. PowerShell remains outside lint coverage. Removed the merged branch and worktree including 11 GiB of build files.
+- WP-162 uses this scheduling commit. Keep the existing root until the three pilot assignments demonstrate parity and a fresh reader recovers the rules. Check actual Forgejo tooling before activation. A real PR run still needs authorization.
 
 ### Baseline
 
