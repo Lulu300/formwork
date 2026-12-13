@@ -54,7 +54,8 @@ pub struct ConvertRequest {
     /// [`PdfEngine::Auto`]. [`PdfEngine::Theme`] makes the PDF from the theme.
     pub pdf_engine: Option<PdfEngine>,
     /// Explicit field values (`--set`, app form, MCP argument). They win over the
-    /// front matter (SPEC §6.2). Markdown input only.
+    /// front matter (SPEC §6.2). The value of a `multiple` field holds one value per
+    /// line, and `write_back` writes it as a YAML list (TPL-41). Markdown input only.
     pub values: IndexMap<String, String>,
     /// Convert even when required fields are empty. Markdown input only.
     pub allow_missing: bool,

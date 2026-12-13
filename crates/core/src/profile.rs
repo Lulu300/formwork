@@ -120,9 +120,21 @@ pub struct Field {
     /// Date format (`dd/MM/yyyy`) or version format (`x.yz`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
-    /// Allowed values of a `choice:` target, in template order.
+    /// The values offered in the form, in template order: the options of a `choice:`
+    /// group or of a drop-down list, or a list for any other place (V4.12). A value
+    /// outside them warns: TPL-06 for a `choice:` group, TPL-25 for a drop-down list,
+    /// TPL-41 elsewhere.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
+    /// The field holds several values (V4.12): a YAML list in the front matter, one value
+    /// per line in an explicit value or a default. A `choice:` group checks a box for
+    /// each; a text place shows them as [`join`](Self::join) says (TPL-41).
+    #[serde(skip_serializing_if = "is_false")]
+    pub multiple: bool,
+    /// How the values of a `multiple` field are written into a text place or a content
+    /// control; one per line when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub join: Option<Join>,
     /// Value used when neither an explicit value nor the front matter gives one (D8).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<FieldDefault>,
@@ -132,6 +144,28 @@ pub struct Field {
     /// Name shown in the conversion form; the UI falls back to the key (D7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+}
+
+/// How the values of a field with several values are written into a text place or a
+/// content control (V4.12, TPL-41).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Join {
+    /// One value per line: a line break (`w:br`) between two values.
+    #[default]
+    Line,
+    /// On one line, separated by a comma and a space.
+    Comma,
+}
+
+impl Join {
+    /// The text between two values.
+    pub fn separator(self) -> &'static str {
+        match self {
+            Self::Line => "\n",
+            Self::Comma => ", ",
+        }
+    }
 }
 
 /// The default value of a field (D8): a fixed text, or for a date field a date found at
@@ -173,6 +207,12 @@ impl Field {
     /// The front matter key this field reads: its `source`, else its own `key`.
     pub fn source_or<'a>(&'a self, key: &'a str) -> &'a str {
         self.source.as_deref().unwrap_or(key)
+    }
+
+    /// The text between two values of this field when it is `multiple`: a line break,
+    /// unless its `join` says a comma.
+    pub fn separator(&self) -> &'static str {
+        self.join.unwrap_or_default().separator()
     }
 }
 

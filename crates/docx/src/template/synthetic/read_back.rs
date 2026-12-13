@@ -127,8 +127,8 @@ fn replaced(docx: &[u8], part: &str, old: &str, new: &str) -> Vec<u8> {
     package.save().unwrap()
 }
 
-/// `docx` with option `chosen` of the group labelled `label` checked, the others unchecked.
-fn checked(docx: &[u8], label: &str, chosen: usize) -> Vec<u8> {
+/// `docx` with the options `chosen` of the group labelled `label` checked, the others unchecked.
+fn checked(docx: &[u8], label: &str, chosen: &[usize]) -> Vec<u8> {
     let mut package = Package::open(docx).unwrap();
     let xml = part(&package, "word/document.xml");
     let root = parse(&xml).unwrap();
@@ -286,7 +286,7 @@ fn fmt_07_wrd_11_a_cover_date_typed_the_usual_way_is_read_back() {
 #[test]
 fn wrd_11_a_checked_option_and_a_property_are_read_back() {
     let package = profile_package();
-    let docx = checked(&generated(&package), "Accessibilité", 2);
+    let docx = checked(&generated(&package), "Accessibilité", &[2]);
     let docx = replaced(&docx, "docProps/custom.xml", "ACME &amp; Co", "Globex");
     let (fm, warnings) = back(&docx, &package.profile);
     assert_eq!(text(&fm, "accessibilite").as_deref(), Some("Limitée"));

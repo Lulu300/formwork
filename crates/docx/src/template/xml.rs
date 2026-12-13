@@ -175,6 +175,27 @@ impl Element {
             .map(|e| e.text(xml))
             .collect()
     }
+
+    /// [`plain_text`](Self::plain_text) with each line break a `\n` (TPL-41).
+    pub fn text_with_breaks(&self, xml: &str) -> String {
+        self.descendants()
+            .into_iter()
+            .filter_map(|e| match e.name.as_str() {
+                "w:t" => Some(e.text(xml)),
+                _ if is_line_break(e, xml) => Some("\n".to_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Whether `element` breaks the line (`w:br`, `w:cr`): a page or column break is no line
+/// of the text.
+fn is_line_break(element: &Element, xml: &str) -> bool {
+    matches!(element.name.as_str(), "w:br" | "w:cr")
+        && element
+            .attr(xml, "w:type")
+            .is_none_or(|t| t == "textWrapping")
 }
 
 /// Text with runs of whitespace collapsed to one space, trimmed.
@@ -185,6 +206,15 @@ pub(crate) fn collapse(text: &str) -> String {
 /// A `w:t` element holding `text`, spaces kept.
 pub(crate) fn text_element(text: &str) -> String {
     format!(r#"<w:t xml:space="preserve">{}</w:t>"#, esc(text))
+}
+
+/// The run content of a field value: `w:t` elements holding `text`, each line break `\n`
+/// a `w:br` between two of them, as Word writes a line typed with Shift+Enter (TPL-41).
+pub(crate) fn text_lines(text: &str) -> String {
+    text.split('\n')
+        .map(text_element)
+        .collect::<Vec<_>>()
+        .join("<w:br/>")
 }
 
 /// A run with optional raw `w:rPr` and the text.
@@ -401,6 +431,8 @@ pub(crate) struct Paragraph<'a> {
     pub text: String,
     /// The `w:t` elements and where their text sits in `text`.
     pub runs: Vec<TextRun<'a>>,
+    /// Where the line breaks (`w:br`, `w:cr`) sit in `text`, which leaves them out.
+    pub breaks: Vec<usize>,
     /// Checkbox content controls, with their offset in `text`.
     pub controls: Vec<(usize, &'a Element)>,
     /// The other content controls with a tag or title inside the paragraph, outermost
@@ -482,6 +514,7 @@ fn push_paragraph<'a>(
         element: p,
         text: String::new(),
         runs: Vec::new(),
+        breaks: Vec::new(),
         controls: Vec::new(),
         marks: Vec::new(),
         control,
@@ -511,6 +544,10 @@ fn collect_text<'a>(
                     element: child,
                     range: start..paragraph.text.len(),
                 });
+            }
+            _ if is_line_break(child, xml) => {
+                let paragraph = &mut out[index];
+                paragraph.breaks.push(paragraph.text.len());
             }
             "w:sdt" if is_checkbox(child) => {
                 let paragraph = &mut out[index];
@@ -543,10 +580,29 @@ impl<'a> Paragraph<'a> {
             .or(self.control)
     }
 
+    /// The text at `range` of [`Paragraph::text`] with its line breaks as `\n`: what a
+    /// field shows there, one value per line (TPL-41). A break at either end is left out.
+    pub fn text_with_breaks(&self, range: Range<usize>) -> String {
+        let mut out = String::new();
+        let mut at = range.start;
+        for &line_end in self
+            .breaks
+            .iter()
+            .filter(|&&b| range.start < b && b < range.end)
+        {
+            out.push_str(&self.text[at..line_end]);
+            out.push('\n');
+            at = line_end;
+        }
+        out.push_str(&self.text[at..range.end]);
+        out
+    }
+
     /// Edits that replace byte ranges of [`Paragraph::text`] with new text, across runs.
     ///
     /// The new text goes into the run where its range starts, so that run's formatting
-    /// carries it; later runs only lose the replaced characters (TPL-01, TPL-03).
+    /// carries it; later runs only lose the replaced characters (TPL-01, TPL-03). A line
+    /// break in the new text is a `w:br` (TPL-41).
     pub fn replace(&self, replacements: &[Replacement]) -> Vec<Edit> {
         let mut edits = Vec::new();
         for run in &self.runs {
@@ -568,7 +624,7 @@ impl<'a> Paragraph<'a> {
             }
             if touched {
                 new.push_str(&text[at..]);
-                edits.push((run.element.span.clone(), text_element(&new)));
+                edits.push((run.element.span.clone(), text_lines(&new)));
             }
         }
         edits

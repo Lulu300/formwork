@@ -26,6 +26,8 @@ Besides the options, `formwork:` holds two document choices (4.1): `theme`, a bu
 
 **Value resolution order:** explicit value (app form, `--set`, MCP argument) → front matter → profile default → empty. The document's value always wins over a default, whatever its kind: fixed text, conversion day or file day (V3 D8).
 
+**Several values (4.12, TPL-41).** A field with `multiple: true` (§6.1) reads a YAML list (`related: [Spec A, Spec B]`, or one `- item` per line); a scalar is one value. An explicit value holds one value per line (`--set` given once per value, MCP `values`), and so does a fixed default; empty lines are left out. Write-back and DOCX → MD write the values as a YAML list. `author` stays a list joined with the author separator (FMT-06) in a field without `multiple`.
+
 **Missing required field:** the app asks for it. CLI and MCP return an error listing the missing keys, unless `--allow-missing` is set.
 
 **Values entered in the app** are written back to the Markdown front matter (toggle, on by default). The form shows for a title field the title the conversion will use: the front matter `title`, else the leading `# Heading` by `first_h1` (HDG-05), one function for both. The form shows for a version field the version the cover shows (FMT-10), and for a choice written in another language the option it checks (TPL-22). The app sends only the values changed in the form: a title, version or choice left as shown is no explicit value, so the title stays in the heading and nothing is written back. A title typed in the form wins. An explicit value given another way (`--set`, MCP `values`) is applied and written back as given, even when it equals what the document shows.

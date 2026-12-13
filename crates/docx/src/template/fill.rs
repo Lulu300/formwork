@@ -15,7 +15,7 @@ use super::inspect::label_above;
 use super::read_back::{self, Occurrence, Placed};
 use super::xml::{
     ControlKind, Edit, Element, control_name, is_checkbox, is_container, loosen_row_height,
-    paragraphs, parse, show_in_control, splice,
+    paragraphs, parse, set_attr, show_in_control, splice, text_element, text_lines,
 };
 use super::{checkbox, props, version_table};
 use crate::package::{Package, REL_BASE};
@@ -90,6 +90,14 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
     let kept = |f: &ResolvedField| {
         f.text.is_empty() && cx.profile.fields.get(&f.key).is_some_and(|f| f.required)
     };
+    // A content control checks its values itself: a drop-down list warns TPL-25 instead.
+    for field in cx
+        .fields
+        .iter()
+        .filter(|f| matches!(f.target, Target::Text { .. } | Target::Property(_)) && !kept(f))
+    {
+        warnings.extend(outside_options(cx.profile, &field.key, &field.values));
+    }
     let (text, others): (Vec<&ResolvedField>, Vec<&ResolvedField>) = cx
         .fields
         .iter()
@@ -133,12 +141,21 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     let source = config.source_or(&field.key);
                     field_date_format(cx.profile, cx.front_matter, config, source)
                 });
+                let config = cx.profile.fields.get(&field.key);
+                let multiple = config.is_some_and(|f| f.multiple);
                 // A label of another language names the option at its position (TPL-22).
-                let value = cx.profile.option_for(&field.key, &field.text);
+                let option = |value| cx.profile.option_for(&field.key, value);
                 let control = ControlValue {
                     key: &field.key,
                     name,
-                    value,
+                    value: if multiple {
+                        &field.text
+                    } else {
+                        option(&field.text)
+                    },
+                    values: field.values.iter().map(|v| option(v)).collect(),
+                    multiple,
+                    profile: cx.profile,
                     date_format,
                     date_lang: cx.date_lang,
                     lang: cx.lang,
@@ -155,7 +172,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     for effect in &added.value.effects {
                         match effect {
                             Effect::Warn(warning) => warn_once(&mut warnings, warning.clone()),
-                            Effect::Bind { node, span } => {
+                            Effect::Bind { node, span, value } => {
                                 let written = node
                                     .as_ref()
                                     .is_some_and(|(store, xpath)| stores.set(store, xpath, value));
@@ -185,18 +202,35 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     .get(&field.key)
                     .map_or(&[][..], |f| f.options.as_slice());
                 // A label of another language names the option at its position (TPL-22).
-                let value = cx.profile.option_for(&field.key, &field.text);
+                let values: Vec<&str> = field
+                    .values
+                    .iter()
+                    .map(|value| cx.profile.option_for(&field.key, value))
+                    .collect();
                 let group = (field.key.as_str(), label.as_str());
                 let filled =
-                    batch.add(|root, xml| Ok(fill_choice(root, xml, group, value, options)))?;
-                let unknown = filled.iter().any(|added| added.value);
-                if unknown {
+                    batch.add(|root, xml| Ok(fill_choice(root, xml, group, &values, options)))?;
+                let mut unknown: Vec<usize> = Vec::new();
+                for i in filled.iter().flat_map(|added| &added.value) {
+                    if !unknown.contains(i) {
+                        unknown.push(*i);
+                    }
+                }
+                if unknown.len() == field.values.len() && !unknown.is_empty() {
+                    // No box matches: the boxes stay as they are.
                     warnings.push(Warning::new(message::tpl_06_not_an_option(
                         format!("{:?}", field.text),
                         &field.target,
                     )));
+                } else {
+                    for &i in &unknown {
+                        warnings.push(Warning::new(message::tpl_41_no_box(
+                            format!("{:?}", field.values[i]),
+                            &field.target,
+                        )));
+                    }
                 }
-                filled.iter().any(|added| added.edited) || unknown
+                filled.iter().any(|added| added.edited) || !unknown.is_empty()
             }
         };
         if !found && !field.text.is_empty() {
@@ -226,6 +260,24 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
         value: occurrences,
         warnings,
     })
+}
+
+/// TPL-41 for each of `values` of the field `key` that is none of its `options` and no
+/// alias of one (TPL-22): a place other than a `choice:` group or a drop-down list
+/// writes it anyway. A field without options takes any value.
+fn outside_options(profile: &Profile, key: &str, values: &[impl AsRef<str>]) -> Vec<Warning> {
+    let Some(options) = profile.fields.get(key).map(|f| &f.options) else {
+        return Vec::new();
+    };
+    values
+        .iter()
+        .map(AsRef::as_ref)
+        .filter(|value| {
+            let option = profile.option_for(key, value);
+            !options.is_empty() && !options.iter().any(|o| same_text(o, option))
+        })
+        .map(|value| Warning::new(message::tpl_41_not_an_option(format!("{value:?}"), key)))
+        .collect()
 }
 
 /// The warning for a field whose target is missing: TPL-06 for a check box choice, else TPL-01.
@@ -487,14 +539,16 @@ fn fill_text(
                     placeholder
                 };
                 let start = at + grown - shrunk;
+                // A line break of the value is a `w:br`, outside the paragraph text.
+                let shown = shown.len() - shown.matches('\n').count();
                 placed.push(Placed {
                     field: i,
                     part: part.to_owned(),
                     paragraph: index,
-                    value: start..start + shown.len(),
+                    value: start..start + shown,
                     above: label_above(&root, xml, paragraph, placeholder).is_some(),
                 });
-                grown += shown.len();
+                grown += shown;
                 shrunk += placeholder.len();
             }
             edits.extend(paragraph.replace(&replacements));
@@ -537,8 +591,15 @@ struct ControlValue<'a> {
     key: &'a str,
     /// The tag or title of the controls.
     name: &'a str,
-    /// The text to show.
+    /// The text to show: the values of a `multiple` field joined as its `join` says.
     value: &'a str,
+    /// The values, each as the option it names (TPL-22).
+    values: Vec<&'a str>,
+    /// The field holds several values: a drop-down list holds the first.
+    multiple: bool,
+    /// The profile: the field's options, which a control other than a drop-down list
+    /// warns about, and their aliases (TPL-22).
+    profile: &'a Profile,
     /// The field's date format, which the value of a date control is written in.
     date_format: Option<&'a str>,
     /// The language of month and day names.
@@ -559,12 +620,13 @@ pub(super) fn warn_once(warnings: &mut Vec<Warning>, warning: Warning) {
 enum Effect {
     /// A warning, given once.
     Warn(Warning),
-    /// The value goes into the node the data binding at `span` points to: the store and
+    /// `value` goes into the node the data binding at `span` points to: the store and
     /// path it names, if it names both (TPL-19). A binding that cannot be written would
     /// show the old value again in Word, so it is dropped with a warning.
     Bind {
         node: Option<(String, String)>,
         span: Range<usize>,
+        value: String,
     },
 }
 
@@ -583,14 +645,17 @@ struct Filled {
 /// when the value reads as no date. A value outside a drop-down list is written with a
 /// warning (TPL-25), and a date control set to another language than the variant's warns
 /// (TPL-26). A control that holds other controls or checkboxes, or a repeating section, is
-/// left as it is with a warning (TPL-24), and sets `held`.
+/// left as it is with a warning (TPL-24), and sets `held`. A drop-down list holds one
+/// value: a field with several gets the first + warning; another control shows them all,
+/// and a plain or rich text control warns for those outside the field's options and,
+/// holding plain text, takes several lines (TPL-41).
 fn fill_control(
     root: &Element,
     xml: &str,
     control: &ControlValue,
     placeholder_style: Option<&str>,
 ) -> (Vec<Edit>, Filled) {
-    let (name, value) = (control.name, control.value);
+    let name = control.name;
     let mut edits: Vec<Edit> = Vec::new();
     let mut filled = Filled {
         effects: Vec::new(),
@@ -615,6 +680,7 @@ fn fill_control(
             continue;
         }
         let mut full = None;
+        let mut value = control.value;
         match ControlKind::of(sdt, xml) {
             ControlKind::Date { format, lid } => {
                 let control_format = format.map(|format| {
@@ -637,13 +703,25 @@ fn fill_control(
                     warn(&mut filled, text);
                 }
             }
-            ControlKind::DropDown(items)
-                if !value.is_empty() && !items.iter().any(|item| same_text(item, value)) =>
-            {
-                warn(
-                    &mut filled,
-                    message::tpl_25_not_in_list(format!("{value:?}"), control.key),
-                );
+            ControlKind::DropDown(items) => {
+                if let (true, [first, rest @ ..]) = (control.multiple, control.values.as_slice()) {
+                    value = first;
+                    if !rest.is_empty() {
+                        let text = message::tpl_41_first_item(control.key, format!("{value:?}"));
+                        warn(&mut filled, text);
+                    }
+                }
+                if !value.is_empty() && !items.iter().any(|item| same_text(item, value)) {
+                    warn(
+                        &mut filled,
+                        message::tpl_25_not_in_list(format!("{value:?}"), control.key),
+                    );
+                }
+            }
+            // A combo box takes any text: its items are suggestions.
+            ControlKind::Text => {
+                let outside = outside_options(control.profile, control.key, &control.values);
+                filled.effects.extend(outside.into_iter().map(Effect::Warn));
             }
             _ => {}
         }
@@ -654,9 +732,10 @@ fn fill_control(
             filled.effects.push(Effect::Bind {
                 node,
                 span: binding.span.clone(),
+                value: value.to_owned(),
             });
         }
-        edits.extend(show_in_control(
+        edits.extend(show_value(
             sdt,
             xml,
             value,
@@ -667,30 +746,63 @@ fn fill_control(
     (edits, filled)
 }
 
-/// Edits that check the option matching `value` of the groups of a `choice:` field in
-/// `xml`, whose tree is `root`, by its key and label (`group`, [`checkbox::find`]): TPL-06,
-/// TPL-27. The template option text matches first, then the position of `value` in
-/// `options`. Also gives whether a group exists but no option matches.
+/// Edits that make the content control `sdt` show a field value ([`show_in_control`]),
+/// each line break of `value` a `w:br`. A plain text control then takes several lines
+/// (`w:multiLine`), as Word asks before it keeps a line break there (TPL-41).
+fn show_value(
+    sdt: &Element,
+    xml: &str,
+    value: &str,
+    full: Option<&str>,
+    placeholder_style: Option<&str>,
+) -> Vec<Edit> {
+    let mut edits = show_in_control(sdt, xml, value, full, placeholder_style);
+    if !value.contains('\n') {
+        return edits;
+    }
+    let (single, lines) = (text_element(value), text_lines(value));
+    for (_, new) in &mut edits {
+        *new = new.replacen(&single, &lines, 1);
+    }
+    if let Some(text) = sdt.child("w:sdtPr").and_then(|pr| pr.child("w:text")) {
+        edits.extend(set_attr(text, xml, "w:multiLine", Some("1")));
+    }
+    edits
+}
+
+/// Edits that check the options matching `values` of the groups of a `choice:` field in
+/// `xml`, whose tree is `root`, by its key and label (`group`, [`checkbox::find`]), and
+/// uncheck the others: TPL-06, TPL-27, one box per value of a `multiple` field (TPL-41).
+/// The template option text matches first, then the position of a value in `options`.
+/// A group none of the values matches stays as it is. Also gives the indices of the
+/// values that match no option of a group found.
 fn fill_choice(
     root: &Element,
     xml: &str,
     (key, label): (&str, &str),
-    value: &str,
+    values: &[&str],
     options: &[String],
-) -> (Vec<Edit>, bool) {
+) -> (Vec<Edit>, Vec<usize>) {
     let paragraphs = paragraphs(root, xml);
     let mut edits = Vec::new();
-    let mut unknown = false;
+    let mut unknown = Vec::new();
     for group in checkbox::find(checkbox::groups(&paragraphs, xml), key, label) {
-        let chosen = group
-            .options
-            .iter()
-            .position(|o| same_text(&o.label, value))
-            .or_else(|| options.iter().position(|o| same_text(o, value)))
-            .filter(|&i| i < group.options.len());
-        match chosen {
-            Some(chosen) => edits.extend(checkbox::check(&group, chosen, &paragraphs, xml)),
-            None => unknown = true,
+        let mut chosen = Vec::new();
+        for (i, value) in values.iter().enumerate() {
+            let at = group
+                .options
+                .iter()
+                .position(|o| same_text(&o.label, value))
+                .or_else(|| options.iter().position(|o| same_text(o, value)))
+                .filter(|&at| at < group.options.len());
+            match at {
+                Some(at) => chosen.push(at),
+                None if !unknown.contains(&i) => unknown.push(i),
+                None => {}
+            }
+        }
+        if !chosen.is_empty() {
+            edits.extend(checkbox::check(&group, &chosen, &paragraphs, xml));
         }
     }
     (edits, unknown)

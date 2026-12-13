@@ -102,7 +102,7 @@ pub(super) fn occurrences(
         let index = fitting.iter().position(|(i, _)| *i == placed.paragraph);
         out.push(Occurrence {
             key,
-            shown: text[placed.value].trim().to_owned(),
+            shown: paragraph.text_with_breaks(placed.value).trim().to_owned(),
             place: index.map(|index| TextOccurrence {
                 index: index + 1,
                 count: fitting.len(),
@@ -115,8 +115,10 @@ pub(super) fn occurrences(
 
 /// The field record of a generated document (SPEC §6.3): what it shows for each field
 /// `fields` filled, read as DOCX → MD will read it. `body` is the generated body in the
-/// main document, and `separator` joined list values (FMT-06). A `text:` occurrence that
-/// cannot be read again is left out, with a WRD-11 warning.
+/// main document, and `separator` joined list values (FMT-06). The values of a `multiple`
+/// field are joined as its `join` says, one per line in a `choice:` group, and come back
+/// as a list (TPL-41). A `text:` occurrence that cannot be read again is left out, with a
+/// WRD-11 warning.
 pub(crate) fn record(
     package: &Package,
     profile: &Profile,
@@ -150,7 +152,11 @@ pub(crate) fn record(
             target: field.target.clone(),
             text: placed.first().map(|o| o.shown.clone()).unwrap_or_default(),
             format,
-            separator: list.then(|| separator.to_owned()),
+            separator: match (config.multiple, &field.target) {
+                (true, Target::Choice(_)) => Some("\n".to_owned()),
+                (true, _) => Some(config.separator().to_owned()),
+                (false, _) => list.then(|| separator.to_owned()),
+            },
             occurrences: placed.iter().filter_map(|o| o.place.clone()).collect(),
         };
         let readings = document.read(&record)?;
@@ -343,9 +349,10 @@ pub(crate) fn plain_title(
     Ok(None)
 }
 
-/// The value a differing reading gives: for a `choice:` target, its only checked option.
+/// The value a differing reading gives: for a `choice:` target, its only checked option,
+/// or every checked option, one per line, when its values are a list (TPL-41).
 fn chosen(record: &FieldRecord, text: &str) -> Reading {
-    if !matches!(record.target, Target::Choice(_)) {
+    if !matches!(record.target, Target::Choice(_)) || record.separator.as_deref() == Some("\n") {
         return Ok(text.trim().to_owned());
     }
     match text.lines().collect::<Vec<_>>().as_slice() {
@@ -530,7 +537,7 @@ impl<'a> Document<'a> {
 
 /// The text of every content control tagged or titled `name` in a part, but those that
 /// filling leaves as they are (TPL-24). A control that shows its placeholder is empty;
-/// paragraphs are joined with line breaks.
+/// paragraphs are joined with line breaks, and a `w:br` is one too (TPL-41).
 fn control_texts(part: &Part, name: &str) -> Result<Vec<String>, Error> {
     let xml = part.xml.as_str();
     let controls = part.root()?.descendants().into_iter().filter(|sdt| {
@@ -544,10 +551,10 @@ fn control_texts(part: &Part, name: &str) -> Result<Vec<String>, Error> {
             Some(content) if !shows_placeholder(sdt) => {
                 let lines: Vec<String> = paragraphs(content, xml)
                     .into_iter()
-                    .map(|p| p.text)
+                    .map(|p| p.text_with_breaks(0..p.text.len()))
                     .collect();
                 if lines.is_empty() {
-                    content.plain_text(xml)
+                    content.text_with_breaks(xml)
                 } else {
                     lines.join("\n")
                 }
@@ -558,8 +565,8 @@ fn control_texts(part: &Part, name: &str) -> Result<Vec<String>, Error> {
 }
 
 /// The paragraphs of a part with the surroundings of `place`, in order, with the value
-/// each one holds, trimmed. The generated `body` and the table of contents, which change
-/// on every conversion, are never searched.
+/// each one holds, trimmed, its line breaks as `\n` (TPL-41). The generated `body` and
+/// the table of contents, which change on every conversion, are never searched.
 fn fitting(
     root: &Element,
     xml: &str,
@@ -577,12 +584,14 @@ fn fitting(
             let text = &paragraphs[i].text;
             let value = if place.before.is_empty() && place.after.is_empty() {
                 (label_of(root, xml, paragraphs, i, place.above) == place.label)
-                    .then_some(text.as_str())
+                    .then_some(0..text.len())
             } else {
-                text.strip_prefix(&place.before)
-                    .and_then(|rest| rest.strip_suffix(&place.after))
+                let rest = text
+                    .strip_prefix(&place.before)?
+                    .strip_suffix(&place.after)?;
+                Some(place.before.len()..place.before.len() + rest.len())
             }?;
-            Some((i, value.trim().to_owned()))
+            Some((i, paragraphs[i].text_with_breaks(value).trim().to_owned()))
         })
         .collect()
 }

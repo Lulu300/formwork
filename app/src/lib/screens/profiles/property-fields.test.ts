@@ -15,6 +15,8 @@ const form = (key: string, extra: Partial<FormField> = {}): FormField => ({
   format: null,
   default: null,
   options: [],
+  multiple: false,
+  join: "line",
   word: true,
   ...extra,
 });

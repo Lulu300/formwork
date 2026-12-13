@@ -11,7 +11,7 @@ use common::controls::{
 };
 use common::{back, convert, edit_parts, ids, part};
 use formwork_core::Warning;
-use formwork_core::profile::{BodyStart, Field, HistoryOrder, Profile, Target};
+use formwork_core::profile::{BodyStart, Field, HistoryOrder, Join, Profile, Target};
 use formwork_docx::{PlaceKind, inspect, template_places};
 
 const MARKDOWN: &str = r#"---
@@ -329,6 +329,146 @@ fn tpl_25_an_alias_names_the_option_of_a_drop_down_list() {
     assert_eq!(ids(&warnings), ["TPL-26"], "{warnings:?}");
     let document = part(&output, "word/document.xml");
     assert!(document.contains(">Draft<") && !document.contains("rouillon"));
+}
+
+/// The controls template with fields of several values: `owner` (a plain text control)
+/// and `project` (a text place) one per line, `summary` (a rich text control) and `code`
+/// (a text place) separated by commas, and `access` (two checkboxes).
+fn several_values() -> (Profile, String) {
+    let mut profile = inspect(&controls_template()).unwrap().value;
+    for (key, join) in [
+        ("owner", None),
+        ("project", None),
+        ("summary", Some(Join::Comma)),
+        ("code", Some(Join::Comma)),
+        ("access", None),
+    ] {
+        let field = profile.fields.get_mut(key).unwrap();
+        (field.multiple, field.join) = (true, join);
+    }
+    let markdown = MARKDOWN
+        .replace("owner: Jane Roe\n", "owner:\n  - Jane Roe\n  - John Roe\n")
+        .replace("project: Orbis\n", "project: [Orbis, Atlas]\n")
+        .replace("summary: Short summary\n", "summary: [Short, Long]\n")
+        .replace("code: C-7\n", "code: [C-7, C-8]\n")
+        .replace("access: Restricted\n", "access: [Open, Restricted]\n");
+    (profile, markdown)
+}
+
+#[test]
+fn tpl_41_several_values_fill_and_read_back_as_a_list() {
+    let (profile, markdown) = several_values();
+    let (output, warnings) = convert(profile.clone(), controls_template(), &markdown);
+    assert_eq!(ids(&warnings), ["TPL-26"], "{warnings:?}");
+    let document = part(&output, "word/document.xml");
+    let br = r#"</w:t><w:br/><w:t xml:space="preserve">"#;
+    for shown in [
+        format!(">Jane Roe{br}John Roe<"),
+        format!("Project: Orbis{br}Atlas<"),
+        ">Short, Long<".to_owned(),
+        "Code: C-7, C-8<".to_owned(),
+    ] {
+        assert!(document.contains(&shown), "{shown} not in {document}");
+    }
+    // The plain text control takes several lines; both boxes are checked.
+    assert!(
+        document.contains(r#"<w:text w:multiLine="1"/>"#),
+        "{document}"
+    );
+    assert_eq!(document.matches(r#"<w14:checked w14:val="1"/>"#).count(), 2);
+
+    // An unedited document reads back as written.
+    let (back_markdown, warnings) = back(&output, &profile);
+    assert!(!ids(&warnings).contains(&"WRD-11"), "{warnings:?}");
+    assert!(
+        back_markdown.contains("project: [Orbis, Atlas]\n"),
+        "{back_markdown}"
+    );
+
+    // Values edited in Word come back as lists, split as each field joins them.
+    let edited = edit_parts(&output, |name, xml| match name {
+        "word/document.xml" => xml
+            .replace("John Roe<", "Joe Roe<")
+            .replace(&format!("Orbis{br}Atlas<"), &format!("Orbis{br}Titan<"))
+            .replace(">Short, Long<", ">Short, Longer<")
+            .replace("C-7, C-8<", "C-7, C-9<")
+            .replacen(
+                r#"<w14:checked w14:val="1"/>"#,
+                r#"<w14:checked w14:val="0"/>"#,
+                1,
+            ),
+        _ => xml,
+    });
+    let (back_markdown, _) = back(&edited, &profile);
+    for lines in [
+        "owner:\n  - Jane Roe\n  - Joe Roe\n",
+        "project:\n  - Orbis\n  - Titan\n",
+        "summary:\n  - Short\n  - Longer\n",
+        "code:\n  - C-7\n  - C-9\n",
+        "access:\n  - Restricted\n",
+    ] {
+        assert!(
+            back_markdown.contains(lines),
+            "{lines} not in {back_markdown}"
+        );
+    }
+}
+
+#[test]
+fn tpl_41_a_checkbox_group_checks_and_reads_back_each_value() {
+    let (profile, markdown) = several_values();
+    let markdown = markdown.replace("access: [Open, Restricted]\n", "access: [Open, Banana]\n");
+    let (output, warnings) = convert(profile.clone(), controls_template(), &markdown);
+    // A value no box matches warns; the boxes of the others are checked.
+    assert_eq!(ids(&warnings), ["TPL-26", "TPL-41"], "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.text.key() == "TPL-41.no-box"));
+    let document = part(&output, "word/document.xml");
+    assert_eq!(document.matches(r#"<w14:checked w14:val="1"/>"#).count(), 1);
+    // Both boxes checked in Word come back as a list of both options.
+    let edited = edit_parts(&output, |name, xml| match name {
+        "word/document.xml" => xml.replace(
+            r#"<w14:checked w14:val="0"/>"#,
+            r#"<w14:checked w14:val="1"/>"#,
+        ),
+        _ => xml,
+    });
+    let (back_markdown, _) = back(&edited, &profile);
+    let both = "access:\n  - Open\n  - Restricted\n";
+    assert!(back_markdown.contains(both), "{back_markdown}");
+}
+
+#[test]
+fn tpl_41_a_drop_down_list_gets_the_first_value() {
+    let template = controls_template();
+    let mut profile = inspect(&template).unwrap().value;
+    profile.fields.get_mut("classification").unwrap().multiple = true;
+    let markdown = MARKDOWN.replace(
+        "classification: Restricted\n",
+        "classification: [Restricted, Open]\n",
+    );
+    let (output, warnings) = convert(profile, template, &markdown);
+    assert_eq!(ids(&warnings), ["TPL-26", "TPL-41"], "{warnings:?}");
+    let first = warnings.iter().find(|w| w.id == "TPL-41").unwrap();
+    assert_eq!(first.text.key(), "TPL-41.first-item");
+    let footer = part(&output, "word/footer1.xml");
+    assert!(
+        footer.contains(">Restricted<") && !footer.contains(">Open<"),
+        "{footer}"
+    );
+}
+
+#[test]
+fn tpl_41_a_value_outside_the_options_of_a_text_place_warns() {
+    let template = controls_template();
+    let mut profile = inspect(&template).unwrap().value;
+    profile.fields.get_mut("project").unwrap().options = vec!["Atlas".into(), "Orbis".into()];
+    let (output, warnings) = convert(profile.clone(), template.clone(), MARKDOWN);
+    assert_eq!(ids(&warnings), ["TPL-26"], "{warnings:?}");
+    let markdown = MARKDOWN.replace("project: Orbis", "project: Titan");
+    let (outside, warnings) = convert(profile, template, &markdown);
+    assert_eq!(ids(&warnings), ["TPL-26", "TPL-41"], "{warnings:?}");
+    assert!(part(&output, "word/document.xml").contains("Project: Orbis"));
+    assert!(part(&outside, "word/document.xml").contains("Project: Titan"));
 }
 
 #[test]

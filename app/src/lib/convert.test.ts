@@ -275,7 +275,7 @@ describe("result files", () => {
 });
 
 function field(key: string, extra: Partial<FormField> = {}): FormField {
-  return { key, required: false, value: null, format: null, default: null, options: [], word: true, ...extra };
+  return { key, required: false, value: null, format: null, default: null, options: [], multiple: false, join: "line", word: true, ...extra };
 }
 
 describe("output type", () => {
@@ -543,6 +543,8 @@ describe("the document properties group (4.10)", () => {
     format: null,
     default: null,
     options: [],
+    multiple: false,
+    join: "line",
     word: true,
     ...extra,
   });

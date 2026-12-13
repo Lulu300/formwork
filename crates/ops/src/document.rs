@@ -4,7 +4,7 @@ use std::path::Path;
 
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message;
-use formwork_core::profile::DefaultDates;
+use formwork_core::profile::{DefaultDates, Field, Join};
 use formwork_core::profile::{ProfilePackage, ProfileStore};
 use formwork_core::version::{self, Bump};
 use formwork_core::{Error, Output, Profile, Warning};
@@ -30,16 +30,23 @@ pub struct FormField {
     pub key: String,
     /// The conversion fails when the field has no value (unless `allow_missing`).
     pub required: bool,
-    /// Current value in the front matter, as written (dates stay ISO). Lists are joined, and
-    /// a choice of another language is the option it checks (TPL-22).
+    /// Current value in the front matter, as written (dates stay ISO). Lists are joined,
+    /// one value per line for a `multiple` field, as an explicit value gives them, and a
+    /// choice of another language is the option it checks (TPL-22).
     pub value: Option<String>,
     /// Date format (`dd/MM/yyyy`) or version format (`x.yz`).
     pub format: Option<String>,
     /// Profile default, used when the field has no value; it also satisfies `required`.
     /// A date default (`{date: conversion}`, `{date: file}`) gives its day, ISO.
     pub default: Option<String>,
-    /// Allowed values of a checkbox group, in template order; empty for free text.
+    /// The values the form offers, in template order: the options of a checkbox group or a
+    /// drop-down list, or a list for another place; empty for free text.
     pub options: Vec<String>,
+    /// The field holds several values (TPL-41): its value has one per line.
+    pub multiple: bool,
+    /// How the document shows the values of a `multiple` field: one per line, or on one
+    /// line separated by commas.
+    pub join: Join,
     /// The field fills a place of the Word document (it has a `target`). One without
     /// reaches only the theme PDF and the web page, so a form for Word outputs leaves it out.
     pub word: bool,
@@ -113,15 +120,33 @@ pub(crate) fn form_fields(
         .map(|(key, field)| FormField {
             key: key.clone(),
             required: field.required,
-            value: front_matter
-                .text(field.source_or(key), profile)
-                .map(|value| profile.option_for(key, &value).to_owned()),
+            value: form_value(profile, front_matter, key, field),
             format: field.format.clone(),
             default: field.default.as_ref().and_then(|d| d.value(dates)),
             options: field.options.clone(),
+            multiple: field.multiple,
+            join: field.join.unwrap_or_default(),
             word: field.target.is_some(),
         })
         .collect()
+}
+
+/// The value the form shows for the field `key` ([`FormField::value`]), each value as the
+/// option it names (TPL-22).
+fn form_value(
+    profile: &Profile,
+    front_matter: &FrontMatter,
+    key: &str,
+    field: &Field,
+) -> Option<String> {
+    let source = field.source_or(key);
+    if !field.multiple {
+        let value = front_matter.text(source, profile)?;
+        return Some(profile.option_for(key, &value).to_owned());
+    }
+    let items = front_matter.items(source);
+    let lines: Vec<&str> = items.iter().map(|v| profile.option_for(key, v)).collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// Lints a Markdown file against the pitfalls, without writing anything (`formwork check`).
@@ -256,4 +281,37 @@ fn document_package(
 ) -> Result<ProfilePackage, Error> {
     let package = store.load(chosen_profile(explicit, front_matter.profile.as_deref()))?;
     Ok(chosen_variant(&package, lang, front_matter.lang.as_deref())?.value)
+}
+
+#[cfg(test)]
+mod tests {
+    use formwork_core::family::built_in_default;
+
+    use super::*;
+
+    #[test]
+    fn tpl_41_a_field_of_several_values_shows_one_per_line() {
+        let mut profile = built_in_default()
+            .unwrap()
+            .resolve(None)
+            .unwrap()
+            .value
+            .profile;
+        profile.fields.clear();
+        let related = Field {
+            target: Some(formwork_core::profile::Target::Property("Related".into())),
+            options: vec!["Plan".into(), "Budget".into()],
+            multiple: true,
+            join: Some(Join::Comma),
+            ..Field::default()
+        };
+        profile.fields.insert("related".into(), related);
+        let markdown = "---\nrelated: [Plan, Budget]\n---\n";
+        let front_matter = front_matter::parse(markdown).unwrap().value.0;
+        let fields = form_fields(&profile, &front_matter, &DefaultDates::default(), false);
+        let field = &fields[0];
+        assert_eq!(field.value.as_deref(), Some("Plan\nBudget"));
+        assert_eq!((field.multiple, field.join), (true, Join::Comma));
+        assert_eq!(field.options, ["Plan", "Budget"]);
+    }
 }

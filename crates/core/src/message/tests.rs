@@ -1104,6 +1104,18 @@ fn english_texts_are_unchanged() {
             "the content control Date cannot be linked to the property Title: it is bound to other data or holds no plain text (a date picker, a checkbox, other controls); it is filled without the link",
         ),
         (
+            tpl_41_first_item("scope", r#""Paris""#),
+            r#"field `scope` has several values, but its drop-down list holds one item: it gets the first, "Paris""#,
+        ),
+        (
+            tpl_41_not_an_option(r#""Lyon""#, "scope"),
+            r#""Lyon" is not one of the options of field `scope`; it is written anyway"#,
+        ),
+        (
+            tpl_41_no_box(r#""Lyon""#, "choice:Scope"),
+            r#""Lyon" is not an option of choice:Scope; no box is checked for it, the boxes of the other values are"#,
+        ),
+        (
             tpl_30_undeclared_prefix("Client (ns3)"),
             "content controls of the template are bound to data by a path with a prefix their binding does not declare: Client (ns3); LibreOffice before 24.2 cannot open the documents made from it. Formwork leaves the bindings as they are: declare the prefix, or remove the binding, in the tool that made it",
         ),

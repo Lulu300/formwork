@@ -160,7 +160,7 @@ export interface FieldRow {
   defaultValue: string;
   /** The allowed values of a `choice:` target. */
   options: string[];
-  /** The field as loaded: the parts the row does not show (`source`) are kept from it. */
+  /** The field as loaded: the parts the row does not show (`source`, `multiple`, `join`) are kept from it. */
   base: api.ProfileField;
 }
 
@@ -202,10 +202,12 @@ export function copyRow(source: FieldRow): FieldRow {
   return { ...structuredClone(source), uid: nextUid };
 }
 
-/** The field a row stands for. Empty texts leave the part unset; `source` is kept. */
+/** The field a row stands for. Empty texts leave the part unset; `source`, `multiple` and `join` are kept. */
 export function toField(row: FieldRow): api.ProfileField {
   const field: api.ProfileField = {};
   if (row.base.source !== undefined) field.source = row.base.source;
+  if (row.base.multiple) field.multiple = true;
+  if (row.base.join !== undefined) field.join = row.base.join;
   if (row.label.trim()) field.label = row.label.trim();
   if (row.target.trim()) field.target = row.target.trim();
   if (row.state === "required") field.required = true;

@@ -16,6 +16,9 @@ import type { Parts } from "./parts";
  */
 export type FieldDefault = string | { date: "conversion" | "file" };
 
+/** How the values of a field with several values show in Word: one per line, or on one line separated by commas. */
+export type Join = "line" | "comma";
+
 /** One field of a profile variant (`formwork_core::profile::Field`); unset parts are absent. */
 export interface ProfileField {
   /** Place in the template, e.g. `text:TITRE`; absent only for a disabled field. */
@@ -25,8 +28,12 @@ export interface ProfileField {
   required?: boolean;
   /** Date format in LDML letters (`dd/MM/yyyy`) or version format (`x.yz`). */
   format?: string;
-  /** Allowed values of a `choice:` target. */
+  /** The values the form offers: the options of a checkbox group or a drop-down list, or a list for any other place. */
   options?: string[];
+  /** The field holds several values: a YAML list in the front matter, one value per line in an explicit value (TPL-41). */
+  multiple?: boolean;
+  /** How the values of a `multiple` field show in a text place; absent: one per line. */
+  join?: Join;
   default?: FieldDefault;
   disabled?: boolean;
   /** Name shown in the conversion form; absent: the usual name of a reserved key, else the key. */
@@ -584,7 +591,12 @@ export interface FormField {
   value: string | null;
   format: string | null;
   default: string | null;
+  /** The values to pick from: a checkbox group, a drop-down list, or a list for another place. */
   options: string[];
+  /** The field holds several values: `value` and its explicit value have one per line (TPL-41). */
+  multiple: boolean;
+  /** How the document shows the values of a `multiple` field. */
+  join: Join;
   /** The field fills a place of the Word document; one without reaches only the theme outputs. */
   word: boolean;
 }
