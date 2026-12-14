@@ -8,6 +8,7 @@
 
 mod command_line;
 mod commands;
+mod fonts;
 mod history;
 mod json_file;
 mod memory;
@@ -151,15 +152,28 @@ pub fn run() {
     // before, so a start with no version recorded follows an update from 4.7.0.
     let had_home = update_note::had_home(&home);
     let store = formwork_ops::profile_store();
-    // Previews of profiles removed while the app was closed; off the start-up path.
+    // Previews and theme files of profiles removed while the app was closed; off the
+    // start-up path.
     {
         let (store, home) = (store.clone(), home.clone());
         std::thread::spawn(move || {
-            let _ = formwork_ops::prune_stale_previews(&store, &home);
+            themes::prune_caches(&store, &home);
             memory::trim_heap();
         });
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // WebKitGTK reads its memory settings before the first web view (`webview`): a plugin
+    // sets them up after GTK starts and before Tauri makes the window.
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(
+        tauri::plugin::Builder::new("formwork-memory")
+            .setup(|_, _| {
+                webview::memory_pressure();
+                Ok(())
+            })
+            .build(),
+    );
+    builder
         .plugin(tauri_plugin_dialog::init())
         // Makes no request by itself: the window asks for a check (`updates`).
         .plugin(tauri_plugin_updater::Builder::new().build())

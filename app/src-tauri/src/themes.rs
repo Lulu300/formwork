@@ -19,6 +19,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::commands::{CommandError, DiagramCli, UiLanguage};
+use crate::memory::{blocking, heavy};
 use crate::profiles::FormworkHome;
 
 /// A built-in theme as the gallery shows it: its name and purpose in the UI language, and
@@ -78,33 +79,23 @@ pub fn theme_catalog(ui: State<'_, UiLanguage>) -> ThemeCatalog {
 }
 
 /// The font families installed on this computer, sorted by name: the font menus list them
-/// after the shipped ones. Read on each call and dropped after, so the app keeps no font
-/// list in memory.
-#[tauri::command(async)]
-pub fn system_fonts() -> Vec<String> {
-    let families: Vec<String> = {
-        let mut database = fontdb::Database::new();
-        database.load_system_fonts();
-        let families: BTreeSet<String> = database
-            .faces()
-            .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
-            .filter(|name| !name.starts_with('.'))
-            .collect();
-        families.into_iter().collect()
-    };
-    crate::memory::trim_heap();
-    families
+/// after the shipped ones, scanned once per session ([`crate::fonts`]) and read again
+/// once a font folder changes, or with `refresh`.
+#[tauri::command]
+pub async fn system_fonts(refresh: Option<bool>) -> Vec<String> {
+    blocking(move || crate::fonts::families(refresh.unwrap_or(false))).await
 }
 
 /// The family a new theme profile would have (`profile new --theme`), not installed: the
 /// editor of a new profile started from a theme edits it before its first save.
-#[tauri::command(async)]
-pub fn theme_profile_draft(
+#[tauri::command]
+pub async fn theme_profile_draft(
     ui: State<'_, UiLanguage>,
     base: ThemeId,
     langs: Vec<String>,
 ) -> Result<ProfileFamily, CommandError> {
-    ui.value(draft_family(base, &langs))
+    let ui = ui.inner().clone();
+    blocking(move || ui.value(draft_family(base, &langs))).await
 }
 
 /// [`theme_profile_draft`], made in a store of its own that is removed after.
@@ -127,20 +118,24 @@ fn draft_family(base: ThemeId, langs: &[String]) -> Result<ProfileFamily, Error>
 /// Installs a new profile started from a theme, as edited in the window: its theme record,
 /// its languages and their fields. An installed profile with the same id is replaced only
 /// with `force`. Returns the saved family with the warnings of the theme (SMP-04, SMP-16).
-#[tauri::command(async)]
-pub fn save_theme_profile(
+#[tauri::command]
+pub async fn save_theme_profile(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     family: serde_json::Value,
     force: Option<bool>,
 ) -> Result<Output<ProfileFamily>, CommandError> {
-    let family = ui.value(crate::profiles::parsed_family(family))?;
-    let _own = crate::watch::own_write(crate::watch::Writes::profile(&family.id));
-    ui.output(install_theme_profile(
-        &store,
-        family,
-        force.unwrap_or(false),
-    ))
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    heavy(move || {
+        let family = ui.value(crate::profiles::parsed_family(family))?;
+        let _own = crate::watch::own_write(crate::watch::Writes::profile(&family.id));
+        ui.output(install_theme_profile(
+            &store,
+            family,
+            force.unwrap_or(false),
+        ))
+    })
+    .await
 }
 
 /// [`save_theme_profile`] in one write: the profile is made and edited in a store of its
@@ -173,46 +168,58 @@ fn install_theme_profile(
 
 /// Adds a theme part that starts from the built-in theme `base` to an installed profile, or
 /// gives its theme part that base. Saved at once.
-#[tauri::command(async)]
-pub fn set_theme(
+#[tauri::command]
+pub async fn set_theme(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
     base: ThemeId,
 ) -> Result<Output<ProfileFamily>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
-    ui.output(formwork_ops::set_theme(&store, &id, Some(base), None))
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    heavy(move || {
+        let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
+        ui.output(formwork_ops::set_theme(&store, &id, Some(base), None))
+    })
+    .await
 }
 
 /// Removes the theme part of an installed profile, refused while a language has no Word
 /// template. Saved at once.
-#[tauri::command(async)]
-pub fn remove_theme(
+#[tauri::command]
+pub async fn remove_theme(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
 ) -> Result<Output<ProfileFamily>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
-    ui.output(formwork_ops::remove_theme(&store, &id))
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    heavy(move || {
+        let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
+        ui.output(formwork_ops::remove_theme(&store, &id))
+    })
+    .await
 }
 
 /// Puts `file` into the theme part of an installed profile as its logo, custom Typst or
 /// custom CSS; `None` removes it. Saved at once.
-#[tauri::command(async)]
-pub fn set_theme_file(
+#[tauri::command]
+pub async fn set_theme_file(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
     slot: ThemeSlot,
     file: Option<PathBuf>,
 ) -> Result<Output<ProfileFamily>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
-    ui.output(formwork_ops::set_theme_file(
-        &store,
-        &id,
-        slot,
-        file.as_deref(),
-    ))
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    heavy(move || {
+        let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
+        ui.output(formwork_ops::set_theme_file(
+            &store,
+            &id,
+            slot,
+            file.as_deref(),
+        ))
+    })
+    .await
 }
 
 /// The built-in theme words of `lang`, each with its source: `built-in`, or `english` when the
@@ -225,41 +232,46 @@ pub fn built_in_words(lang: String) -> Vec<WordRow> {
 /// Writes the theme part of an installed profile into `folder`, chosen in the folder
 /// dialog: its record, its files and the starter custom Typst and CSS (theme API 1). An
 /// existing file is not replaced. Returns the paths written.
-#[tauri::command(async)]
-pub fn export_theme(
+#[tauri::command]
+pub async fn export_theme(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
     folder: PathBuf,
 ) -> Result<Vec<PathBuf>, CommandError> {
-    ui.value(formwork_ops::export_theme(&store, &id, &folder, false))
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    heavy(move || ui.value(formwork_ops::export_theme(&store, &id, &folder, false))).await
 }
 
 /// Adds the language `lang` without a Word template to an installed profile with a theme:
 /// a copy of the variant `copy_from` without its Word settings. Saved at once.
-#[tauri::command(async)]
-pub fn add_theme_variant(
+#[tauri::command]
+pub async fn add_theme_variant(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
     lang: String,
     copy_from: Option<String>,
 ) -> Result<Output<ProfileFamily>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
-    ui.output(formwork_ops::add_theme_variant(
-        &store,
-        &id,
-        &lang,
-        copy_from.as_deref(),
-    ))
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    heavy(move || {
+        let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
+        ui.output(formwork_ops::add_theme_variant(
+            &store,
+            &id,
+            &lang,
+            copy_from.as_deref(),
+        ))
+    })
+    .await
 }
 
 /// Renders the theme pages of the variant `lang` of `family`, the profile as edited, or
 /// finds them in the cache: PNG images in the Formwork folder. A family not saved yet is
 /// rendered from a copy, so the preview follows each edit before Save. A newer request for
 /// the same profile and language, with another edit, stops this one.
-#[tauri::command(async)]
-pub fn theme_preview(
+#[tauri::command]
+pub async fn theme_preview(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
@@ -268,24 +280,34 @@ pub fn theme_preview(
     family: serde_json::Value,
     lang: String,
 ) -> Result<Output<crate::thumbnails::AppPreview<Preview>>, CommandError> {
-    let _job = crate::memory::track_job(false);
-    let request = requests.start("preview", &family, &lang);
-    let family = ui.value(crate::profiles::parsed_family(family))?;
-    let _own = crate::watch::own_write(crate::watch::Writes::preview(&family.id, &lang));
-    let rendered = ui.output(render_draft(
-        Some(&store),
-        &home.0,
-        cli.0.as_deref(),
-        family,
-        &lang,
-        PREVIEW_PAGES,
-        request.cancel(),
-    ))?;
-    let files = rendered.value.files.clone();
-    Ok(Output {
-        value: crate::thumbnails::AppPreview::from_files(rendered.value, &files),
-        warnings: rendered.warnings,
+    let (ui, store, home, cli, requests) = (
+        ui.inner().clone(),
+        store.inner().clone(),
+        home.inner().clone(),
+        cli.inner().clone(),
+        requests.inner().clone(),
+    );
+    blocking(move || {
+        let _job = crate::memory::track_job(false);
+        let request = requests.start("preview", &family, &lang);
+        let family = ui.value(crate::profiles::parsed_family(family))?;
+        let _own = crate::watch::own_write(crate::watch::Writes::preview(&family.id, &lang));
+        let rendered = ui.output(render_draft(
+            Some(&store),
+            &home.0,
+            cli.0.as_deref(),
+            family,
+            &lang,
+            PREVIEW_PAGES,
+            request.cancel(),
+        ))?;
+        let files = rendered.value.files.clone();
+        Ok(Output {
+            value: crate::thumbnails::AppPreview::from_files(rendered.value, &files),
+            warnings: rendered.warnings,
+        })
     })
+    .await
 }
 
 /// [`theme_preview`]: `family` installed in a theme-only store of its own, with the theme
@@ -343,25 +365,71 @@ fn render_draft(
 }
 
 /// The folder of the theme files the app writes for the window, beside the preview cache
-/// (`cache/theme-files/`): the web pages, the logos and the pages of the profiles not
-/// installed. A read of the Word previews never clears it.
+/// (`cache/theme-files/`): the web pages and logos (`<id>/`), and the pages of the profiles
+/// not installed (`cache/previews/<id>/`). A read of the Word previews never clears it.
 pub fn theme_files(home: &Path) -> PathBuf {
     home.join("cache").join("theme-files")
+}
+
+/// Removes from the caches of the Formwork folder `home` what belongs to no profile
+/// `store` has installed: the previews ([`formwork_ops::prune_stale_previews`]), and in
+/// [`theme_files`] the web pages and logos of removed profiles and the pages of drafts.
+/// The gallery's pages stay. At the app's start and after a profile is removed; the
+/// caches are a convenience, so a failure leaves them as they are.
+pub fn prune_caches(store: &ProfileStore, home: &Path) {
+    let _ = formwork_ops::prune_stale_previews(store, home);
+    let Ok(installed) = store.list_ids() else {
+        return;
+    };
+    let kept = |name: &str| {
+        name == formwork_ops::DEFAULT_PROFILE_ID || installed.iter().any(|id| id == name)
+    };
+    let root = theme_files(home);
+    remove_folders(&root, |name| name != "cache" && !kept(name));
+    remove_folders(&root.join("cache").join("previews"), |name| {
+        !name.starts_with(GALLERY_PREFIX) && !kept(name)
+    });
+}
+
+/// Removes the folders in `folder` whose name is `stale`; files and failures stay.
+fn remove_folders(folder: &Path, stale: impl Fn(&str) -> bool) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && stale(&entry.file_name().to_string_lossy())
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 /// The first theme page of each built-in theme in the language `lang`, by theme id, for
 /// the gallery: rendered once, then found in the cache. A theme that cannot be rendered
 /// is left out. The themes not yet in the cache render a few at a time, and a newer
 /// gallery request stops the older one from starting more.
-#[tauri::command(async)]
-pub fn theme_gallery(
+#[tauri::command]
+pub async fn theme_gallery(
     home: State<'_, FormworkHome>,
     cli: State<'_, DiagramCli>,
     requests: State<'_, ThemeRequests>,
     lang: String,
+) -> Result<Vec<(String, PathBuf)>, CommandError> {
+    let (home, cli, requests) = (
+        home.inner().clone(),
+        cli.inner().clone(),
+        requests.inner().clone(),
+    );
+    Ok(blocking(move || gallery(&home.0, cli.0.as_deref(), &requests, &lang)).await)
+}
+
+/// [`theme_gallery`] for the Formwork folder `home`, with the CLI `cli`.
+fn gallery(
+    home: &Path,
+    cli: Option<&Path>,
+    requests: &ThemeRequests,
+    lang: &str,
 ) -> Vec<(String, PathBuf)> {
     let _job = crate::memory::track_job(false);
-    let request = requests.start("gallery", &serde_json::Value::Null, &lang);
+    let request = requests.start("gallery", &serde_json::Value::Null, lang);
     let cancel = request.cancel();
     let next = AtomicUsize::new(0);
     let pages: Mutex<Vec<Option<PathBuf>>> = Mutex::new(vec![None; BUILT_IN_THEMES.len()]);
@@ -374,7 +442,7 @@ pub fn theme_gallery(
                         return;
                     }
                     let theme = BUILT_IN_THEMES[n].id;
-                    let page = gallery_page(&home.0, cli.0.as_deref(), theme, &lang, cancel);
+                    let page = gallery_page(home, cli, theme, lang, cancel);
                     pages.lock().unwrap_or_else(PoisonError::into_inner)[n] = page;
                 }
             });
@@ -402,11 +470,11 @@ struct ActiveRequest {
 
 /// The latest active request of each kind of theme render, so that a newer one stops the
 /// older. Entries are removed as soon as their last waiter finishes, so no edited profile
-/// JSON stays in memory after rendering.
-#[derive(Debug, Default)]
+/// JSON stays in memory after rendering. A clone shares the requests.
+#[derive(Debug, Clone, Default)]
 pub struct ThemeRequests {
     active: Arc<Mutex<BTreeMap<RequestKey, ActiveRequest>>>,
-    next_generation: AtomicU64,
+    next_generation: Arc<AtomicU64>,
 }
 
 /// The kind of render, the profile id and the language of a request.
@@ -517,8 +585,8 @@ static GALLERY_PAGES: Mutex<BTreeMap<(PathBuf, String, String), PathBuf>> =
 /// edited, written under `cache/theme-files/<id>/page/` in the Formwork folder for the window's
 /// sandboxed frame. The page may load nothing: its fonts and pictures are inside it, and a
 /// policy at its top refuses scripts and any other request.
-#[tauri::command(async)]
-pub fn theme_page(
+#[tauri::command]
+pub async fn theme_page(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
@@ -527,17 +595,27 @@ pub fn theme_page(
     family: serde_json::Value,
     lang: String,
 ) -> Result<Output<PathBuf>, CommandError> {
-    let _job = crate::memory::track_job(true);
-    let request = requests.start("page", &family, &lang);
-    let family = ui.value(crate::profiles::parsed_family(family))?;
-    ui.output(web_page(
-        &store,
-        &home.0,
-        cli.0.as_deref(),
-        family,
-        &lang,
-        request.cancel(),
-    ))
+    let (ui, store, home, cli, requests) = (
+        ui.inner().clone(),
+        store.inner().clone(),
+        home.inner().clone(),
+        cli.inner().clone(),
+        requests.inner().clone(),
+    );
+    blocking(move || {
+        let _job = crate::memory::track_job(true);
+        let request = requests.start("page", &family, &lang);
+        let family = ui.value(crate::profiles::parsed_family(family))?;
+        ui.output(web_page(
+            &store,
+            &home.0,
+            cli.0.as_deref(),
+            family,
+            &lang,
+            request.cancel(),
+        ))
+    })
+    .await
 }
 
 /// [`theme_page`]: the page of `family` installed in a store of its own, written with a
@@ -555,7 +633,7 @@ fn web_page(
     let drafts = ProfileStore::new(work.path());
     let page = formwork_ops::render_theme_page(&drafts, &id, Some(lang), cli, cancel)?;
     // Named after the language the page was made in, never the text the window sent.
-    let family = drafts.load(&id)?.family;
+    let family = drafts.load_family(&id)?;
     let key = family
         .variant_for(lang)
         .unwrap_or(&family.default_lang)
@@ -577,14 +655,19 @@ fn web_page(
 /// The logo of the theme of the installed profile `id`, written under
 /// `cache/theme-files/<id>/logo/` in the Formwork folder for the window to show; `None` when
 /// the theme has no logo.
-#[tauri::command(async)]
-pub fn theme_logo(
+#[tauri::command]
+pub async fn theme_logo(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
     id: String,
 ) -> Result<Option<PathBuf>, CommandError> {
-    ui.value(logo_file(&store, &home.0, &id))
+    let (ui, store, home) = (
+        ui.inner().clone(),
+        store.inner().clone(),
+        home.inner().clone(),
+    );
+    blocking(move || ui.value(logo_file(&store, &home.0, &id))).await
 }
 
 /// [`theme_logo`], streaming only the family metadata and the logo entry from the package.
@@ -705,6 +788,38 @@ mod tests {
         // Dropping every guard clears the map so no profile JSON stays retained.
         drop((first, same_edit, newer, other_language, other_kind));
         assert!(requests.active.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_caches_of_removed_profiles_and_drafts_go_and_the_gallery_stays() {
+        let home = tempfile::tempdir().unwrap();
+        let profiles = home.path().join("profiles");
+        std::fs::create_dir_all(&profiles).unwrap();
+        std::fs::write(profiles.join("corp.formwork-profile"), b"").unwrap();
+        let store = ProfileStore::new(&profiles);
+        let root = theme_files(home.path());
+        let folders = [
+            "corp/page",
+            "gone/logo",
+            "formwork-draft/page",
+            "cache/previews/formwork-gallery-paper/en",
+            "cache/previews/formwork-draft/en",
+            "cache/previews/gone/en",
+        ];
+        for folder in folders {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let previews = home.path().join("cache/previews");
+        std::fs::create_dir_all(previews.join("corp/en")).unwrap();
+        std::fs::create_dir_all(previews.join("gone/en")).unwrap();
+
+        prune_caches(&store, home.path());
+
+        let left = |folder: &str| root.join(folder).is_dir();
+        assert!(left("corp/page") && left("cache/previews/formwork-gallery-paper/en"));
+        assert!(!left("gone") && !left("formwork-draft") && !left("cache/previews/gone"));
+        assert!(!left("cache/previews/formwork-draft"));
+        assert!(previews.join("corp").is_dir() && !previews.join("gone").exists());
     }
 
     #[test]

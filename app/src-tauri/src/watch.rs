@@ -285,6 +285,7 @@ pub struct OwnWrite(u64);
 /// Says that the app writes `writes` until the returned guard is dropped.
 pub fn own_write(writes: Writes) -> OwnWrite {
     let mut own = own_writes();
+    own.prune(Instant::now());
     let id = own.next;
     own.next += 1;
     own.list.push(Own {
@@ -297,18 +298,29 @@ pub fn own_write(writes: Writes) -> OwnWrite {
 
 impl Drop for OwnWrite {
     fn drop(&mut self) {
-        let until = Instant::now() + GRACE;
-        if let Some(own) = own_writes().list.iter_mut().find(|own| own.id == self.0) {
-            own.until = Some(until);
+        let now = Instant::now();
+        let mut own = own_writes();
+        own.prune(now);
+        if let Some(own) = own.list.iter_mut().find(|own| own.id == self.0) {
+            own.until = Some(now + GRACE);
         }
+    }
+}
+
+impl OwnWrites {
+    /// Forgets the writes whose grace ended before `now`: each write and each event
+    /// prunes, so the names of a large write (the files of a conversion) do not stay
+    /// until the next OS event.
+    fn prune(&mut self, now: Instant) {
+        self.list
+            .retain(|own| own.until.is_none_or(|until| now < until));
     }
 }
 
 /// Whether an own write running at `now`, or in its grace, covers `hit`.
 fn is_own(hit: &Hit, now: Instant) -> bool {
     let mut own = own_writes();
-    own.list
-        .retain(|own| own.until.is_none_or(|until| now < until));
+    own.prune(now);
     own.list.iter().any(|own| own.writes.covers(hit))
 }
 
@@ -1092,6 +1104,25 @@ mod tests {
                 (root.join("specs"), RecursiveMode::Recursive),
             ]
         );
+    }
+
+    #[test]
+    fn ended_own_writes_are_forgotten_once_their_grace_is_over() {
+        let now = Instant::now();
+        let own = |id, until| Own {
+            id,
+            writes: Writes::files([PathBuf::from("/work/out.docx")]),
+            until,
+        };
+        let mut writes = OwnWrites {
+            next: 3,
+            list: vec![own(0, None), own(1, Some(now)), own(2, Some(now + GRACE))],
+        };
+        writes.prune(now + GRACE / 2);
+        let ids: Vec<u64> = writes.list.iter().map(|own| own.id).collect();
+        assert_eq!(ids, [0, 2], "running and in grace stay");
+        writes.prune(now + GRACE * 2);
+        assert_eq!(writes.list.len(), 1, "only the running write stays");
     }
 
     #[test]

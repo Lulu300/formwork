@@ -1,10 +1,13 @@
 //! Tauri commands: thin wrappers over `formwork-ops` and the OS opener.
 //!
-//! Slow commands run off the main thread (`async`) so the window stays responsive.
+//! Commands that touch the disk, a network share or the engine run on Tokio's blocking
+//! pool ([`crate::memory::blocking`]), off the main thread and off the async workers, so
+//! the window and the other commands stay responsive. They take their state as cheap
+//! shared handles, cloned into the work.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use formwork_core::home::{Config, default_profiles_dir};
 use formwork_ops::{
@@ -17,6 +20,7 @@ use tauri::State;
 
 use crate::FormworkHome;
 use crate::history;
+use crate::memory::{blocking, heavy};
 use crate::settings::{LoadedSettings, Settings, SettingsFile};
 
 /// A failed command, as the window receives it.
@@ -98,9 +102,10 @@ impl CommandError {
     }
 }
 
-/// The UI language: the commands return their warnings and errors in it.
-#[derive(Debug, Default)]
-pub struct UiLanguage(Mutex<Language>);
+/// The UI language: the commands return their warnings and errors in it. A clone shares
+/// the language, so a command's work sees a change the window makes meanwhile.
+#[derive(Debug, Clone, Default)]
+pub struct UiLanguage(Arc<Mutex<Language>>);
 
 impl UiLanguage {
     pub(crate) fn get(&self) -> Language {
@@ -146,9 +151,10 @@ pub struct DiagramCli(pub Option<PathBuf>);
 
 /// The files the window may open or reveal, so a compromised webview cannot launch
 /// arbitrary files: those of the last conversion, the newest template copied or inspected,
-/// the files of the conversions in the history, and the files listed in pinned folders.
-#[derive(Debug, Default)]
-pub struct OpenablePaths(Mutex<Openable>);
+/// the files of the conversions in the history, and the files listed in pinned folders. A
+/// clone shares the files.
+#[derive(Debug, Clone, Default)]
+pub struct OpenablePaths(Arc<Mutex<Openable>>);
 
 /// How many listed files [`OpenablePaths`] keeps before it drops the older ones.
 const MAX_LISTED: usize = 10_000;
@@ -212,9 +218,11 @@ impl OpenablePaths {
     /// Adds files listed in a pinned folder, or a Markdown starter the window wrote, to the
     /// openable ones.
     pub(crate) fn allow_listed(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        let paths: Vec<PathBuf> = paths.into_iter().collect();
         let mut openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        // Past the cap the older listings go; the window lists the folder it shows again.
-        if openable.listed.len() > MAX_LISTED {
+        // When this listing would pass the cap, the older listings go first; the window
+        // lists the folder it shows again.
+        if openable.listed.len() + paths.len() > MAX_LISTED {
             openable.listed.clear();
             openable.listed.shrink_to_fit();
         }
@@ -238,7 +246,7 @@ impl OpenablePaths {
 
     /// Accepts a file of the last conversion, the newest template, a file of the history
     /// or a file listed in a pinned folder; any other path is an [`Error::Usage`].
-    fn check(&self, path: &Path) -> Result<(), Error> {
+    pub(crate) fn check(&self, path: &Path) -> Result<(), Error> {
         let openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if openable
             .conversion
@@ -291,50 +299,57 @@ pub fn set_language(ui: State<'_, UiLanguage>, language: Language) {
 
 /// The metadata form of a Markdown file: `profile`, else the document's one, in the
 /// variant `lang`, else the document's language.
-#[tauri::command(async)]
-pub fn form(
+#[tauri::command]
+pub async fn form(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     input: PathBuf,
     profile: Option<String>,
     lang: Option<String>,
 ) -> Result<Form, CommandError> {
-    ui.value(formwork_ops::form(
-        &store,
-        &input,
-        profile.as_deref(),
-        lang.as_deref(),
-    ))
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    blocking(move || {
+        ui.value(formwork_ops::form(
+            &store,
+            &input,
+            profile.as_deref(),
+            lang.as_deref(),
+        ))
+    })
+    .await
 }
 
 /// The language of a `.md` or `.docx` file and where it comes from; `None` when nothing
 /// tells.
-#[tauri::command(async)]
-pub fn detect_language(
+#[tauri::command]
+pub async fn detect_language(
     ui: State<'_, UiLanguage>,
     input: PathBuf,
 ) -> Result<Option<DetectedLanguage>, CommandError> {
-    ui.value(formwork_ops::detect_language(&input))
+    let ui = ui.inner().clone();
+    blocking(move || ui.value(formwork_ops::detect_language(&input))).await
 }
 
 /// What the document asks of its conversion: the profile it names, installed or not, and
 /// for Markdown the built-in theme and the PDF source of its front matter.
-#[tauri::command(async)]
-pub fn document_choice(
+#[tauri::command]
+pub async fn document_choice(
     ui: State<'_, UiLanguage>,
     input: PathBuf,
 ) -> Result<DocumentChoice, CommandError> {
-    ui.value(formwork_ops::document_choice(&input))
+    let ui = ui.inner().clone();
+    blocking(move || ui.value(formwork_ops::document_choice(&input))).await
 }
 
 /// The files `convert` would write for `request`: the document, then the PDF.
-#[tauri::command(async)]
-pub fn output_paths(
+#[tauri::command]
+pub async fn output_paths(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     request: ConvertRequest,
 ) -> Result<Vec<PathBuf>, CommandError> {
-    ui.value(formwork_ops::output_paths(&store, &request))
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    blocking(move || ui.value(formwork_ops::output_paths(&store, &request))).await
 }
 
 /// An output file that a conversion would write over.
@@ -349,43 +364,55 @@ pub struct ExistingOutput {
 
 /// The files `convert` would write for `request` that exist already, the document first:
 /// what the window asks about before replacing them (D17).
-#[tauri::command(async)]
-pub fn existing_outputs(
+#[tauri::command]
+pub async fn existing_outputs(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     request: ConvertRequest,
 ) -> Result<Vec<ExistingOutput>, CommandError> {
-    let paths = ui.value(formwork_ops::output_paths(&store, &request))?;
-    Ok(paths
-        .into_iter()
-        .filter_map(|path| {
-            let modified = std::fs::metadata(&path).ok()?.modified().ok();
-            let millis = modified
-                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                .and_then(|since| u64::try_from(since.as_millis()).ok());
-            Some(ExistingOutput {
-                path,
-                modified: millis,
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    blocking(move || {
+        let paths = ui.value(formwork_ops::output_paths(&store, &request))?;
+        Ok(paths
+            .into_iter()
+            .filter_map(|path| {
+                let modified = std::fs::metadata(&path).ok()?.modified().ok();
+                let millis = modified
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .and_then(|since| u64::try_from(since.as_millis()).ok());
+                Some(ExistingOutput {
+                    path,
+                    modified: millis,
+                })
             })
-        })
-        .collect())
+            .collect())
+    })
+    .await
 }
 
 /// The app settings, with what loading them found.
-#[tauri::command(async)]
-pub fn settings(file: State<'_, SettingsFile>, store: State<'_, ProfileStore>) -> LoadedSettings {
-    file.load(&store)
+#[tauri::command]
+pub async fn settings(
+    file: State<'_, SettingsFile>,
+    store: State<'_, ProfileStore>,
+) -> Result<LoadedSettings, CommandError> {
+    let (file, store) = (file.inner().clone(), store.inner().clone());
+    Ok(blocking(move || file.load(&store)).await)
 }
 
 /// Saves the app settings, replacing the file.
-#[tauri::command(async)]
-pub fn save_settings(
+#[tauri::command]
+pub async fn save_settings(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     settings: Settings,
 ) -> Result<(), CommandError> {
-    settings.apply_font_watch();
-    ui.value(file.save(&settings))
+    let (ui, file) = (ui.inner().clone(), file.inner().clone());
+    blocking(move || {
+        settings.apply_font_watch();
+        ui.value(file.save(&settings))
+    })
+    .await
 }
 
 /// The font folders of this OS that the font watch always includes, for Settings.
@@ -431,18 +458,21 @@ impl PdfEngines {
 
 /// The PDF engines found on this computer with their versions, in the order `auto` tries
 /// them, and the install help when there is none. Looked up on each call, for "Redetect".
-#[tauri::command(async)]
-pub fn detect_pdf_engines(ui: State<'_, UiLanguage>) -> PdfEngines {
+#[tauri::command]
+pub async fn detect_pdf_engines(ui: State<'_, UiLanguage>) -> Result<PdfEngines, CommandError> {
     let language = ui.get();
-    let found = formwork_pdf::available()
-        .into_iter()
-        .map(|engine| FoundEngine {
-            engine: engine.id(),
-            version: formwork_pdf::version(engine),
-            warning: formwork_pdf::engine_warning(engine).map(|text| text.render(language)),
-        })
-        .collect();
-    PdfEngines::new(found, language)
+    let found = blocking(move || {
+        formwork_pdf::available()
+            .into_iter()
+            .map(|engine| FoundEngine {
+                engine: engine.id(),
+                version: formwork_pdf::version(engine),
+                warning: formwork_pdf::engine_warning(engine).map(|text| text.render(language)),
+            })
+            .collect()
+    })
+    .await;
+    Ok(PdfEngines::new(found, language))
 }
 
 /// The version of the app, e.g. `3.0.0`.
@@ -452,38 +482,53 @@ pub fn app_version() -> &'static str {
 }
 
 /// Writes the settings in effect to `out`. An existing file is replaced only with `force`.
-#[tauri::command(async)]
-pub fn export_settings(
+#[tauri::command]
+pub async fn export_settings(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
     out: PathBuf,
     force: Option<bool>,
 ) -> Result<(), CommandError> {
-    ui.value(file.export(&store, &out, force.unwrap_or(false)))
+    let (ui, file, store) = (
+        ui.inner().clone(),
+        file.inner().clone(),
+        store.inner().clone(),
+    );
+    blocking(move || ui.value(file.export(&store, &out, force.unwrap_or(false)))).await
 }
 
 /// Replaces the settings with those of an exported file; its folders that do not exist
 /// here are kept and named.
-#[tauri::command(async)]
-pub fn import_settings(
+#[tauri::command]
+pub async fn import_settings(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
     from: PathBuf,
 ) -> Result<LoadedSettings, CommandError> {
-    ui.value(file.import(&store, &from))
+    let (ui, file, store) = (
+        ui.inner().clone(),
+        file.inner().clone(),
+        store.inner().clone(),
+    );
+    blocking(move || ui.value(file.import(&store, &from))).await
 }
 
 /// Puts every setting back to its default; the profiles, the profile folder and the
 /// history stay.
-#[tauri::command(async)]
-pub fn reset_settings(
+#[tauri::command]
+pub async fn reset_settings(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
 ) -> Result<LoadedSettings, CommandError> {
-    ui.value(file.reset(&store))
+    let (ui, file, store) = (
+        ui.inner().clone(),
+        file.inner().clone(),
+        store.inner().clone(),
+    );
+    blocking(move || ui.value(file.reset(&store))).await
 }
 
 /// The profile folder, as Settings shows it.
@@ -498,11 +543,25 @@ pub struct ProfilesFolder {
 }
 
 /// The profile folder in use, and whether it can be changed here.
-#[tauri::command(async)]
-pub fn profiles_folder(
+#[tauri::command]
+pub async fn profiles_folder(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
+) -> Result<ProfilesFolder, CommandError> {
+    let (ui, file, store) = (
+        ui.inner().clone(),
+        file.inner().clone(),
+        store.inner().clone(),
+    );
+    Ok(blocking(move || profiles_folder_of(&ui, &file, &store)).await)
+}
+
+/// [`profiles_folder`] of these states.
+fn profiles_folder_of(
+    ui: &UiLanguage,
+    file: &SettingsFile,
+    store: &ProfileStore,
 ) -> ProfilesFolder {
     let fixed = std::env::var_os(formwork_ops::HOME_VARIABLE).is_some_and(|home| !home.is_empty());
     match store.dir() {
@@ -527,22 +586,23 @@ pub fn profiles_folder(
 }
 
 /// The ids of the profiles installed in `dir`, or in the profile folder in use when `None`.
-#[tauri::command(async)]
-pub fn installed_profiles(
+#[tauri::command]
+pub async fn installed_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     dir: Option<PathBuf>,
 ) -> Result<Vec<String>, CommandError> {
+    let ui = ui.inner().clone();
     let store = dir.map_or_else(|| store.inner().clone(), ProfileStore::new);
-    ui.value(store.list_ids())
+    blocking(move || ui.value(store.list_ids())).await
 }
 
 /// Changes the profile folder to `dir` (`None`: the default one) and copies or moves the
 /// current profiles there with `mode` (D12). When both folders hold a profile id, nothing
 /// changes until `choices` says, for each such id, whether the current profile replaces
 /// the other one or the new folder keeps its own.
-#[tauri::command(async)]
-pub fn change_profiles_dir(
+#[tauri::command]
+pub async fn change_profiles_dir(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
@@ -550,68 +610,92 @@ pub fn change_profiles_dir(
     mode: FolderMode,
     choices: BTreeMap<String, OnConflict>,
 ) -> Result<Output<FolderChange>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::Writes::every_profile());
-    // Nothing holds the old folder open while it moves; the new one is watched after.
-    crate::watch::pause();
-    let changed = ui.output(change_folder(
-        file.home(),
-        &store,
-        dir.as_deref(),
-        mode,
-        &choices,
-    ));
-    crate::watch::retarget();
-    changed
+    let (ui, file, store) = (
+        ui.inner().clone(),
+        file.inner().clone(),
+        store.inner().clone(),
+    );
+    heavy(move || {
+        let _own = crate::watch::own_write(crate::watch::Writes::every_profile());
+        // Nothing holds the old folder open while it moves; the new one is watched after.
+        crate::watch::pause();
+        let changed = ui.output(change_folder(
+            file.home(),
+            &store,
+            dir.as_deref(),
+            mode,
+            &choices,
+        ));
+        crate::watch::retarget();
+        changed
+    })
+    .await
 }
 
 /// Shows the profile folder in the OS file manager, creating it when missing.
-#[tauri::command(async)]
-pub fn open_profiles_dir(
+#[tauri::command]
+pub async fn open_profiles_dir(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
 ) -> Result<(), CommandError> {
-    let dir = ui.value(store.dir())?;
-    ui.value(std::fs::create_dir_all(&dir).map_err(Error::from))?;
-    open_with_default_app(&dir).map_err(|error| CommandError::open(error, ui.get()))
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    blocking(move || {
+        let dir = ui.value(store.dir())?;
+        ui.value(std::fs::create_dir_all(&dir).map_err(Error::from))?;
+        open_with_default_app(&dir).map_err(|error| CommandError::open(error, ui.get()))
+    })
+    .await
 }
 
 /// Writes every installed profile to `out`, a bundle (D13). An existing file is replaced
 /// only with `force`. Returns the ids written.
-#[tauri::command(async)]
-pub fn export_all_profiles(
+#[tauri::command]
+pub async fn export_all_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     out: PathBuf,
     force: Option<bool>,
 ) -> Result<Output<Vec<String>>, CommandError> {
-    ui.output(formwork_ops::export_profiles(
-        &store,
-        None,
-        &out,
-        force.unwrap_or(false),
-    ))
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    heavy(move || {
+        ui.output(formwork_ops::export_profiles(
+            &store,
+            None,
+            &out,
+            force.unwrap_or(false),
+        ))
+    })
+    .await
 }
 
 /// Deletes every installed profile; the built-in `default` stays. Returns the ids deleted.
-#[tauri::command(async)]
-pub fn remove_all_profiles(
+#[tauri::command]
+pub async fn remove_all_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
 ) -> Result<Vec<String>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::Writes::every_profile());
-    let removed = ui.value(formwork_ops::remove_all_profiles(&store))?;
-    // The previews of a profile are a convenience: they never fail the removal.
-    let _ = formwork_ops::prune_stale_previews(&store, &home.0);
-    Ok(removed)
+    let (ui, store, home) = (
+        ui.inner().clone(),
+        store.inner().clone(),
+        home.inner().clone(),
+    );
+    blocking(move || {
+        let _own = crate::watch::own_write(crate::watch::Writes::every_profile());
+        let removed = ui.value(formwork_ops::remove_all_profiles(&store))?;
+        // The previews of a profile are a convenience: they never fail the removal.
+        crate::themes::prune_caches(&store, &home.0);
+        Ok(removed)
+    })
+    .await
 }
 
 /// Converts a file and writes the result, then adds the conversion to the history. A PDF
 /// that failed after the document was written comes back in `pdf_error`, its message in
 /// the UI language (D18). The app's CLI draws the Mermaid diagrams of a Markdown input,
 /// renders its theme PDF and embeds the fonts of its web page: the app links no Typst.
-#[tauri::command(async)]
-pub fn convert(
+#[tauri::command]
+pub async fn convert(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
@@ -619,17 +703,26 @@ pub fn convert(
     cli: State<'_, DiagramCli>,
     mut request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
-    // The input too: its front matter may be written back.
-    let outputs = formwork_ops::output_paths(&store, &request).unwrap_or_default();
-    let written = outputs.into_iter().chain([request.input.clone()]);
-    let _own = crate::watch::own_write(crate::watch::Writes::files(written));
-    let _job = crate::memory::track_job(true);
+    let (ui, store, openable) = (
+        ui.inner().clone(),
+        store.inner().clone(),
+        openable.inner().clone(),
+    );
+    let file = file.inner().clone();
     request.diagram_cli = cli.0.clone();
-    let converted = ui.converted(formwork_ops::convert(&store, &request))?;
-    // The history is a convenience of the home page: the files are written either way.
-    let _ = history::record(file.home(), &request, &converted.value);
-    openable.remember(request.input, &converted.value);
-    Ok(converted)
+    blocking(move || {
+        // The input too: its front matter may be written back.
+        let outputs = formwork_ops::output_paths(&store, &request).unwrap_or_default();
+        let written = outputs.into_iter().chain([request.input.clone()]);
+        let _own = crate::watch::own_write(crate::watch::Writes::files(written));
+        let _job = crate::memory::track_job(true);
+        let converted = ui.converted(formwork_ops::convert(&store, &request))?;
+        // The history is a convenience of the home page: the files are written either way.
+        let _ = history::record(file.home(), &request, &converted.value);
+        openable.remember(request.input, &converted.value);
+        Ok(converted)
+    })
+    .await
 }
 
 /// Makes the theme PDF of a Markdown file apart, e.g. to retry the PDF of a partial result
@@ -637,8 +730,8 @@ pub fn convert(
 /// is written, from the theme, through the app's CLI; the input is not written back. The
 /// input must be openable (the last conversion's, or one of the history), and the PDF, or
 /// its failure, joins the newest conversion of that input in the history.
-#[tauri::command(async)]
-pub fn export_theme_pdf(
+#[tauri::command]
+pub async fn export_theme_pdf(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
@@ -646,14 +739,23 @@ pub fn export_theme_pdf(
     cli: State<'_, DiagramCli>,
     mut request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
-    let _job = crate::memory::track_job(true);
-    ui.value(openable.check(&request.input))?;
+    let (ui, store, openable) = (
+        ui.inner().clone(),
+        store.inner().clone(),
+        openable.inner().clone(),
+    );
+    let file = file.inner().clone();
     request.to = vec![Format::Pdf];
     request.pdf_engine = Some(PdfEngine::Theme);
     request.write_back = false;
     request.diagram_cli = cli.0.clone();
-    let result = formwork_ops::convert(&store, &request);
-    finish_pdf_export(&ui, &openable, file.home(), &request.input, result)
+    blocking(move || {
+        let _job = crate::memory::track_job(true);
+        ui.value(openable.check(&request.input))?;
+        let result = formwork_ops::convert(&store, &request);
+        finish_pdf_export(&ui, &openable, file.home(), &request.input, result)
+    })
+    .await
 }
 
 /// A built-in theme as the window lists it (V4-D12): not a profile, but a look to convert
@@ -686,12 +788,12 @@ pub fn built_in_themes(language: Language) -> Vec<BuiltInThemeInfo> {
 /// (D18): next to it, or in `output_dir` under the same name, where the conversion of a Word
 /// input puts its outputs. Any other file is refused. The PDF, or its failure, joins the
 /// conversion of that DOCX in the history.
-#[tauri::command(async)]
+#[tauri::command]
 #[allow(
     clippy::too_many_arguments,
     reason = "Tauri injects four state handles alongside the window's arguments"
 )]
-pub fn export_pdf(
+pub async fn export_pdf(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
@@ -701,27 +803,36 @@ pub fn export_pdf(
     on_existing: Option<OnExisting>,
     output_dir: Option<PathBuf>,
 ) -> Result<Output<Converted>, CommandError> {
-    let _job = crate::memory::track_job(false);
-    if !history::pdf_failed(&history::read(file.home()), &docx) {
-        ui.value(openable.check_docx(&docx))?;
-    }
-    let on_existing = on_existing.unwrap_or_default();
-    // `export_pdf` converts the same request, without `output_dir`.
-    let request = ConvertRequest {
-        input: docx.clone(),
-        output_dir,
-        to: vec![Format::Pdf],
-        pdf_engine: engine,
-        on_existing,
-        ..ConvertRequest::default()
-    };
-    let pdf = formwork_ops::output_paths(&store, &request).unwrap_or_default();
-    let _own = crate::watch::own_write(crate::watch::Writes::files(pdf));
-    let result = match request.output_dir {
-        None => formwork_ops::export_pdf(&store, &docx, engine, on_existing),
-        Some(_) => formwork_ops::convert(&store, &request),
-    };
-    finish_pdf_export(&ui, &openable, file.home(), &docx, result)
+    let (ui, store, openable) = (
+        ui.inner().clone(),
+        store.inner().clone(),
+        openable.inner().clone(),
+    );
+    let file = file.inner().clone();
+    blocking(move || {
+        let _job = crate::memory::track_job(false);
+        if !history::pdf_failed(&history::read(file.home()), &docx) {
+            ui.value(openable.check_docx(&docx))?;
+        }
+        let on_existing = on_existing.unwrap_or_default();
+        // `export_pdf` converts the same request, without `output_dir`.
+        let request = ConvertRequest {
+            input: docx.clone(),
+            output_dir,
+            to: vec![Format::Pdf],
+            pdf_engine: engine,
+            on_existing,
+            ..ConvertRequest::default()
+        };
+        let pdf = formwork_ops::output_paths(&store, &request).unwrap_or_default();
+        let _own = crate::watch::own_write(crate::watch::Writes::files(pdf));
+        let result = match request.output_dir {
+            None => formwork_ops::export_pdf(&store, &docx, engine, on_existing),
+            Some(_) => formwork_ops::convert(&store, &request),
+        };
+        finish_pdf_export(&ui, &openable, file.home(), &docx, result)
+    })
+    .await
 }
 
 /// What follows a PDF made apart (`export_pdf`, `export_theme_pdf`): a failure, other than
@@ -753,14 +864,18 @@ fn finish_pdf_export(
 }
 
 /// Opens a file of a conversion or of a pinned folder with its default app.
-#[tauri::command(async)]
-pub fn open_path(
+#[tauri::command]
+pub async fn open_path(
     ui: State<'_, UiLanguage>,
     openable: State<'_, OpenablePaths>,
     path: PathBuf,
 ) -> Result<(), CommandError> {
     ui.value(openable.check(&path))?;
-    open_with_default_app(&path).map_err(|error| CommandError::open(error, ui.get()))
+    let ui = ui.inner().clone();
+    blocking(move || {
+        open_with_default_app(&path).map_err(|error| CommandError::open(error, ui.get()))
+    })
+    .await
 }
 
 /// Opens `path`, a file or a folder, with its default app; from an AppImage the app gets
@@ -814,8 +929,8 @@ fn xdg_open(target: &std::ffi::OsStr) -> Result<(), tauri_plugin_opener::Error> 
 
 /// Writes the Markdown starter of the variant `lang` of the profile `id` to `out`, replacing
 /// a file there (the save dialog asked first), and lets the window show it in its folder.
-#[tauri::command(async)]
-pub fn new_document(
+#[tauri::command]
+pub async fn new_document(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
@@ -823,8 +938,16 @@ pub fn new_document(
     lang: String,
     out: PathBuf,
 ) -> Result<Output<PathBuf>, CommandError> {
-    let _own = crate::watch::own_write(crate::watch::Writes::files([out.clone()]));
-    ui.output(write_starter(&store, &openable, &id, &lang, &out))
+    let (ui, store, openable) = (
+        ui.inner().clone(),
+        store.inner().clone(),
+        openable.inner().clone(),
+    );
+    blocking(move || {
+        let _own = crate::watch::own_write(crate::watch::Writes::files([out.clone()]));
+        ui.output(write_starter(&store, &openable, &id, &lang, &out))
+    })
+    .await
 }
 
 /// [`new_document`] without the window state.
@@ -841,15 +964,19 @@ fn write_starter(
 }
 
 /// Shows a file of a conversion or of a pinned folder in the OS file manager.
-#[tauri::command(async)]
-pub fn reveal_path(
+#[tauri::command]
+pub async fn reveal_path(
     ui: State<'_, UiLanguage>,
     openable: State<'_, OpenablePaths>,
     path: PathBuf,
 ) -> Result<(), CommandError> {
     ui.value(openable.check(&path))?;
-    tauri_plugin_opener::reveal_item_in_dir(path)
-        .map_err(|error| CommandError::open(error, ui.get()))
+    let ui = ui.inner().clone();
+    blocking(move || {
+        tauri_plugin_opener::reveal_item_in_dir(path)
+            .map_err(|error| CommandError::open(error, ui.get()))
+    })
+    .await
 }
 
 /// Whether `path` names a Word document by its extension, as `formwork-ops` reads it.
@@ -951,6 +1078,14 @@ mod tests {
         openable.allow_listed([PathBuf::from("/work/new.md")]);
         assert!(openable.check(Path::new("/work/0.md")).is_err());
         assert!(openable.check(Path::new("/work/new.md")).is_ok());
+
+        // A listing that would pass the cap drops the older ones before it is added.
+        let openable = OpenablePaths::default();
+        openable.allow_listed((1..MAX_LISTED).map(|n| PathBuf::from(format!("/work/{n}.md"))));
+        openable.allow_listed(["/work/a.md".into(), "/work/b.md".into()]);
+        assert!(openable.check(Path::new("/work/1.md")).is_err());
+        assert!(openable.check(Path::new("/work/b.md")).is_ok());
+        assert_eq!(openable.0.lock().unwrap().listed.len(), 2);
     }
 
     #[test]
