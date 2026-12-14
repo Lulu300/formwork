@@ -167,7 +167,7 @@ pub fn run() {
     // sets them up after GTK starts and before Tauri makes the window.
     #[cfg(target_os = "linux")]
     let builder = builder.plugin(
-        tauri::plugin::Builder::new("formwork-memory")
+        tauri::plugin::Builder::<_, ()>::new("formwork-memory")
             .setup(|_, _| {
                 webview::memory_pressure();
                 Ok(())
