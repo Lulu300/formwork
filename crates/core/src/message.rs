@@ -368,6 +368,14 @@ catalog! {
         en: "{path} is not a file of a conversion or of a pinned folder",
         fr: "{path} ne fait partie ni d’une conversion ni d’un dossier épinglé",
     }
+    usage_source_held(path) "usage.source-held" {
+        en: "{path} cannot be written: another program holds it (ENC-06); close it there and try again",
+        fr: "{path} ne peut pas être écrit : un autre programme le tient (ENC-06) ; fermez-le dans ce programme puis réessayez",
+    }
+    usage_source_read_only(path) "usage.source-read-only" {
+        en: "{path} cannot be written: it is read-only or you may not change it (ENC-06); allow writing and try again",
+        fr: "{path} ne peut pas être écrit : il est en lecture seule ou vous n’avez pas le droit de le modifier (ENC-06) ; autorisez l’écriture puis réessayez",
+    }
     usage_config_unreadable(path, error) "usage.config-unreadable" {
         en: "cannot read the Formwork settings {path}: {error}",
         fr: "Impossible de lire les réglages de Formwork {path} : {error}",

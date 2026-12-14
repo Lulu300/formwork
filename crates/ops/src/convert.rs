@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::document::default_dates;
 use crate::files::{
-    Claim, Replaced, Source, ensure_absent, folder_of, format_of, read, read_text, write, write_new,
+    Claim, Replaced, Source, ensure_absent, folder_of, format_of, read, read_text, remove_stale,
+    write, write_new,
 };
 use crate::naming::{docx_name, with_suffix};
 use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile, chosen_variant};
@@ -295,7 +296,7 @@ pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Ve
         _ => docx_plan(request)?.paths(request, &markdown_output(request))?,
     };
     let paths = paths
-        .candidates(request)
+        .candidates(request, false)
         .next()
         .expect("some suffix is free");
     Ok(paths
@@ -503,8 +504,14 @@ impl Paths {
     }
 
     /// Under keep-both every output moves together, including the review file.
-    /// Even a dangling link takes its name, and a vanished input keeps its own.
-    fn candidates<'a>(&'a self, request: &'a ConvertRequest) -> impl Iterator<Item = Paths> + 'a {
+    /// Even a dangling link takes its name, and a vanished input keeps its own. With
+    /// `sweep`, an empty reservation a killed job left is removed and its name is free
+    /// (ENC-06).
+    fn candidates<'a>(
+        &'a self,
+        request: &'a ConvertRequest,
+        sweep: bool,
+    ) -> impl Iterator<Item = Paths> + 'a {
         let keep_both = request.on_existing() == OnExisting::KeepBoth;
         let last = if keep_both { usize::MAX } else { 1 };
         (1..=last)
@@ -523,9 +530,12 @@ impl Paths {
             })
             .filter(move |paths| {
                 !keep_both
-                    || paths
-                        .all()
-                        .all(|path| path != &request.input && path.symlink_metadata().is_err())
+                    || paths.all().all(|path| {
+                        if sweep {
+                            remove_stale(path);
+                        }
+                        path != &request.input && path.symlink_metadata().is_err()
+                    })
             })
     }
 
@@ -535,7 +545,7 @@ impl Paths {
         &'a self,
         request: &'a ConvertRequest,
     ) -> Result<impl Iterator<Item = Paths> + 'a, Error> {
-        let mut candidates = self.candidates(request).peekable();
+        let mut candidates = self.candidates(request, true).peekable();
         let paths = candidates.peek().expect("some suffix is free");
         for path in paths.outputs() {
             ensure_output(&request.input, path, request.on_existing())?;

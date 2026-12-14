@@ -358,6 +358,14 @@ fn english_texts_are_unchanged() {
             "the front matter layout cannot be updated in place; it was rewritten whole",
         ),
         (
+            usage_source_held("doc.md"),
+            "doc.md cannot be written: another program holds it (ENC-06); close it there and try again",
+        ),
+        (
+            usage_source_read_only("doc.md"),
+            "doc.md cannot be written: it is read-only or you may not change it (ENC-06); allow writing and try again",
+        ),
+        (
             enc_06_source_changed("doc.md"),
             "doc.md changed or disappeared during the conversion; it is left as it is, without the new values",
         ),
