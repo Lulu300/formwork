@@ -3,7 +3,7 @@
 //! pinned folders and the "most used" profiles of the picker. Only the app writes it; the
 //! CLI and the MCP server never read it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -86,9 +86,14 @@ pub struct FileState {
 impl FileState {
     /// The state of the file at `path`; `None` when it cannot be read.
     pub fn of(path: &Path) -> Option<Self> {
-        let metadata = fs::metadata(path)
-            .ok()
-            .filter(|metadata| metadata.is_file())?;
+        Self::from_metadata(&fs::metadata(path).ok()?)
+    }
+
+    /// The state of a file read as `metadata`; `None` for anything else.
+    pub fn from_metadata(metadata: &fs::Metadata) -> Option<Self> {
+        if !metadata.is_file() {
+            return None;
+        }
         let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
         Some(Self {
             size: metadata.len(),
@@ -112,7 +117,13 @@ pub enum Status {
 impl Entry {
     /// Where the input stands now against this conversion.
     pub fn status(&self) -> Status {
-        match FileState::of(&self.input) {
+        self.status_of(FileState::of(&self.input))
+    }
+
+    /// [`Entry::status`] when the input is now in `state` (`None`: missing), e.g. read
+    /// with the listing of its folder.
+    pub fn status_of(&self, state: Option<FileState>) -> Status {
+        match state {
             None => Status::Missing,
             Some(state) if state == self.state => Status::UpToDate,
             Some(_) => Status::Modified,
@@ -309,30 +320,23 @@ pub fn pdf_failed(entries: &[Entry], source: &Path) -> bool {
         .is_some_and(|entry| entry.pdf_error.is_some())
 }
 
-/// The last conversion of each file, newest first, at most `limit`.
-pub fn recent(entries: &[Entry], limit: usize) -> Vec<Entry> {
-    latest_by_input(entries)
-        .into_values()
+/// The last conversion of each file, newest first: one reverse scan of `entries`, which
+/// are in the order of the conversions.
+pub fn latest_by_input(entries: &[Entry]) -> Vec<&Entry> {
+    let mut seen = HashSet::new();
+    entries
+        .iter()
         .rev()
-        .take(limit)
+        .filter(|entry| seen.insert(entry.input.as_path()))
         .collect()
 }
 
-/// The last conversion of each file, by file, in the order of those conversions.
-fn latest_by_input(entries: &[Entry]) -> indexmap::IndexMap<&Path, Entry> {
-    let mut latest = indexmap::IndexMap::new();
-    for entry in entries {
-        latest.shift_remove(entry.input.as_path());
-        latest.insert(entry.input.as_path(), entry.clone());
-    }
+/// The first `limit` of `latest` ([`latest_by_input`]): the files converted last.
+pub fn recent(latest: &[&Entry], limit: usize) -> Vec<Entry> {
     latest
-}
-
-/// The last conversion of each file, by file.
-pub fn last_conversions(entries: &[Entry]) -> BTreeMap<PathBuf, Entry> {
-    latest_by_input(entries)
-        .into_iter()
-        .map(|(path, entry)| (path.to_path_buf(), entry))
+        .iter()
+        .take(limit)
+        .map(|entry| (*entry).clone())
         .collect()
 }
 
@@ -367,13 +371,23 @@ pub async fn recent_files(
     limit: usize,
 ) -> Result<Vec<Recent>, CommandError> {
     let (file, openable) = (file.inner().clone(), openable.inner().clone());
-    Ok(blocking(move || shown_recents(&openable, &read(file.home()), limit)).await)
+    Ok(blocking(move || {
+        let entries = read(file.home());
+        shown_recents(&openable, &entries, &latest_by_input(&entries), limit)
+    })
+    .await)
 }
 
-/// [`recent_files`] of `entries` already read: the files of the history become openable.
-pub fn shown_recents(openable: &OpenablePaths, entries: &[Entry], limit: usize) -> Vec<Recent> {
+/// [`recent_files`] of `entries` already read, whose last conversions are `latest`
+/// ([`latest_by_input`]): the files of the history become openable.
+pub fn shown_recents(
+    openable: &OpenablePaths,
+    entries: &[Entry],
+    latest: &[&Entry],
+    limit: usize,
+) -> Vec<Recent> {
     allow_all(openable, entries);
-    recent(entries, limit)
+    recent(latest, limit)
         .into_iter()
         .map(Recent::from)
         .collect()
@@ -467,7 +481,8 @@ mod tests {
         })
         .expect("record");
         let openable = OpenablePaths::default();
-        shown_recents(&openable, &read(home.path()), 5);
+        let entries = read(home.path());
+        shown_recents(&openable, &entries, &latest_by_input(&entries), 5);
         assert!(openable.check(&input).is_ok());
 
         clear(home.path(), &openable).expect("clear");
@@ -553,13 +568,13 @@ mod tests {
             entry(a, "memo", 3),
             entry(c, "corp", 4),
         ];
-        let recents = recent(&entries, 2);
+        let recents = recent(&latest_by_input(&entries), 2);
         assert_eq!(
             recents.iter().map(|e| e.time).collect::<Vec<_>>(),
             vec![4, 3]
         );
         assert_eq!(recents[1].profile, "memo");
-        assert_eq!(recent(&entries, 10).len(), 3);
+        assert_eq!(recent(&latest_by_input(&entries), 10).len(), 3);
     }
 
     #[test]

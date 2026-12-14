@@ -226,6 +226,7 @@ pub fn run() {
             }
         })
         .manage(store)
+        .manage(profiles::ProfileListCache::default())
         .manage(SettingsFile::in_folder(&home))
         .manage(FormworkHome(home.clone()))
         .manage(OpenablePaths::default())

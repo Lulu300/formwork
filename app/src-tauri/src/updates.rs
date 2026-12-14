@@ -18,6 +18,8 @@ use tauri::utils::platform::bundle_type;
 use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::memory::blocking;
+
 /// The release pages of Formwork, one per tag `v<version>`.
 const RELEASES: &str = "https://github.com/Lulu300/formwork/releases";
 
@@ -217,19 +219,20 @@ fn open_bundle_to_all() {
 }
 
 /// Opens the release page of `version` in the browser: what is new, and for a Linux build
-/// that does not install, the packages to download.
+/// that does not install, the packages to download. Off the UI thread: opening a browser
+/// can wait on another process (up to a second on a Linux AppImage).
 #[tauri::command]
-pub fn open_release_page(version: String) -> Result<(), UpdateFailure> {
-    let version = Version::parse(&version).map_err(|error| UpdateFailure {
+pub async fn open_release_page(version: String) -> Result<(), UpdateFailure> {
+    let failure = |error: String| UpdateFailure {
         kind: "other",
-        message: error.to_string(),
-    })?;
-    crate::commands::open_in_browser(&release_page(&version.to_string())).map_err(|error| {
-        UpdateFailure {
-            kind: "other",
-            message: error.to_string(),
-        }
+        message: error,
+    };
+    let version = Version::parse(&version).map_err(|error| failure(error.to_string()))?;
+    blocking(move || {
+        crate::commands::open_in_browser(&release_page(&version.to_string()))
+            .map_err(|error| failure(error.to_string()))
     })
+    .await
 }
 
 #[cfg(test)]

@@ -37,13 +37,28 @@ export const profileList: ProfileList = new (class {
 /** A warning as one line of the UI: its ID, then its message. */
 const warningLine = (warning: api.Warning) => `${warning.id}: ${warning.message}`;
 
+/** The profile list as the host answers it, with whether the built-in `default` shows. */
+async function fetchList() {
+  const [listed, installed] = await Promise.all([api.listProfiles(), api.isInstalled("default")]);
+  return { profiles: listed.value, builtInDefault: !installed, notes: listed.warnings.map(warningLine) };
+}
+
+/**
+ * Puts a list read by `fetchList` in effect. Each part is assigned only when it differs, so
+ * a read that found nothing new wakes no reactive view; `sameProfiles` says the profiles
+ * did not change.
+ */
+function applyList(list: Awaited<ReturnType<typeof fetchList>>, sameProfiles = false): void {
+  if (!sameProfiles) profileList.profiles = list.profiles;
+  if (profileList.builtInDefault !== list.builtInDefault) profileList.builtInDefault = list.builtInDefault;
+  if (profileList.notes.join("\n") !== list.notes.join("\n")) profileList.notes = list.notes;
+}
+
 /** Reads the profile list and puts it in effect; returns the profiles read. */
 async function readList(): Promise<api.ProfileFamily[]> {
-  const [listed, installed] = await Promise.all([api.listProfiles(), api.isInstalled("default")]);
-  profileList.profiles = listed.value;
-  profileList.builtInDefault = !installed;
-  profileList.notes = listed.warnings.map(warningLine);
-  return listed.value;
+  const list = await fetchList();
+  applyList(list);
+  return list.profiles;
 }
 
 /** Forgets the failed renders of the profiles `keep` accepts; running ones go on. */
@@ -88,14 +103,16 @@ export function onProfilesChangedOutside(listener: (changed: Set<string>) => voi
  */
 export async function refreshProfiles(ids: string[] = []): Promise<void> {
   const before = new Map(profileList.profiles.map((profile) => [profile.id, JSON.stringify(profile)]));
-  const after = await readList();
-  forgetStaleCovers(after);
+  const list = await fetchList();
+  const after = list.profiles;
   const changed = new Set(ids);
   for (const profile of after) {
     if (before.get(profile.id) !== JSON.stringify(profile)) changed.add(profile.id);
     before.delete(profile.id);
   }
   for (const removed of before.keys()) changed.add(removed);
+  applyList(list, changed.size === 0);
+  forgetStaleCovers(after);
   if (changed.size === 0) return;
   for (const listener of outsideListeners) listener(changed);
   forgetFailedRenders((id) => changed.has(id));

@@ -57,10 +57,9 @@
     pinned.states = Object.fromEntries(snapshot.states.map((state) => [state.path, state]));
   });
 
-  // The lists are read again on each place chosen in the column, on window focus, and when
-  // the Convert tab shows the home page again.
+  // The lists are read again on window focus and when the Convert tab shows the home page
+  // again, not on each place chosen in the column: the folder view reads its own listing.
   $effect(() => {
-    void homeView.place;
     void homeView.reads;
     if (!active) return;
     untrack(() => {

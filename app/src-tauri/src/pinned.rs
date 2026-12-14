@@ -2,7 +2,7 @@
 //! listings of the home page and the state of each file against the history. Only the app
 //! reads them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::commands::{CommandError, OpenablePaths, UiLanguage};
-use crate::history::{self, Recent, Status};
+use crate::history::{self, FileState, Recent, Status};
 use crate::json_file;
 use crate::memory::blocking;
 use crate::settings::SettingsFile;
@@ -141,6 +141,8 @@ struct Entry {
     path: PathBuf,
     folder: bool,
     modified: Option<u64>,
+    /// What the history compares a file with; `None` for a folder.
+    state: Option<FileState>,
 }
 
 /// Whether the home page lists a file: a Markdown or Word file, not hidden and not a Word
@@ -151,10 +153,20 @@ fn is_listed(name: &str) -> bool {
         && formwork_ops::format_of(Path::new(name)).is_ok()
 }
 
-/// Whether `dir` can be read within the timeout of the folder column, e.g. before
-/// watching it (`watch`).
-pub fn answers(dir: &Path) -> bool {
-    read_entries(dir, READ_TIMEOUT).is_ok()
+/// The folders of `dirs` that open within the timeout of the folder column, e.g. before
+/// watching them (`watch`). They open at the same time, so unreachable ones cost one
+/// timeout in all, and only open: no entry is read.
+pub fn reachable(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let openings: Vec<_> = dirs.iter().map(|dir| begin(dir, open_only)).collect();
+    let deadline = Instant::now() + READ_TIMEOUT;
+    dirs.iter()
+        .zip(openings)
+        .filter(|(_, opening)| {
+            let left = deadline.saturating_duration_since(Instant::now());
+            wait(opening, left).is_ok()
+        })
+        .map(|(dir, _)| dir.clone())
+        .collect()
 }
 
 /// What reading a folder gave: its entries, or why it cannot be read.
@@ -167,9 +179,11 @@ struct Probe {
     done: Condvar,
 }
 
-/// The folder readings still running, by folder. A folder that hangs (a NAS that went
-/// away) keeps its one reading: later calls wait on it instead of starting another thread.
-static RUNNING: Mutex<BTreeMap<PathBuf, Arc<Probe>>> = Mutex::new(BTreeMap::new());
+/// The folder readings still running, by folder and by the function that reads it (its
+/// address), so that an opening never answers for a full reading. A folder that hangs (a
+/// NAS that went away) keeps its one reading: later calls wait on it instead of starting
+/// another thread.
+static RUNNING: Mutex<BTreeMap<(PathBuf, usize), Arc<Probe>>> = Mutex::new(BTreeMap::new());
 
 /// The entries of `dir`, read on another thread: a folder that does not answer within
 /// `timeout` is unreachable, and its reading goes on in the background.
@@ -185,12 +199,13 @@ fn probe(dir: &Path, timeout: Duration, read: fn(&Path) -> io::Result<Vec<Entry>
 
 /// The reading of `dir`: the one still running, else a new one on its own thread.
 fn begin(dir: &Path, read: fn(&Path) -> io::Result<Vec<Entry>>) -> Arc<Probe> {
+    let key = (dir.to_path_buf(), read as usize);
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
-    match running.get(dir) {
+    match running.get(&key) {
         Some(probe) => Arc::clone(probe),
         None => {
             let probe = Arc::new(Probe::default());
-            running.insert(dir.to_path_buf(), Arc::clone(&probe));
+            running.insert(key, Arc::clone(&probe));
             start(dir.to_path_buf(), Arc::clone(&probe), read);
             probe
         }
@@ -209,6 +224,7 @@ fn wait(probe: &Probe, timeout: Duration) -> Reading {
 
 /// Runs the reading of `probe` on its own thread, then wakes its callers and forgets it.
 fn start(dir: PathBuf, probe: Arc<Probe>, read: fn(&Path) -> io::Result<Vec<Entry>>) {
+    let key = (dir.clone(), read as usize);
     thread::spawn(move || {
         let reading = read(&dir).map_err(|error| match error.kind() {
             io::ErrorKind::PermissionDenied => Access::Denied,
@@ -218,12 +234,17 @@ fn start(dir: PathBuf, probe: Arc<Probe>, read: fn(&Path) -> io::Result<Vec<Entr
         probe.done.notify_all();
         let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
         if running
-            .get(&dir)
+            .get(&key)
             .is_some_and(|known| Arc::ptr_eq(known, &probe))
         {
-            running.remove(&dir);
+            running.remove(&key);
         }
     });
+}
+
+/// Opens `dir` and reads nothing: enough to tell that it answers.
+fn open_only(dir: &Path) -> io::Result<Vec<Entry>> {
+    fs::read_dir(dir).map(|_| Vec::new())
 }
 
 fn read_now(dir: &Path) -> io::Result<Vec<Entry>> {
@@ -240,6 +261,7 @@ fn read_now(dir: &Path) -> io::Result<Vec<Entry>> {
         if (folder && name.starts_with('.')) || (!folder && !is_listed(&name)) {
             continue;
         }
+        let state = FileState::from_metadata(&metadata);
         let modified = metadata
             .modified()
             .ok()
@@ -250,6 +272,7 @@ fn read_now(dir: &Path) -> io::Result<Vec<Entry>> {
             path,
             folder,
             modified,
+            state,
         });
     }
     Ok(entries)
@@ -267,10 +290,14 @@ pub fn list(dir: &Path, entries: &[history::Entry], timeout: Duration) -> Listin
             };
         }
     };
-    let last = history::last_conversions(entries);
+    let latest = history::latest_by_input(entries);
+    let last: HashMap<&Path, &history::Entry> = latest
+        .iter()
+        .map(|conversion| (conversion.input.as_path(), *conversion))
+        .collect();
     // The file each written file comes from, so an output does not look never converted.
-    let sources: BTreeMap<&Path, &Path> = last
-        .values()
+    let sources: BTreeMap<&Path, &Path> = latest
+        .iter()
         .flat_map(|conversion| {
             [Some(&conversion.output), conversion.pdf.as_ref()]
                 .into_iter()
@@ -281,7 +308,9 @@ pub fn list(dir: &Path, entries: &[history::Entry], timeout: Duration) -> Listin
     let mut items: Vec<Item> = found
         .into_iter()
         .map(|entry| Item {
-            conversion: last.get(&entry.path).cloned().map(Recent::from),
+            conversion: last
+                .get(entry.path.as_path())
+                .map(|conversion| Recent::from((*conversion).clone())),
             source: sources
                 .get(entry.path.as_path())
                 .map(|input| input.to_path_buf()),
@@ -300,24 +329,32 @@ pub fn list(dir: &Path, entries: &[history::Entry], timeout: Duration) -> Listin
 
 /// The state of a pinned folder whose reading is `reading`: whether it can be read, its
 /// files at the top level, and the files under it that the history says changed since
-/// their conversion.
+/// their conversion (`latest` is [`history::latest_by_input`]). The files at its top level
+/// are compared with what the reading found; a deeper file is read from the disk only
+/// until `deadline`, so a slow subfolder does not stall the page.
 fn state(
     folder: &Path,
     reading: Reading,
-    latest: &BTreeMap<PathBuf, history::Entry>,
+    latest: &[&history::Entry],
+    deadline: Instant,
 ) -> FolderState {
-    let (access, files) = match reading {
-        Ok(found) => (
-            Access::Available,
-            found.iter().filter(|entry| !entry.folder).count(),
-        ),
-        Err(access) => (access, 0),
+    let (access, found) = match reading {
+        Ok(found) => (Access::Available, found),
+        Err(access) => (access, Vec::new()),
     };
+    let files = found.iter().filter(|entry| !entry.folder).count();
     let modified = if access == Access::Available {
+        let top: HashMap<&Path, Option<FileState>> = found
+            .iter()
+            .map(|entry| (entry.path.as_path(), entry.state))
+            .collect();
         latest
-            .values()
+            .iter()
             .filter(|entry| entry.input.starts_with(folder))
-            .filter(|entry| entry.status() == Status::Modified)
+            .filter(|entry| match top.get(entry.input.as_path()) {
+                Some(state) => entry.status_of(*state) == Status::Modified,
+                None => Instant::now() < deadline && entry.status() == Status::Modified,
+            })
             .count()
     } else {
         0
@@ -363,9 +400,10 @@ pub async fn pinned_states(
 ) -> Result<Vec<FolderState>, CommandError> {
     let file = file.inner().clone();
     Ok(blocking(move || {
+        let entries = history::read(file.home());
         states(
             &read(file.home()),
-            &history::read(file.home()),
+            &history::latest_by_input(&entries),
             READ_TIMEOUT,
         )
     })
@@ -373,24 +411,23 @@ pub async fn pinned_states(
 }
 
 /// The state of each of `folders`: one reading thread per folder, all started before the
-/// first wait, which share the one `timeout`.
+/// first wait, which share the one `timeout`. `latest` is [`history::latest_by_input`].
 fn states(
     folders: &[PinnedFolder],
-    entries: &[history::Entry],
+    latest: &[&history::Entry],
     timeout: Duration,
 ) -> Vec<FolderState> {
     let readings: Vec<_> = folders
         .iter()
         .map(|folder| begin(&folder.path, read_now))
         .collect();
-    let latest = history::last_conversions(entries);
     let deadline = Instant::now() + timeout;
     folders
         .iter()
         .zip(readings)
         .map(|(folder, reading)| {
             let left = deadline.saturating_duration_since(Instant::now());
-            state(&folder.path, wait(&reading, left), &latest)
+            state(&folder.path, wait(&reading, left), latest, deadline)
         })
         .collect()
 }
@@ -420,10 +457,11 @@ pub async fn home_snapshot(
     Ok(blocking(move || {
         let entries = history::read(file.home());
         let folders = read(file.home());
+        let latest = history::latest_by_input(&entries);
         HomeSnapshot {
-            recents: history::shown_recents(&openable, &entries, limit),
+            recents: history::shown_recents(&openable, &entries, &latest, limit),
             uses: history::profile_uses(&entries),
-            states: states(&folders, &entries, READ_TIMEOUT),
+            states: states(&folders, &latest, READ_TIMEOUT),
             folders,
         }
     })
@@ -609,11 +647,46 @@ mod tests {
         assert!(listing.items[1].conversion.is_none(), "never converted");
 
         fs::write(&file, "x, edited").expect("edit");
-        let state = states(&[pinned(root.path())], &entries, READ_TIMEOUT).remove(0);
+        let state = states(
+            &[pinned(root.path())],
+            &history::latest_by_input(&entries),
+            READ_TIMEOUT,
+        )
+        .remove(0);
         assert_eq!(
             (state.access, state.files, state.modified),
             (Access::Available, 2, 1)
         );
+    }
+
+    #[test]
+    fn a_deeper_file_is_compared_with_the_disk_and_a_late_one_is_not() {
+        let root = tempfile::tempdir().expect("root");
+        fs::create_dir(root.path().join("sub")).expect("folder");
+        let file = root.path().join("sub").join("a.md");
+        fs::write(&file, "x").expect("file");
+        let entries = vec![converted(&file)];
+        fs::write(&file, "x, edited").expect("edit");
+        let latest = history::latest_by_input(&entries);
+        let reading = |folder: &Path| begin(folder, read_now);
+        let count = |deadline| {
+            let reading = wait(&reading(root.path()), READ_TIMEOUT);
+            state(root.path(), reading, &latest, deadline).modified
+        };
+        assert_eq!(count(Instant::now() + READ_TIMEOUT), 1);
+        assert_eq!(count(Instant::now()), 0, "no disk read after the deadline");
+    }
+
+    #[test]
+    fn a_folder_opens_without_reading_and_never_answers_for_a_full_reading() {
+        let root = tempfile::tempdir().expect("root");
+        fs::write(root.path().join("a.md"), "x").expect("file");
+        let gone = root.path().join("unplugged");
+        let dirs = [root.path().to_path_buf(), gone];
+        assert_eq!(reachable(&dirs), [root.path().to_path_buf()]);
+        // The full reading of the same folder still finds its file.
+        let found = wait(&begin(root.path(), read_now), READ_TIMEOUT).expect("read");
+        assert_eq!(found.len(), 1);
     }
 
     #[test]
@@ -644,7 +717,8 @@ mod tests {
         while RUNNING
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .contains_key(dir)
+            .keys()
+            .any(|(known, _)| known == dir)
         {
             assert!(Instant::now() < deadline, "the reading never ended");
             thread::sleep(Duration::from_millis(5));

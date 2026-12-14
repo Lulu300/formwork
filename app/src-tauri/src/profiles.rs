@@ -3,7 +3,10 @@
 //! language.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use formwork_core::layout::{Layout, PageNumbers};
 use formwork_core::profile::Field;
@@ -26,15 +29,70 @@ pub struct FormworkHome(pub PathBuf);
 /// The fields of a variant, by key, in mapping order.
 type Fields = IndexMap<String, Field>;
 
+/// What the profile folder held when its list was last read: each package's name,
+/// modification time and size, so a change shows without opening a package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FolderSignature {
+    dir: PathBuf,
+    files: Vec<(String, Option<SystemTime>, u64)>,
+}
+
+impl FolderSignature {
+    /// The signature of `dir`; `None` when it cannot be read, then nothing is reused.
+    fn of(dir: PathBuf) -> Option<Self> {
+        let mut files = Vec::new();
+        for entry in fs::read_dir(&dir).ok()? {
+            let entry = entry.ok()?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.ends_with(".formwork-profile") {
+                continue;
+            }
+            let meta = entry.metadata().ok()?;
+            files.push((name, meta.modified().ok(), meta.len()));
+        }
+        files.sort();
+        Some(Self { dir, files })
+    }
+}
+
+/// The last profile list read and the folder it came from: a read of an unchanged folder
+/// (window focus, most events) answers from it and opens no package.
+#[derive(Debug, Clone, Default)]
+pub struct ProfileListCache(Arc<Mutex<Option<ListedFolder>>>);
+
+/// A profile list with the signature of the folder it was read from.
+type ListedFolder = (FolderSignature, Output<Vec<ProfileFamily>>);
+
+impl ProfileListCache {
+    /// The list of `store`, read again only when its folder changed since the last read.
+    fn list(&self, store: &ProfileStore) -> Result<Output<Vec<ProfileFamily>>, Error> {
+        let signature = store.dir().ok().and_then(FolderSignature::of);
+        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let (Some(signature), Some((known, output))) = (&signature, &*last)
+            && signature == known
+        {
+            return Ok(output.clone());
+        }
+        let output = store.list()?;
+        *last = signature.map(|signature| (signature, output.clone()));
+        Ok(output)
+    }
+}
+
 /// The installed profile families and the built-in `default`, sorted by id, with the
 /// PRF-01 warnings of the files that cannot be read.
 #[tauri::command]
 pub async fn list_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
+    cache: State<'_, ProfileListCache>,
 ) -> Result<Output<Vec<ProfileFamily>>, CommandError> {
-    let (ui, store) = (ui.inner().clone(), store.inner().clone());
-    heavy(move || ui.output(store.list())).await
+    let (ui, store, cache) = (
+        ui.inner().clone(),
+        store.inner().clone(),
+        cache.inner().clone(),
+    );
+    heavy(move || ui.output(cache.list(&store))).await
 }
 
 /// Whether a profile file is installed; the built-in `default` alone is not.
@@ -811,4 +869,30 @@ pub(crate) fn parsed_family(value: serde_json::Value) -> Result<ProfileFamily, E
 /// the UI language.
 fn parsed<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T, Error> {
     serde_json::from_value(value).map_err(|e| Error::Profile(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_profile_list_is_read_again_only_when_the_folder_changed() {
+        let dir = tempfile::tempdir().expect("dir");
+        let store = ProfileStore::new(dir.path().to_path_buf());
+        let cache = ProfileListCache::default();
+        let warnings = |cache: &ProfileListCache| cache.list(&store).expect("list").warnings.len();
+        assert_eq!(warnings(&cache), 0);
+
+        // A package that cannot be read raises PRF-01 as soon as the folder shows it.
+        fs::write(dir.path().join("bad.formwork-profile"), "not a zip").expect("package");
+        assert_eq!(warnings(&cache), 1);
+        let signature = FolderSignature::of(dir.path().to_path_buf());
+        assert_eq!(signature, FolderSignature::of(dir.path().to_path_buf()));
+
+        // Other files do not count; a changed size does.
+        fs::write(dir.path().join("notes.txt"), "x").expect("note");
+        assert_eq!(signature, FolderSignature::of(dir.path().to_path_buf()));
+        fs::write(dir.path().join("bad.formwork-profile"), "not a zip, longer").expect("package");
+        assert_ne!(signature, FolderSignature::of(dir.path().to_path_buf()));
+    }
 }
