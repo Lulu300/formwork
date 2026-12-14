@@ -16,7 +16,7 @@
   const menuId = $props.id();
   let open = $state(false);
   let button = $state<HTMLButtonElement>();
-  let entries = $state<HTMLButtonElement[]>([]);
+  const entries: HTMLButtonElement[] = [];
 
   const chosen = $derived(chosenOrganization());
   /** The choices: no filter, then each organization, then the profiles without one. */

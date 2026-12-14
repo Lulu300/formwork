@@ -4,9 +4,9 @@
   import { untrack } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
 
-  import * as api from "$lib/api";
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
+  import { defaultFontFolders } from "$lib/probes";
   import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Card from "$lib/ui/Card.svelte";
@@ -30,7 +30,7 @@
     if (active && !read) {
       untrack(() => {
         read = true;
-        api.defaultFontFolders().then((folders) => (defaults = folders));
+        defaultFontFolders().then((folders) => (defaults = folders));
       });
     }
   });

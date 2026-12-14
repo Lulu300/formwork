@@ -24,7 +24,7 @@
 
   let { parts, name, label, readonly = false, changed = false, invalid = false, onchange }: Props = $props();
 
-  let inputs = $state<HTMLInputElement[]>([]);
+  const inputs: HTMLInputElement[] = [];
 
   function edit(index: number, text: string) {
     onchange?.(parts.map((part, at) => (at === index ? { kind: "text", text } : part)));

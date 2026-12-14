@@ -34,17 +34,35 @@ export function swatches(own: string | undefined): string[] {
 /** Whether two accent colours are the same, whatever their case. */
 export const same = (a: string | undefined, b: string | undefined) => (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
 
+/** The font menu options every menu of a computer shares, and the families they hold. */
+export interface FontList {
+  options: SelectOption[];
+  families: Set<string>;
+}
+
 /**
- * The options of a font menu: the shipped families first, marked `shipped`, then those of
- * this computer, then `current` when neither lists it (a font set on another computer).
+ * The options of the font menus: the shipped families first, marked `shipped`, then those
+ * of this computer. Computed once for all menus, which add their own current font with
+ * `fontOptions`.
  */
-export function fontOptions(shipped: string[], system: string[], current: string, shippedHint: string): SelectOption[] {
+export function fontList(shipped: string[], system: string[], shippedHint: string): FontList {
+  const families = new Set(shipped);
   const options: SelectOption[] = shipped.map((family) => ({ value: family, label: family, hint: shippedHint }));
   for (const family of system) {
-    if (!shipped.includes(family)) options.push({ value: family, label: family });
+    if (families.has(family)) continue;
+    families.add(family);
+    options.push({ value: family, label: family });
   }
-  if (current && !options.some((option) => option.value === current)) options.push({ value: current, label: current });
-  return options;
+  return { options, families };
+}
+
+/**
+ * The options of a font menu from the shared `list`, then `current` when it lists no such
+ * family (a font set on another computer). The same array comes back when it does.
+ */
+export function fontOptions(list: FontList, current: string): SelectOption[] {
+  if (!current || list.families.has(current)) return list.options;
+  return [...list.options, { value: current, label: current }];
 }
 
 /** A text a theme writes in each language: its header, footer, notice, cover note or closing text. */

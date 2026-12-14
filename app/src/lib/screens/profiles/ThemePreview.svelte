@@ -5,6 +5,7 @@
      its fonts and pictures are inside it. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { Attachment } from "svelte/attachments";
 
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
@@ -32,38 +33,37 @@
 
   /** How long the preview waits after a change before it renders, in milliseconds. */
   const DEBOUNCE = 350;
+  /**
+   * The same for the web page, which carries its fonts inside it (WOFF2 as base64): each
+   * render leaves that data in the caches of the web view, so a burst of edits makes one.
+   */
+  const PAGE_DEBOUNCE = 1200;
 
   let busy = $state(false);
   let failure = $state<string | null>(null);
 
   const lang = $derived(editor.languages.includes(editor.lang) ? editor.lang : editor.family.default_lang);
-  /** The theme and the shown variant as edited, as text: a change that leaves it the same renders nothing. */
-  const draft = $derived(JSON.stringify(editor.themeDraft(lang)));
 
   $effect(() => {
-    const json = draft;
+    // Read here so that a change renders again; the text of the draft is made after the pause.
+    const draft = editor.themeDraft(lang);
     const code = lang;
     const shown = view.mode;
-    const key = `${shown}\n${code}\n${json}`;
-    if (json === "null" || !code) return;
-    // Already shown (e.g. a change undone before it rendered): the cleanup of the run
-    // that set `busy` cancelled its timer, so nothing else will clear it.
-    if (view.rendered === key) {
-      busy = false;
-      return;
-    }
+    if (!draft || !code) return;
     let current = true;
     busy = true;
     const timer = setTimeout(async () => {
       try {
-        const family = JSON.parse(json) as api.ProfileFamily;
+        // A change that leaves the draft the same (e.g. undone before it rendered) renders nothing.
+        const key = `${shown}\n${code}\n${JSON.stringify(draft)}`;
+        if (view.rendered === key) return;
         if (shown === "pdf") {
-          const made = await api.themePreview(family, code);
+          const made = await api.themePreview(draft, code);
           if (!current) return;
           view.preview = made.value;
           view.warnings = made.warnings;
         } else {
-          const made = await api.themePage(family, code);
+          const made = await api.themePage(draft, code);
           if (!current) return;
           view.web = { file: made.value, at: Date.now() };
           view.warnings = made.warnings;
@@ -75,12 +75,31 @@
       } finally {
         if (current) busy = false;
       }
-    }, DEBOUNCE);
+    }, shown === "page" ? PAGE_DEBOUNCE : DEBOUNCE);
     return () => {
       current = false;
       clearTimeout(timer);
     };
   });
+
+  let frame = $state<HTMLIFrameElement>();
+
+  // A page rendered again replaces the one in the frame, without a history entry of its own.
+  $effect(() => {
+    const web = view.web;
+    if (!frame || !web) return;
+    const url = `${imageUrl(web.file)}?at=${web.at}`;
+    try {
+      frame.contentWindow?.location.replace(url);
+    } catch {
+      frame.src = url;
+    }
+  });
+
+  /** Blanks a frame the moment it leaves, not when the garbage collector gets to it. */
+  const blankOnLeave: Attachment<HTMLIFrameElement> = (element) => () => {
+    element.src = "about:blank";
+  };
 
   // A language of its own starts at its first page; coming back to the column keeps the page.
   // svelte-ignore state_referenced_locally
@@ -168,9 +187,10 @@
     <div class="web" class:busy>
       <!-- Blank while another tab is shown: a hidden frame would keep the page in memory. -->
       {#if nav.tab === "profiles"}<iframe
+        bind:this={frame}
+        {@attach blankOnLeave}
         sandbox=""
         referrerpolicy="no-referrer"
-        src={`${imageUrl(view.web.file)}?at=${view.web.at}`}
         title={t("themePreview.frame", { name: editor.family.name })}
       ></iframe>{/if}
     </div>
@@ -285,8 +305,9 @@
     object-fit: contain;
   }
 
-  /* The page at twice the column's width, shown at half size: the layout of a narrow
-     window, not of a phone. */
+  /* The page laid out at twice the column's width, shown at half size: the layout of a narrow
+     window, not of a phone. (`zoom: 0.5` on the frame shrinks its box but not the page
+     in it, in WebKit.) */
   .web {
     position: relative;
     flex: 1;

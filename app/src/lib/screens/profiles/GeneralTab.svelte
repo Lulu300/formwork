@@ -22,16 +22,9 @@
   import { showToast } from "$lib/ui/toasts.svelte";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import { deleteProfile, exportProfileFile, newMarkdownDocument } from "./actions";
-  import AddLanguageDialog from "./AddLanguageDialog.svelte";
-  import AddThemeDialog from "./AddThemeDialog.svelte";
-  import BodyStartDialog from "./BodyStartDialog.svelte";
-  import DeleteDialog from "./DeleteDialog.svelte";
   import { drops, takeDrops } from "./drops.svelte";
   import LanguageCard, { type CardActions } from "./LanguageCard.svelte";
-  import LanguageDialog from "./LanguageDialog.svelte";
-  import MarkDialog from "./MarkDialog.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
-  import ReplaceDialog from "./ReplaceDialog.svelte";
   import SuggestInput from "./SuggestInput.svelte";
   import { copyTexts, ownTexts, type TemplateChoice } from "./theme";
 
@@ -112,9 +105,12 @@
               ? new Date().toISOString().slice(0, 10)
               : label(key, row?.label ?? "");
     }
-    const edited = editor.edited;
+    // The name, language, clean file names and the fields' keys and labels run it again; the
+    // rest of the profile is read after the pause, so no other keystroke follows it.
+    void clean;
     let stale = false;
     const timer = setTimeout(() => {
+      const edited = editor.edited;
       api
         .outputNamePreview(edited, lang, values)
         .then((name) => !stale && (example = name))
@@ -466,86 +462,102 @@
 
 {#if adding}
   {@const file = adding.file}
-  <LanguageDialog
-    {file}
-    detected={adding.detected}
-    taken={editor.languages}
-    onadd={(lang) => attempt(() => editor.addLanguage(lang, file, labelsOf(editor.lang)))}
-    onclose={() => (adding = null)}
-  />
+  {#await import("./LanguageDialog.svelte") then { default: LanguageDialog }}
+    <LanguageDialog
+      {file}
+      detected={adding.detected}
+      taken={editor.languages}
+      onadd={(lang) => attempt(() => editor.addLanguage(lang, file, labelsOf(editor.lang)))}
+      onclose={() => (adding = null)}
+    />
+  {/await}
 {/if}
 
 {#if addingLanguage}
   {@const from = editor.lang}
-  <AddLanguageDialog
-    name={family.name}
-    {from}
-    fromTemplate={family.variants[from]?.template ? templateName(from) : null}
-    taken={editor.languages}
-    defaultLang={family.default_lang}
-    onadd={addThemedLanguage}
-    onclose={() => (addingLanguage = false)}
-  />
+  {#await import("./AddLanguageDialog.svelte") then { default: AddLanguageDialog }}
+    <AddLanguageDialog
+      name={family.name}
+      {from}
+      fromTemplate={family.variants[from]?.template ? templateName(from) : null}
+      taken={editor.languages}
+      defaultLang={family.default_lang}
+      onadd={addThemedLanguage}
+      onclose={() => (addingLanguage = false)}
+    />
+  {/await}
 {/if}
 
 {#if addingTheme}
-  <AddThemeDialog
-    name={family.name}
-    start={editor.isNew}
-    onadd={(base) => attempt(() => (editor.isNew ? editor.startFromTheme(base, uiLanguage()) : editor.addTheme(base)))}
-    onclose={() => (addingTheme = false)}
-  />
+  {#await import("./AddThemeDialog.svelte") then { default: AddThemeDialog }}
+    <AddThemeDialog
+      name={family.name}
+      start={editor.isNew}
+      onadd={(base) => attempt(() => (editor.isNew ? editor.startFromTheme(base, uiLanguage()) : editor.addTheme(base)))}
+      onclose={() => (addingTheme = false)}
+    />
+  {/await}
 {/if}
 
 {#if replacing}
   {@const { lang, file, dryRun, first } = replacing}
   {@const labels = labelsOf(lang)}
-  <ReplaceDialog
-    {lang}
-    {file}
-    {dryRun}
-    {first}
-    {labels}
-    onconfirm={() => attempt(() => editor.replaceTemplate(lang, file, labels))}
-    onclose={() => (replacing = null)}
-  />
+  {#await import("./ReplaceDialog.svelte") then { default: ReplaceDialog }}
+    <ReplaceDialog
+      {lang}
+      {file}
+      {dryRun}
+      {first}
+      {labels}
+      onconfirm={() => attempt(() => editor.replaceTemplate(lang, file, labels))}
+      onclose={() => (replacing = null)}
+    />
+  {/await}
 {/if}
 
 {#if copying}
   {@const { lang, from, dryRun } = copying}
   {@const labels = labelsOf(lang)}
-  <ReplaceDialog
-    {lang}
-    {from}
-    {dryRun}
-    {labels}
-    onconfirm={() => attempt(() => editor.copyTemplate(lang, from, labels))}
-    onclose={() => (copying = null)}
-  />
+  {#await import("./ReplaceDialog.svelte") then { default: ReplaceDialog }}
+    <ReplaceDialog
+      {lang}
+      {from}
+      {dryRun}
+      {labels}
+      onconfirm={() => attempt(() => editor.copyTemplate(lang, from, labels))}
+      onclose={() => (copying = null)}
+    />
+  {/await}
 {/if}
 
 {#if marking !== null && editor.id !== null}
-  <MarkDialog {editor} id={editor.id} lang={marking} {attempt} onclose={() => (marking = null)} />
+  {#await import("./MarkDialog.svelte") then { default: MarkDialog }}
+    <MarkDialog {editor} id={editor.id} lang={marking} {attempt} onclose={() => (marking = null)} />
+  {/await}
 {/if}
 
 {#if deleting}
-  <DeleteDialog
-    profile={editor.saved}
-    ondelete={remove}
-    onexport={() => attempt(() => exportProfileFile(editor.saved))}
-    onclose={() => (deleting = false)}
-  />
+  {#await import("./DeleteDialog.svelte") then { default: DeleteDialog }}
+    <DeleteDialog
+      profile={editor.saved}
+      ondelete={remove}
+      onexport={() => attempt(() => exportProfileFile(editor.saved))}
+      onclose={() => (deleting = false)}
+    />
+  {/await}
 {/if}
 
 {#if bodyStart !== null}
   {@const lang = bodyStart}
-  <BodyStartDialog
-    name={family.name}
-    {lang}
-    start={family.variants[lang]?.body?.start ?? "marker"}
-    onapply={(start) => setBodyStart(lang, start)}
-    onclose={() => (bodyStart = null)}
-  />
+  {#await import("./BodyStartDialog.svelte") then { default: BodyStartDialog }}
+    <BodyStartDialog
+      name={family.name}
+      {lang}
+      start={family.variants[lang]?.body?.start ?? "marker"}
+      onapply={(start) => setBodyStart(lang, start)}
+      onclose={() => (bodyStart = null)}
+    />
+  {/await}
 {/if}
 
 <style>

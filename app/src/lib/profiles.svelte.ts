@@ -10,7 +10,7 @@ import { SvelteMap } from "svelte/reactivity";
 import * as api from "./api";
 import { t } from "./i18n/current.svelte";
 import { languageName, PROFILE_EXTENSIONS, type RenderFailure, renderFailure } from "./profiles";
-import { clearCovers } from "./screens/profiles/theme-catalog.svelte";
+import { clearCovers, forgetStaleCovers } from "./screens/profiles/theme-catalog.svelte";
 import { appSettings, reloadDefaultProfile } from "./settings.svelte";
 
 /** What the profile list holds. */
@@ -27,7 +27,12 @@ export interface ProfileList {
  * The profile list. Read it anywhere; it reloads after every change made through this
  * module and after outside changes.
  */
-export const profileList = $state<ProfileList>({ profiles: [], builtInDefault: true, notes: [] });
+export const profileList: ProfileList = new (class {
+  // Each read replaces them whole: no deep proxy over the profiles.
+  profiles = $state.raw<api.ProfileFamily[]>([]);
+  builtInDefault = $state(true);
+  notes = $state.raw<string[]>([]);
+})();
 
 /** A warning as one line of the UI: its ID, then its message. */
 const warningLine = (warning: api.Warning) => `${warning.id}: ${warning.message}`;
@@ -84,6 +89,7 @@ export function onProfilesChangedOutside(listener: (changed: Set<string>) => voi
 export async function refreshProfiles(ids: string[] = []): Promise<void> {
   const before = new Map(profileList.profiles.map((profile) => [profile.id, JSON.stringify(profile)]));
   const after = await readList();
+  forgetStaleCovers(after);
   const changed = new Set(ids);
   for (const profile of after) {
     if (before.get(profile.id) !== JSON.stringify(profile)) changed.add(profile.id);

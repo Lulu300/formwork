@@ -33,7 +33,6 @@
   import Menu from "$lib/ui/Menu.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
-  import AddFieldDialog from "./AddFieldDialog.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import FieldEditor from "./FieldEditor.svelte";
   import { dateExamples, PLACE_KINDS } from "./shared";
@@ -46,15 +45,15 @@
 
   let { editor, attempt }: Props = $props();
 
-  let places = $state<api.ProfilePlace[]>([]);
-  let suggestions = $state<Record<string, Record<string, api.ProfileField>>>({});
+  let places = $state.raw<api.ProfilePlace[]>([]);
+  let suggestions = $state.raw<Record<string, Record<string, api.ProfileField>>>({});
   let opened = $state<number | null>(null);
   let highlighted = $state<number | null>(null);
   let adding = $state(false);
-  let examples = $state<Record<string, string>>({});
+  let examples = $state.raw<Record<string, string>>({});
   let list = $state<HTMLElement>();
   /** Whether each listed property can be linked with the rows being edited, as the engine says. */
-  let links = $state<api.PropertyLink[]>([]);
+  let links = $state.raw<api.PropertyLink[]>([]);
 
   const lang = $derived(editor.lang);
   /** Only a language with a Word template has places in it: the column and the picker are hidden otherwise. */
@@ -404,15 +403,17 @@
 {/if}
 
 {#if adding}
-  <AddFieldDialog
-    {places}
-    taken={taken()}
-    {labels}
-    {lang}
-    profile={editor.family.name}
-    onadd={(field) => addRow(newRow(field.key, { label: field.label, target: field.target }))}
-    onclose={() => (adding = false)}
-  />
+  {#await import("./AddFieldDialog.svelte") then { default: AddFieldDialog }}
+    <AddFieldDialog
+      {places}
+      taken={taken()}
+      {labels}
+      {lang}
+      profile={editor.family.name}
+      onadd={(field) => addRow(newRow(field.key, { label: field.label, target: field.target }))}
+      onclose={() => (adding = false)}
+    />
+  {/await}
 {/if}
 
 <style>

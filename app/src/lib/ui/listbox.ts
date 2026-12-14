@@ -132,3 +132,25 @@ export function typeahead(labels: string[], typed: string, from: number, enabled
 function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
+
+/** A list with more options than this draws only the rows near the scroll position. */
+export const WINDOW_AFTER = 50;
+
+/** How many rows a windowed list draws at once. */
+export const WINDOW_ROWS = 25;
+
+/** The height of an option row of a windowed list, in pixels. */
+export const ROW_HEIGHT = 34;
+
+/**
+ * The rows `[start, end)` of a list of `count` rows a windowed list draws when it is
+ * scrolled to `scrollTop`: `WINDOW_ROWS` rows around the first one in view, so that
+ * the keyboard and the pointer never reach the edge before the next scroll event. A list
+ * of `WINDOW_AFTER` rows or fewer draws every row.
+ */
+export function windowRange(count: number, scrollTop: number): { start: number; end: number } {
+  if (count <= WINDOW_AFTER) return { start: 0, end: count };
+  const first = Math.floor(scrollTop / ROW_HEIGHT);
+  const start = Math.min(Math.max(0, first - 8), count - WINDOW_ROWS);
+  return { start, end: start + WINDOW_ROWS };
+}

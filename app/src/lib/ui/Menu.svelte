@@ -43,7 +43,7 @@
   let open = $state(false);
   let button = $state<HTMLButtonElement>();
   let menu = $state<HTMLDivElement>();
-  let entries = $state<HTMLButtonElement[]>([]);
+  const entries: HTMLButtonElement[] = [];
   /** Where the open menu sits ([`menuPlacement`]). */
   let placement = $state<{ up: boolean; maxHeight: number | null }>({ up: false, maxHeight: null });
 

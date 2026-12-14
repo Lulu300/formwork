@@ -14,10 +14,11 @@ import { showFailure } from "./screens/settings/save.svelte";
 import { showToast } from "./ui/toasts.svelte";
 
 /** The pinned folders in column order, and the state of each by path. */
-export const pinned = $state<{ folders: api.PinnedFolder[]; states: Record<string, api.FolderState> }>({
-  folders: [],
-  states: {},
-});
+export const pinned = new (class {
+  // Each read replaces them whole: no deep proxy over the lists.
+  folders = $state.raw<api.PinnedFolder[]>([]);
+  states = $state.raw<Record<string, api.FolderState>>({});
+})();
 
 /** The name a pinned folder shows: its last path component. */
 export const folderName = (path: string) => fileName(path.replace(/[\\/]+$/, "")) || path;

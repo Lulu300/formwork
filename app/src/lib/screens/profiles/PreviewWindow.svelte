@@ -37,6 +37,9 @@
   const preview = $derived(themed ? themePages : previewOf(profile.id, lang));
   const render = $derived(renderOf(profile.id, lang));
   const shown = $derived(previewState(preview, render));
+  /** The page loaded at full size; the others show their small picture. The first one until another is chosen. */
+  let chosen = $state<string | null>(null);
+  const activeFile = $derived(preview?.files.find((file) => file === chosen) ?? preview?.files[0]);
 
   $effect(() => {
     if (!themed) {
@@ -98,7 +101,12 @@
   <div class="pages">
     {#if preview?.files.length}
       {#each preview.files as file, index (file)}
-        <PreviewPage src={imageUrl(file)} alt={t("preview.pageAlt", { name: profile.name, page: index + 1 })} />
+        <button type="button" class="pick" aria-current={file === activeFile ? "true" : undefined} onclick={() => (chosen = file)}>
+          <PreviewPage
+            src={imageUrl(file === activeFile ? file : (preview.thumbs?.[index] ?? file))}
+            alt={t("preview.pageAlt", { name: profile.name, page: index + 1 })}
+          />
+        </button>
       {/each}
     {:else if shown === "running"}
       <Spinner label={t("preview.making")} size="large" />
@@ -118,6 +126,20 @@
     overflow-x: auto;
     border-radius: var(--radius);
     background: var(--fill);
+  }
+
+  .pick {
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    cursor: pointer;
+  }
+
+  .pick:focus-visible {
+    outline: 2px solid var(--jade);
+    outline-offset: 2px;
   }
 
   /* Centred, but scrollable from the first page when the pages overflow (D18). */

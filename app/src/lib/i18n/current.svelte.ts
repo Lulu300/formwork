@@ -5,7 +5,7 @@
 import { type Language, type MessageKey, type Messages, elide, formatMessage, loadLocale } from "./format";
 
 let language = $state<Language>("en");
-let catalog = $state<Messages | null>(null);
+let catalog = $state.raw<Messages | null>(null);
 let loading = 0;
 
 /**

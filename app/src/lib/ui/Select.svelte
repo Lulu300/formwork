@@ -21,7 +21,7 @@
   import { type Snippet, tick } from "svelte";
 
   import Icon from "./Icon.svelte";
-  import { listKey, typeahead } from "./listbox";
+  import { listKey, ROW_HEIGHT, typeahead, WINDOW_AFTER, windowRange } from "./listbox";
   import { placePopup, watchPopup } from "./popover";
 
   interface Props {
@@ -50,20 +50,27 @@
   let button = $state<HTMLButtonElement>();
   let popup = $state<HTMLDivElement>();
   let list = $state<HTMLUListElement>();
+  let scrollTop = $state(0);
   let typed = "";
   let typedAt = 0;
 
   const selected = $derived(options.findIndex((option) => option.value === value));
   const enabled = $derived(options.map((option) => !option.disabled));
   const shown = $derived(options[selected]);
+  // A long list (the fonts of a computer) draws about 25 rows between two spacers.
+  const windowed = $derived(options.length > WINDOW_AFTER);
+  const range = $derived(windowRange(options.length, scrollTop));
+  const rows = $derived(options.slice(range.start, range.end));
 
   // Keep the option the keyboard is on in view, scrolling the list only: the page under a
   // list placed against the window must not move.
   $effect(() => {
-    const option = open && active >= 0 ? (list?.children[active] as HTMLElement | undefined) : undefined;
-    if (!list || !option) return;
-    if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
-    const bottom = option.offsetTop + option.offsetHeight;
+    if (!open || !list || active < 0) return;
+    const top = windowed ? active * ROW_HEIGHT : (list.children[active] as HTMLElement | undefined)?.offsetTop;
+    if (top === undefined) return;
+    const height = windowed ? ROW_HEIGHT : (list.children[active] as HTMLElement).offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    const bottom = top + height;
     if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
   });
 
@@ -80,6 +87,7 @@
     // scroll, which would close the list at once.
     button.focus({ preventScroll: true });
     active = at;
+    scrollTop = windowed ? Math.max(0, at) * ROW_HEIGHT : 0;
     open = true;
     await tick();
     place();
@@ -162,8 +170,18 @@
   {#if open}
     <div bind:this={popup} class="list" class:upwards>
       {#if header}<div class="head">{@render header()}</div>{/if}
-      <ul bind:this={list} id={listId} role="listbox" class="options" tabindex="-1">
-        {#each options as option, index (option.value)}
+      <ul
+        bind:this={list}
+        id={listId}
+        role="listbox"
+        class="options"
+        class:windowed
+        tabindex="-1"
+        onscroll={windowed ? () => (scrollTop = list?.scrollTop ?? 0) : undefined}
+      >
+        {#if range.start > 0}<li role="presentation" aria-hidden="true" style:height="{range.start * ROW_HEIGHT}px"></li>{/if}
+        {#each rows as option, row (option.value)}
+          {@const index = range.start + row}
           <!-- The keyboard acts through the button, which keeps the focus. -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
@@ -173,6 +191,8 @@
             class:active={index === active}
             aria-selected={index === selected}
             aria-disabled={option.disabled || undefined}
+            aria-setsize={windowed ? options.length : undefined}
+            aria-posinset={windowed ? index + 1 : undefined}
             onpointerdown={(event) => event.preventDefault()}
             onpointermove={() => {
               if (!option.disabled) active = index;
@@ -185,6 +205,7 @@
             {#if index === selected}<span class="tick"><Icon name="check" size={13} /></span>{/if}
           </li>
         {/each}
+        {#if range.end < options.length}<li role="presentation" aria-hidden="true" style:height="{(options.length - range.end) * ROW_HEIGHT}px"></li>{/if}
       </ul>
     </div>
   {/if}
@@ -277,6 +298,12 @@
     padding: 0;
     overflow-y: auto;
     list-style: none;
+  }
+
+  /* A windowed list needs rows of one height. */
+  .windowed .option {
+    box-sizing: border-box;
+    height: 34px;
   }
 
   .tail {

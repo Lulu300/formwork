@@ -26,7 +26,6 @@
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { languageInText } from "$lib/profiles.svelte";
-  import DateFormatDialog from "./DateFormatDialog.svelte";
   import OptionList from "./OptionList.svelte";
   import PlacePicker from "./PlacePicker.svelte";
   import { dateExamples, SLUG_DELAY, today } from "./shared";
@@ -222,13 +221,15 @@
 </div>
 
 {#if customFormat}
-  <DateFormatDialog
-    format={row.format === FREE_TEXT ? "" : row.format}
-    {lang}
-    field={row.label.trim() || fieldLabel(row.key)}
-    onuse={(format) => (row.format = format)}
-    onclose={() => (customFormat = false)}
-  />
+  {#await import("./DateFormatDialog.svelte") then { default: DateFormatDialog }}
+    <DateFormatDialog
+      format={row.format === FREE_TEXT ? "" : row.format}
+      {lang}
+      field={row.label.trim() || fieldLabel(row.key)}
+      onuse={(format) => (row.format = format)}
+      onclose={() => (customFormat = false)}
+    />
+  {/await}
 {/if}
 
 <style>

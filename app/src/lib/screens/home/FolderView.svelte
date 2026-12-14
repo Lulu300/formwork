@@ -38,7 +38,8 @@
   );
   let selected = $state<string | null>(null);
   let focused = $state<string | null>(null);
-  let lines = $state<Record<string, HTMLElement | null>>({});
+  /** The lines of the tree by path, for the keyboard: bound, never read by the page. */
+  const lines: Record<string, HTMLElement | null> = {};
 
   // Read when shown, then each time the home page reads its lists again (window focus, the
   // Convert tab shown again, a PDF retried).
@@ -230,7 +231,8 @@
                 {/if}
               </span>
             {:else}
-              <span class="status {statusTone(item.conversion)}" title={status(item)}><span class="state">{status(item)}</span></span>
+              {@const stateText = status(item)}
+              <span class="status {statusTone(item.conversion)}" title={stateText}><span class="state">{stateText}</span></span>
             {/if}
           </div>
           {#if item.path === selected}

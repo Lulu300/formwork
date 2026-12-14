@@ -7,10 +7,9 @@
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
 
   import * as api from "$lib/api";
-  import ExistingDialog from "$lib/components/ExistingDialog.svelte";
   import FieldsSection from "$lib/components/FieldsSection.svelte";
   import FileSection from "$lib/components/FileSection.svelte";
   import OutputSection from "$lib/components/OutputSection.svelte";
@@ -60,14 +59,12 @@
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import { familyParts, hasTheme, hasWord, languageParts, themeBase } from "$lib/parts";
   import { builtInThemes, findTheme } from "$lib/parts.svelte";
-  import { nav } from "$lib/nav.svelte";
   import { closePdfFailure, showPdfFailure, updatePdfFailure } from "$lib/pdf-failure.svelte";
-  import { fileStem } from "$lib/profiles";
+  import { fileStem, patternKeys } from "$lib/profiles";
   import { findProfile, languageInText, profileList } from "$lib/profiles.svelte";
   import ProfilePicker from "$lib/screens/picker/ProfilePicker.svelte";
   import { preselect } from "$lib/screens/picker/picker";
   import { newMarkdownDocument } from "$lib/screens/profiles/actions";
-  import PreviewWindow from "$lib/screens/profiles/PreviewWindow.svelte";
   import { appSettings, changeSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -127,7 +124,7 @@
     return id ? (findTheme(id)?.name ?? id) : null;
   });
 
-  let form = $state<api.Form | null>(null);
+  let form = $state.raw<api.Form | null>(null);
   let values = $state<Record<string, string>>({});
   let writeBack = $state(true);
   /** The boxes the user wants; the variant may not allow them all. */
@@ -135,7 +132,7 @@
   /** The folder chosen with "Modify…" for this file; `null` for the Settings one. */
   let chosenFolder = $state<string | null>(null);
   /** The files the conversion will write. */
-  let planned = $state<string[]>([]);
+  let planned = $state.raw<string[]>([]);
   /** Goes up after each conversion: the files on disk changed, so the names may too. */
   let written = $state(0);
   /** A conversion runs: the file cannot change until it ends. */
@@ -276,7 +273,14 @@
    * The request as the output paths read it, as text: a change that leaves it the same,
    * e.g. the "write back" switch, asks nothing again.
    */
-  const pathsKey = $derived(request ? JSON.stringify({ ...request, write_back: undefined }) : "");
+  const pathsKey = $derived.by(() => {
+    if (!request) return "";
+    // Only the values the profile's output name is made of change the files: no name pattern,
+    // or a keystroke in another field, asks nothing again.
+    const named = new Set(patternKeys(family?.output_name ?? ""));
+    const values = Object.fromEntries(Object.entries(request.values ?? {}).filter(([key]) => named.has(key)));
+    return JSON.stringify({ ...request, values: named.size > 0 ? values : undefined, write_back: undefined });
+  });
 
   // The exact files the conversion will write, from the same rules as the conversion, read
   // again after each conversion and when the profile is saved, a moment after the last
@@ -307,11 +311,12 @@
     };
   });
 
-  onMount(() => {
+  // Only while the Convert tab is shown, as the home page does: the other tabs take their own drops.
+  $effect(() => {
+    if (!active) return;
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      // The file cannot change while a conversion runs or a window is open; the Profiles tab
-      // takes its own drops.
-      if (payload.type !== "drop" || busy || windowOpen() || nav.tab === "profiles") {
+      // The file cannot change while a conversion runs or a window is open.
+      if (payload.type !== "drop" || busy || windowOpen()) {
         return;
       }
       if (payload.paths.length === 1) void openFile(payload.paths[0]);
@@ -698,19 +703,23 @@
 </div>
 
 {#if asking}
-  <ExistingDialog
-    existing={asking.existing}
-    kept={asking.kept}
-    onanswer={(answer) => {
-      const resolve = asking?.resolve;
-      asking = null;
-      resolve?.(answer);
-    }}
-  />
+  {#await import("$lib/components/ExistingDialog.svelte") then { default: ExistingDialog }}
+    <ExistingDialog
+      existing={asking.existing}
+      kept={asking.kept}
+      onanswer={(answer) => {
+        const resolve = asking?.resolve;
+        asking = null;
+        resolve?.(answer);
+      }}
+    />
+  {/await}
 {/if}
 
 {#if zooming && family && session}
-  <PreviewWindow profile={family} initialLang={session.profile.lang} onclose={() => (zooming = false)} />
+  {#await import("$lib/screens/profiles/PreviewWindow.svelte") then { default: PreviewWindow }}
+    <PreviewWindow profile={family} initialLang={session.profile.lang} onclose={() => (zooming = false)} />
+  {/await}
 {/if}
 
 <style>

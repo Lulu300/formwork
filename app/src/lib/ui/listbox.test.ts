@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { listKey, moveIndex, typeahead } from "./listbox";
+import { listKey, moveIndex, ROW_HEIGHT, typeahead, WINDOW_AFTER, WINDOW_ROWS, windowRange } from "./listbox";
 
 const all = (count: number) => Array.from({ length: count }, () => true);
 
@@ -92,5 +92,24 @@ describe("typing in a list", () => {
 
   it("skips disabled options", () => {
     expect(typeahead(labels, "m", -1, [true, false, true, true, true])).toBeNull();
+  });
+});
+
+describe("the window of a long list", () => {
+  it("draws every row of a list of 50 or fewer", () => {
+    expect(windowRange(WINDOW_AFTER, 0)).toEqual({ start: 0, end: WINDOW_AFTER });
+    expect(windowRange(3, 500)).toEqual({ start: 0, end: 3 });
+  });
+
+  it("draws about 25 rows around the first one in view", () => {
+    expect(windowRange(600, 0)).toEqual({ start: 0, end: WINDOW_ROWS });
+    const middle = windowRange(600, 300 * ROW_HEIGHT);
+    expect(middle.end - middle.start).toBe(WINDOW_ROWS);
+    expect(middle.start).toBeLessThanOrEqual(300);
+    expect(middle.end).toBeGreaterThan(300 + 6);
+  });
+
+  it("stops at the last row, whatever the scroll", () => {
+    expect(windowRange(600, 10_000_000)).toEqual({ start: 575, end: 600 });
   });
 });

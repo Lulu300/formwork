@@ -21,7 +21,7 @@
   };
 
   const pending = new Map<Section, Promise<void>>();
-  const cached = $state<Partial<SectionModules>>({});
+  let cached = $state.raw<Partial<SectionModules>>({});
 
   /** Loads a Settings section module once and caches it for synchronous remounts. */
   function loadSection(name: Section): Promise<void> {
@@ -29,7 +29,7 @@
     let inflight = pending.get(name);
     if (!inflight) {
       inflight = SECTION_LOADERS[name]().then((mod) => {
-        (cached as Record<Section, unknown>)[name] = mod.default;
+        cached = { ...cached, [name]: mod.default };
       });
       pending.set(name, inflight);
     }

@@ -19,7 +19,6 @@
   import Switch from "$lib/ui/Switch.svelte";
   import type { PreviewPart } from "./preview-state";
   import type { ProfileEditor } from "./profile-editor.svelte";
-  import RelinkDialog from "./RelinkDialog.svelte";
   import { dateExamples } from "./shared";
   import {
     relinkTypography,
@@ -387,17 +386,19 @@
 {/if}
 
 {#if relinking && variant}
-  <RelinkDialog
-    name={editor.family.name}
-    language={languageInText(lang)}
-    changes={typographyDifferences(variant, defaults).map((difference) => ({
-      title: t(TITLES[difference.rule]),
-      from: valueLabel(difference.rule, difference.theme),
-      to: valueLabel(difference.rule, difference.word),
-    }))}
-    onrelink={relink}
-    onclose={() => (relinking = false)}
-  />
+  {#await import("./RelinkDialog.svelte") then { default: RelinkDialog }}
+    <RelinkDialog
+      name={editor.family.name}
+      language={languageInText(lang)}
+      changes={typographyDifferences(variant, defaults).map((difference) => ({
+        title: t(TITLES[difference.rule]),
+        from: valueLabel(difference.rule, difference.theme),
+        to: valueLabel(difference.rule, difference.word),
+      }))}
+      onrelink={relink}
+      onclose={() => (relinking = false)}
+    />
+  {/await}
 {/if}
 
 <style>
