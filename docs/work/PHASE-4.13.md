@@ -41,4 +41,5 @@ Briefs without links are written when their wave starts, from the merged result 
 - Models follow the table, with a fresh Sonnet verifier on the Mac. No Astra 6.3.
 - After each Rust wave dispatch `windows.yml` with `jobs=lint`. After each app merge run the two native app checks on main. After app/src-tauri changes dispatch `linux.yml`.
 - A Windows lint failure after a wave blocks the next wave until fixed.
+- WP-175 notes from the WP-168 review: a checksum failure inside a stored template now surfaces only on a full read, as a plain I/O error. Conversion must name the damaged template. `docs/spec/profile.md` should say that an edit keeping both size and CRC-32 reuses the cache.
 - CHECK-176 notes from the CHECK-167 review: make `scripts/mcp-measure.mjs` kill the server's process group so no `soffice` outlives a timeout, and record the load for every run.
