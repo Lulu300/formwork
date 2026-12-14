@@ -2,6 +2,9 @@
      and work screen on demand only once a file is opened, keeping the initial startup bundle
      and idle memory small. -->
 <script lang="ts">
+  import { t } from "$lib/i18n/current.svelte";
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import Home from "$lib/screens/home/Home.svelte";
   import { work } from "$lib/work.svelte";
 
@@ -16,7 +19,11 @@
 {#if work.stage === "home"}
   <Home {active} />
 {:else}
-  {#await import("./ConvertWork.svelte") then { default: ConvertWork }}
+  {#await import("./ConvertWork.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: ConvertWork }}
     <ConvertWork {active} />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}

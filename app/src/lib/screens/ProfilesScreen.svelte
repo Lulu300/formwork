@@ -2,6 +2,9 @@
      tab (nav.svelte.ts). While the tab is shown, files dropped on the window go to the
      view on screen. -->
 <script lang="ts">
+  import { t } from "$lib/i18n/current.svelte";
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
 
   import { nav } from "$lib/nav.svelte";
@@ -31,10 +34,14 @@
 </script>
 
 {#if view.name === "profile"}
-  {#await import("./profiles/Editor.svelte") then { default: Editor }}
+  {#await import("./profiles/Editor.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: Editor }}
     {#key view}
       <Editor id={view.id} />
     {/key}
+  {:catch}
+    <LoadFailed />
   {/await}
 {:else}
   <ProfileList />

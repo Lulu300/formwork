@@ -26,7 +26,7 @@
   import { ProfileEditor } from "./profile-editor.svelte";
   import { type PreviewPart, type Section, newThemeView, previewRule } from "./preview-state";
   import ReplaceCheck from "./ReplaceCheck.svelte";
-  import LoadFailed from "./LoadFailed.svelte";
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import { plural } from "./shared";
   import TemplateNote from "./TemplateNote.svelte";
   import TemplatePreview from "./TemplatePreview.svelte";
@@ -392,7 +392,9 @@
 </div>
 
 {#if editor.wordsFor !== null}
-  {#await import("./ThemeWordsDialog.svelte") then { default: ThemeWordsDialog }}
+  {#await import("./ThemeWordsDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: ThemeWordsDialog }}
     <ThemeWordsDialog
       name={editor.family.name}
       languages={editor.languages}
@@ -409,7 +411,9 @@
 {/if}
 
 {#if editor.textsFor !== null && editor.id !== null}
-  {#await import("./TemplateTextsDialog.svelte") then { default: TemplateTextsDialog }}
+  {#await import("./TemplateTextsDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: TemplateTextsDialog }}
     <TemplateTextsDialog {editor} id={editor.id} lang={editor.textsFor} onclose={() => (editor.textsFor = null)} />
   {:catch}
     <LoadFailed />
@@ -418,7 +422,9 @@
 
 {#if asking}
   {@const answer = asking}
-  {#await import("./UnsavedDialog.svelte") then { default: UnsavedDialog }}
+  {#await import("./UnsavedDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: UnsavedDialog }}
     <UnsavedDialog name={editor.family.name} changes={editor.changes} isNew={editor.isNew} onanswer={answer} />
   {:catch}
     <LoadFailed />
@@ -427,7 +433,9 @@
 
 {#if failed}
   {@const { lang, failure, retrying } = failed}
-  {#await import("./PreviewFailed.svelte") then { default: PreviewFailed }}
+  {#await import("./PreviewFailed.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: PreviewFailed }}
     <PreviewFailed
       {lang}
       message={failure.message}

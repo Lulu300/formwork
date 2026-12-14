@@ -6,6 +6,8 @@
      Under the fields, the document properties with their link switch, enabled only when the
      engine can make the link, else off with the reason (TPL-40). -->
 <script lang="ts">
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import { onDestroy, tick, untrack } from "svelte";
 
   import * as api from "$lib/api";
@@ -403,7 +405,9 @@
 {/if}
 
 {#if adding}
-  {#await import("./AddFieldDialog.svelte") then { default: AddFieldDialog }}
+  {#await import("./AddFieldDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: AddFieldDialog }}
     <AddFieldDialog
       {places}
       taken={taken()}
@@ -413,6 +417,8 @@
       onadd={(field) => addRow(newRow(field.key, { label: field.label, target: field.target }))}
       onclose={() => (adding = false)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 

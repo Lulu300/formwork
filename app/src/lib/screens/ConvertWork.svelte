@@ -5,6 +5,7 @@
      and the PDF source follow what the chosen language of the profile allows: its Word
      template, its theme, or both (V4-D12). -->
 <script lang="ts">
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
@@ -703,7 +704,9 @@
 </div>
 
 {#if asking}
-  {#await import("$lib/components/ExistingDialog.svelte") then { default: ExistingDialog }}
+  {#await import("$lib/components/ExistingDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: ExistingDialog }}
     <ExistingDialog
       existing={asking.existing}
       kept={asking.kept}
@@ -713,12 +716,18 @@
         resolve?.(answer);
       }}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if zooming && family && session}
-  {#await import("$lib/screens/profiles/PreviewWindow.svelte") then { default: PreviewWindow }}
+  {#await import("$lib/screens/profiles/PreviewWindow.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: PreviewWindow }}
     <PreviewWindow profile={family} initialLang={session.profile.lang} onclose={() => (zooming = false)} />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 

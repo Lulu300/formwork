@@ -12,6 +12,8 @@
      4.7 indent, justification and line spacing, LAY-17), images (4.7, LAY-13, LAY-14,
      LAY-19) and the document; lengths show and are typed in centimetres. -->
 <script lang="ts">
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import * as api from "$lib/api";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { languageInText } from "$lib/profiles.svelte";
@@ -712,8 +714,12 @@
 {/if}
 
 {#if baking !== null}
-  {#await import("./BakeDialog.svelte") then { default: BakeDialog }}
+  {#await import("./BakeDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: BakeDialog }}
     <BakeDialog {editor} lang={baking} {report} {attempt} onclose={() => (baking = null)} />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 

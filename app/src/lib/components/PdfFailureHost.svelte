@@ -2,13 +2,18 @@
      (`pdfFailures`) and the existing-file question of a home "Retry the PDF"
      (`retryQuestion`), which that window can ask too. Lives once in the shell. -->
 <script lang="ts">
+  import { t } from "$lib/i18n/current.svelte";
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import { retryQuestion } from "$lib/history.svelte";
   import { closePdfFailure, pdfFailures, retryShownPdf } from "$lib/pdf-failure.svelte";
 </script>
 
 {#if pdfFailures.current}
   {@const shown = pdfFailures.current}
-  {#await import("$lib/components/PdfFailedDialog.svelte") then { default: PdfFailedDialog }}
+  {#await import("$lib/components/PdfFailedDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: PdfFailedDialog }}
     <PdfFailedDialog
       input={shown.input}
       document={shown.document}
@@ -17,11 +22,15 @@
       onretry={retryShownPdf}
       onclose={() => closePdfFailure(shown.document)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 {#if retryQuestion.current}
   {@const question = retryQuestion.current}
-  {#await import("$lib/components/ExistingDialog.svelte") then { default: ExistingDialog }}
+  {#await import("$lib/components/ExistingDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: ExistingDialog }}
     <ExistingDialog
       existing={question.existing}
       kept={question.kept}
@@ -32,5 +41,7 @@
         resolve(answer);
       }}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}

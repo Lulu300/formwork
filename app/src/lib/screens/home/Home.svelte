@@ -6,6 +6,8 @@
      the window gets the focus, when a pinned folder changes and when the Convert tab is shown
      again. -->
 <script lang="ts">
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import { open as chooseFile } from "@tauri-apps/plugin-dialog";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { onMount, untrack } from "svelte";
@@ -195,10 +197,14 @@
         </DropZone>
       </div>
       {#if folder}
-        {#await import("./FolderView.svelte") then { default: FolderView }}
+        {#await import("./FolderView.svelte")}
+          <Spinner label={t("editor.loading")} />
+        {:then { default: FolderView }}
           {#key folder.path}
             <FolderView {folder} {active} />
           {/key}
+        {:catch}
+          <LoadFailed />
         {/await}
       {:else}
         <div class="recent">
@@ -210,7 +216,9 @@
 </div>
 
 {#if pinning}
-  {#await import("./PinDialog.svelte") then { default: PinDialog }}
+  {#await import("./PinDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: PinDialog }}
     <PinDialog
       bind:open={pinning}
       path={pinPath}
@@ -219,11 +227,17 @@
         homeView.place = pinPath;
       }}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 {#if missing}
-  {#await import("./MissingDialog.svelte") then { default: MissingDialog }}
+  {#await import("./MissingDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: MissingDialog }}
     <MissingDialog bind:open={missing} path={missingPath} />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 

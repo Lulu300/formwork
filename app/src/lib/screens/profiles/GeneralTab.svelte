@@ -25,7 +25,7 @@
   import { deleteProfile, exportProfileFile, newMarkdownDocument } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
   import LanguageCard, { type CardActions } from "./LanguageCard.svelte";
-  import LoadFailed from "./LoadFailed.svelte";
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import SuggestInput from "./SuggestInput.svelte";
   import { copyTexts, ownTexts, type TemplateChoice } from "./theme";
