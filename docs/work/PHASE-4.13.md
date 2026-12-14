@@ -43,4 +43,5 @@ Briefs without links are written when their wave starts, from the merged result 
 - A Windows lint failure after a wave blocks the next wave until fixed.
 - WP-175 notes from the WP-168 review: a checksum failure inside a stored template now surfaces only on a full read, as a plain I/O error. Conversion must name the damaged template. `docs/spec/profile.md` should say that an edit keeping both size and CRC-32 reuses the cache.
 - Wave 2 order (2026-12-14): WP-169 moves the memory helpers into `formwork_ops::memory`, so WP-173 follows it. FIX-74 needs app/src and the template reader, so it follows WP-170 and WP-171.
+- WP-174 notes from the WP-170 review: the lazy `{#await import()}` blocks in `Editor.svelte` and `GeneralTab.svelte` have no pending or error branch; the live theme page waits 1200 ms so fonts embed once per burst; the 200% scaled preview layer stays because `zoom` broke the layout.
 - CHECK-176 notes from the CHECK-167 review: make `scripts/mcp-measure.mjs` kill the server's process group so no `soffice` outlives a timeout, and record the load for every run.
