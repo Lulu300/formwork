@@ -659,3 +659,48 @@ fn pdf_text(pdf: &Path) -> String {
         .stdout;
     String::from_utf8(text).unwrap()
 }
+
+/// The parts of the DOCX `bytes`, by name.
+fn parts(bytes: &[u8]) -> std::collections::BTreeMap<String, Vec<u8>> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    (0..archive.len())
+        .map(|n| {
+            let mut entry = archive.by_index(n).unwrap();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            (entry.name().unwrap().into_owned(), data)
+        })
+        .collect()
+}
+
+/// The copy an engine gets is made in one open and save: the same parts and warnings as
+/// the repair copy (TPL-39) handed to the engine's own copy (FLD-04), and none when
+/// nothing changes.
+#[test]
+fn the_copy_a_pdf_engine_gets_is_made_in_one_pass() {
+    use formwork_docx::{PdfCopy, libreoffice_copy, onlyoffice_copy, pdf_copy};
+
+    type EngineCopy = fn(&[u8]) -> Result<Output<Option<Vec<u8>>>, Error>;
+    let broken = common::with_broken_properties(common::stale_field_docx());
+    let engines: [(EngineCopy, fn(&mut PdfCopy) -> Result<_, Error>); 2] = [
+        (onlyoffice_copy, PdfCopy::for_onlyoffice),
+        (libreoffice_copy, PdfCopy::for_libreoffice),
+    ];
+    for (two_passes, one_pass) in engines {
+        let repaired = pdf_copy(&broken).unwrap();
+        let repaired_bytes = repaired.value.clone().expect("the part is repaired");
+        let engine = two_passes(&repaired_bytes).unwrap();
+        let expected = engine.value.unwrap_or(repaired_bytes);
+
+        let opened = PdfCopy::open(&broken).unwrap();
+        assert_eq!(opened.warnings, repaired.warnings);
+        let mut copy = opened.value;
+        assert_eq!(one_pass(&mut copy).unwrap(), engine.warnings);
+        assert_eq!(parts(&copy.into_copy().unwrap().unwrap()), parts(&expected));
+    }
+    // A DOCX Formwork made needs no copy for LibreOffice.
+    let mut clean = PdfCopy::open(&plain_docx()).unwrap().value;
+    clean.for_libreoffice().unwrap();
+    assert_eq!(clean.into_copy().unwrap(), None);
+}

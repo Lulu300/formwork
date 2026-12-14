@@ -591,3 +591,25 @@ fn a_plain_docx_gives_the_title_and_author_of_its_core_properties() {
     assert_eq!(summary.fields["title"], title);
     assert_eq!(summary.profile, None);
 }
+
+/// Bytes that no longer match the CRC-32 of a template stored in the profile package fail
+/// only a whole read of it: the conversion's error names that template.
+#[test]
+fn a_damaged_template_is_named_in_the_conversion_error() {
+    let home = Home::new();
+    let store = home.store();
+    let family = store.load_family(CORP).unwrap();
+    let path = family.variants["en"].template.clone().unwrap();
+    let package = store
+        .dir()
+        .unwrap()
+        .join(format!("{CORP}.formwork-profile"));
+    crate::previews::damage(&package, &path);
+    let input = home.write("doc.md", "---\nprofile: corp\n---\n\nBody\n");
+    let error = convert(&store, &request(&input)).unwrap_err();
+    assert!(
+        matches!(&error, Error::Profile(detail) if detail.contains(&path)),
+        "{error:?}"
+    );
+    assert!(!home.work().join("doc.docx").exists());
+}

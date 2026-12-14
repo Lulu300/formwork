@@ -1114,15 +1114,20 @@ fn a_theme_preview_rendered_before_shows_again_from_the_zip_directories_alone() 
         .unknown_files
         .insert("notes.txt".into(), b"kept as it is".repeat(9));
     store.save(&package).unwrap();
-    // A helper that counts its runs and draws one page.
+    // A helper that counts its runs and draws one page, a copy of `page`, into the
+    // exchange folder its request names.
     let runs = home.root().join("runs");
     let cli = home.root().join("formwork");
-    let page = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
+    let page = home.root().join("page.png");
+    std::fs::write(&page, PNG).unwrap();
     let script = format!(
-        "#!/bin/sh\ncat > /dev/null\necho run >> '{}'\n\
-         echo '{{\"protocol\":1,\"version\":\"{}\"}}'\n\
-         echo '{{\"rendered\":{{\"files\":[\"{page}\"],\"pages\":1,\"missing_fonts\":[]}}}}'\n",
+        "#!/bin/sh\nfolder=$(sed -n 's/.*\"folder\":\"\\([^\"]*\\)\".*/\\1/p')\n\
+         echo run >> '{}'\ncp '{}' \"$folder/made-0\"\n\
+         echo '{{\"protocol\":{},\"version\":\"{}\"}}'\n\
+         echo '{{\"rendered\":{{\"files\":1,\"pages\":1,\"missing_fonts\":[]}}}}'\n",
         runs.display(),
+        page.display(),
+        formwork_ops::theme_pdf::PROTOCOL,
         env!("CARGO_PKG_VERSION"),
     );
     std::fs::write(&cli, script).unwrap();

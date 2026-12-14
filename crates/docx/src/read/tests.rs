@@ -5,9 +5,9 @@ use std::path::Path;
 
 use formwork_core::metadata::{Bookmark, Equation, ImageEntry};
 use formwork_core::profile::{Body, BodyStart, Options};
-use formwork_core::{EmbeddedMetadata, Output, Profile};
+use formwork_core::{EmbeddedMetadata, Error, Output, Profile};
 
-use super::{ImagePlacer, read_body};
+use super::{ImagePlacer, read_body_at};
 use crate::emit_markdown;
 use crate::model::{Alignment, Block, Inline, ListKind};
 use crate::package::Package;
@@ -158,6 +158,17 @@ fn profile() -> Profile {
         option_aliases: Default::default(),
         linked_properties: Default::default(),
     }
+}
+
+/// The blocks of `body`, read as the whole main document of `package`.
+fn read_body(
+    package: &Package,
+    body: &str,
+    profile: &Profile,
+    metadata: Option<&EmbeddedMetadata>,
+    placer: &mut ImagePlacer,
+) -> Result<Output<Vec<Block>>, Error> {
+    read_body_at(package, body, 0..body.len(), profile, metadata, placer)
 }
 
 fn read_with(body: &str, metadata: Option<&EmbeddedMetadata>) -> (Output<Vec<Block>>, ImagePlacer) {
