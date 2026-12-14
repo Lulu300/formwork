@@ -25,6 +25,7 @@ The second quote approves the split below and rules out Astra 6.3. Point 3: guar
 | [WP-175](WP-175.md) | Multi-format overlap, one PDF copy pass, `render-theme` IPC, `load_variant` in convert (points 3, 13) | Opus | 2 | WP-168, WP-171, FIX-73 |
 | [FIX-74](FIX-74.md) | Output consistency: date/version `multiple`, 4.11 app saving a 4.12 profile, `join: comma` ambiguity | Sonnet | 2b | WP-170, WP-171 |
 | [WP-174](WP-174.md) | Window focus storm, gallery and theme page caching (points 7, 8, host part of 9) | Sonnet | 3 | WP-169, WP-170 |
+| [FIX-75](FIX-75.md) | Linux app build after WP-169 | Sonnet | 3 | WP-169, WP-174 |
 | CHECK-176 | Gates 1 and 2: measures after waves 1–3 | Sonnet | 3 | WP-174, WP-175, WP-173 |
 | WP-177 | Reserve: convert and preview through the CLI (point 6) | Opus | 3b | CHECK-176 Gate 1 |
 | WP-178 | Reserve: selective `block_hashes` read-back (point 10d) | Opus | 3b | CHECK-176 Gate 2 |

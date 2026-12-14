@@ -17,11 +17,12 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 | [WP-171](WP-171.md) | MD → DOCX copies, re-parses and hot paths | Opus | 1 | CHECK-167 | done (`6784e6e3`, Mac PASS) |
 | [WP-172](WP-172.md) | DOCX → MD comrak fast path | Opus | 1 | CHECK-167 | done (`65b603aa`, Mac PASS) |
 | [FIX-73](FIX-73.md) | File safety: locked bump, reservations, guarded-write metadata | Sonnet | 1 | CHECK-167 | done (`6fb57a05`, Mac PASS after 2 FIX rounds, Windows lint PASS run 6296) |
-| [WP-169](WP-169.md) | App host: blocking pool, system font names, WebView and heap trim | Opus | 2 | WP-168 | done (`b68ad6ff`, Mac PASS after 2 FIX rounds; Windows lint and linux.yml pending) |
+| [WP-169](WP-169.md) | App host: blocking pool, system font names, WebView and heap trim | Opus | 2 | WP-168 | done (`b68ad6ff`, Mac PASS after 2 FIX rounds, Windows lint PASS run 1203; linux.yml failed, FIX-75) |
 | [WP-173](WP-173.md) | Responsive and lean MCP | Opus | 2 | WP-169 | in progress |
 | [WP-175](WP-175.md) | Multi-format overlap, PDF copy, `render-theme` IPC, convert `load_variant` | Opus | 2 | WP-168, WP-171, FIX-73 | done (`d2fcb76c`, Mac PASS) |
 | [FIX-74](FIX-74.md) | Output consistency | Sonnet | 2 | WP-170, WP-171 | done (`4be34446`, Mac PASS) |
 | [WP-174](WP-174.md) | Focus storm, gallery and theme page caching | Sonnet | 3 | WP-169, WP-170 | done (`15033936`, Mac PASS after 1 FIX round) |
+| [FIX-75](FIX-75.md) | Linux app build after WP-169 (`linux.yml` run 1204) | Sonnet | 3 | WP-169, WP-174 | in progress |
 | CHECK-176 | Gates 1 and 2 measures | Sonnet | 3 | WP-173, WP-174, WP-175 | todo |
 | WP-177 | Reserve: convert and preview through the CLI | Opus | 3b | CHECK-176 | reserve |
 | WP-178 | Reserve: selective `block_hashes` read-back | Opus | 3b | CHECK-176 | reserve |
