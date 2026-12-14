@@ -4,11 +4,28 @@ Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
 Last release: **4.12.0 on 2026-12-13** (tag `v4.12.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-## Next proposed phase — 4.13
+## Active phase — 4.13
 
-No phase is active. Start a new coordinator session only when requested. The proposed packages are **output consistency**, **file safety**, **responsive MCP** and **measured resource use**. Detailed audit findings and design notes for **measured resource use** and **responsive MCP** are recorded in [V4.13](V4.13.md). Package IDs, final scope and briefs remain to be agreed. No 4.13 work has started.
+Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quotes the user's decisions, and [V4.13](V4.13.md) holds the audit notes. Models: Opus and Sonnet per the schedule, no Astra 6.3. Publishing 4.13.0 is not pre-approved. The engineering extensions WP-163a/b, WP-164a/b and WP-165 stay reserved.
 
-Read [PLAN](PLAN.md), the [coordinator guide](roles/coordinator.md) and the open points below. The engineering extensions WP-163a/b, WP-164a/b and WP-165 stay reserved. The verification tool currently has a fixed package list. See the [gate correction](GATE-WORKFLOW.md#gate-correction) before relying on it for additional IDs.
+| Package | Deliverable | Model | Wave | Requires | State |
+|---|---|---|---|---|---|
+| [WP-166](WP-166.md) | Checks read the active phase's packages | Sonnet | 0 | — | ready |
+| [CHECK-167](CHECK-167.md) | Baseline memory, speed and MCP measures | Sonnet | 0 | — | ready |
+| [WP-168](WP-168.md) | Profile store without needless decompression | Opus | 1 | CHECK-167 | ready |
+| [WP-170](WP-170.md) | Front-end memory and keystroke work | Sonnet | 1 | CHECK-167 | ready |
+| [WP-171](WP-171.md) | MD → DOCX copies, re-parses and hot paths | Opus | 1 | CHECK-167 | ready |
+| [WP-172](WP-172.md) | DOCX → MD comrak fast path | Opus | 1 | CHECK-167 | ready |
+| [FIX-73](FIX-73.md) | File safety: locked bump, reservations, guarded-write metadata | Sonnet | 1 | CHECK-167 | ready |
+| WP-169 | App host: blocking pool, system font names, WebView and heap trim | Opus | 2 | WP-168 | todo |
+| WP-173 | Responsive and lean MCP | Opus | 2 | WP-168 | todo |
+| WP-175 | Multi-format overlap, PDF copy, `render-theme` IPC, convert `load_variant` | Opus | 2 | WP-168, WP-171, FIX-73 | todo |
+| FIX-74 | Output consistency | Sonnet | 2 | WP-168 | todo |
+| WP-174 | Focus storm, gallery and theme page caching | Sonnet | 3 | WP-169, WP-170 | todo |
+| CHECK-176 | Gates 1 and 2 measures | Sonnet | 3 | WP-173, WP-174, WP-175 | todo |
+| WP-177 | Reserve: convert and preview through the CLI | Opus | 3b | CHECK-176 | reserve |
+| WP-178 | Reserve: selective `block_hashes` read-back | Opus | 3b | CHECK-176 | reserve |
+| WP-179 | Version 4.13.0, docs, packages | Sonnet | 4 | gate | todo |
 
 ## Closed phase — WORKFLOW
 

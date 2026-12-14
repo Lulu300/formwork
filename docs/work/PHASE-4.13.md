@@ -1,0 +1,43 @@
+# Phase 4.13 schedule
+
+Product phase leading to 4.13.0: **measured resource use**, **responsive MCP**, **file safety** and **output consistency**. Started on 2026-12-14 from `0e6fc67f`. The audit notes in [V4.13](V4.13.md) give the details. Briefs cite them as "V4.13 point n". [STATUS](STATUS.md) tracks each package. `docs/work/phase.json` lists the packages the checks accept. Only the coordinator edits it.
+
+## User decisions
+
+- 2026-12-13: "je veux bien que tu intègres tout ça pour la prochaine phase, qui mènera à la 4.13, avec tous les détails possibles"
+- 2026-12-14: "Oui, ton découpage me paraît bon, pas d'Astra 6.3 cette fois-ci. Pour le point 3, que tu me parles, pour les étiquettes, je suis d'accord avec toi. Et pour le point 2, il me semble que c'était comme ce que tu avais interprété dans Fix74. Tu peux nous démarrer, s'il te plaît?"
+
+The second quote approves the split below and rules out Astra 6.3. Point 3: guarded writes keep Finder tags, other extended attributes, permissions and hard links. Point 2: output consistency means the scope of FIX-74. Publishing 4.13.0 is **not** pre-approved.
+
+## Schedule
+
+| Package | Deliverable | Model | Wave | Requires |
+|---|---|---|---|---|
+| [WP-166](WP-166.md) | Checks read the active phase's packages | Sonnet | 0 | — |
+| [CHECK-167](CHECK-167.md) | Baseline memory, speed and MCP measures | Sonnet | 0 | — |
+| [WP-168](WP-168.md) | Profile store without needless decompression (point 3, core and ops) | Opus | 1 | CHECK-167 |
+| [WP-170](WP-170.md) | Front-end memory and keystroke work (points 4a–4e, front-end part of 9) | Sonnet | 1 | CHECK-167 |
+| [WP-171](WP-171.md) | MD → DOCX copies, re-parses and hot paths (points 10a–10c, 12) | Opus | 1 | CHECK-167 |
+| [WP-172](WP-172.md) | DOCX → MD comrak fast path (point 11) | Opus | 1 | CHECK-167 |
+| [FIX-73](FIX-73.md) | File safety: locked bump, reservations, guarded-write metadata | Sonnet | 1 | CHECK-167 |
+| WP-169 | App host: blocking pool, system font names, WebView and heap trim (points 1, 2, 5) | Opus | 2 | WP-168 |
+| WP-173 | Responsive and lean MCP (point 14) | Opus | 2 | WP-168 |
+| WP-175 | Multi-format overlap, one PDF copy pass, `render-theme` IPC, `load_variant` in convert (points 3, 13) | Opus | 2 | WP-168, WP-171, FIX-73 |
+| FIX-74 | Output consistency: date/version `multiple`, 4.11 app saving a 4.12 profile, `join: comma` ambiguity | Sonnet | 2 | WP-168 |
+| WP-174 | Window focus storm, gallery and theme page caching (points 7, 8, host part of 9) | Sonnet | 3 | WP-169, WP-170 |
+| CHECK-176 | Gates 1 and 2: measures after waves 1–3 | Sonnet | 3 | WP-174, WP-175, WP-173 |
+| WP-177 | Reserve: convert and preview through the CLI (point 6) | Opus | 3b | CHECK-176 Gate 1 |
+| WP-178 | Reserve: selective `block_hashes` read-back (point 10d) | Opus | 3b | CHECK-176 Gate 2 |
+| — | Integration review at the gate | Opus | 4 | all |
+| WP-179 | Version 4.13.0, docs, packages (publishing needs the user's go) | Sonnet | 4 | gate |
+
+Briefs without links are written when their wave starts, from the merged result of the previous wave. WP-177 and WP-178 run only if CHECK-176 shows their gate is met. Otherwise they are carried forward.
+
+## Running the phase
+
+- Run CHECK-167 on a quiet machine before any wave 1 build, so the baseline is clean. WP-166 only touches Node tooling and runs beside it.
+- Wave 1 packages own disjoint paths. Start at most two cold Rust builds at once, with two or three test threads per worktree, and adjust to the measured load.
+- WP-166 is verified by the manual recovery procedure in [FW.md](FW.md#manual-recovery), like WP-156. Later packages use the `fw` from the WP-166 merge commit, archived as in [Bootstrap and review](FW.md#bootstrap-and-review), with their own original base.
+- Models follow the table, with a fresh Sonnet verifier on the Mac. No Astra 6.3.
+- After each Rust wave dispatch `windows.yml` with `jobs=lint`. After each app merge run the two native app checks on main. After app/src-tauri changes dispatch `linux.yml`.
+- A Windows lint failure after a wave blocks the next wave until fixed.
