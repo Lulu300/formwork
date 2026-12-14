@@ -142,7 +142,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     field_date_format(cx.profile, cx.front_matter, config, source)
                 });
                 let config = cx.profile.fields.get(&field.key);
-                let multiple = config.is_some_and(|f| f.multiple);
+                let multiple = config.is_some_and(|f| f.holds_several(&field.key));
                 // A label of another language names the option at its position (TPL-22).
                 let option = |value| cx.profile.option_for(&field.key, value);
                 let control = ControlValue {

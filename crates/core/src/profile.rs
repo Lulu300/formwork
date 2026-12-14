@@ -210,6 +210,13 @@ impl Field {
         self.source.as_deref().unwrap_or(key)
     }
 
+    /// Whether this field, filed under `key`, takes several values: it is `multiple` and
+    /// its source can hold them. `multiple` on a source that holds one value (`date`,
+    /// `version`, ...) stays in the file as written but has no effect (TPL-41).
+    pub fn holds_several(&self, key: &str) -> bool {
+        self.multiple && crate::front_matter::holds_several(self.source_or(key))
+    }
+
     /// The text between two values of this field when it is `multiple`: a line break,
     /// unless its `join` says a comma.
     pub fn separator(&self) -> &'static str {
@@ -1071,6 +1078,35 @@ pub(crate) mod tests {
     use zip::{ZipArchive, ZipWriter};
 
     use super::*;
+
+    #[test]
+    fn tpl_41_multiple_on_a_single_value_source_is_kept_but_has_no_effect() {
+        let yaml = SPEC_YAML.replace(
+            "  version:    { target: \"text:x.yz\", format: \"x.yz\" }",
+            "  version:    { target: \"text:x.yz\", format: \"x.yz\", multiple: true }",
+        );
+        let profile = serde_saphyr::from_str::<Profile>(&yaml).unwrap();
+        let version = &profile.fields["version"];
+        assert!(version.multiple && !version.holds_several("version"));
+        // An alias of a key that holds several still does.
+        let alias = Field {
+            multiple: true,
+            source: Some("date".into()),
+            ..version.clone()
+        };
+        assert!(!alias.holds_several("issued"));
+        let custom = Field {
+            source: None,
+            ..alias
+        };
+        assert!(custom.holds_several("scope"));
+        // The file keeps what the user wrote.
+        assert!(
+            serde_saphyr::to_string(&profile)
+                .unwrap()
+                .contains("multiple: true")
+        );
+    }
 
     /// The format 1 example of SPEC §6.1, verbatim apart from comments.
     pub(crate) const SPEC_YAML: &str = r#"
