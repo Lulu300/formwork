@@ -10,18 +10,27 @@ import { SvelteMap } from "svelte/reactivity";
 import * as api from "$lib/api";
 import type { Language } from "$lib/i18n";
 
-/** The theme data read so far. */
-export const themes = $state<{
+/** The theme data read so far. Each read replaces a field whole: no deep proxy over the lists. */
+export const themes = new (class {
   /** The built-in themes and the shipped fonts, in `language`. */
-  catalog: api.ThemeCatalog | null;
-  language: Language | null;
+  catalog = $state.raw<api.ThemeCatalog | null>(null);
+  language = $state<Language | null>(null);
   /** The language of `thumbs`, read when a gallery is shown. */
-  galleryLanguage: Language | null;
+  galleryLanguage = $state<Language | null>(null);
   /** The first page of each built-in theme, by id, in `galleryLanguage`. */
-  thumbs: Record<string, string>;
+  thumbs = $state.raw<Record<string, string>>({});
   /** The font families of this computer; `null` until read. */
-  system: string[] | null;
-}>({ catalog: null, language: null, galleryLanguage: null, thumbs: {}, system: null });
+  system = $state.raw<string[] | null>(null);
+})();
+
+/** Drops the theme catalog, the gallery pages and the built-in words: the editor that needed them is closed, and the next one reads them again. */
+export function releaseThemeData(): void {
+  themes.catalog = null;
+  themes.language = null;
+  themes.galleryLanguage = null;
+  themes.thumbs = {};
+  builtInWords.clear();
+}
 
 /** Reads the built-in themes in `language`, unless read already. */
 export function loadCatalog(language: Language): void {
@@ -149,6 +158,12 @@ export function loadThemeCover(profile: api.ProfileFamily, lang: string): void {
         .catch(() => void covers.set(key, null)),
   });
   startCovers();
+}
+
+/** Forgets the covers of profile variants that are no longer in `profiles` or were saved since: their keys would stay for the session. */
+export function forgetStaleCovers(profiles: api.ProfileFamily[]): void {
+  const live = new Set(profiles.flatMap((profile) => Object.keys(profile.variants).map((lang) => coverKey(profile, lang))));
+  for (const key of [...covers.keys()]) if (!live.has(key)) covers.delete(key);
 }
 
 /** Forgets every cover and cancels those not started: the profile list was read again, and each cover is asked for again. */

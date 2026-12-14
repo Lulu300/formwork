@@ -7,6 +7,7 @@ import {
   changedWords,
   clearedTexts,
   copyTexts,
+  fontList,
   fontOptions,
   inherits,
   ownTexts,
@@ -199,10 +200,14 @@ describe("the look controls", () => {
   });
 
   it("list the shipped fonts first, then this computer's, then one set elsewhere", () => {
-    const options = fontOptions(["Inter", "Source Serif 4"], ["Arial", "Inter"], "Futura", "Formwork");
+    const list = fontList(["Inter", "Source Serif 4"], ["Arial", "Inter"], "Formwork");
+    const options = fontOptions(list, "Futura");
     expect(options.map((option) => option.value)).toEqual(["Inter", "Source Serif 4", "Arial", "Futura"]);
     expect(options[0].hint).toBe("Formwork");
     expect(options[2].hint).toBeUndefined();
+    // A listed family shares the one array, so three menus build nothing again.
+    expect(fontOptions(list, "Arial")).toBe(list.options);
+    expect(list.options).toHaveLength(3);
   });
 });
 

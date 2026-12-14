@@ -10,6 +10,7 @@
   import { ENGINE_NAMES } from "$lib/convert";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
+  import { pdfEngines } from "$lib/probes";
   import { appSettings } from "$lib/settings.svelte";
   import Badge from "$lib/ui/Badge.svelte";
   import Banner from "$lib/ui/Banner.svelte";
@@ -48,10 +49,13 @@
     if (active && !checkedAt) untrack(detect);
   });
 
-  async function detect() {
+  /** Looks the engines up again (`again`), or takes the last look-up of this session. */
+  async function detect(again = false) {
     detected = null;
-    detected = await api.detectPdfEngines().catch(() => "failed" as const);
-    checkedAt = new Date();
+    if (again) pdfEngines.reset();
+    const looked = await pdfEngines().catch(() => null);
+    detected = looked?.engines ?? "failed";
+    checkedAt = looked?.at ?? new Date();
   }
 
   function engineState(engine: api.PdfEngine): string {
@@ -66,7 +70,7 @@
 <Card title={t("settings.engineHeading")} note={t("settings.engineNote")}>
   {#snippet actions()}
     {#if time}<span class="checked">{t("settings.engineChecked", { time })}</span>{/if}
-    <Button size="small" disabled={detected === null} onclick={detect}>
+    <Button size="small" disabled={detected === null} onclick={() => detect(true)}>
       <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
         <path d="M11 6.5A4.5 4.5 0 1 1 9.7 3.3M11 1.8v2.6H8.4" />
       </svg>

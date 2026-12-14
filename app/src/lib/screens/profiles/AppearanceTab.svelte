@@ -30,6 +30,7 @@
   import { plural } from "./shared";
   import {
     baseOf,
+    fontList,
     fontOptions,
     inherits,
     isAccent,
@@ -138,8 +139,8 @@
   }
 
   /** The options of a font menu, the value shown first when another computer set it. */
-  const fonts = (current: string) =>
-    fontOptions(themes.catalog?.fonts ?? [], themes.system ?? [], current, t("appearance.shipped"));
+  const fontMenu = $derived(fontList(themes.catalog?.fonts ?? [], themes.system ?? [], t("appearance.shipped")));
+  const fonts = (current: string) => fontOptions(fontMenu, current);
 
   const FONT_SLOTS = $derived<{ key: "text" | "headings" | "code"; label: string; fallback: string }[]>([
     { key: "text", label: t("appearance.fontText"), fallback: base?.text_font ?? "" },

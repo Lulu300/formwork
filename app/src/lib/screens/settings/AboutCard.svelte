@@ -5,6 +5,7 @@
 
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
+  import { appVersion } from "$lib/probes";
   import { appSettings, useSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Card from "$lib/ui/Card.svelte";
@@ -22,7 +23,7 @@
   let resetting = $state(false);
   let checking = $state(false);
 
-  void api.appVersion().then((value) => (version = value), () => undefined);
+  void appVersion().then((value) => (version = value), () => undefined);
 
   /** Checks now and says the result; a newer version shows the banner too. */
   async function check() {

@@ -46,7 +46,7 @@
   let { editor, id, lang, onclose }: Props = $props();
 
   let open = $state(true);
-  let texts = $state<api.TemplateText[] | null>(null);
+  let texts = $state.raw<api.TemplateText[] | null>(null);
   let failure = $state<string | null>(null);
   /** The new texts typed, by id, until applied. */
   let drafts = $state<Record<string, string>>({});

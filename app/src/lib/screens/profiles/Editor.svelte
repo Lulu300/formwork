@@ -23,24 +23,15 @@
   import IconButton from "$lib/ui/IconButton.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
-  import AppearanceTab from "./AppearanceTab.svelte";
   import { ProfileEditor } from "./profile-editor.svelte";
-  import FieldsTab from "./FieldsTab.svelte";
-  import GeneralTab from "./GeneralTab.svelte";
-  import LayoutTab from "./LayoutTab.svelte";
-  import PreviewFailed from "./PreviewFailed.svelte";
   import { type PreviewPart, type Section, newThemeView, previewRule } from "./preview-state";
   import ReplaceCheck from "./ReplaceCheck.svelte";
   import { plural } from "./shared";
   import TemplateNote from "./TemplateNote.svelte";
   import TemplatePreview from "./TemplatePreview.svelte";
   import { ownWords, setWords, typographyLinked } from "./theme";
-  import { builtInTexts, loadCatalog } from "./theme-catalog.svelte";
+  import { builtInTexts, loadCatalog, releaseThemeData } from "./theme-catalog.svelte";
   import ThemePreview from "./ThemePreview.svelte";
-  import TemplateTextsDialog from "./TemplateTextsDialog.svelte";
-  import ThemeWordsDialog from "./ThemeWordsDialog.svelte";
-  import TypographyTab from "./TypographyTab.svelte";
-  import UnsavedDialog from "./UnsavedDialog.svelte";
 
   interface Props {
     /** The installed profile, or `null` for a new one. */
@@ -145,6 +136,9 @@
 
   // A template replaced earlier and not kept yet shows its check again (TPL-23).
   onMount(() => void attempt(() => editor.loadPending()));
+
+  // The theme catalog and words are kept only while an editor shows them.
+  onMount(() => releaseThemeData);
 
   // A fix of the check opens the section that makes it.
   $effect(() => {
@@ -333,15 +327,25 @@
       {#if editor.missing}
         <Banner tone="error">{t("editor.missing", { id: id ?? "" })}</Banner>
       {:else if section === "general"}
-        <GeneralTab {editor} {attempt} onremoved={leave} onsection={open} />
+        {#await import("./GeneralTab.svelte") then { default: GeneralTab }}
+          <GeneralTab {editor} {attempt} onremoved={leave} onsection={open} />
+        {/await}
       {:else if section === "fields"}
-        <FieldsTab {editor} {attempt} />
+        {#await import("./FieldsTab.svelte") then { default: FieldsTab }}
+          <FieldsTab {editor} {attempt} />
+        {/await}
       {:else if section === "typography"}
-        <TypographyTab {editor} {attempt} bind:part={typographyPart} />
+        {#await import("./TypographyTab.svelte") then { default: TypographyTab }}
+          <TypographyTab {editor} {attempt} bind:part={typographyPart} />
+        {/await}
       {:else if section === "layout"}
-        <LayoutTab {editor} {attempt} />
+        {#await import("./LayoutTab.svelte") then { default: LayoutTab }}
+          <LayoutTab {editor} {attempt} />
+        {/await}
       {:else}
-        <AppearanceTab {editor} {attempt} bind:toTexts />
+        {#await import("./AppearanceTab.svelte") then { default: AppearanceTab }}
+          <AppearanceTab {editor} {attempt} bind:toTexts />
+        {/await}
       {/if}
     </main>
 
@@ -367,38 +371,46 @@
 </div>
 
 {#if editor.wordsFor !== null}
-  <ThemeWordsDialog
-    name={editor.family.name}
-    languages={editor.languages}
-    lang={editor.wordsFor}
-    words={Object.fromEntries(editor.languages.map((lang) => [lang, ownWords(editor.family, lang)]))}
-    onapply={(words) => {
-      for (const [lang, own] of Object.entries(words)) setWords(editor.family, lang, own, builtInTexts(lang));
-    }}
-    onclose={() => (editor.wordsFor = null)}
-  />
+  {#await import("./ThemeWordsDialog.svelte") then { default: ThemeWordsDialog }}
+    <ThemeWordsDialog
+      name={editor.family.name}
+      languages={editor.languages}
+      lang={editor.wordsFor}
+      words={Object.fromEntries(editor.languages.map((lang) => [lang, ownWords(editor.family, lang)]))}
+      onapply={(words) => {
+        for (const [lang, own] of Object.entries(words)) setWords(editor.family, lang, own, builtInTexts(lang));
+      }}
+      onclose={() => (editor.wordsFor = null)}
+    />
+  {/await}
 {/if}
 
 {#if editor.textsFor !== null && editor.id !== null}
-  <TemplateTextsDialog {editor} id={editor.id} lang={editor.textsFor} onclose={() => (editor.textsFor = null)} />
+  {#await import("./TemplateTextsDialog.svelte") then { default: TemplateTextsDialog }}
+    <TemplateTextsDialog {editor} id={editor.id} lang={editor.textsFor} onclose={() => (editor.textsFor = null)} />
+  {/await}
 {/if}
 
 {#if asking}
   {@const answer = asking}
-  <UnsavedDialog name={editor.family.name} changes={editor.changes} isNew={editor.isNew} onanswer={answer} />
+  {#await import("./UnsavedDialog.svelte") then { default: UnsavedDialog }}
+    <UnsavedDialog name={editor.family.name} changes={editor.changes} isNew={editor.isNew} onanswer={answer} />
+  {/await}
 {/if}
 
 {#if failed}
   {@const { lang, failure, retrying } = failed}
-  <PreviewFailed
-    {lang}
-    message={failure.message}
-    detail={failure.detail}
-    {retrying}
-    again={failure.again === true}
-    id={editor.id ?? ""}
-    onclose={() => (dismissed = [...dismissed, failure])}
-  />
+  {#await import("./PreviewFailed.svelte") then { default: PreviewFailed }}
+    <PreviewFailed
+      {lang}
+      message={failure.message}
+      detail={failure.detail}
+      {retrying}
+      again={failure.again === true}
+      id={editor.id ?? ""}
+      onclose={() => (dismissed = [...dismissed, failure])}
+    />
+  {/await}
 {/if}
 
 <style>

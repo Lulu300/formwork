@@ -7,7 +7,6 @@
   import { nav } from "$lib/nav.svelte";
   import { profileDetails } from "$lib/profiles";
   import { profileList } from "$lib/profiles.svelte";
-  import PickerScreen from "$lib/screens/picker/PickerScreen.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -24,7 +23,8 @@
   const builtIn = $derived(profile?.id === "default" && profileList.builtInDefault);
   const details = $derived(profile ? profileDetails(profile) : "");
 
-  function pick() {
+  async function pick() {
+    const { default: PickerScreen } = await import("$lib/screens/picker/PickerScreen.svelte");
     nav.openOverlay(PickerScreen, {
       mode: "default" as const,
       current: profile?.id ?? "default",

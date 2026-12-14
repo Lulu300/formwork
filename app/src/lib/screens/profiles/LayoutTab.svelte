@@ -61,7 +61,6 @@
     toPageRows,
     toRows,
   } from "./layout";
-  import BakeDialog from "./BakeDialog.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import { formatNumber } from "$lib/ui/number";
   import { plural } from "./shared";
@@ -78,7 +77,7 @@
   let baking = $state<string | null>(null);
 
   /** What the template of the variant shown already does; `null` until read. */
-  let report = $state<api.LayoutReport | null>(null);
+  let report = $state.raw<api.LayoutReport | null>(null);
   let reportError = $state<string | null>(null);
 
   const variant = $derived(editor.variant);
@@ -713,7 +712,9 @@
 {/if}
 
 {#if baking !== null}
-  <BakeDialog {editor} lang={baking} {report} {attempt} onclose={() => (baking = null)} />
+  {#await import("./BakeDialog.svelte") then { default: BakeDialog }}
+    <BakeDialog {editor} lang={baking} {report} {attempt} onclose={() => (baking = null)} />
+  {/await}
 {/if}
 
 <style>

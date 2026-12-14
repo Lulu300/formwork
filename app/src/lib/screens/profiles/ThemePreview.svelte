@@ -5,6 +5,7 @@
      its fonts and pictures are inside it. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { Attachment } from "svelte/attachments";
 
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
@@ -17,7 +18,7 @@
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
-  import type { ThemeView } from "./preview-state";
+  import { pageDraft, type ThemeView } from "./preview-state";
   import { nav } from "$lib/nav.svelte";
 
   interface Props {
@@ -37,33 +38,27 @@
   let failure = $state<string | null>(null);
 
   const lang = $derived(editor.languages.includes(editor.lang) ? editor.lang : editor.family.default_lang);
-  /** The theme and the shown variant as edited, as text: a change that leaves it the same renders nothing. */
-  const draft = $derived(JSON.stringify(editor.themeDraft(lang)));
 
   $effect(() => {
-    const json = draft;
+    // Read here so that a change renders again; the text of the draft is made after the pause.
+    const draft = editor.themeDraft(lang);
     const code = lang;
     const shown = view.mode;
-    const key = `${shown}\n${code}\n${json}`;
-    if (json === "null" || !code) return;
-    // Already shown (e.g. a change undone before it rendered): the cleanup of the run
-    // that set `busy` cancelled its timer, so nothing else will clear it.
-    if (view.rendered === key) {
-      busy = false;
-      return;
-    }
+    if (!draft || !code) return;
     let current = true;
     busy = true;
     const timer = setTimeout(async () => {
       try {
-        const family = JSON.parse(json) as api.ProfileFamily;
+        // A change that leaves the draft the same (e.g. undone before it rendered) renders nothing.
+        const key = `${shown}\n${code}\n${JSON.stringify(draft)}`;
+        if (view.rendered === key) return;
         if (shown === "pdf") {
-          const made = await api.themePreview(family, code);
+          const made = await api.themePreview(draft, code);
           if (!current) return;
           view.preview = made.value;
           view.warnings = made.warnings;
         } else {
-          const made = await api.themePage(family, code);
+          const made = await api.themePage(pageDraft(draft), code);
           if (!current) return;
           view.web = { file: made.value, at: Date.now() };
           view.warnings = made.warnings;
@@ -81,6 +76,25 @@
       clearTimeout(timer);
     };
   });
+
+  let frame = $state<HTMLIFrameElement>();
+
+  // A page rendered again replaces the one in the frame, without a history entry of its own.
+  $effect(() => {
+    const web = view.web;
+    if (!frame || !web) return;
+    const url = `${imageUrl(web.file)}?at=${web.at}`;
+    try {
+      frame.contentWindow?.location.replace(url);
+    } catch {
+      frame.src = url;
+    }
+  });
+
+  /** Blanks a frame the moment it leaves, not when the garbage collector gets to it. */
+  const blankOnLeave: Attachment<HTMLIFrameElement> = (element) => () => {
+    element.src = "about:blank";
+  };
 
   // A language of its own starts at its first page; coming back to the column keeps the page.
   // svelte-ignore state_referenced_locally
@@ -168,9 +182,10 @@
     <div class="web" class:busy>
       <!-- Blank while another tab is shown: a hidden frame would keep the page in memory. -->
       {#if nav.tab === "profiles"}<iframe
+        bind:this={frame}
+        {@attach blankOnLeave}
         sandbox=""
         referrerpolicy="no-referrer"
-        src={`${imageUrl(view.web.file)}?at=${view.web.at}`}
         title={t("themePreview.frame", { name: editor.family.name })}
       ></iframe>{/if}
     </div>

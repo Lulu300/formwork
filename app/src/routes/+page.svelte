@@ -36,7 +36,7 @@
   };
 
   let error = $state<string | null>(null);
-  let tabs = $state<Record<string, HTMLButtonElement>>({});
+  const tabs: Record<string, HTMLButtonElement> = {};
 
   type TabScreen = Component<{ active: boolean }>;
   let ProfilesScreen = $state.raw<TabScreen | null>(null);

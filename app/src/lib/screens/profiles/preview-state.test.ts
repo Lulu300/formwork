@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type * as api from "$lib/api";
-import { type PreviewPart, type Section, previewRule, previewState } from "./preview-state";
+import { debounced } from "$lib/ui/debounce";
+import { type PreviewPart, type Section, pageDraft, previewRule, previewState } from "./preview-state";
 
 const pages = (stale?: boolean): api.Preview => ({
   lang: "fr",
@@ -58,5 +59,25 @@ describe("preview rule", () => {
   it("follows the selected segment of an unlinked Typographie", () => {
     expect(rule("typography", { linked: false, part: "word" })).toEqual({ part: "word", switcher: false });
     expect(rule("typography", { linked: false, part: "theme" })).toEqual({ part: "theme", switcher: false });
+  });
+});
+
+describe("the live theme preview", () => {
+  it("serializes a draft once, after the last edit", () => {
+    vi.useFakeTimers();
+    const serialize = vi.fn((draft: object) => JSON.stringify(draft));
+    const render = debounced((draft: object) => serialize(draft), 350);
+    for (let n = 0; n < 5; n += 1) render({ n });
+    expect(serialize).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(350);
+    expect(serialize).toHaveBeenCalledTimes(1);
+    expect(serialize).toHaveBeenCalledWith({ n: 4 });
+    vi.useRealTimers();
+  });
+
+  it("makes the web page without embedding the fonts, and leaves the draft as it was", () => {
+    const draft = { theme: { base: "report", html: { color_scheme: "dark", fonts: "embed" } } } as unknown as api.ProfileFamily;
+    expect(pageDraft(draft).theme?.html).toEqual({ color_scheme: "dark", fonts: "system" });
+    expect(draft.theme?.html?.fonts).toBe("embed");
   });
 });

@@ -3,7 +3,7 @@
 // file and its profile, and the choices of the pin dialog.
 
 import type * as api from "$lib/api";
-import { listFormat, relativeTime } from "$lib/intl";
+import { clockTime, dayMonthShort, dayMonthYearShort, listFormat, numericDate, numericDayMonth, relativeTime } from "$lib/intl";
 import {
   type ExistingAnswer,
   type ExistingChoice,
@@ -242,9 +242,7 @@ export function shortWhen(time: number, now: number, language: string): string {
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
   if (then.toDateString() === yesterday.toDateString()) return relative.format(-1, "day");
-  const options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
-  if (then.getFullYear() !== today.getFullYear()) options.year = "numeric";
-  return then.toLocaleDateString(language, options);
+  return (then.getFullYear() === today.getFullYear() ? dayMonthShort : dayMonthYearShort)(language).format(then);
 }
 
 /**
@@ -257,15 +255,15 @@ export function documentDate(text: string, language: string): string {
   const [year, month, day] = iso.slice(1).map(Number);
   const date = new Date(year, month - 1, day);
   if (date.getMonth() !== month - 1 || date.getDate() !== day) return text;
-  return date.toLocaleDateString(language, { day: "2-digit", month: "2-digit", year: "numeric" });
+  return numericDate(language).format(date);
 }
 
 /** The day (`12/11`) and time (`14:32`) of a conversion in `language`. */
 export function dayAndTime(time: number, language: string): { date: string; time: string } {
   const when = new Date(time);
   return {
-    date: when.toLocaleDateString(language, { day: "2-digit", month: "2-digit" }),
-    time: when.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" }),
+    date: numericDayMonth(language).format(when),
+    time: clockTime(language).format(when),
   };
 }
 

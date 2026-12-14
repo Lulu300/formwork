@@ -75,3 +75,11 @@ export const newThemeView = (): ThemeView => ({
   warnings: [],
   rendered: "",
 });
+
+/**
+ * The draft as the live web page is made from it: its fonts are the reader's, not embedded
+ * again on each edit (the WOFF2 data of every render fills the caches of the web view).
+ */
+export function pageDraft(family: api.ProfileFamily): api.ProfileFamily {
+  return { ...family, theme: { ...family.theme, html: { ...family.theme?.html, fonts: "system" } } };
+}

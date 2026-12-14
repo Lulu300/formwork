@@ -21,10 +21,11 @@ export const MOST_RECENTS = 20;
  * The recent files, newest first, with their status, and how many conversions used each
  * profile, most used first. Read again with `reloadHistory`.
  */
-export const history = $state<{ recents: api.Conversion[]; uses: api.ProfileUse[] }>({
-  recents: [],
-  uses: [],
-});
+export const history = new (class {
+  // Each read replaces them whole: no deep proxy over the list.
+  recents = $state.raw<api.Conversion[]>([]);
+  uses = $state.raw<api.ProfileUse[]>([]);
+})();
 
 /** Reads the recent files, their status and the profile counts again. */
 export async function reloadHistory(): Promise<void> {

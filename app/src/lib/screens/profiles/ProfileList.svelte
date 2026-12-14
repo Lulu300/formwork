@@ -18,11 +18,9 @@
   import SearchField from "$lib/ui/SearchField.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select from "$lib/ui/Select.svelte";
-  import DeleteDialog from "./DeleteDialog.svelte";
   import { deleteProfile, exportProfileFile, isProfileFile } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
   import { listView } from "./list-view.svelte";
-  import PreviewWindow from "./PreviewWindow.svelte";
   import ProfileCard from "./ProfileCard.svelte";
   import { plural } from "./shared";
 
@@ -187,22 +185,26 @@
 
 {#if previewing}
   {@const profile = previewing}
-  <PreviewWindow
-    {profile}
-    onclose={() => (previewing = null)}
-    onedit={editPreviewed}
-    onexport={() => attempt(() => exportProfileFile(profile))}
-  />
+  {#await import("./PreviewWindow.svelte") then { default: PreviewWindow }}
+    <PreviewWindow
+      {profile}
+      onclose={() => (previewing = null)}
+      onedit={editPreviewed}
+      onexport={() => attempt(() => exportProfileFile(profile))}
+    />
+  {/await}
 {/if}
 
 {#if deleting}
   {@const profile = deleting}
-  <DeleteDialog
-    {profile}
-    ondelete={() => attempt(() => deleteProfile(profile))}
-    onexport={() => attempt(() => exportProfileFile(profile))}
-    onclose={() => (deleting = null)}
-  />
+  {#await import("./DeleteDialog.svelte") then { default: DeleteDialog }}
+    <DeleteDialog
+      {profile}
+      ondelete={() => attempt(() => deleteProfile(profile))}
+      onexport={() => attempt(() => exportProfileFile(profile))}
+      onclose={() => (deleting = null)}
+    />
+  {/await}
 {/if}
 
 <style>

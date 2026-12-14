@@ -5,6 +5,7 @@
   import { tick } from "svelte";
 
   import { t } from "$lib/i18n/current.svelte";
+  import { monthYearUtc, weekdayUtc } from "$lib/intl";
   import { placePopup, watchPopup } from "./popover";
   import { isoDay, monthWeeks, parseDay, shiftDay, weekStartOf } from "./calendar";
   import Icon from "./Icon.svelte";
@@ -49,16 +50,11 @@
   });
 
   const locale = $derived(lang || "en");
-  const weeks = $derived(monthWeeks(shown.year, shown.month, weekStartOf(locale)));
-  const title = $derived(
-    new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(
-      new Date(Date.UTC(shown.year, shown.month, 1)),
-    ),
-  );
+  // Only an open calendar works out its month: a form has one per date field.
+  const weeks = $derived(open ? monthWeeks(shown.year, shown.month, weekStartOf(locale)) : []);
+  const title = $derived(open ? monthYearUtc(locale).format(new Date(Date.UTC(shown.year, shown.month, 1))) : "");
   const weekdays = $derived(
-    weeks[0].map((day) =>
-      new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`)),
-    ),
+    open && weeks.length > 0 ? weeks[0].map((day) => weekdayUtc(locale).format(new Date(`${day}T00:00:00Z`))) : [],
   );
 
   async function toggle() {

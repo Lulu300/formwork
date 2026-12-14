@@ -27,3 +27,30 @@ export const decimalFormat = perLocale(
 
 /** A share from 0 to 1 as a whole percent, `45 %` in `locale`. */
 export const percentFormat = perLocale((locale) => new Intl.NumberFormat(locale, { style: "percent" }));
+
+/** `12 Nov` in `locale`. */
+export const dayMonthShort = perLocale((locale) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }));
+
+/** `12 Nov 2025` in `locale`. */
+export const dayMonthYearShort = perLocale(
+  (locale) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }),
+);
+
+/** `12/11/2026` in `locale`. */
+export const numericDate = perLocale(
+  (locale) => new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric" }),
+);
+
+/** `12/11` in `locale`. */
+export const numericDayMonth = perLocale((locale) => new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit" }));
+
+/** `14:32` in `locale`. */
+export const clockTime = perLocale((locale) => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }));
+
+/** `November 2026` of a UTC date in `locale`, the title of a calendar. */
+export const monthYearUtc = perLocale(
+  (locale) => new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }),
+);
+
+/** `Mon` of a UTC date in `locale`, the heading of a calendar column. */
+export const weekdayUtc = perLocale((locale) => new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }));

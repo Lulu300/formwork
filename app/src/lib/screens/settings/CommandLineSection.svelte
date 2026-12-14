@@ -8,6 +8,7 @@
   import { untrack } from "svelte";
 
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
+  import { cliLookup } from "$lib/probes";
   import Badge from "$lib/ui/Badge.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -19,7 +20,6 @@
     agentSetups,
     basicCommands,
     cliState,
-    commandLine,
     unknownCommandLine,
   } from "./agents";
   import CopyBlock from "./CopyBlock.svelte";
@@ -47,7 +47,7 @@
   $effect(() => {
     if (active && !looked) {
       looked = true;
-      untrack(() => commandLine().then((value) => (found = value), () => (found = "failed")));
+      untrack(() => cliLookup().then((value) => (found = value), () => (found = "failed")));
     }
   });
 </script>

@@ -100,7 +100,10 @@
     },
   ]);
 
-  $effect(() => loadBuiltInWords(lang));
+  // Only a profile with a theme has theme words.
+  $effect(() => {
+    if (family.theme) loadBuiltInWords(lang);
+  });
 </script>
 
 {#snippet more(items: MenuItem[], label: string)}
