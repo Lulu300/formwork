@@ -11,7 +11,7 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 | Package | Deliverable | Model | Wave | Requires | State |
 |---|---|---|---|---|---|
 | [WP-166](WP-166.md) | Checks read the active phase's packages | Sonnet | 0 | — | done (`45038996`, Mac PASS) |
-| [CHECK-167](CHECK-167.md) | Baseline memory, speed and MCP measures | Sonnet | 0 | — | review (`793f0927`) |
+| [CHECK-167](CHECK-167.md) | Baseline memory, speed and MCP measures | Sonnet | 0 | — | done (`793f0927`, Mac PASS) |
 | [WP-168](WP-168.md) | Profile store without needless decompression | Opus | 1 | CHECK-167 | in progress (base `89fc7b8e`) |
 | [WP-170](WP-170.md) | Front-end memory and keystroke work | Sonnet | 1 | CHECK-167 | in progress (base `89fc7b8e`) |
 | [WP-171](WP-171.md) | MD → DOCX copies, re-parses and hot paths | Opus | 1 | CHECK-167 | in progress (base `89fc7b8e`) |
