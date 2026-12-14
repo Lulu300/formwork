@@ -11,7 +11,7 @@ Make fields keep their kind and values the same way across saves, versions and r
   "dependsOn": ["WP-170", "WP-171"],
   "spec": ["§6.1", "§6.2", "§10"],
   "pitfalls": ["PRF-06", "TPL-41", "FMT-06", "FMT-07"],
-  "owns": ["app/src/**/*", "crates/core/src/front_matter.rs", "crates/core/src/profile.rs", "crates/docx/src/template/read_back.rs", "crates/docx/src/template/fill.rs", "crates/ops/src/document.rs", "crates/ops/tests/all/ops.rs", "crates/ops/tests/all/forward_compat.rs", "crates/docx/tests/all/controls.rs", "crates/docx/tests/all/docx_round_trip.rs", "docs/spec/profile.md", "docs/spec/front-matter.md", "docs/pitfalls/PRF.md", "docs/pitfalls/TPL.md"]
+  "owns": ["app/src/**/*", "crates/core/src/front_matter.rs", "crates/core/src/profile.rs", "crates/docx/src/template/read_back.rs", "crates/docx/src/template/fill.rs", "crates/docx/src/template/mark.rs", "crates/docx/tests/all/marks.rs", "docs/GUIDE.md", "crates/ops/src/document.rs", "crates/ops/tests/all/ops.rs", "crates/ops/tests/all/forward_compat.rs", "crates/docx/tests/all/controls.rs", "crates/docx/tests/all/docx_round_trip.rs", "docs/spec/profile.md", "docs/spec/front-matter.md", "docs/pitfalls/PRF.md", "docs/pitfalls/TPL.md"]
 }
 ```
 
