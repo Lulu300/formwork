@@ -26,6 +26,7 @@
   import { ProfileEditor } from "./profile-editor.svelte";
   import { type PreviewPart, type Section, newThemeView, previewRule } from "./preview-state";
   import ReplaceCheck from "./ReplaceCheck.svelte";
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import { plural } from "./shared";
   import TemplateNote from "./TemplateNote.svelte";
   import TemplatePreview from "./TemplatePreview.svelte";
@@ -327,24 +328,44 @@
       {#if editor.missing}
         <Banner tone="error">{t("editor.missing", { id: id ?? "" })}</Banner>
       {:else if section === "general"}
-        {#await import("./GeneralTab.svelte") then { default: GeneralTab }}
+        {#await import("./GeneralTab.svelte")}
+          <Spinner label={t("editor.loading")} />
+        {:then { default: GeneralTab }}
           <GeneralTab {editor} {attempt} onremoved={leave} onsection={open} />
+        {:catch}
+          <Banner tone="error">{t("editor.loadFailed")}</Banner>
         {/await}
       {:else if section === "fields"}
-        {#await import("./FieldsTab.svelte") then { default: FieldsTab }}
+        {#await import("./FieldsTab.svelte")}
+          <Spinner label={t("editor.loading")} />
+        {:then { default: FieldsTab }}
           <FieldsTab {editor} {attempt} />
+        {:catch}
+          <Banner tone="error">{t("editor.loadFailed")}</Banner>
         {/await}
       {:else if section === "typography"}
-        {#await import("./TypographyTab.svelte") then { default: TypographyTab }}
+        {#await import("./TypographyTab.svelte")}
+          <Spinner label={t("editor.loading")} />
+        {:then { default: TypographyTab }}
           <TypographyTab {editor} {attempt} bind:part={typographyPart} />
+        {:catch}
+          <Banner tone="error">{t("editor.loadFailed")}</Banner>
         {/await}
       {:else if section === "layout"}
-        {#await import("./LayoutTab.svelte") then { default: LayoutTab }}
+        {#await import("./LayoutTab.svelte")}
+          <Spinner label={t("editor.loading")} />
+        {:then { default: LayoutTab }}
           <LayoutTab {editor} {attempt} />
+        {:catch}
+          <Banner tone="error">{t("editor.loadFailed")}</Banner>
         {/await}
       {:else}
-        {#await import("./AppearanceTab.svelte") then { default: AppearanceTab }}
+        {#await import("./AppearanceTab.svelte")}
+          <Spinner label={t("editor.loading")} />
+        {:then { default: AppearanceTab }}
           <AppearanceTab {editor} {attempt} bind:toTexts />
+        {:catch}
+          <Banner tone="error">{t("editor.loadFailed")}</Banner>
         {/await}
       {/if}
     </main>
@@ -371,7 +392,9 @@
 </div>
 
 {#if editor.wordsFor !== null}
-  {#await import("./ThemeWordsDialog.svelte") then { default: ThemeWordsDialog }}
+  {#await import("./ThemeWordsDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: ThemeWordsDialog }}
     <ThemeWordsDialog
       name={editor.family.name}
       languages={editor.languages}
@@ -382,25 +405,37 @@
       }}
       onclose={() => (editor.wordsFor = null)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if editor.textsFor !== null && editor.id !== null}
-  {#await import("./TemplateTextsDialog.svelte") then { default: TemplateTextsDialog }}
+  {#await import("./TemplateTextsDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: TemplateTextsDialog }}
     <TemplateTextsDialog {editor} id={editor.id} lang={editor.textsFor} onclose={() => (editor.textsFor = null)} />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if asking}
   {@const answer = asking}
-  {#await import("./UnsavedDialog.svelte") then { default: UnsavedDialog }}
+  {#await import("./UnsavedDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: UnsavedDialog }}
     <UnsavedDialog name={editor.family.name} changes={editor.changes} isNew={editor.isNew} onanswer={answer} />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if failed}
   {@const { lang, failure, retrying } = failed}
-  {#await import("./PreviewFailed.svelte") then { default: PreviewFailed }}
+  {#await import("./PreviewFailed.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: PreviewFailed }}
     <PreviewFailed
       {lang}
       message={failure.message}
@@ -410,6 +445,8 @@
       id={editor.id ?? ""}
       onclose={() => (dismissed = [...dismissed, failure])}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 

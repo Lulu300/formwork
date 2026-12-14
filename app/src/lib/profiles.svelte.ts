@@ -37,13 +37,28 @@ export const profileList: ProfileList = new (class {
 /** A warning as one line of the UI: its ID, then its message. */
 const warningLine = (warning: api.Warning) => `${warning.id}: ${warning.message}`;
 
+/** The profile list as the host answers it, with whether the built-in `default` shows. */
+async function fetchList() {
+  const [listed, installed] = await Promise.all([api.listProfiles(), api.isInstalled("default")]);
+  return { profiles: listed.value, builtInDefault: !installed, notes: listed.warnings.map(warningLine) };
+}
+
+/**
+ * Puts a list read by `fetchList` in effect. Each part is assigned only when it differs, so
+ * a read that found nothing new wakes no reactive view; `sameProfiles` says the profiles
+ * did not change.
+ */
+function applyList(list: Awaited<ReturnType<typeof fetchList>>, sameProfiles = false): void {
+  if (!sameProfiles) profileList.profiles = list.profiles;
+  if (profileList.builtInDefault !== list.builtInDefault) profileList.builtInDefault = list.builtInDefault;
+  if (profileList.notes.join("\n") !== list.notes.join("\n")) profileList.notes = list.notes;
+}
+
 /** Reads the profile list and puts it in effect; returns the profiles read. */
 async function readList(): Promise<api.ProfileFamily[]> {
-  const [listed, installed] = await Promise.all([api.listProfiles(), api.isInstalled("default")]);
-  profileList.profiles = listed.value;
-  profileList.builtInDefault = !installed;
-  profileList.notes = listed.warnings.map(warningLine);
-  return listed.value;
+  const list = await fetchList();
+  applyList(list);
+  return list.profiles;
 }
 
 /** Forgets the failed renders of the profiles `keep` accepts; running ones go on. */
@@ -88,14 +103,16 @@ export function onProfilesChangedOutside(listener: (changed: Set<string>) => voi
  */
 export async function refreshProfiles(ids: string[] = []): Promise<void> {
   const before = new Map(profileList.profiles.map((profile) => [profile.id, JSON.stringify(profile)]));
-  const after = await readList();
-  forgetStaleCovers(after);
+  const list = await fetchList();
+  const after = list.profiles;
   const changed = new Set(ids);
   for (const profile of after) {
     if (before.get(profile.id) !== JSON.stringify(profile)) changed.add(profile.id);
     before.delete(profile.id);
   }
   for (const removed of before.keys()) changed.add(removed);
+  applyList(list, changed.size === 0);
+  forgetStaleCovers(after);
   if (changed.size === 0) return;
   for (const listener of outsideListeners) listener(changed);
   forgetFailedRenders((id) => changed.has(id));
@@ -214,6 +231,27 @@ const loading = new Map<string, Promise<void>>();
 
 /** The URL the window shows a preview image file from (asset protocol). */
 export const imageUrl = (file: string) => convertFileSrc(file);
+
+/** The thumbnails of the pages after the first, made when a preview opened: file to thumbnail. */
+const pageThumbs = new SvelteMap<string, string>();
+
+/**
+ * The thumbnail of page `index` of `preview` (from 0): the first page's comes with the
+ * preview; the others are there once `loadPageThumbs` made them. `undefined` until then,
+ * so a pager never loads a full-size page for a strip.
+ */
+export function thumbOf(preview: api.Preview | null | undefined, index: number): string | undefined {
+  const file = preview?.files[index];
+  return preview?.thumbs?.[index] ?? (file === undefined ? undefined : pageThumbs.get(file));
+}
+
+/** Makes the thumbnails of the pages of `preview` that lack one, when a pager shows it. */
+export async function loadPageThumbs(preview: api.Preview | null | undefined): Promise<void> {
+  const files = (preview?.files ?? []).filter((file, index) => !preview?.thumbs?.[index] && !pageThumbs.has(file));
+  if (files.length === 0) return;
+  const thumbs = await api.pageThumbnails(files);
+  files.forEach((file, index) => void pageThumbs.set(file, thumbs[index]));
+}
 
 /** Adds package warnings (PRF-05) to the list notes, once each. */
 export function noteWarnings(warnings: api.Warning[]): void {

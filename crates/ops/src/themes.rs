@@ -88,6 +88,20 @@ pub fn new_theme_profile(
 ) -> Result<Output<ProfileFamily>, Error> {
     ensure_new(store, id, force)?;
     check_look(&look)?;
+    let package = theme_package(id, name, look, info, langs)?;
+    check_bounds(&package)?;
+    saved_with_theme_warnings(store, package)
+}
+
+/// The package [`new_theme_profile`] saves, before its checks: a family with the theme
+/// `look` and one theme-only variant per language of `langs` (see there).
+pub(crate) fn theme_package(
+    id: &str,
+    name: &str,
+    look: ThemeLook,
+    info: &FamilyInfo,
+    langs: &[String],
+) -> Result<FamilyPackage, Error> {
     let mut keys = Vec::new();
     let asked = match langs {
         [] => vec![info.lang.clone().unwrap_or_else(|| THEME_LANG.to_owned())],
@@ -110,7 +124,7 @@ pub fn new_theme_profile(
         .iter()
         .map(|key| (key.clone(), Variant::theme_only(fields.clone())))
         .collect();
-    let package = FamilyPackage {
+    Ok(FamilyPackage {
         family: ProfileFamily {
             id: id.to_owned(),
             name: name.to_owned(),
@@ -128,9 +142,7 @@ pub fn new_theme_profile(
         theme_files: look.files,
         unknown_files: Default::default(),
         warnings: Vec::new(),
-    };
-    check_bounds(&package)?;
-    saved_with_theme_warnings(store, package)
+    })
 }
 
 /// A theme record with the files it names and the texts of each language, as a theme YAML

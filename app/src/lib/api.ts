@@ -1121,7 +1121,13 @@ export type ThemeSlot = "logo" | "typst" | "css";
 export const themeCatalog = () => invoke<ThemeCatalog>("theme_catalog");
 
 /** The font families installed on this computer, sorted; read on each call. */
-export const systemFonts = () => invoke<string[]>("system_fonts");
+export const systemFonts = (refresh = false) => invoke<string[]>("system_fonts", { refresh });
+
+/**
+ * The thumbnails of the preview pages `files` (pages 2 and later, which a preview made
+ * with only the first page's thumbnail), made on the host when a preview opens.
+ */
+export const pageThumbnails = (files: string[]) => invoke<string[]>("page_thumbnails", { files });
 
 /** The family a new profile started from the built-in theme `base` would have, not installed. */
 export const themeProfileDraft = (base: string, langs: string[]) =>
@@ -1565,16 +1571,18 @@ export const onFileChanged = (handler: (change: FileChanged) => void): Promise<U
 /** Watches the file open on the work screen, `null` when none is open. */
 export const watchOpenFile = (path: string | null) => invoke<void>("watch_open_file", { path });
 
-/**
- * Calls `handler` each time the window gets the focus back after losing it, or shows again
- * after the watch stopped (`watch:resumed`, Windows): once when both happen.
- */
-export async function onFocusBack(handler: () => void): Promise<UnlistenFn> {
+/** The handlers of `onFocusBack`, all served by one pair of listeners. */
+const focusHandlers = new Set<() => void>();
+/** The listeners behind `focusHandlers`, while any handler is registered. */
+let focusListeners: Promise<UnlistenFn> | null = null;
+
+/** Starts the one pair of listeners that calls every focus-back handler. */
+async function listenForFocusBack(): Promise<UnlistenFn> {
   let blurred = false;
   const back = () => {
     if (!blurred) return;
     blurred = false;
-    handler();
+    for (const handler of [...focusHandlers]) handler();
   };
   const stopFocus = await getCurrentWindow().onFocusChanged(({ payload: focus }) => {
     if (!focus) blurred = true;
@@ -1584,6 +1592,30 @@ export async function onFocusBack(handler: () => void): Promise<UnlistenFn> {
   return () => {
     stopFocus();
     stopResumed();
+  };
+}
+
+/**
+ * Calls `handler` each time the window gets the focus back after losing it, or shows again
+ * after the watch stopped (`watch:resumed`, Windows): once when both happen. Every handler
+ * shares one pair of listeners, which stop with the last handler.
+ */
+export async function onFocusBack(handler: () => void): Promise<UnlistenFn> {
+  focusHandlers.add(handler);
+  focusListeners ??= listenForFocusBack();
+  const listeners = focusListeners;
+  try {
+    await listeners;
+  } catch (error) {
+    focusHandlers.delete(handler);
+    if (focusHandlers.size === 0 && focusListeners === listeners) focusListeners = null;
+    throw error;
+  }
+  return () => {
+    focusHandlers.delete(handler);
+    if (focusHandlers.size > 0 || focusListeners !== listeners) return;
+    focusListeners = null;
+    void listeners.then((stop) => stop());
   };
 }
 

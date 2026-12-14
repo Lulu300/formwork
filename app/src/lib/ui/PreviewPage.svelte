@@ -4,8 +4,8 @@
   import { picture } from "./picture.svelte";
 
   interface Props {
-    /** The image, e.g. an asset URL of a preview PNG in the Formwork folder. */
-    src: string;
+    /** The image, e.g. an asset URL of a preview PNG in the Formwork folder; none yet: blank paper. */
+    src?: string;
     alt: string;
   }
 
@@ -13,7 +13,9 @@
 </script>
 
 <figure class="page">
-  <img {@attach picture(src)} {alt} draggable="false" loading="lazy" decoding="async" />
+  {#if src}
+    <img {@attach picture(src)} {alt} draggable="false" loading="lazy" decoding="async" />
+  {/if}
 </figure>
 
 <style>

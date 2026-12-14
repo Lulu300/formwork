@@ -8,6 +8,8 @@
      theme gets a copy it then edits, each rule that differs naming the other part's value,
      and relinking asks first (4.2). -->
 <script lang="ts">
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -386,7 +388,9 @@
 {/if}
 
 {#if relinking && variant}
-  {#await import("./RelinkDialog.svelte") then { default: RelinkDialog }}
+  {#await import("./RelinkDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: RelinkDialog }}
     <RelinkDialog
       name={editor.family.name}
       language={languageInText(lang)}
@@ -398,6 +402,8 @@
       onrelink={relink}
       onclose={() => (relinking = false)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 

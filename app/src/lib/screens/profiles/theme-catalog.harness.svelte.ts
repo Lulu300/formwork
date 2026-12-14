@@ -4,16 +4,22 @@
 
 import { flushSync } from "svelte";
 
-import { themes, useSystemFonts } from "./theme-catalog.svelte";
+import { staleSystemFonts, themes, useSystemFonts } from "./theme-catalog.svelte";
 
-export { flushSync, themes };
+export { flushSync, staleSystemFonts, themes };
 
-/** Mounts an owner of the system fonts and runs its effects; returns its unmount. */
-export function mount(): () => void {
-  const destroy = $effect.root(() => useSystemFonts());
+/** Mounts an owner of the system fonts and runs its effects; returns its unmount and what a font menu calls when it opens. */
+export function mount(): { unmount: () => void; open: () => void } {
+  let open = () => {};
+  const destroy = $effect.root(() => {
+    open = useSystemFonts();
+  });
   flushSync();
-  return () => {
-    destroy();
-    flushSync();
+  return {
+    open,
+    unmount: () => {
+      destroy();
+      flushSync();
+    },
   };
 }

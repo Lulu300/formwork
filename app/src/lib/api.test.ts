@@ -9,19 +9,28 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => ({ value: nul
 const handlers = vi.hoisted(() => ({
   focus: (_: { payload: boolean }) => {},
   resumed: () => {},
+  /** How many listeners were started and stopped. */
+  started: 0,
+  stopped: 0,
 }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     onFocusChanged: async (handler: typeof handlers.focus) => {
       handlers.focus = handler;
-      return () => {};
+      handlers.started += 1;
+      return () => {
+        handlers.stopped += 1;
+      };
     },
   }),
 }));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async (_: string, handler: () => void) => {
     handlers.resumed = handler;
-    return () => {};
+    handlers.started += 1;
+    return () => {
+      handlers.stopped += 1;
+    };
   },
 }));
 
@@ -65,7 +74,7 @@ describe("home snapshot", () => {
 describe("focus back", () => {
   it("reads again once when the window shows again and gets the focus", async () => {
     const handler = vi.fn();
-    await onFocusBack(handler);
+    const stop = await onFocusBack(handler);
     handlers.focus({ payload: true });
     expect(handler).not.toHaveBeenCalled();
 
@@ -78,5 +87,27 @@ describe("focus back", () => {
     handlers.focus({ payload: true });
     handlers.resumed();
     expect(handler).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("serves every handler with one pair of listeners, which stop with the last", async () => {
+    const [first, second] = [vi.fn(), vi.fn()];
+    handlers.started = handlers.stopped = 0;
+    const stopFirst = await onFocusBack(first);
+    const stopSecond = await onFocusBack(second);
+    expect(handlers.started).toBe(2);
+    handlers.focus({ payload: false });
+    handlers.focus({ payload: true });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    stopFirst();
+    handlers.focus({ payload: false });
+    handlers.focus({ payload: true });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
+    expect(handlers.stopped).toBe(0);
+    stopSecond();
+    await vi.waitFor(() => expect(handlers.stopped).toBe(2));
   });
 });

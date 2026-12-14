@@ -5,9 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
 
 use formwork_core::family::FamilyPackage;
 use formwork_core::theme::TocShow;
@@ -404,8 +403,8 @@ fn remove_folders(folder: &Path, stale: impl Fn(&str) -> bool) {
 
 /// The first theme page of each built-in theme in the language `lang`, by theme id, for
 /// the gallery: rendered once, then found in the cache. A theme that cannot be rendered
-/// is left out. The themes not yet in the cache render a few at a time, and a newer
-/// gallery request stops the older one from starting more.
+/// is left out. The themes not yet in the cache render together in one helper run, and a
+/// newer gallery request stops the older one.
 #[tauri::command]
 pub async fn theme_gallery(
     home: State<'_, FormworkHome>,
@@ -421,6 +420,19 @@ pub async fn theme_gallery(
     Ok(blocking(move || gallery(&home.0, cli.0.as_deref(), &requests, &lang)).await)
 }
 
+/// The folder of the gallery tiles of this release, beside the other pages the app keeps
+/// for profiles that are not installed ([`prune_caches`] leaves it): the tile of theme `t`
+/// in language `l` is `<t>-<l>.png` in it, so a path is known without rendering.
+fn gallery_folder(home: &Path) -> PathBuf {
+    theme_files(home)
+        .join("cache")
+        .join("previews")
+        .join(format!(
+            "{GALLERY_PREFIX}v{}",
+            env!("CARGO_PKG_VERSION").replace('.', "-")
+        ))
+}
+
 /// [`theme_gallery`] for the Formwork folder `home`, with the CLI `cli`.
 fn gallery(
     home: &Path,
@@ -430,34 +442,58 @@ fn gallery(
 ) -> Vec<(String, PathBuf)> {
     let _job = crate::memory::track_job(false);
     let request = requests.start("gallery", &serde_json::Value::Null, lang);
-    let cancel = request.cancel();
-    let next = AtomicUsize::new(0);
-    let pages: Mutex<Vec<Option<PathBuf>>> = Mutex::new(vec![None; BUILT_IN_THEMES.len()]);
-    thread::scope(|scope| {
-        for _ in 0..GALLERY_RENDERS {
-            scope.spawn(|| {
-                loop {
-                    let n = next.fetch_add(1, Ordering::SeqCst);
-                    if n >= BUILT_IN_THEMES.len() || cancel.is_cancelled() {
-                        return;
-                    }
-                    let theme = BUILT_IN_THEMES[n].id;
-                    let page = gallery_page(home, cli, theme, lang, cancel);
-                    pages.lock().unwrap_or_else(PoisonError::into_inner)[n] = page;
-                }
-            });
+    let folder = gallery_folder(home);
+    let tile = |id: &str| folder.join(format!("{id}-{lang}.png"));
+    let cold: Vec<ThemeId> = BUILT_IN_THEMES
+        .iter()
+        .filter(|theme| !std::fs::metadata(tile(theme.id)).is_ok_and(|meta| meta.len() > 0))
+        .filter_map(|theme| theme.id.parse().ok())
+        .collect();
+    if !cold.is_empty() {
+        let drawn = formwork_ops::theme_pdf::render_gallery_tiles(
+            &cold,
+            lang,
+            crate::thumbnails::THUMB_WIDTH,
+            cli,
+            request.cancel(),
+        );
+        remove_old_gallery_tiles(&folder);
+        for (theme, png) in cold.iter().zip(drawn) {
+            // A tile that failed stays out of the gallery and is tried at the next open.
+            if let Ok(png) = png {
+                let _ = write_tile(&tile(theme.as_str()), &png);
+            }
         }
-    });
-    let pages = pages.into_inner().unwrap_or_else(PoisonError::into_inner);
+    }
     BUILT_IN_THEMES
         .iter()
-        .zip(pages)
-        .filter_map(|(theme, page)| Some((theme.id.to_owned(), page?)))
+        .map(|theme| (theme.id.to_owned(), tile(theme.id)))
+        .filter(|(_, path)| path.is_file())
         .collect()
 }
 
-/// How many gallery themes render at the same time (bounded to limit cold-cache peak RAM).
-const GALLERY_RENDERS: usize = 2;
+/// Writes the tile `png` at `path` atomically, making its folder.
+fn write_tile(path: &Path, png: &[u8]) -> std::io::Result<()> {
+    let folder = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(folder)?;
+    let mut tile = tempfile::Builder::new()
+        .prefix("formwork-")
+        .tempfile_in(folder)?;
+    std::io::Write::write_all(&mut tile, png)?;
+    tile.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
+/// Removes the gallery folders of other releases, and the per-theme folders earlier
+/// releases left, beside `current`.
+fn remove_old_gallery_tiles(current: &Path) {
+    let (Some(parent), Some(name)) = (current.parent(), current.file_name()) else {
+        return;
+    };
+    remove_folders(parent, |other| {
+        other.starts_with(GALLERY_PREFIX) && other != name.to_string_lossy()
+    });
+}
 
 /// Entry for one active theme render request, keyed by `(kind, profile_id, lang)`.
 #[derive(Debug)]
@@ -543,44 +579,6 @@ impl ThemeRequests {
     }
 }
 
-/// The compact thumbnail of page 1 of the built-in theme `id` in `lang`; `None` when it
-/// cannot be rendered. A page seen before in this run is returned without building a draft
-/// package.
-fn gallery_page(
-    home: &Path,
-    cli: Option<&Path>,
-    id: &str,
-    lang: &str,
-    cancel: &Cancel,
-) -> Option<PathBuf> {
-    let key = (home.to_path_buf(), id.to_owned(), lang.to_owned());
-    let seen = GALLERY_PAGES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(&key)
-        .filter(|page| page.is_file())
-        .cloned();
-    if seen.is_some() {
-        return seen;
-    }
-    let base: ThemeId = id.parse().ok()?;
-    let mut family = draft_family(base, std::slice::from_ref(&lang.to_owned())).ok()?;
-    family.id = format!("{GALLERY_PREFIX}{id}");
-    let preview = render_draft(None, home, cli, family, lang, 1, cancel).ok()?;
-    let page = preview.value.files.into_iter().next()?;
-    let thumb = crate::thumbnails::thumbnail_for(&page);
-    GALLERY_PAGES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(key, thumb.clone());
-    Some(thumb)
-}
-
-/// The gallery pages rendered or found in the cache in this run, by Formwork folder, theme
-/// id and language.
-static GALLERY_PAGES: Mutex<BTreeMap<(PathBuf, String, String), PathBuf>> =
-    Mutex::new(BTreeMap::new());
-
 /// The web page of the sample document of the variant `lang` of `family`, the profile as
 /// edited, written under `cache/theme-files/<id>/page/` in the Formwork folder for the window's
 /// sandboxed frame. The page may load nothing: its fonts and pictures are inside it, and a
@@ -618,8 +616,10 @@ pub async fn theme_page(
     .await
 }
 
-/// [`theme_page`]: the page of `family` installed in a store of its own, written with a
-/// closed policy.
+/// [`theme_page`]: the page of `family`, written with a closed policy. A profile installed
+/// as it is gives its page from the cache the CLI and the MCP server share
+/// ([`formwork_ops::render_theme_page_cached`]); any other family is installed in a store
+/// of its own and rendered there.
 fn web_page(
     store: &ProfileStore,
     home: &Path,
@@ -628,18 +628,40 @@ fn web_page(
     lang: &str,
     cancel: &Cancel,
 ) -> Result<Output<PathBuf>, Error> {
+    let installed = !is_draft(&family) && store.is_installed(&family.id)?;
+    if installed && store.load_family(&family.id)? == family {
+        let page = formwork_ops::render_theme_page_cached(
+            store,
+            home,
+            &family.id,
+            Some(lang),
+            cli,
+            cancel,
+        )?;
+        return write_web_page(home, &family, lang, page);
+    }
     let work = scratch()?;
     let id = draft_store(Some(store), family, work.path())?;
     let drafts = ProfileStore::new(work.path());
     let page = formwork_ops::render_theme_page(&drafts, &id, Some(lang), cli, cancel)?;
-    // Named after the language the page was made in, never the text the window sent.
-    let family = drafts.load_family(&id)?;
+    write_web_page(home, &drafts.load_family(&id)?, lang, page)
+}
+
+/// Writes `page`, the web page of the variant of `family` for `lang`, under
+/// `cache/theme-files/<id>/page/` and returns its path. It is named after the language the
+/// page was made in, never the text the window sent.
+fn write_web_page(
+    home: &Path,
+    family: &ProfileFamily,
+    lang: &str,
+    page: Output<String>,
+) -> Result<Output<PathBuf>, Error> {
     let key = family
         .variant_for(lang)
         .unwrap_or(&family.default_lang)
         .to_owned();
     let out = theme_files(home)
-        .join(&id)
+        .join(&family.id)
         .join("page")
         .join(format!("{key}.html"));
     if let Some(folder) = out.parent() {

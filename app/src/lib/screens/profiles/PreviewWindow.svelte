@@ -6,7 +6,16 @@
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
   import { profileDetails, profileTitle } from "$lib/profiles";
-  import { imageUrl, loadPreview, previewOf, renderInBackground, renderOf, retryRender } from "$lib/profiles.svelte";
+  import {
+    imageUrl,
+    loadPageThumbs,
+    loadPreview,
+    previewOf,
+    renderInBackground,
+    renderOf,
+    retryRender,
+    thumbOf,
+  } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Modal from "$lib/ui/Modal.svelte";
@@ -40,6 +49,14 @@
   /** The page loaded at full size; the others show their small picture. The first one until another is chosen. */
   let chosen = $state<string | null>(null);
   const activeFile = $derived(preview?.files.find((file) => file === chosen) ?? preview?.files[0]);
+
+  /** The URL of an image file; none for a thumbnail not made yet. */
+  const urlOf = (file: string | undefined) => (file ? imageUrl(file) : undefined);
+
+  // The pages after the first show their small picture: made now that the preview is open.
+  $effect(() => {
+    void loadPageThumbs(preview).catch(() => undefined);
+  });
 
   $effect(() => {
     if (!themed) {
@@ -103,7 +120,7 @@
       {#each preview.files as file, index (file)}
         <button type="button" class="pick" aria-current={file === activeFile ? "true" : undefined} onclick={() => (chosen = file)}>
           <PreviewPage
-            src={imageUrl(file === activeFile ? file : (preview.thumbs?.[index] ?? file))}
+            src={urlOf(file === activeFile ? file : thumbOf(preview, index))}
             alt={t("preview.pageAlt", { name: profile.name, page: index + 1 })}
           />
         </button>

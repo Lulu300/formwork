@@ -1096,6 +1096,63 @@ fn running(pid: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+/// The gallery's tiles of every theme go through one run of the helper, which gets one job
+/// per theme and draws each tile at the width asked; no store is involved.
+#[cfg(unix)]
+#[test]
+fn the_gallery_tiles_of_all_themes_are_drawn_by_one_helper_run() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    let runs = home.root().join("runs");
+    let request = home.root().join("request.json");
+    let cli = home.root().join("formwork");
+    let page = home.root().join("page.png");
+    std::fs::write(&page, PNG).unwrap();
+    let themes: Vec<formwork_ops::ThemeId> = formwork_ops::BUILT_IN_THEMES
+        .iter()
+        .map(|theme| theme.id.parse().unwrap())
+        .collect();
+    // A helper that counts its runs, keeps its request, and answers each job in turn.
+    let mut script = format!(
+        "#!/bin/sh\nrequest=$(cat)\nprintf '%s' \"$request\" > '{}'\n\
+         folder=$(printf '%s' \"$request\" | sed -n 's/.*\"folder\":\"\\([^\"]*\\)\".*/\\1/p')\n\
+         echo run >> '{}'\n\
+         echo '{{\"protocol\":{},\"version\":\"{}\"}}'\n",
+        request.display(),
+        runs.display(),
+        formwork_ops::theme_pdf::PROTOCOL,
+        env!("CARGO_PKG_VERSION"),
+    );
+    for n in 0..themes.len() {
+        script.push_str(&format!(
+            "cp '{}' \"$folder/made-{n}-0\"\necho '{{\"rendered\":{{\"files\":1,\"pages\":1,\"missing_fonts\":[]}}}}'\n",
+            page.display()
+        ));
+    }
+    std::fs::write(&cli, script).unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let tiles = formwork_ops::theme_pdf::render_gallery_tiles(
+        &themes,
+        "en",
+        280,
+        Some(&cli),
+        &formwork_ops::Cancel::default(),
+    );
+    assert_eq!(tiles.len(), themes.len());
+    assert!(tiles.iter().all(|tile| tile.as_deref().ok() == Some(PNG)));
+    assert_eq!(std::fs::read_to_string(&runs).unwrap(), "run\n");
+    // One job per theme, each page drawn once at a width of 280 px (about 34 ppi per cm).
+    let request: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&request).unwrap()).unwrap();
+    let jobs = request["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), themes.len());
+    let ppi = jobs[0]["render"]["png"]["ppi"].as_f64().unwrap();
+    assert!((ppi - 280.0 / (210.0 / 25.4)).abs() < 0.01, "{ppi}");
+    assert_eq!(jobs[0]["render"]["png"]["pages"], 1);
+}
+
 /// Runs `render` while a fake helper that tells its pid and then waits is the CLI, cancels
 #[cfg(unix)]
 #[test]
@@ -1122,7 +1179,7 @@ fn a_theme_preview_rendered_before_shows_again_from_the_zip_directories_alone() 
     std::fs::write(&page, PNG).unwrap();
     let script = format!(
         "#!/bin/sh\nfolder=$(sed -n 's/.*\"folder\":\"\\([^\"]*\\)\".*/\\1/p')\n\
-         echo run >> '{}'\ncp '{}' \"$folder/made-0\"\n\
+         echo run >> '{}'\ncp '{}' \"$folder/made-0-0\"\n\
          echo '{{\"protocol\":{},\"version\":\"{}\"}}'\n\
          echo '{{\"rendered\":{{\"files\":1,\"pages\":1,\"missing_fonts\":[]}}}}'\n",
         runs.display(),

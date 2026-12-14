@@ -273,8 +273,14 @@ impl SettingsFile {
     pub fn save(&self, settings: &Settings) -> Result<(), Error> {
         self.write(settings)?;
         let mut config = Config::load(self.home())?;
-        config.watch_fonts = Some(settings.watch_fonts);
-        config.font_folders = Some(settings.font_folders.clone());
+        let watch_fonts = Some(settings.watch_fonts);
+        let font_folders = Some(settings.font_folders.clone());
+        // Most saves change neither: `config.json` is then not written (and synced) again.
+        if config.watch_fonts == watch_fonts && config.font_folders == font_folders {
+            return Ok(());
+        }
+        config.watch_fonts = watch_fonts;
+        config.font_folders = font_folders;
         config.save(self.home())
     }
 

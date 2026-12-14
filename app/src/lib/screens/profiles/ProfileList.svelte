@@ -4,6 +4,8 @@
      banner. A profile file dropped here is imported. What it shows stays for the session
      (`listView`), across a visit to the editor too. -->
 <script lang="ts">
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import * as api from "$lib/api";
   import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
   import { t } from "$lib/i18n/current.svelte";
@@ -185,25 +187,33 @@
 
 {#if previewing}
   {@const profile = previewing}
-  {#await import("./PreviewWindow.svelte") then { default: PreviewWindow }}
+  {#await import("./PreviewWindow.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: PreviewWindow }}
     <PreviewWindow
       {profile}
       onclose={() => (previewing = null)}
       onedit={editPreviewed}
       onexport={() => attempt(() => exportProfileFile(profile))}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if deleting}
   {@const profile = deleting}
-  {#await import("./DeleteDialog.svelte") then { default: DeleteDialog }}
+  {#await import("./DeleteDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: DeleteDialog }}
     <DeleteDialog
       {profile}
       ondelete={() => attempt(() => deleteProfile(profile))}
       onexport={() => attempt(() => exportProfileFile(profile))}
       onclose={() => (deleting = null)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 

@@ -9,7 +9,7 @@
 
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
-  import { imageUrl } from "$lib/profiles.svelte";
+  import { imageUrl, loadPageThumbs, thumbOf } from "$lib/profiles.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";
@@ -111,6 +111,11 @@
   });
 
   const files = $derived(view.preview?.files ?? []);
+
+  // The pager strip shows small pictures: the pages after the first get theirs now.
+  $effect(() => {
+    void loadPageThumbs(view.preview).catch(() => undefined);
+  });
   const shownPage = $derived(Math.min(view.page, Math.max(files.length - 1, 0)));
 </script>
 
@@ -173,13 +178,15 @@
           aria-label={t("preview.goTo", { page: index + 1 })}
           onclick={() => (view.page = index)}
         >
-          <img
-            {@attach picture(imageUrl(view.preview?.thumbs?.[index] ?? file))}
-            alt=""
-            draggable="false"
-            loading="lazy"
-            decoding="async"
-          />
+          {#if thumbOf(view.preview, index)}
+            <img
+              {@attach picture(imageUrl(thumbOf(view.preview, index) ?? file))}
+              alt=""
+              draggable="false"
+              loading="lazy"
+              decoding="async"
+            />
+          {/if}
         </button>
       {/each}
     </div>

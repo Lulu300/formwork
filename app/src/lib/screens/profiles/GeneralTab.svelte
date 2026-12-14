@@ -18,12 +18,14 @@
   import DropZone from "$lib/ui/DropZone.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu from "$lib/ui/Menu.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import { deleteProfile, exportProfileFile, newMarkdownDocument } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
   import LanguageCard, { type CardActions } from "./LanguageCard.svelte";
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import SuggestInput from "./SuggestInput.svelte";
   import { copyTexts, ownTexts, type TemplateChoice } from "./theme";
@@ -462,7 +464,9 @@
 
 {#if adding}
   {@const file = adding.file}
-  {#await import("./LanguageDialog.svelte") then { default: LanguageDialog }}
+  {#await import("./LanguageDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: LanguageDialog }}
     <LanguageDialog
       {file}
       detected={adding.detected}
@@ -470,12 +474,16 @@
       onadd={(lang) => attempt(() => editor.addLanguage(lang, file, labelsOf(editor.lang)))}
       onclose={() => (adding = null)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if addingLanguage}
   {@const from = editor.lang}
-  {#await import("./AddLanguageDialog.svelte") then { default: AddLanguageDialog }}
+  {#await import("./AddLanguageDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: AddLanguageDialog }}
     <AddLanguageDialog
       name={family.name}
       {from}
@@ -485,24 +493,32 @@
       onadd={addThemedLanguage}
       onclose={() => (addingLanguage = false)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if addingTheme}
-  {#await import("./AddThemeDialog.svelte") then { default: AddThemeDialog }}
+  {#await import("./AddThemeDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: AddThemeDialog }}
     <AddThemeDialog
       name={family.name}
       start={editor.isNew}
       onadd={(base) => attempt(() => (editor.isNew ? editor.startFromTheme(base, uiLanguage()) : editor.addTheme(base)))}
       onclose={() => (addingTheme = false)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if replacing}
   {@const { lang, file, dryRun, first } = replacing}
   {@const labels = labelsOf(lang)}
-  {#await import("./ReplaceDialog.svelte") then { default: ReplaceDialog }}
+  {#await import("./ReplaceDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: ReplaceDialog }}
     <ReplaceDialog
       {lang}
       {file}
@@ -512,13 +528,17 @@
       onconfirm={() => attempt(() => editor.replaceTemplate(lang, file, labels))}
       onclose={() => (replacing = null)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if copying}
   {@const { lang, from, dryRun } = copying}
   {@const labels = labelsOf(lang)}
-  {#await import("./ReplaceDialog.svelte") then { default: ReplaceDialog }}
+  {#await import("./ReplaceDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: ReplaceDialog }}
     <ReplaceDialog
       {lang}
       {from}
@@ -527,29 +547,41 @@
       onconfirm={() => attempt(() => editor.copyTemplate(lang, from, labels))}
       onclose={() => (copying = null)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if marking !== null && editor.id !== null}
-  {#await import("./MarkDialog.svelte") then { default: MarkDialog }}
+  {#await import("./MarkDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: MarkDialog }}
     <MarkDialog {editor} id={editor.id} lang={marking} {attempt} onclose={() => (marking = null)} />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if deleting}
-  {#await import("./DeleteDialog.svelte") then { default: DeleteDialog }}
+  {#await import("./DeleteDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: DeleteDialog }}
     <DeleteDialog
       profile={editor.saved}
       ondelete={remove}
       onexport={() => attempt(() => exportProfileFile(editor.saved))}
       onclose={() => (deleting = false)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if bodyStart !== null}
   {@const lang = bodyStart}
-  {#await import("./BodyStartDialog.svelte") then { default: BodyStartDialog }}
+  {#await import("./BodyStartDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: BodyStartDialog }}
     <BodyStartDialog
       name={family.name}
       {lang}
@@ -557,6 +589,8 @@
       onapply={(start) => setBodyStart(lang, start)}
       onclose={() => (bodyStart = null)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 

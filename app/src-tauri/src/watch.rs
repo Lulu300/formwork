@@ -628,7 +628,7 @@ impl Watcher {
     /// hands each batch of changes to `emit`; with `suspended`, stopped until
     /// [`Watcher::suspend`] with `false`.
     pub fn start(
-        targets: impl Fn() -> Targets + Send + 'static,
+        targets: impl Fn(&[PathBuf]) -> Targets + Send + 'static,
         emit: impl Fn(Changes) + Send + 'static,
         suspended: bool,
     ) -> io::Result<Self> {
@@ -685,7 +685,7 @@ impl Drop for Watcher {
 
 /// What the watch thread keeps.
 struct Watch<'a> {
-    targets: &'a dyn Fn() -> Targets,
+    targets: &'a dyn Fn(&[PathBuf]) -> Targets,
     events: &'a Sender<Msg>,
     file: Option<PathBuf>,
     places: Places,
@@ -703,9 +703,21 @@ struct Watch<'a> {
 }
 
 impl Watch<'_> {
+    /// The folders the OS watches now, as given: the targets need not check that they
+    /// answer. None while stopped, or when the OS refused the watch.
+    fn watched(&self) -> Vec<PathBuf> {
+        if self.os.is_none() {
+            return Vec::new();
+        }
+        let places = &self.places;
+        (places.profiles.iter().chain(&places.pinned))
+            .map(|place| place.given.clone())
+            .collect()
+    }
+
     /// The targets, with the open file.
     fn targets(&self) -> Targets {
-        let mut targets = (self.targets)();
+        let mut targets = (self.targets)(&self.watched());
         targets.file = self.file.clone();
         targets
     }
@@ -843,7 +855,7 @@ impl Watch<'_> {
 fn run(
     rx: &Receiver<Msg>,
     events: &Sender<Msg>,
-    targets: &dyn Fn() -> Targets,
+    targets: &dyn Fn(&[PathBuf]) -> Targets,
     emit: &dyn Fn(Changes),
     suspended: bool,
 ) {
@@ -911,7 +923,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, home: PathBuf, store: ProfileStore)
     let hidden = window_hidden();
     let app = app.clone();
     let watcher = Watcher::start(
-        move || app_targets(&home, &store),
+        move |watched| app_targets(&home, &store, watched),
         move |changes| emit(&app, changes),
         *hidden,
     );
@@ -922,21 +934,31 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, home: PathBuf, store: ProfileStore)
 
 /// What the app watches: the profile folder when it answers (the default one is made
 /// when missing), the preview cache (made when missing), the pinned folders that answer,
-/// and `config.json`.
-fn app_targets(home: &Path, store: &ProfileStore) -> Targets {
+/// and `config.json`. A folder in `watched` is already watched: it is kept without being
+/// probed, and the others are probed at the same time.
+fn app_targets(home: &Path, store: &ProfileStore, watched: &[PathBuf]) -> Targets {
     let previews = home.join("cache").join("previews");
-    let profiles = store.dir().ok().filter(|dir| {
-        crate::pinned::answers(dir)
-            || (*dir == default_profiles_dir(home) && fs::create_dir_all(dir).is_ok())
+    let profile_dir = store.dir().ok();
+    let pinned: Vec<PathBuf> = crate::pinned::read(home)
+        .into_iter()
+        .map(|folder| folder.path)
+        .collect();
+    let new = |dir: &&PathBuf| !watched.contains(dir);
+    let probed: Vec<PathBuf> = profile_dir
+        .iter()
+        .chain(&pinned)
+        .filter(new)
+        .cloned()
+        .collect();
+    let answering = crate::pinned::reachable(&probed);
+    let answers = |dir: &PathBuf| watched.contains(dir) || answering.contains(dir);
+    let profiles = profile_dir.filter(|dir| {
+        answers(dir) || (*dir == default_profiles_dir(home) && fs::create_dir_all(dir).is_ok())
     });
     Targets {
         profiles,
         previews: fs::create_dir_all(&previews).is_ok().then_some(previews),
-        pinned: crate::pinned::read(home)
-            .into_iter()
-            .map(|folder| folder.path)
-            .filter(|path| crate::pinned::answers(path))
-            .collect(),
+        pinned: pinned.into_iter().filter(answers).collect(),
         file: None,
         config: Some(home.join(CONFIG_FILE)),
     }
@@ -1029,10 +1051,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_folder_already_watched_is_kept_without_a_probe_and_the_others_must_answer() {
+        let home = tempfile::tempdir().expect("home");
+        let (kept, gone, open) = (
+            home.path().join("kept"),
+            home.path().join("gone"),
+            home.path().join("open"),
+        );
+        fs::create_dir(&open).expect("open folder");
+        let pinned = [&kept, &gone, &open].map(|path| crate::pinned::PinnedFolder {
+            path: path.clone(),
+            profile: None,
+            output: Default::default(),
+        });
+        fs::write(
+            home.path().join("pinned.json"),
+            serde_json::to_vec(&pinned).expect("json"),
+        )
+        .expect("pinned.json");
+        let store = ProfileStore::new(home.path().join("profiles"));
+
+        // `kept` does not exist: only the watch's word keeps it.
+        let targets = app_targets(home.path(), &store, std::slice::from_ref(&kept));
+        assert_eq!(targets.pinned, [kept, open]);
+    }
+
     /// A watch thread on `targets`, stopped with `suspended`, whose changes come out of the
     /// returned receiver, once what the OS reports while it starts is forgotten.
     fn watcher(
-        targets: impl Fn() -> Targets + Send + 'static,
+        targets: impl Fn(&[PathBuf]) -> Targets + Send + 'static,
         suspended: bool,
     ) -> (Watcher, Receiver<Changes>) {
         let (tx, rx) = mpsc::channel();
@@ -1164,7 +1212,7 @@ mod tests {
             profiles: Some(profiles.clone()),
             ..Targets::default()
         };
-        let (_watcher, rx) = watcher(move || targets.clone(), false);
+        let (_watcher, rx) = watcher(move |_: &[PathBuf]| targets.clone(), false);
         let ids = |rx: &Receiver<Changes>| {
             let changes = rx.recv_timeout(Duration::from_secs(5)).expect("an event");
             changes.profiles.expect("profiles").ids
@@ -1198,7 +1246,7 @@ mod tests {
         fs::create_dir(&new).expect("new folder");
         let targets = {
             let home = home.clone();
-            move || Targets {
+            move |_: &[PathBuf]| Targets {
                 profiles: profiles_dir(&home).ok(),
                 config: Some(home.join(CONFIG_FILE)),
                 ..Targets::default()
@@ -1231,7 +1279,7 @@ mod tests {
         let config = dir.path().join(CONFIG_FILE);
         let targets = {
             let (profiles, config) = (dir.path().to_path_buf(), config.clone());
-            move || Targets {
+            move |_: &[PathBuf]| Targets {
                 profiles: Some(profiles.clone()),
                 config: Some(config.clone()),
                 ..Targets::default()
@@ -1314,7 +1362,7 @@ mod tests {
         let profiles = dir.path().to_path_buf();
         let targets = {
             let profiles = profiles.clone();
-            move || Targets {
+            move |_: &[PathBuf]| Targets {
                 profiles: Some(profiles.clone()),
                 ..Targets::default()
             }

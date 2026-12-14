@@ -25,7 +25,7 @@ mod watch_windows;
 mod webview;
 
 pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
-pub use profiles::FormworkHome;
+pub use profiles::{FormworkHome, ProfileListCache};
 pub use settings::{LoadedSettings, Settings, SettingsFile};
 pub use themes::ThemeRequests;
 use updates::PendingUpdate;
@@ -90,6 +90,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         themes::add_theme_variant,
         themes::theme_preview,
         themes::theme_gallery,
+        thumbnails::page_thumbnails,
         themes::theme_page,
         themes::theme_logo,
         commands::form,
@@ -226,6 +227,7 @@ pub fn run() {
             }
         })
         .manage(store)
+        .manage(profiles::ProfileListCache::default())
         .manage(SettingsFile::in_folder(&home))
         .manage(FormworkHome(home.clone()))
         .manage(OpenablePaths::default())

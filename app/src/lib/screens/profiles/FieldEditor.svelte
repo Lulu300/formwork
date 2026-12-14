@@ -1,6 +1,8 @@
 <!-- An open field row (05-06, 05-08): label and Markdown key, place, state, format, default
      value (D8), the values it offers and whether it holds several (TPL-41). -->
 <script lang="ts">
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import { onDestroy } from "svelte";
 
   import * as api from "$lib/api";
@@ -221,7 +223,9 @@
 </div>
 
 {#if customFormat}
-  {#await import("./DateFormatDialog.svelte") then { default: DateFormatDialog }}
+  {#await import("./DateFormatDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: DateFormatDialog }}
     <DateFormatDialog
       format={row.format === FREE_TEXT ? "" : row.format}
       {lang}
@@ -229,6 +233,8 @@
       onuse={(format) => (row.format = format)}
       onclose={() => (customFormat = false)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
