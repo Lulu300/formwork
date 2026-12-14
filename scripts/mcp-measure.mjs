@@ -8,24 +8,32 @@
 //   --pages  about how many sections the PDF export document has (default 80, a few seconds)
 //   --json   print one JSON record instead of the tables
 //   --verbose  log each step to stderr
-//   --timeout  seconds before the run gives up and cleans up (default 120)
+//   --timeout  seconds before the run gives up and cleans up (default 150)
+//   --idle     seconds to wait with no call before the last memory measure (default 25,
+//              past the server's 20 s idle grace)
 //
-// It starts `formwork mcp` on stdio with a temporary `FORMWORK_HOME` (empty: the built-in
-// default profile, no network, no real profile) and synthetic files in a temporary folder,
-// both removed at the end, also after an error or an interrupt. The PDF export uses
-// LibreOffice (`pdf_engine: libreoffice`), never Word. The memory is the server's RSS from
-// `ps` and, on macOS, its physical footprint from `footprint`, in MB (10^6 bytes). The
-// documents are fixed, so runs compare; the times vary with the machine and its load, which
-// the record names (`load`). Run it on a quiet machine, a few times.
+// It starts `formwork mcp` on stdio, in a process group of its own, with a temporary
+// `FORMWORK_HOME` (empty: the built-in default profile, no network, no real profile) and
+// synthetic files in a temporary folder, both removed at the end, also after an error, a
+// timeout or an interrupt; the whole process group is killed then, so no `soffice` the
+// server started outlives the run. The PDF export uses LibreOffice (`pdf_engine:
+// libreoffice`), never Word. The memory is the server's RSS from `ps` and, on macOS, its
+// physical footprint from `footprint` and its live heap from `heap` (what malloc holds for
+// the program; the freed pages malloc keeps count in the footprint), in MB (10^6 bytes).
+// The documents are fixed, so runs compare; the times vary with the machine and its load,
+// which the record names (`load`: the 1, 5 and 15 minute load averages before and after the run).
+// Run it on a quiet machine, a few times.
 //
 // Output record: `idle`, `afterConvert` (right after the first conversion), `settled` (2 s
 // later), `afterFive` (after four more); `ping` (the latency of each ping sent every 100 ms
 // during the export, in ms, with its `exportMs`); `cancel` (the same, with a
 // `notifications/cancelled` sent 1 s into a second export; `replyMs` is the time from the
-// cancel to the export's own reply, and `reply` is `none` when no reply came within 20 s,
-// which the protocol allows). Reused by CHECK-176.
+// cancel to the export's own reply, and `reply` is `none` when no reply came, which the
+// protocol allows; `stopMs` is the time from the cancel until the server has no child
+// process left, the end of the export's engine); `afterIdle` (memory after `--idle` s with
+// no call). Reused by CHECK-176.
 
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir, loadavg, cpus, platform } from "node:os";
 import { join, dirname, resolve } from "node:path";
@@ -39,7 +47,8 @@ const option = (name, fallback) => {
 };
 const cli = resolve(option("--cli", join(root, "target/release/formwork")));
 const sections = Number(option("--pages", "80"));
-const limit = Number(option("--timeout", "120"));
+const limit = Number(option("--timeout", "150"));
+const idleWait = Number(option("--idle", "25"));
 const asJson = args.includes("--json");
 const verbose = args.includes("--verbose");
 let step = "start";
@@ -52,13 +61,16 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const mb = (bytes) => Math.round(bytes / 1e5) / 10;
 const now = () => performance.now();
 
-/** The server's RSS, and on macOS its physical footprint, in MB. */
+/** The server's RSS, and on macOS its physical footprint and its live heap (the bytes
+ * malloc holds for the program, from `heap`), in MB. */
 function memory(pid) {
   const rss = Number(execFileSync("ps", ["-o", "rss=", "-p", String(pid)]).toString().trim()) * 1024;
   const record = { rss: mb(rss) };
   if (platform() === "darwin") {
     const text = execFileSync("footprint", ["--noCategories", "-f", "bytes", "-p", String(pid)]).toString();
     record.footprint = mb(Number(/phys_footprint:\s+(\d+)/.exec(text)?.[1]));
+    const heap = execFileSync("heap", ["-s", String(pid)], { maxBuffer: 1e8 }).toString();
+    record.live = mb(Number(/All zones: \d+ nodes \((\d+) bytes\)/.exec(heap)?.[1]));
   }
   return record;
 }
@@ -119,10 +131,23 @@ function bigDocument(count) {
   return text;
 }
 
+/** Whether the process `pid` has a child process, such as the `soffice` of an export;
+ * asynchronous, so that the pings around it keep their timing. */
+const hasChildren = (pid) =>
+  new Promise((done) => execFile("pgrep", ["-P", String(pid)], (error, stdout) => done(!error && stdout.trim() !== "")));
+
+/** The 1, 5 and 15 minute load averages. */
+const load = () => loadavg().map((value) => value.toFixed(2));
+
 /** A client of the server on stdio: newline-delimited JSON-RPC. */
 class Client {
   constructor(home) {
-    this.child = spawn(cli, ["mcp"], { env: { ...process.env, FORMWORK_HOME: home }, stdio: ["pipe", "pipe", "inherit"] });
+    // `detached`: the server leads a process group of its own, which `close` kills whole.
+    this.child = spawn(cli, ["mcp"], {
+      env: { ...process.env, FORMWORK_HOME: home },
+      stdio: ["pipe", "pipe", "inherit"],
+      detached: true,
+    });
     this.pid = this.child.pid;
     this.pending = new Map();
     this.next = 1;
@@ -161,9 +186,14 @@ class Client {
     return this.send("tools/call", { name, arguments: argumentsObject });
   }
 
+  /** Stops the server and every process it started, such as a running `soffice`. */
   close() {
     this.child.stdin.end();
-    this.child.kill();
+    try {
+      process.kill(-this.pid, "SIGKILL");
+    } catch {
+      // the group is already gone
+    }
   }
 }
 
@@ -208,7 +238,7 @@ async function main() {
     writeFileSync(join(docs, "small.md"), smallDocument());
     writeFileSync(join(docs, "figure.svg"), SVG);
     writeFileSync(join(docs, "big.md"), bigDocument(sections));
-    const record = { cli, sections, cores: cpus().length, loadBefore: loadavg()[0].toFixed(2) };
+    const record = { cli, sections, cores: cpus().length, loadBefore: load() };
 
     client = new Client(home);
     const init = await client.send("initialize", {
@@ -262,17 +292,32 @@ async function main() {
     log("sending the cancel");
     const cancelledAt = now();
     client.notify("notifications/cancelled", { requestId: second.id, reason: "measure" });
-    // MCP lets a server drop the reply of a cancelled request: wait for it at most 20 s.
-    const finished = Promise.race([second.reply, sleep(20000).then(() => null)]);
+    // The export's engine has ended when the server has no child process left.
+    const stopped = (async () => {
+      while (await hasChildren(client.pid)) await sleep(20);
+      return now();
+    })();
+    // MCP lets a server drop the reply of a cancelled request: wait for it until 2 s after
+    // the engine stopped, at most 20 s.
+    const finished = Promise.race([
+      second.reply,
+      stopped.then(() => sleep(2000)).then(() => null),
+      sleep(20000).then(() => null),
+    ]);
     const cancelLatencies = await pingDuring(client, finished);
     const cancelled = await finished;
+    const stoppedAt = await Promise.race([stopped, sleep(5000).then(() => null)]);
     record.cancel = {
       exportMs: cancelled ? Math.round(cancelled.at - startedCancel) : null,
       replyMs: cancelled ? Math.round(cancelled.at - cancelledAt) : null,
       reply: !cancelled ? "none" : cancelled.message.error ? "error" : cancelled.message.result?.isError ? "tool error" : "result",
+      stopMs: stoppedAt ? Math.round(stoppedAt - cancelledAt) : null,
       ...summary(cancelLatencies),
     };
-    record.loadAfter = loadavg()[0].toFixed(2);
+    log(`waiting ${idleWait} s with no call`);
+    await sleep(idleWait * 1000);
+    record.afterIdle = memory(client.pid);
+    record.loadAfter = load();
     return record;
   } finally {
     clearTimeout(watchdog);
@@ -283,17 +328,19 @@ async function main() {
 main().then(
   (record) => {
     if (asJson) return console.log(JSON.stringify(record, null, 2));
-    const row = (label, m) => console.log(`${label.padEnd(24)} RSS ${String(m.rss).padStart(6)} MB   footprint ${m.footprint ?? "n/a"} MB`);
-    console.log(`formwork mcp ${record.server?.version ?? "?"}, ${record.cores} cores, load ${record.loadBefore} -> ${record.loadAfter}`);
+    const row = (label, m) =>
+      console.log(`${label.padEnd(24)} RSS ${String(m.rss).padStart(6)} MB   footprint ${m.footprint ?? "n/a"} MB   live heap ${m.live ?? "n/a"} MB`);
+    console.log(`formwork mcp ${record.server?.version ?? "?"}, ${record.cores} cores, load ${record.loadBefore.join(" ")} -> ${record.loadAfter.join(" ")}`);
     row("idle", record.idle);
     row("after 1 conversion", record.afterConvert);
     row("+2 s", record.settled);
     row("after 5 conversions", record.afterFive);
     row("after PDF export", record.afterExport);
+    row(`after ${idleWait} s idle`, record.afterIdle);
     const p = record.ping;
     console.log(`PDF export ${p.exportMs} ms; ping during it: ${p.count} sent, min ${p.min} / median ${p.median} / max ${p.max} ms`);
     const c = record.cancel;
-    console.log(`cancel at 1 s: reply (${c.reply}) ${c.replyMs ?? "-"} ms later, export ${c.exportMs ?? "-"} ms; ping min ${c.min} / median ${c.median} / max ${c.max} ms`);
+    console.log(`cancel at 1 s: reply (${c.reply}) ${c.replyMs ?? "-"} ms later, engine stopped ${c.stopMs ?? "-"} ms later, export ${c.exportMs ?? "-"} ms; ping min ${c.min} / median ${c.median} / max ${c.max} ms`);
   },
   (error) => {
     console.error(`error: ${error.message}`);

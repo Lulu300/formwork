@@ -4,7 +4,10 @@ use crate::common;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
 use common::{
     Home, libreoffice_available, plain_docx, reviewed_docx, template, template_without_styles,
@@ -792,50 +795,224 @@ async fn the_guide_covers_every_front_matter_key_and_option() {
     }
 }
 
+/// The longest a raw session waits for a message or for the server to exit.
+const WAIT: Duration = Duration::from_secs(60);
+
+/// A raw JSON-RPC session with `formwork mcp`, initialized. Its messages are read on a
+/// thread, so that every wait for one is bounded.
+struct Session {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    messages: Receiver<Value>,
+}
+
+impl Session {
+    /// Starts the server on `home` and initializes it; `init` is its `initialize` reply.
+    fn start(home: &Home) -> (Session, Value) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_formwork"))
+            .arg("mcp")
+            .env("FORMWORK_HOME", home.root())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("start formwork mcp");
+        let stdin = child.stdin.take();
+        let stdout = BufReader::new(child.stdout.take().expect("stdout"));
+        let (sender, messages) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in stdout.lines() {
+                let message = serde_json::from_str(&line.expect("receive")).expect("JSON-RPC");
+                if sender.send(message).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut session = Session {
+            child,
+            stdin,
+            messages,
+        };
+        session.send(json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": { "name": "smoke", "version": "0" }
+            }
+        }));
+        let init = session.receive();
+        session.send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+        (session, init)
+    }
+
+    fn send(&mut self, message: Value) {
+        let stdin = self.stdin.as_mut().expect("open");
+        writeln!(stdin, "{message}").expect("send");
+    }
+
+    /// Sends the request `id` of `method`.
+    fn request(&mut self, id: u64, method: &str, params: Value) {
+        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+    }
+
+    /// The next message from the server.
+    fn receive(&self) -> Value {
+        self.messages.recv_timeout(WAIT).expect("a message in time")
+    }
+
+    /// Closes the server's stdin and waits for it to exit.
+    fn close(mut self) {
+        drop(self.stdin.take());
+        let deadline = Instant::now() + WAIT;
+        while self.child.try_wait().expect("server status").is_none() {
+            assert!(Instant::now() < deadline, "the server did not exit");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// A session whose test failed leaves no server behind.
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// A raw JSON-RPC session: `initialize`, then `tools/list`.
 #[test]
 fn the_server_answers_initialize_and_tools_list() {
     let home = Home::new();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_formwork"))
-        .arg("mcp")
-        .env("FORMWORK_HOME", home.root())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("start formwork mcp");
-    let mut stdin = child.stdin.take().expect("stdin");
-    let mut stdout = BufReader::new(child.stdout.take().expect("stdout"));
-    let mut send = |message: Value| writeln!(stdin, "{message}").expect("send");
-    let mut receive = || -> Value {
-        let mut line = String::new();
-        stdout.read_line(&mut line).expect("receive");
-        serde_json::from_str(&line).expect("JSON-RPC response")
-    };
-
-    send(json!({
-        "jsonrpc": "2.0", "id": 1, "method": "initialize",
-        "params": {
-            "protocolVersion": "2025-11-25",
-            "capabilities": {},
-            "clientInfo": { "name": "smoke", "version": "0" }
-        }
-    }));
-    let init = receive();
+    let (mut session, init) = Session::start(&home);
     assert!(
         init["result"]["capabilities"]["tools"].is_object(),
         "{init}"
     );
-    send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
-    send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
-    let tools = receive();
+    session.request(2, "tools/list", json!({}));
+    let tools = session.receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
         Some(27),
         "{tools}"
     );
+    session.close();
+}
 
-    drop(stdin);
-    child.wait().expect("server exits when stdin closes");
+/// A Markdown file that a tool reads only once the test lets it: a named pipe. The tool
+/// waits in its read, as in a long conversion, for as long as the test needs.
+#[cfg(unix)]
+struct SlowMarkdown {
+    path: PathBuf,
+    /// Says that the server opened the pipe: the tool runs.
+    opened: Receiver<()>,
+    /// Lets the tool read the text to its end.
+    release: mpsc::Sender<()>,
+}
+
+#[cfg(unix)]
+impl SlowMarkdown {
+    fn new(home: &Home, name: &str, text: &'static str) -> Self {
+        let path = home.work().join(name);
+        let made = Command::new("mkfifo").arg(&path).status().expect("mkfifo");
+        assert!(made.success());
+        let (opened_sender, opened) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let pipe = path.clone();
+        // Opening a pipe to write waits until a reader opens it.
+        let open = move || std::fs::OpenOptions::new().write(true).open(&pipe);
+        std::thread::spawn(move || {
+            let mut writer = open().expect("open the pipe");
+            let _ = opened_sender.send(());
+            let _ = released.recv_timeout(WAIT);
+            writer.write_all(text.as_bytes()).expect("write the pipe");
+            drop(writer);
+            // The conversion opens its input again, to compare it with its outputs: each
+            // later open finds a writer, and an empty pipe. The thread ends with the tests.
+            while open().is_ok() {}
+        });
+        SlowMarkdown {
+            path,
+            opened,
+            release,
+        }
+    }
+
+    /// Waits until the tool reads the pipe.
+    fn wait_opened(&self) {
+        self.opened
+            .recv_timeout(WAIT)
+            .expect("the tool opens the file");
+    }
+}
+
+/// A tool call runs on the blocking pool: `ping` and `resources/read` are answered while a
+/// conversion waits for its input, and the conversion then ends normally.
+#[cfg(unix)]
+#[test]
+fn ping_and_resources_are_answered_while_a_tool_runs() {
+    let home = Home::new();
+    let slow = SlowMarkdown::new(&home, "slow.md", "---\ntitle: Slow\n---\n\nBody.\n");
+    let docx = home.work().join("out.docx");
+    let (mut session, _) = Session::start(&home);
+    session.request(
+        2,
+        "tools/call",
+        json!({ "name": "convert_markdown",
+                "arguments": { "path": path(&slow.path), "output": path(&docx) } }),
+    );
+    slow.wait_opened();
+
+    session.request(3, "ping", json!({}));
+    let ping = session.receive();
+    assert_eq!(ping["id"], 3, "the ping waited for the tool: {ping}");
+    session.request(4, "resources/read", json!({ "uri": "formwork://guide" }));
+    let guide = session.receive();
+    assert_eq!(guide["id"], 4, "{guide}");
+    assert!(
+        guide["result"]["contents"][0]["text"].is_string(),
+        "{guide}"
+    );
+
+    slow.release.send(()).expect("release");
+    let converted = session.receive();
+    assert_eq!(converted["id"], 2, "{converted}");
+    assert_eq!(converted["result"]["isError"], false, "{converted}");
+    assert!(docx.is_file());
+    session.close();
+}
+
+/// `notifications/cancelled` reaches the conversion of the call: the theme PDF compile is
+/// stopped, so no PDF is written, while the web page made beside it stays (D18). The
+/// server answers the next request at once.
+#[cfg(unix)]
+#[test]
+fn a_cancelled_call_stops_its_conversion() {
+    let home = Home::new();
+    let slow = SlowMarkdown::new(&home, "slow.md", "---\ntitle: Slow\n---\n\nBody.\n");
+    let pdf = home.work().join("out.pdf");
+    let (mut session, _) = Session::start(&home);
+    session.request(
+        2,
+        "tools/call",
+        json!({ "name": "convert_markdown",
+                "arguments": { "path": path(&slow.path), "theme": "paper",
+                               "formats": ["html", "pdf"], "output": path(&pdf) } }),
+    );
+    slow.wait_opened();
+    session.send(
+        json!({ "jsonrpc": "2.0", "method": "notifications/cancelled",
+                         "params": { "requestId": 2, "reason": "test" } }),
+    );
+    // The cancel is handled before this request, which is answered first.
+    session.request(3, "ping", json!({}));
+    let ping = session.receive();
+    assert_eq!(ping["id"], 3, "{ping}");
+
+    slow.release.send(()).expect("release");
+    // The server exits once the cancelled conversion has ended.
+    session.close();
+    assert!(home.work().join("out.html").is_file(), "the conversion ran");
+    assert!(!pdf.exists(), "the theme PDF was not cancelled");
 }
 
 #[tokio::test]

@@ -3,26 +3,38 @@
 //!
 //! Each tool maps its arguments to one `formwork-ops` call and its result to JSON. Tools
 //! read and write only the absolute paths they are given.
+//!
+//! The protocol runs on one async thread; each tool call runs on a small blocking pool
+//! ([`Formwork::call_tool`]), so `ping`, the resources and `notifications/cancelled` are
+//! answered while a conversion or a PDF export runs. The engine caches are released and
+//! the heap trimmed once no tool has run for [`IDLE_GRACE`]. Tokio's `time` and `sync`,
+//! which the pool and the countdown use, come with `rmcp`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use formwork_ops::{
-    BumpRequest, ConvertRequest, Error, FamilyInfo, Format, ImportChoice, Mapping, OnExisting,
-    Output, Part, PdfEngine, Profile, ProfileFilter, ProfileStore, ThemeEdit, ThemeLook,
-    profile_store,
+    BumpRequest, Cancel, ConvertRequest, Error, FamilyInfo, Format, ImportChoice, Mapping,
+    OnExisting, Output, Part, PdfEngine, Profile, ProfileFilter, ProfileStore, ThemeEdit,
+    ThemeLook, profile_store,
 };
+use rmcp::handler::server::common::Extension;
+use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolResult, Implementation, ListResourcesResult, PaginatedRequestParams,
-    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-    ResourceContents, ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListResourcesResult,
+    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult,
+    Resource, ResourceContents, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::runtime::Handle;
+use tokio::sync::Semaphore;
 
 /// URI of the authoring guide resource.
 const GUIDE_URI: &str = "formwork://guide";
@@ -35,12 +47,35 @@ const INSTRUCTIONS: &str = "Formwork converts Markdown to Word documents that fo
 templates, and back. Read the resource formwork://guide before writing Markdown for it: it \
 lists the supported syntax, the front matter keys and what to avoid. All paths must be absolute.";
 
-/// Runs the MCP server on stdin and stdout until the client disconnects.
+/// Tool calls that run at once; a further call waits for one to end, holding no thread.
+const MAX_TOOL_JOBS: usize = 2;
+
+/// The tool calls that hold a blocking thread ([`MAX_TOOL_JOBS`]).
+static TOOL_JOBS: Semaphore = Semaphore::const_new(MAX_TOOL_JOBS);
+
+/// Blocking threads: one per tool call, and two for Tokio's stdin and stdout, which read and
+/// write through the same pool, so that a full pool never stops the server from reading a
+/// `ping` or a cancel.
+const MAX_BLOCKING_THREADS: usize = MAX_TOOL_JOBS + 2;
+
+/// How long an idle blocking thread lives, with the heap arenas it used.
+const BLOCKING_KEEP_ALIVE: Duration = Duration::from_secs(5);
+
+/// How long the server waits with no tool call running before it releases the engine
+/// caches (`syntect`, the system fonts) and trims the heap: calls in a row keep the caches.
+const IDLE_GRACE: Duration = Duration::from_secs(20);
+
+/// Runs the MCP server on stdin and stdout until the client disconnects. A tool call still
+/// running then, even a cancelled one, ends before the process exits.
 pub fn serve() -> std::io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(MAX_BLOCKING_THREADS)
+        .thread_keep_alive(BLOCKING_KEEP_ALIVE)
         .enable_all()
         .build()?;
     runtime.block_on(async {
+        let handle = Handle::current();
+        formwork_ops::memory::on_idle(move || count_down(&handle, IDLE_GRACE, release_memory));
         let service = Formwork
             .serve(rmcp::transport::stdio())
             .await
@@ -51,6 +86,32 @@ pub fn serve() -> std::io::Result<()> {
             .map(drop)
             .map_err(std::io::Error::other)
     })
+}
+
+/// Counts the times the server became idle, so that only the countdown of the last time
+/// releases anything ([`count_down`]).
+static IDLE_SPELLS: AtomicU64 = AtomicU64::new(0);
+
+/// Starts on `runtime` the countdown of a new idle spell, which the last tool call that
+/// ended has just begun: after `grace`, `release` runs on the blocking pool unless a tool
+/// call ran in the meantime or still runs. Its end then starts a countdown of its own.
+fn count_down(runtime: &Handle, grace: Duration, release: fn()) {
+    let spell = IDLE_SPELLS.fetch_add(1, Ordering::AcqRel) + 1;
+    runtime.spawn(async move {
+        tokio::time::sleep(grace).await;
+        let still_idle = IDLE_SPELLS.load(Ordering::Acquire) == spell;
+        if still_idle && !formwork_ops::memory::has_active_jobs() {
+            // Nothing waits for it: a call that starts meanwhile builds what it needs again.
+            drop(tokio::task::spawn_blocking(release));
+        }
+    });
+}
+
+/// Drops the engine caches and asks the system allocator to give the freed pages back to
+/// the OS. A conversion still running keeps its own copy of the tables until it ends.
+fn release_memory() {
+    formwork_ops::release_caches();
+    formwork_ops::memory::trim_heap();
 }
 
 /// The server: one tool per operation.
@@ -557,9 +618,11 @@ impl Formwork {
     fn convert_markdown(
         &self,
         Parameters(args): Parameters<ConvertMarkdownArgs>,
+        Extension(cancel): Extension<Cancel>,
     ) -> Result<CallToolResult, String> {
         convert(
             Format::Md,
+            cancel,
             ConvertRequest {
                 input: absolute(&args.path)?,
                 output: args.output.as_deref().map(absolute).transpose()?,
@@ -589,9 +652,11 @@ impl Formwork {
     fn convert_docx(
         &self,
         Parameters(args): Parameters<ConvertDocxArgs>,
+        Extension(cancel): Extension<Cancel>,
     ) -> Result<CallToolResult, String> {
         convert(
             Format::Docx,
+            cancel,
             ConvertRequest {
                 input: absolute(&args.path)?,
                 output: args.output.as_deref().map(absolute).transpose()?,
@@ -1006,7 +1071,7 @@ impl Formwork {
                     );
                 }
                 (None, Some(theme))
-                    if matches!(store.load(&args.id), Err(Error::ProfileNotFound(_))) =>
+                    if matches!(store.load_family(&args.id), Err(Error::ProfileNotFound(_))) =>
                 {
                     let info = FamilyInfo {
                         organization: args.organization,
@@ -1094,18 +1159,21 @@ impl Formwork {
     fn render_profile_preview(
         &self,
         Parameters(args): Parameters<RenderProfilePreviewArgs>,
+        Extension(cancel): Extension<Cancel>,
     ) -> Result<CallToolResult, String> {
         if let Some(PartName::Theme) = args.part {
             if args.pdf_engine.is_some() {
                 return Err("give `pdf_engine` or `part: theme`, not both".into());
             }
             let helper = crate::diagrams::helper();
-            let rendered = formwork_ops::render_theme_preview(
+            let rendered = formwork_ops::render_theme_pages(
                 &profile_store(),
                 &formwork_ops::formwork_home(),
                 &args.id,
                 args.lang.as_deref(),
                 helper.as_deref(),
+                formwork_ops::PREVIEW_PAGES,
+                &cancel,
             )
             .map_err(message)?;
             return Ok(reply(None, rendered));
@@ -1179,6 +1247,50 @@ impl ServerHandler for Formwork {
         )
         .with_server_info(Implementation::new("formwork", env!("CARGO_PKG_VERSION")))
         .with_instructions(INSTRUCTIONS)
+    }
+
+    /// Runs the tool on the blocking pool, at most [`MAX_TOOL_JOBS`] at once, as an active
+    /// job of [`formwork_ops::memory`], so that the protocol thread stays free. The tool
+    /// reads the call's [`Cancel`] through `Extension<Cancel>`. A `notifications/cancelled`
+    /// cancels it and ends the call at once, with an error that MCP lets the server drop;
+    /// the work under way still ends on its own thread, so that what it writes follows the
+    /// conversion's own cancellation rules.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        mut context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let cancel = Cancel::default();
+        context.extensions.insert(cancel.clone());
+        let cancelled = context.ct.clone();
+        let server = self.clone();
+        let runtime = Handle::current();
+        let job = async move {
+            let permit = TOOL_JOBS.acquire().await.expect("never closed");
+            let work = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                let _job = formwork_ops::memory::track_job(false);
+                let call = ToolCallContext::new(&server, request, context);
+                // The tools are plain functions: the router's future ends at its first poll.
+                runtime.block_on(Self::tool_router().call(call))
+            });
+            match work.await {
+                Ok(response) => response,
+                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+                // Only a runtime that shuts down drops a blocking task before it runs.
+                Err(error) => Err(ErrorData::internal_error(error.to_string(), None)),
+            }
+        };
+        match cancelled.run_until_cancelled(job).await {
+            Some(response) => response,
+            None => {
+                cancel.cancel();
+                Err(ErrorData::internal_error(
+                    "the tool call was cancelled",
+                    None,
+                ))
+            }
+        }
     }
 
     async fn list_resources(
@@ -1348,9 +1460,13 @@ fn read_theme_file(path: &str) -> Result<ThemeLook, String> {
 }
 
 /// Runs a conversion of a file of the tool's `format` (the other convert tool takes the
-/// other one), its diagrams drawn by this executable. The reply leaves out
-/// `input_updated`: the MCP has no write-back.
-fn convert(format: Format, request: ConvertRequest) -> Result<CallToolResult, String> {
+/// other one), its diagrams drawn by this executable, until the call's `cancel` stops it.
+/// The reply leaves out `input_updated`: the MCP has no write-back.
+fn convert(
+    format: Format,
+    cancel: Cancel,
+    request: ConvertRequest,
+) -> Result<CallToolResult, String> {
     let text = match formwork_ops::format_of(&request.input).map_err(message)? {
         found if found == format => None,
         Format::Md => Some(formwork_ops::message::usage_already_markdown(
@@ -1365,7 +1481,7 @@ fn convert(format: Format, request: ConvertRequest) -> Result<CallToolResult, St
     }
     let request = ConvertRequest {
         diagram_cli: crate::diagrams::helper(),
-        cancel: Default::default(),
+        cancel,
         ..request
     };
     let mut converted = formwork_ops::convert(&profile_store(), &request).map_err(message)?;
@@ -1457,7 +1573,7 @@ fn edited_mapping(
         let name = match (name, fields.get("name").and_then(Value::as_str)) {
             (Some(name), _) => name,
             (None, Some(name)) => name.to_owned(),
-            (None, None) => store.load(id).map_err(message)?.family.name,
+            (None, None) => store.load_family(id).map_err(message)?.name,
         };
         fields.insert("id".into(), id.into());
         fields.insert("name".into(), name.into());
@@ -1469,4 +1585,40 @@ fn edited_mapping(
     }
     Mapping::from_yaml(&Value::Object(fields).to_string())
         .map_err(|e| format!("invalid mapping: {}", message(e)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Instant;
+
+    static RELEASES: AtomicUsize = AtomicUsize::new(0);
+
+    fn count_release() {
+        RELEASES.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Two idle spells in a row release once, after the grace of the last one: the first
+    /// countdown, outdated, does nothing.
+    #[test]
+    fn only_the_last_idle_spell_releases() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let handle = Handle::current();
+            let grace = Duration::from_millis(30);
+            count_down(&handle, grace, count_release);
+            count_down(&handle, grace, count_release);
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while RELEASES.load(Ordering::SeqCst) == 0 {
+                assert!(Instant::now() < deadline, "no release");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
+        assert_eq!(RELEASES.load(Ordering::SeqCst), 1);
+    }
 }
