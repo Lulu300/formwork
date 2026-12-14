@@ -21,7 +21,9 @@
 // physical footprint from `footprint` and its live heap from `heap` (what malloc holds for
 // the program; the freed pages malloc keeps count in the footprint), in MB (10^6 bytes).
 // The documents are fixed, so runs compare; the times vary with the machine and its load,
-// which the record names (`load`: the 1, 5 and 15 minute load averages before and after the run).
+// which the record names (`loadBefore` and `loadAfter`: the 1, 5 and 15 minute load
+// averages; `loadOk` is false when the 1 minute average ended above the core count, a run to
+// repeat; `leftover` is true when a process of the server's group survived the kill).
 // Run it on a quiet machine, a few times.
 //
 // Output record: `idle`, `afterConvert` (right after the first conversion), `settled` (2 s
@@ -31,7 +33,7 @@
 // cancel to the export's own reply, and `reply` is `none` when no reply came, which the
 // protocol allows; `stopMs` is the time from the cancel until the server has no child
 // process left, the end of the export's engine); `afterIdle` (memory after `--idle` s with
-// no call). Reused by CHECK-176.
+// no call).
 
 import { spawn, execFile, execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
@@ -195,6 +197,16 @@ class Client {
       // the group is already gone
     }
   }
+
+  /** Whether any process of the server's group is still alive. */
+  groupAlive() {
+    try {
+      process.kill(-this.pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }
 
 /** Pings every 100 ms until `done` settles; the latency of each ping in ms. */
@@ -224,12 +236,14 @@ async function main() {
     cleanup();
     process.exit(1);
   }, limit * 1000);
-  for (const signal of ["SIGINT", "SIGTERM"]) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.on(signal, () => {
       cleanup();
       process.exit(130);
     });
   }
+  // Last resort for any other way out (an uncaught error, `process.exit`): the group dies too.
+  process.on("exit", cleanup);
   try {
     const home = join(work, "home");
     const docs = join(work, "docs");
@@ -318,6 +332,10 @@ async function main() {
     await sleep(idleWait * 1000);
     record.afterIdle = memory(client.pid);
     record.loadAfter = load();
+    record.loadOk = Number(record.loadAfter[0]) <= record.cores;
+    client.close();
+    await sleep(200);
+    record.leftover = client.groupAlive();
     return record;
   } finally {
     clearTimeout(watchdog);
@@ -330,7 +348,7 @@ main().then(
     if (asJson) return console.log(JSON.stringify(record, null, 2));
     const row = (label, m) =>
       console.log(`${label.padEnd(24)} RSS ${String(m.rss).padStart(6)} MB   footprint ${m.footprint ?? "n/a"} MB   live heap ${m.live ?? "n/a"} MB`);
-    console.log(`formwork mcp ${record.server?.version ?? "?"}, ${record.cores} cores, load ${record.loadBefore.join(" ")} -> ${record.loadAfter.join(" ")}`);
+    console.log(`formwork mcp ${record.server?.version ?? "?"}, ${record.cores} cores, load ${record.loadBefore.join(" ")} -> ${record.loadAfter.join(" ")}${record.loadOk ? "" : " (above the core count: repeat this run)"}${record.leftover ? " (a process of the server's group survived)" : ""}`);
     row("idle", record.idle);
     row("after 1 conversion", record.afterConvert);
     row("+2 s", record.settled);
