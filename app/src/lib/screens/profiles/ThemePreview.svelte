@@ -18,7 +18,7 @@
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
-  import { pageDraft, type ThemeView } from "./preview-state";
+  import type { ThemeView } from "./preview-state";
   import { nav } from "$lib/nav.svelte";
 
   interface Props {
@@ -33,6 +33,11 @@
 
   /** How long the preview waits after a change before it renders, in milliseconds. */
   const DEBOUNCE = 350;
+  /**
+   * The same for the web page, which carries its fonts inside it (WOFF2 as base64): each
+   * render leaves that data in the caches of the web view, so a burst of edits makes one.
+   */
+  const PAGE_DEBOUNCE = 1200;
 
   let busy = $state(false);
   let failure = $state<string | null>(null);
@@ -58,7 +63,7 @@
           view.preview = made.value;
           view.warnings = made.warnings;
         } else {
-          const made = await api.themePage(pageDraft(draft), code);
+          const made = await api.themePage(draft, code);
           if (!current) return;
           view.web = { file: made.value, at: Date.now() };
           view.warnings = made.warnings;
@@ -70,7 +75,7 @@
       } finally {
         if (current) busy = false;
       }
-    }, DEBOUNCE);
+    }, shown === "page" ? PAGE_DEBOUNCE : DEBOUNCE);
     return () => {
       current = false;
       clearTimeout(timer);
@@ -78,6 +83,9 @@
   });
 
   let frame = $state<HTMLIFrameElement>();
+  /** The size of the box the page shows in; the frame is laid out at twice that and zoomed to half. */
+  let webWidth = $state(0);
+  let webHeight = $state(0);
 
   // A page rendered again replaces the one in the frame, without a history entry of its own.
   $effect(() => {
@@ -179,11 +187,13 @@
       {/each}
     </div>
   {:else if view.mode === "page" && view.web}
-    <div class="web" class:busy>
+    <div class="web" class:busy bind:clientWidth={webWidth} bind:clientHeight={webHeight}>
       <!-- Blank while another tab is shown: a hidden frame would keep the page in memory. -->
       {#if nav.tab === "profiles"}<iframe
         bind:this={frame}
         {@attach blankOnLeave}
+        style:width="{webWidth * 2}px"
+        style:height="{webHeight * 2}px"
         sandbox=""
         referrerpolicy="no-referrer"
         title={t("themePreview.frame", { name: editor.family.name })}
@@ -300,8 +310,9 @@
     object-fit: contain;
   }
 
-  /* The page at twice the column's width, shown at half size: the layout of a narrow
-     window, not of a phone. */
+  /* The page laid out at twice the column's width, shown at half size: the layout of a narrow
+     window, not of a phone. `zoom` shrinks the frame itself; a scaled 200% layer would
+     need a backing surface four times as large. */
   .web {
     position: relative;
     flex: 1;
@@ -316,12 +327,9 @@
     position: absolute;
     top: 0;
     left: 0;
-    width: 200%;
-    height: 200%;
     border: 0;
     background: #fff;
-    transform: scale(0.5);
-    transform-origin: 0 0;
+    zoom: 0.5;
   }
 
   .state {

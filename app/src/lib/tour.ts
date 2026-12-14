@@ -64,6 +64,39 @@ const STEPS: Record<string, () => Promise<void>> = {
     click(".fonts .trigger");
     await nav.back("profiles");
   },
+  // The three steps below measure what a heavy view leaves behind: each opens it, waits for
+  // it to fill, closes it and goes back to the list.
+  /** `fonts`: opens each font menu of the Appearance section (the OS font list) and closes it. */
+  async fonts() {
+    await editor(themed().id, "appearance");
+    await pause(6);
+    for (let slot = 0; slot < 3; slot += 1) {
+      click(".fonts .trigger", slot);
+      await pause(2);
+      click(".fonts .trigger", slot);
+      await pause(1);
+    }
+    await nav.back("profiles");
+  },
+  /** `preview`: opens the preview window of the first three profiles of the list, one after the other. */
+  async preview() {
+    nav.showTab("profiles");
+    await pause(4);
+    for (let card = 0; card < 3; card += 1) {
+      document.querySelectorAll("article.card")[card]?.querySelector<HTMLElement>(".actions button")?.click();
+      await pause(4);
+      document.querySelector<HTMLDialogElement>("dialog[open]")?.close();
+      await pause(1);
+    }
+  },
+  /** `page`: shows the web page preview of the Appearance section for a while. */
+  async page() {
+    await editor(themed().id, "appearance");
+    await pause(4);
+    click(".modes [role=radio]", 1);
+    await pause(10);
+    await nav.back("profiles");
+  },
   async settings() {
     for (const section of SECTIONS) {
       openSettingsAt(section);
@@ -128,6 +161,12 @@ for (const section of ["general", "fields", "typography", "appearance"]) {
   SCREENS[`editor-${section}`] = () => editor(word().id, section);
   SCREENS[`editor-${section}-theme`] = () => editor(themed().id, section);
 }
+// The web page preview of the Appearance section, for a visual check of its frame.
+SCREENS["editor-appearance-page"] = async () => {
+  await editor(themed().id, "appearance");
+  await pause(3);
+  click(".modes [role=radio]", 1);
+};
 SCREENS["editor-layout"] = () => editor(word().id, "layout");
 // The end of Layout: the TOC page break, the proofing language and the bake.
 SCREENS["editor-layout-end"] = async () => {

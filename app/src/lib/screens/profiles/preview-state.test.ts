@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type * as api from "$lib/api";
 import { debounced } from "$lib/ui/debounce";
-import { type PreviewPart, type Section, pageDraft, previewRule, previewState } from "./preview-state";
+import { type PreviewPart, type Section, previewRule, previewState } from "./preview-state";
 
 const pages = (stale?: boolean): api.Preview => ({
   lang: "fr",
@@ -73,11 +73,5 @@ describe("the live theme preview", () => {
     expect(serialize).toHaveBeenCalledTimes(1);
     expect(serialize).toHaveBeenCalledWith({ n: 4 });
     vi.useRealTimers();
-  });
-
-  it("makes the web page without embedding the fonts, and leaves the draft as it was", () => {
-    const draft = { theme: { base: "report", html: { color_scheme: "dark", fonts: "embed" } } } as unknown as api.ProfileFamily;
-    expect(pageDraft(draft).theme?.html).toEqual({ color_scheme: "dark", fonts: "system" });
-    expect(draft.theme?.html?.fonts).toBe("embed");
   });
 });
