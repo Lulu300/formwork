@@ -873,11 +873,45 @@ fn copy_previews(
 
 /// The pixels per inch that make a page of `size` [`PREVIEW_WIDTH`] pixels wide.
 fn preview_ppi(size: Option<PageSize>) -> f32 {
+    ppi_for_width(size, PREVIEW_WIDTH)
+}
+
+/// The pixels per inch that make a page of `size` `width` pixels wide.
+fn ppi_for_width(size: Option<PageSize>, width: u32) -> f32 {
     let inches = match size {
         Some(PageSize::Letter) => 8.5,
         _ => 210.0 / 25.4,
     };
-    PREVIEW_WIDTH as f32 / inches
+    width as f32 / inches
+}
+
+/// The Typst job of the first page of the sample of the built-in theme `theme` in `lang`,
+/// to draw `width` pixels wide: the theme gallery's tile ([`crate::theme_pdf`]). The
+/// profile is made in memory, with the fields of a new theme profile, so no package or
+/// folder is written.
+pub(crate) fn gallery_job(
+    theme: &formwork_core::theme::ThemeId,
+    lang: &str,
+    width: u32,
+) -> Result<(TypstJob, Render), Error> {
+    let look =
+        crate::themes::ThemeLook::from(formwork_core::theme::Theme::from_base(theme.clone()));
+    let package = crate::themes::theme_package(
+        theme.as_str(),
+        "",
+        look,
+        &crate::profiles::FamilyInfo::default(),
+        &[lang.to_owned()],
+    )?;
+    let variant = package.resolve(Some(lang))?.value;
+    let sample = ThemeSample {
+        id: package.family.id.clone(),
+        key: variant.lang.clone(),
+        digest: String::new(),
+    };
+    let job = sample.typst_job(&variant)?.value;
+    let ppi = ppi_for_width(variant.theme.as_ref().and_then(|theme| theme.page), width);
+    Ok((job, Render::Png { ppi, pages: 1 }))
 }
 
 /// The name of the cache folder of the theme sample of `lang`: a digest of what stands for

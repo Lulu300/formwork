@@ -6,7 +6,7 @@
 //! detail and reusing the existing preview cache directories and cleanup lifecycle.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
@@ -24,16 +24,18 @@ pub struct AppPreview<T> {
     /// The underlying `formwork-ops` preview record and full-resolution `files`.
     #[serde(flatten)]
     pub preview: T,
-    /// Compact thumbnail path for each entry in `files`, in matching page order.
+    /// Compact thumbnail path of the first pages of `files`, in matching page order: only
+    /// page 1, which the cards show. The other pages get theirs when a pager opens
+    /// ([`page_thumbnails`]).
     pub thumbs: Vec<PathBuf>,
 }
 
 impl<T> AppPreview<T> {
-    /// Wraps `preview` with cached thumbnails derived from `files`.
+    /// Wraps `preview` with the cached thumbnail of the first of `files`.
     pub fn from_files(preview: T, files: &[PathBuf]) -> Self {
         Self {
             preview,
-            thumbs: thumbnails_for(files),
+            thumbs: thumbnails_for(&files[..files.len().min(1)]),
         }
     }
 }
@@ -41,6 +43,32 @@ impl<T> AppPreview<T> {
 /// Returns a cached thumbnail path for each preview image in `files`.
 pub fn thumbnails_for(files: &[PathBuf]) -> Vec<PathBuf> {
     files.iter().map(|path| thumbnail_for(path)).collect()
+}
+
+/// The thumbnails of the preview pages `files`, made when a preview opens: those of pages
+/// 2 and later, which cards never show. Only images in the preview caches of the Formwork
+/// folder are read; any other path comes back as it is.
+#[tauri::command]
+pub async fn page_thumbnails(
+    home: tauri::State<'_, crate::profiles::FormworkHome>,
+    files: Vec<PathBuf>,
+) -> Result<Vec<PathBuf>, crate::commands::CommandError> {
+    let cache = home.0.join("cache");
+    Ok(crate::memory::blocking(move || {
+        files
+            .iter()
+            .map(|file| {
+                let inside = !file.components().any(|part| part == Component::ParentDir)
+                    && file.starts_with(&cache);
+                if inside {
+                    thumbnail_for(file)
+                } else {
+                    file.clone()
+                }
+            })
+            .collect()
+    })
+    .await)
 }
 
 /// Returns the cached sibling `<stem>-thumb.png` for `source`, generating it once if missing
@@ -142,6 +170,25 @@ mod tests {
         let again = thumbnail_for(&src);
         assert_eq!(again, thumb);
         assert_eq!(fs::metadata(&thumb).unwrap().modified().unwrap(), mtime);
+    }
+
+    #[test]
+    fn a_preview_carries_the_thumbnail_of_its_first_page_only() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let pages: Vec<PathBuf> = (1..=3)
+            .map(|n| {
+                let page = dir.path().join(format!("{n}.png"));
+                RgbaImage::from_pixel(800, 1132, Rgba([255, 255, 255, 255]))
+                    .save(&page)
+                    .expect("save page");
+                page
+            })
+            .collect();
+
+        let preview = AppPreview::from_files((), &pages);
+        assert_eq!(preview.thumbs, [dir.path().join("1-thumb.png")]);
+        assert!(!dir.path().join("2-thumb.png").exists());
+        assert!(AppPreview::from_files((), &[]).thumbs.is_empty());
     }
 
     #[test]
