@@ -20,7 +20,7 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 | [WP-169](WP-169.md) | App host: blocking pool, system font names, WebView and heap trim | Opus | 2 | WP-168 | in progress |
 | [WP-173](WP-173.md) | Responsive and lean MCP | Opus | 2 | WP-169 | ready |
 | [WP-175](WP-175.md) | Multi-format overlap, PDF copy, `render-theme` IPC, convert `load_variant` | Opus | 2 | WP-168, WP-171, FIX-73 | done (`d2fcb76c`, Mac PASS) |
-| [FIX-74](FIX-74.md) | Output consistency | Sonnet | 2 | WP-170, WP-171 | in progress |
+| [FIX-74](FIX-74.md) | Output consistency | Sonnet | 2 | WP-170, WP-171 | done (`4be34446`, Mac PASS) |
 | WP-174 | Focus storm, gallery and theme page caching | Sonnet | 3 | WP-169, WP-170 | todo |
 | CHECK-176 | Gates 1 and 2 measures | Sonnet | 3 | WP-173, WP-174, WP-175 | todo |
 | WP-177 | Reserve: convert and preview through the CLI | Opus | 3b | CHECK-176 | reserve |
@@ -45,11 +45,9 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 
 ## Open points
 
-- A hand-written `multiple: true` on a `date` or `version` field turns its date picker into a text box at the next save (GATE-4.12 note).
-- `version bump` on a locked Markdown file still fails with the raw system error, not ENC-06 (FIX-71 covered conversion write-back only).
-- FIX-412b/c limits (the user's handoff, outside the repo): an external editor that saves between Formwork's comparison and its atomic rename can still race; the guarded write replaces the underlying file (test Finder tags and hard links before relying on them); a killed process may leave empty reservation files; a comma followed by a space inside a free-text value is ambiguous with `join: comma`.
-- The 4.11 app dropping a field's `options` when it saves a 4.12 profile was not tested (the 4.11.0 CLI was: it drops `multiple`, `join`, `options.toc_update_on_open`, `tables.align_numbers` and `lists.keep_with_intro`, PRF-06).
-- The Appearance tab footprint of 4.12.0 (139.5 MB after five visits, against 129.3 MB for 4.11.0) was measured once under load 11–30; the user skipped a quiet remeasure.
+- Remaining file-safety limits after FIX-73 (ENC-06): an external editor that saves between the comparison and the rename can still race; a target with other hard links is written in place, which is not atomic; Windows cannot detect hard links and always replaces the file.
+- Remaining `join: comma` limit after FIX-74 (TPL-41): a value newly typed in Word with ", " inside reads as two values. The 4.11 editor drops non-`choice:` field `options` when it saves a 4.12 profile, with no trace to repair (PRF-06).
+- The 4.12 Appearance gap did not reproduce in CHECK-167: five visits vary by 23 MB between runs on the same build.
 - The bake window was captured on screen only in its disabled state, and no Windows GUI check ran for 4.12.
 - Drive ejection on Windows (WP-143) is untested: no removable drive can be attached to the VM.
 - 4.9.0 and 4.10.0 reading 4.11 settings was checked with hand-written 4.11-format files (the 4.11 app migrates without rewriting until a save).
