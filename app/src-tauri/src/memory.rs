@@ -1,27 +1,22 @@
-//! Host-process memory bounds for the desktop app (SPEC §15): a slim Tokio runtime so
-//! Tauri does not keep one idle worker thread per CPU core, active-job tracking so
-//! conversions finish safely before caches or the Windows web view suspend, and an OS
-//! heap trim after large transient operations.
+//! Host-process memory and responsiveness bounds for the desktop app (SPEC §15): a slim
+//! Tokio runtime so Tauri does not keep one idle worker thread per CPU core, and the one
+//! way commands run their disk or engine work, on Tokio's blocking pool. The active-job
+//! tracking and the heap trims are shared with the MCP server in
+//! [`formwork_ops::memory`].
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
+
+pub use formwork_ops::memory::{track_job, trim_heap};
 
 /// Bounds for the app's Tokio worker pool: enough concurrency for parallel preview and
 /// UI commands without keeping one idle worker thread per core on many-core machines.
 const MIN_WORKERS: usize = 2;
 const MAX_WORKERS: usize = 4;
 
-/// Maximum blocking threads (e.g. DNS lookups during update checks) and how quickly they
-/// retire once idle.
+/// Maximum blocking threads, which run the commands ([`blocking`]) and DNS lookups during
+/// update checks, and how quickly they retire once idle, with the heap arenas they used.
 const MAX_BLOCKING_THREADS: usize = 8;
 const BLOCKING_KEEP_ALIVE: Duration = Duration::from_secs(5);
-
-/// Number of long-running conversions or preview renders currently in progress.
-static ACTIVE_JOBS: AtomicUsize = AtomicUsize::new(0);
-
-/// Sticky flag set whenever a job that touches heavy engine caches runs, so overlapping
-/// non-cache jobs never skip [`formwork_ops::release_caches`] once the last job exits.
-static RELEASE_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Clamps `available` CPU parallelism to the app's worker pool bounds.
 fn worker_count(available: usize) -> usize {
@@ -40,75 +35,46 @@ pub fn build_runtime() -> tokio::runtime::Runtime {
         .expect("tokio runtime")
 }
 
-/// RAII guard counting an active conversion or preview render. When the last active job
-/// finishes, any pending cache release drops heavy engine tables (`syntect`, system fonts)
-/// and trims the OS heap.
-pub struct ActiveJob;
+/// Runs `work`, a command's disk, network-share or engine work, on Tokio's blocking pool
+/// and waits for it without holding an async worker: a slow command (a share that does not
+/// answer, a preview render) never delays the short ones, the update check or the IPC
+/// replies, and the heavy transient allocations stay on threads that retire after
+/// [`BLOCKING_KEEP_ALIVE`]. A panic in `work` resumes in the caller, as it would inline.
+pub async fn blocking<T, F>(work: F) -> T
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    // The pool of the runtime the command runs on: the app's, from `build_runtime`.
+    match tokio::task::spawn_blocking(work).await {
+        Ok(value) => value,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        // The runtime lives as long as the app, so a blocking task is never cancelled.
+        Err(error) => panic!("blocking command failed: {error}"),
+    }
+}
 
-impl Drop for ActiveJob {
-    fn drop(&mut self) {
-        let remaining = ACTIVE_JOBS.fetch_sub(1, Ordering::AcqRel) - 1;
-        if remaining == 0 && RELEASE_PENDING.swap(false, Ordering::AcqRel) {
-            formwork_ops::release_caches();
-        }
+/// [`blocking`] for a command that reads or rewrites a whole profile package or template
+/// (ZIP inflate and deflate buffers, parsed XML): the OS heap is trimmed after `work`, on
+/// the same thread, so those buffers do not stay resident.
+pub async fn heavy<T, F>(work: F) -> T
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    blocking(move || {
+        let value = work();
         trim_heap();
-    }
-}
-
-/// Marks a background conversion or render as active until the returned guard is dropped.
-/// When `release_caches` is true, heavy engine caches (`syntect` syntaxes and `usvg`
-/// fontdb) are released once no active job remains.
-pub fn track_job(release_caches: bool) -> ActiveJob {
-    if release_caches {
-        RELEASE_PENDING.store(true, Ordering::Release);
-    }
-    ACTIVE_JOBS.fetch_add(1, Ordering::AcqRel);
-    ActiveJob
-}
-
-/// Whether at least one conversion or preview render is currently running.
-#[cfg_attr(
-    not(windows),
-    allow(
-        dead_code,
-        reason = "only WebView2 checks for active jobs before suspending"
-    )
-)]
-pub fn has_active_jobs() -> bool {
-    ACTIVE_JOBS.load(Ordering::Acquire) > 0
-}
-
-/// Asks the platform C allocator to return unused pages to the OS after a large transient
-/// allocation (startup profile scan, conversion, preview render, font scan).
-pub fn trim_heap() {
-    #[cfg(target_os = "macos")]
-    {
-        use std::ffi::c_void;
-        unsafe extern "C" {
-            fn malloc_zone_pressure_relief(zone: *mut c_void, goal: usize) -> usize;
-        }
-        // SAFETY: Passing NULL relieves all malloc zones; goal 0 releases as much as
-        // possible without touching live allocations (macOS <malloc/malloc.h>).
-        unsafe {
-            malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
-        }
-    }
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    {
-        use std::ffi::c_int;
-        unsafe extern "C" {
-            fn malloc_trim(pad: usize) -> c_int;
-        }
-        // SAFETY: Public glibc API; returns free top-of-heap/arena pages to the kernel.
-        unsafe {
-            malloc_trim(0);
-        }
-    }
+        value
+    })
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::sync::mpsc;
 
     #[test]
     fn worker_count_stays_bounded() {
@@ -118,36 +84,41 @@ mod tests {
         assert_eq!(worker_count(18), 4);
     }
 
+    /// On a runtime with a single async worker, a long command in [`blocking`] waits for a
+    /// short command that starts after it: had it held the worker, the short command could
+    /// not run before the long one gave up.
     #[test]
-    fn active_job_tracks_nested_work_and_clears_on_drop() {
-        let before = ACTIVE_JOBS.load(Ordering::Acquire);
-        {
-            let first = track_job(true);
-            assert!(has_active_jobs());
-            {
-                let _second = track_job(false);
-                assert_eq!(ACTIVE_JOBS.load(Ordering::Acquire), before + 2);
-            }
-            assert_eq!(ACTIVE_JOBS.load(Ordering::Acquire), before + 1);
-            drop(first);
-        }
-        assert_eq!(ACTIVE_JOBS.load(Ordering::Acquire), before);
-        assert!(!RELEASE_PENDING.load(Ordering::Acquire));
-
-        // Overlapping order: cache-using job finishes while another job still runs; the
-        // sticky flag stays pending until the last job finishes.
-        let cache_job = track_job(true);
-        let other_job = track_job(false);
-        drop(cache_job);
-        assert!(RELEASE_PENDING.load(Ordering::Acquire));
-        drop(other_job);
-        assert!(!RELEASE_PENDING.load(Ordering::Acquire));
+    fn a_long_blocking_command_does_not_delay_a_short_one() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .max_blocking_threads(2)
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let (done, short_done) = mpsc::channel::<()>();
+        let long = runtime.spawn(blocking(move || {
+            short_done.recv_timeout(Duration::from_secs(30)).is_ok()
+        }));
+        let short = runtime.spawn(async move {
+            blocking(|| ()).await;
+            done.send(()).expect("long command waits");
+        });
+        runtime.block_on(async {
+            short.await.expect("short command");
+            assert!(long.await.expect("long command"), "the short one ran first");
+        });
     }
 
     #[test]
-    fn trim_heap_runs_without_error() {
-        let scratch = vec![0u8; 256 * 1024];
-        drop(scratch);
-        trim_heap();
+    fn a_panic_in_a_blocking_command_reaches_the_caller() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            runtime.block_on(blocking(|| -> () { panic!("boom") }))
+        }));
+        let payload = caught.expect_err("the panic comes back");
+        assert_eq!(payload.downcast_ref::<&str>(), Some(&"boom"));
     }
 }

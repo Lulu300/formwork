@@ -9,6 +9,7 @@ type Id = *mut c_void;
 type Sel = *const c_void;
 
 unsafe extern "C" {
+    fn objc_getClass(name: *const c_char) -> Id;
     fn sel_registerName(name: *const c_char) -> Sel;
     fn objc_msgSend();
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
@@ -38,6 +39,30 @@ pub fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
         let configuration = send_id(platform.inner(), c"configuration");
         set(send_id(configuration, c"processPool"), DOCUMENT_VIEWER);
     });
+}
+
+/// Makes the app's shared URL cache keep nothing, in memory or on disk: the window loads
+/// only local pages, which WebKit fetches through its own processes, so the cache Foundation
+/// keeps by default (512 KB in memory, 10 MB on disk) would only hold what the app process
+/// itself fetches through Foundation.
+pub fn cap_url_cache() {
+    type SetCapacity = unsafe extern "C" fn(Id, Sel, usize);
+    // SAFETY: the class name is NUL-terminated; `+[NSURLCache sharedURLCache]` takes no
+    // argument and returns the shared cache, and both setters take one NSUInteger, which
+    // is `usize` on 64-bit macOS. NSURLCache is thread-safe.
+    unsafe {
+        let class = objc_getClass(c"NSURLCache".as_ptr());
+        if class.is_null() {
+            return;
+        }
+        let cache = send_id(class, c"sharedURLCache");
+        if cache.is_null() {
+            return;
+        }
+        let set = std::mem::transmute::<unsafe extern "C" fn(), SetCapacity>(objc_msgSend);
+        set(cache, sel_registerName(c"setMemoryCapacity:".as_ptr()), 0);
+        set(cache, sel_registerName(c"setDiskCapacity:".as_ptr()), 0);
+    }
 }
 
 /// Lets the window draw while other windows cover it, as it would in front: a measuring

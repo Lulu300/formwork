@@ -15,7 +15,7 @@ use tauri::State;
 use tauri::utils::config::BundleType;
 use tauri::utils::platform::bundle_type;
 
-use crate::commands::DiagramCli;
+use crate::commands::{CommandError, DiagramCli};
 
 /// The link the macOS installer makes to the CLI inside the app, on the terminal's `PATH`.
 const MACOS_LINK: &str = "/usr/local/bin/formwork";
@@ -43,14 +43,18 @@ pub struct CommandLine {
 }
 
 /// The CLI installed with the app, whether it answers, and the OS, for the agent setups.
-#[tauri::command(async)]
-pub fn command_line(cli: State<'_, DiagramCli>) -> CommandLine {
-    let link = cfg!(target_os = "macos").then(|| Path::new(MACOS_LINK));
-    let appimage = is_appimage()
-        .then(|| std::env::var_os("APPIMAGE"))
-        .flatten()
-        .map(PathBuf::from);
-    find(appimage.as_deref().or(cli.0.as_deref()), link)
+#[tauri::command]
+pub async fn command_line(cli: State<'_, DiagramCli>) -> Result<CommandLine, CommandError> {
+    let cli = cli.inner().clone();
+    Ok(crate::memory::blocking(move || {
+        let link = cfg!(target_os = "macos").then(|| Path::new(MACOS_LINK));
+        let appimage = is_appimage()
+            .then(|| std::env::var_os("APPIMAGE"))
+            .flatten()
+            .map(PathBuf::from);
+        find(appimage.as_deref().or(cli.0.as_deref()), link)
+    })
+    .await)
 }
 
 /// Runs the CLI instead of the app when the AppImage is started from a terminal: with

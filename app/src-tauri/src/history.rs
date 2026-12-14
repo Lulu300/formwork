@@ -17,6 +17,7 @@ use tauri::State;
 
 use crate::commands::{CommandError, OpenablePaths, UiLanguage};
 use crate::json_file;
+use crate::memory::blocking;
 use crate::settings::SettingsFile;
 
 /// The most conversions the history keeps; the oldest go first.
@@ -359,13 +360,14 @@ fn allow_all(openable: &OpenablePaths, entries: &[Entry]) {
 
 /// The last conversion of the `limit` files converted last, newest first, with their
 /// status. Their files can then be opened.
-#[tauri::command(async)]
-pub fn recent_files(
+#[tauri::command]
+pub async fn recent_files(
     file: State<'_, SettingsFile>,
     openable: State<'_, OpenablePaths>,
     limit: usize,
-) -> Vec<Recent> {
-    shown_recents(&openable, &read(file.home()), limit)
+) -> Result<Vec<Recent>, CommandError> {
+    let (file, openable) = (file.inner().clone(), openable.inner().clone());
+    Ok(blocking(move || shown_recents(&openable, &read(file.home()), limit)).await)
 }
 
 /// [`recent_files`] of `entries` already read: the files of the history become openable.
@@ -379,32 +381,40 @@ pub fn shown_recents(openable: &OpenablePaths, entries: &[Entry], limit: usize) 
 
 /// How many conversions used each profile, most used first: the "most used" profiles of
 /// the picker.
-#[tauri::command(async)]
-pub fn most_used_profiles(file: State<'_, SettingsFile>) -> Vec<ProfileUse> {
-    profile_uses(&read(file.home()))
+#[tauri::command]
+pub async fn most_used_profiles(
+    file: State<'_, SettingsFile>,
+) -> Result<Vec<ProfileUse>, CommandError> {
+    let file = file.inner().clone();
+    Ok(blocking(move || profile_uses(&read(file.home()))).await)
 }
 
 /// Removes every conversion of `input` from the history ("Remove from list").
-#[tauri::command(async)]
-pub fn forget_file(
+#[tauri::command]
+pub async fn forget_file(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     input: PathBuf,
 ) -> Result<(), CommandError> {
-    ui.value(update(file.home(), |entries| {
-        entries.retain(|entry| entry.input != input);
-    }))
+    let (ui, file) = (ui.inner().clone(), file.inner().clone());
+    blocking(move || {
+        ui.value(update(file.home(), |entries| {
+            entries.retain(|entry| entry.input != input);
+        }))
+    })
+    .await
 }
 
 /// Says that `from` now lives at `to` ("Locate…"): its conversions follow it.
-#[tauri::command(async)]
-pub fn relocate_file(
+#[tauri::command]
+pub async fn relocate_file(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     from: PathBuf,
     to: PathBuf,
 ) -> Result<(), CommandError> {
-    ui.value(relocate(file.home(), &from, &to))
+    let (ui, file) = (ui.inner().clone(), file.inner().clone());
+    blocking(move || ui.value(relocate(file.home(), &from, &to))).await
 }
 
 /// [`relocate_file`] in the Formwork folder `home`. The history files become openable, so
@@ -421,18 +431,49 @@ fn relocate(home: &Path, from: &Path, to: &Path) -> Result<(), Error> {
     })
 }
 
-/// Empties the history. The files stay on disk.
-#[tauri::command(async)]
-pub fn clear_history(
+/// Empties the history; its files can no longer be opened from it. The files stay on
+/// disk.
+#[tauri::command]
+pub async fn clear_history(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
+    openable: State<'_, OpenablePaths>,
 ) -> Result<(), CommandError> {
-    ui.value(update(file.home(), Vec::clear))
+    let (ui, file, openable) = (
+        ui.inner().clone(),
+        file.inner().clone(),
+        openable.inner().clone(),
+    );
+    blocking(move || ui.value(clear(file.home(), &openable))).await
+}
+
+/// [`clear_history`] in the Formwork folder `home`.
+fn clear(home: &Path, openable: &OpenablePaths) -> Result<(), Error> {
+    update(home, Vec::clear)?;
+    allow_all(openable, &[]);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cleared_history_no_longer_makes_its_files_openable() {
+        let home = tempfile::tempdir().expect("home");
+        let input = home.path().join("spec.md");
+        update(home.path(), |entries| {
+            entries.push(entry(&input, "corp", 1))
+        })
+        .expect("record");
+        let openable = OpenablePaths::default();
+        shown_recents(&openable, &read(home.path()), 5);
+        assert!(openable.check(&input).is_ok());
+
+        clear(home.path(), &openable).expect("clear");
+        assert!(read(home.path()).is_empty());
+        assert!(openable.check(&input).is_err());
+    }
 
     fn entry(input: &Path, profile: &str, time: u64) -> Entry {
         Entry {

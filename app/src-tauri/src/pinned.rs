@@ -17,6 +17,7 @@ use tauri::State;
 use crate::commands::{CommandError, OpenablePaths, UiLanguage};
 use crate::history::{self, Recent, Status};
 use crate::json_file;
+use crate::memory::blocking;
 use crate::settings::SettingsFile;
 
 /// How long a folder may take to answer before it counts as unreachable, e.g. a NAS that
@@ -330,32 +331,45 @@ fn state(
 }
 
 /// The pinned folders, in the order of the column.
-#[tauri::command(async)]
-pub fn pinned_folders(file: State<'_, SettingsFile>) -> Vec<PinnedFolder> {
-    read(file.home())
+#[tauri::command]
+pub async fn pinned_folders(
+    file: State<'_, SettingsFile>,
+) -> Result<Vec<PinnedFolder>, CommandError> {
+    let file = file.inner().clone();
+    Ok(blocking(move || read(file.home())).await)
 }
 
 /// Replaces the pinned folders, e.g. after pinning, editing or removing one.
-#[tauri::command(async)]
-pub fn save_pinned_folders(
+#[tauri::command]
+pub async fn save_pinned_folders(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     folders: Vec<PinnedFolder>,
 ) -> Result<(), CommandError> {
-    ui.value(json_file::write(&path(file.home()), &folders))?;
-    crate::watch::retarget();
-    Ok(())
+    let (ui, file) = (ui.inner().clone(), file.inner().clone());
+    blocking(move || {
+        ui.value(json_file::write(&path(file.home()), &folders))?;
+        crate::watch::retarget();
+        Ok(())
+    })
+    .await
 }
 
 /// The state of each pinned folder, for the badges of the folder column. The folders are
 /// read at the same time, so unreachable ones cost one timeout in all.
-#[tauri::command(async)]
-pub fn pinned_states(file: State<'_, SettingsFile>) -> Vec<FolderState> {
-    states(
-        &read(file.home()),
-        &history::read(file.home()),
-        READ_TIMEOUT,
-    )
+#[tauri::command]
+pub async fn pinned_states(
+    file: State<'_, SettingsFile>,
+) -> Result<Vec<FolderState>, CommandError> {
+    let file = file.inner().clone();
+    Ok(blocking(move || {
+        states(
+            &read(file.home()),
+            &history::read(file.home()),
+            READ_TIMEOUT,
+        )
+    })
+    .await)
 }
 
 /// The state of each of `folders`: one reading thread per folder, all started before the
@@ -396,61 +410,74 @@ pub struct HomeSnapshot {
 
 /// The recent files, the most used profiles, the pinned folders and their states, from one
 /// read of `history.json` and `pinned.json`: the same data as the four commands apart.
-#[tauri::command(async)]
-pub fn home_snapshot(
+#[tauri::command]
+pub async fn home_snapshot(
     file: State<'_, SettingsFile>,
     openable: State<'_, OpenablePaths>,
     limit: usize,
-) -> HomeSnapshot {
-    let entries = history::read(file.home());
-    let folders = read(file.home());
-    HomeSnapshot {
-        recents: history::shown_recents(&openable, &entries, limit),
-        uses: history::profile_uses(&entries),
-        states: states(&folders, &entries, READ_TIMEOUT),
-        folders,
-    }
+) -> Result<HomeSnapshot, CommandError> {
+    let (file, openable) = (file.inner().clone(), openable.inner().clone());
+    Ok(blocking(move || {
+        let entries = history::read(file.home());
+        let folders = read(file.home());
+        HomeSnapshot {
+            recents: history::shown_recents(&openable, &entries, limit),
+            uses: history::profile_uses(&entries),
+            states: states(&folders, &entries, READ_TIMEOUT),
+            folders,
+        }
+    })
+    .await)
 }
 
 /// One level of a pinned folder or of a folder inside one. Its files can then be opened.
-#[tauri::command(async)]
-pub fn list_folder(
+#[tauri::command]
+pub async fn list_folder(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     openable: State<'_, OpenablePaths>,
     dir: PathBuf,
 ) -> Result<Listing, CommandError> {
-    if !is_pinned(&read(file.home()), &dir) {
-        return ui.value(Err(Error::Usage(message::usage_not_openable(
-            dir.display(),
-        ))));
-    }
-    let entries = history::read(file.home());
-    let listing = list(&dir, &entries, READ_TIMEOUT);
-    openable.allow_listed(
-        listing
-            .items
-            .iter()
-            .filter(|item| !item.folder)
-            .map(|item| item.path.clone()),
+    let (ui, file, openable) = (
+        ui.inner().clone(),
+        file.inner().clone(),
+        openable.inner().clone(),
     );
-    Ok(listing)
+    blocking(move || {
+        if !is_pinned(&read(file.home()), &dir) {
+            return ui.value(Err(Error::Usage(message::usage_not_openable(
+                dir.display(),
+            ))));
+        }
+        let entries = history::read(file.home());
+        let listing = list(&dir, &entries, READ_TIMEOUT);
+        openable.allow_listed(
+            listing
+                .items
+                .iter()
+                .filter(|item| !item.folder)
+                .map(|item| item.path.clone()),
+        );
+        Ok(listing)
+    })
+    .await
 }
 
 /// What a Markdown or Word file says about itself (title, author, date, profile,
 /// language), for the file detail of the home page.
-#[tauri::command(async)]
-pub fn document_summary(
+#[tauri::command]
+pub async fn document_summary(
     ui: State<'_, UiLanguage>,
     path: PathBuf,
 ) -> Result<DocumentSummary, CommandError> {
-    ui.value(formwork_ops::document_summary(&path))
+    let ui = ui.inner().clone();
+    blocking(move || ui.value(formwork_ops::document_summary(&path))).await
 }
 
 /// Whether `path` is a folder, e.g. one dropped on the home page to pin it.
-#[tauri::command(async)]
-pub fn is_folder(path: PathBuf) -> bool {
-    path.is_dir()
+#[tauri::command]
+pub async fn is_folder(path: PathBuf) -> bool {
+    blocking(move || path.is_dir()).await
 }
 
 #[cfg(test)]

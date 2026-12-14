@@ -17,6 +17,7 @@ mod files;
 mod helper;
 pub use helper::Cancel;
 mod marking;
+pub mod memory;
 mod naming;
 mod previews;
 mod profiles;
