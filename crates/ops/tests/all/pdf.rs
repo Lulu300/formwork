@@ -681,9 +681,11 @@ fn parts(bytes: &[u8]) -> std::collections::BTreeMap<String, Vec<u8>> {
 fn the_copy_a_pdf_engine_gets_is_made_in_one_pass() {
     use formwork_docx::{PdfCopy, libreoffice_copy, onlyoffice_copy, pdf_copy};
 
+    // An engine's copy made from bytes, and the same change made on an opened copy.
     type EngineCopy = fn(&[u8]) -> Result<Output<Option<Vec<u8>>>, Error>;
+    type Change = fn(&mut PdfCopy) -> Result<Vec<formwork_core::Warning>, Error>;
     let broken = common::with_broken_properties(common::stale_field_docx());
-    let engines: [(EngineCopy, fn(&mut PdfCopy) -> Result<_, Error>); 2] = [
+    let engines: [(EngineCopy, Change); 2] = [
         (onlyoffice_copy, PdfCopy::for_onlyoffice),
         (libreoffice_copy, PdfCopy::for_libreoffice),
     ];
