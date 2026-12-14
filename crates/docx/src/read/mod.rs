@@ -13,7 +13,7 @@ use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
 
 use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
 use crate::package::{Package, Relationship};
-use crate::template::{body_range, heading_break, start_heading_ids, toc_break};
+use crate::template::{heading_break, toc_break};
 use crate::write::slug::Slugger;
 use crate::write::xml::INDENT_STEP;
 use crate::write::{
@@ -50,24 +50,13 @@ const REL_ENDNOTES: &str =
 /// One indentation step of quotes and list levels, in twips, as paragraph indents are read.
 const STEP: i32 = INDENT_STEP as i32;
 
-/// Reads the body XML of a document (the elements between `w:body` tags, or a body
-/// range) into blocks, with the warnings raised on the way (SPEC §8).
+/// Reads the body at `range` of `document`, the text of the main document of `package`,
+/// into blocks, with the warnings raised on the way (SPEC §8). `range` is the body range of
+/// the profile, found once by the caller: what comes before it is read without looking for
+/// the body again, to tell whether it starts right after the template TOC (TPL-18).
 ///
 /// Images found in the body are placed through `images`. `metadata` is `None` in plain mode.
 /// `profile` holds the options the document was written with, front matter overrides included.
-pub fn read_body(
-    package: &Package,
-    body_xml: &str,
-    profile: &Profile,
-    metadata: Option<&EmbeddedMetadata>,
-    images: &mut ImagePlacer,
-) -> Result<Output<Vec<Block>>, Error> {
-    read_located(package, body_xml, None, profile, metadata, images)
-}
-
-/// [`read_body`] of the body at `range` of `document`, the text of the main document of
-/// `package`, known to be the body range of the profile: what comes before it is read
-/// without looking for the body again.
 pub(crate) fn read_body_at(
     package: &Package,
     document: &str,
@@ -77,19 +66,6 @@ pub(crate) fn read_body_at(
     images: &mut ImagePlacer,
 ) -> Result<Output<Vec<Block>>, Error> {
     let body_xml = &document[range.clone()];
-    let located = Some((document, range));
-    read_located(package, body_xml, located, profile, metadata, images)
-}
-
-/// [`read_body`], with the main document and the body range in it when known.
-fn read_located(
-    package: &Package,
-    body_xml: &str,
-    located: Option<(&str, Range<usize>)>,
-    profile: &Profile,
-    metadata: Option<&EmbeddedMetadata>,
-    images: &mut ImagePlacer,
-) -> Result<Output<Vec<Block>>, Error> {
     let nodes = xml::parse(body_xml)?;
     let mut reader = Reader::new(package, profile, metadata, images)?;
     reader.collect_heading_targets(&nodes);
@@ -105,10 +81,7 @@ fn read_located(
         "an equation placeholder is left in the body"
     );
     if profile.options.page_break_after_toc != Some(false) {
-        let template_toc = match located {
-            Some((document, range)) => follows_toc(document, &range)?,
-            None => follows_template_toc(package, profile, body_xml)?,
-        };
+        let template_toc = follows_toc(document, &range)?;
         toc_break::remove_breaks(&mut blocks, template_toc, package, profile)?;
     }
     heading_break::remove_breaks(&mut blocks, package, profile)?;
@@ -116,26 +89,6 @@ fn read_located(
         value: blocks,
         warnings: reader.warnings,
     })
-}
-
-/// Whether `body_xml` is the body range of the main document and starts right after
-/// the template TOC (TPL-18).
-fn follows_template_toc(
-    package: &Package,
-    profile: &Profile,
-    body_xml: &str,
-) -> Result<bool, Error> {
-    let Some(document) = package.part_str(&package.main_document()?) else {
-        return Ok(false);
-    };
-    match body_range(
-        document,
-        profile.body.start,
-        &start_heading_ids(package, profile)?,
-    ) {
-        Ok(range) if document.get(range.clone()) == Some(body_xml) => follows_toc(document, &range),
-        _ => Ok(false),
-    }
 }
 
 /// Whether the body at `range` of the main document `document` starts right after the

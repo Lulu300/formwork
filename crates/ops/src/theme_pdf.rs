@@ -3,18 +3,20 @@
 //! [`HELPER_COMMAND`], one process per job, as for diagrams ([`crate::diagram`]).
 //!
 //! The protocol is one JSON request on the helper's stdin, of at most
-//! [`MAX_REQUEST_BYTES`], with the files in base64. The helper answers with two JSON
-//! lines: a header with [`PROTOCOL`] and the Formwork version (or why it read no request),
-//! then the result. The client refuses a header from another protocol or version, and
-//! stops a helper that takes longer than its time limit. The helper's memory goes with
-//! its process, and a crash in it never takes the conversion with it.
+//! [`MAX_REQUEST_BYTES`] with the files it names. The files travel as they are, never in
+//! base64: the client writes the job's files into a `formwork-` temporary folder it names
+//! in the request, the helper writes the PDF or the PNG pages there, and the client
+//! removes the folder. The helper answers with two JSON lines: a header with [`PROTOCOL`]
+//! and the Formwork version (or why it read no request), then the result. The client
+//! refuses a header from another protocol or version, and stops a helper that takes longer
+//! than its time limit. The helper's memory goes with its process, and a crash in it never
+//! takes the conversion with it.
 
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use formwork_core::archive::MEGABYTE;
 use formwork_core::{Error, Output, message};
 use formwork_typst_writer::{
@@ -27,10 +29,10 @@ use crate::helper::{self, Cancel, NoLine, TIME_LIMIT};
 /// The hidden CLI subcommand that compiles Typst jobs for another process.
 pub const HELPER_COMMAND: &str = "render-theme";
 
-/// The version of the helper's JSON protocol.
-pub const PROTOCOL: u32 = 1;
+/// The version of the helper's protocol: 2 since the files travel through a folder.
+pub const PROTOCOL: u32 = 2;
 
-/// The largest request the helper reads: pictures travel inside it.
+/// The most the helper reads: the request and the files it names, pictures included.
 pub const MAX_REQUEST_BYTES: u64 = 256 * MEGABYTE;
 
 /// The Formwork version on both sides of the protocol.
@@ -44,6 +46,8 @@ const ENGINE: &str = "Typst";
 struct WireRequest {
     protocol: u32,
     version: String,
+    /// The folder of the exchange: the job's files, then what the helper made.
+    folder: PathBuf,
     main: String,
     files: Vec<WireFile>,
     fonts: Vec<WireFont>,
@@ -54,12 +58,11 @@ struct WireRequest {
     render: WireRender,
 }
 
-/// One file of a [`WireRequest`].
+/// One file of a [`WireRequest`]: its bytes are the file [`job_file`] names.
 #[derive(Serialize, Deserialize)]
 struct WireFile {
     path: String,
-    /// The bytes, in base64.
-    data: String,
+    size: u64,
 }
 
 /// A font a theme names, with its fallback.
@@ -86,13 +89,13 @@ struct WireHeader {
     error: Option<String>,
 }
 
-/// The second line: the files made, or why none.
+/// The second line: what was made, or why nothing.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum WireResult {
     Rendered {
-        /// The PDF or the PNG pages, in base64.
-        files: Vec<String>,
+        /// How many files were made, the PDF or the PNG pages: [`made_file`] names them.
+        files: usize,
         pages: usize,
         missing_fonts: Vec<String>,
         #[serde(default)]
@@ -106,9 +109,19 @@ enum WireResult {
     Failed(String),
 }
 
+/// The file of the `n`th file of the job (from 0) in the exchange folder.
+fn job_file(folder: &Path, n: usize) -> PathBuf {
+    folder.join(format!("job-{n}"))
+}
+
+/// The file of the `n`th file made (from 0) in the exchange folder.
+fn made_file(folder: &Path, n: usize) -> PathBuf {
+    folder.join(format!("made-{n}"))
+}
+
 /// The helper's side: reads one request from `input`, compiles it with `compiler` and
-/// writes the header and the result to `output`. A request the helper cannot read gets a
-/// header that says why.
+/// writes the header and the result to `output`, and what it made into the request's
+/// folder. A request the helper cannot read gets a header that says why.
 pub fn serve(
     compiler: &dyn TypstCompiler,
     input: impl Read,
@@ -122,6 +135,7 @@ pub fn serve(
         Ok(job) => (Some(job), None),
         Err(error) => (None, Some(error)),
     };
+    drop(request);
     write_line(
         &mut output,
         &WireHeader {
@@ -130,12 +144,20 @@ pub fn serve(
             error,
         },
     )?;
-    let Some((job, render)) = job else {
+    let Some((job, render, folder)) = job else {
         return Ok(());
     };
-    let result = match compiler.compile(&job, render) {
+    let made = compiler.compile(&job, render).and_then(|rendered| {
+        drop(job);
+        for (n, file) in rendered.files.iter().enumerate() {
+            fs::write(made_file(&folder, n), file)
+                .map_err(|e| format!("cannot write what the theme helper made: {e}"))?;
+        }
+        Ok(rendered)
+    });
+    let result = match made {
         Ok(rendered) => WireResult::Rendered {
-            files: rendered.files.iter().map(|f| STANDARD.encode(f)).collect(),
+            files: rendered.files.len(),
             pages: rendered.pages,
             missing_fonts: rendered.missing_fonts,
             uncovered: rendered.uncovered,
@@ -147,11 +169,14 @@ pub fn serve(
     write_line(&mut output, &result)
 }
 
-/// The job of a request, or why it cannot be read.
-fn read_request(request: &[u8]) -> Result<(TypstJob, Render), String> {
+/// The job of a request, what to make of it and the exchange folder, or why it cannot be
+/// read.
+fn read_request(request: &[u8]) -> Result<(TypstJob, Render, PathBuf), String> {
+    let too_large = || "the request is larger than 256 MB".to_owned();
     if request.len() as u64 > MAX_REQUEST_BYTES {
-        return Err("the request is larger than 256 MB".to_owned());
+        return Err(too_large());
     }
+    let mut budget = MAX_REQUEST_BYTES - request.len() as u64;
     let request: WireRequest =
         serde_json::from_slice(request).map_err(|e| format!("unreadable request: {e}"))?;
     if request.protocol != PROTOCOL {
@@ -160,16 +185,13 @@ fn read_request(request: &[u8]) -> Result<(TypstJob, Render), String> {
             request.protocol
         ));
     }
-    let files = request
-        .files
-        .into_iter()
-        .map(|file| {
-            let data = STANDARD
-                .decode(&file.data)
-                .map_err(|e| format!("unreadable file {}: {e}", file.path))?;
-            Ok((file.path, data))
-        })
-        .collect::<Result<_, String>>()?;
+    let mut files = Vec::with_capacity(request.files.len());
+    for (n, file) in request.files.into_iter().enumerate() {
+        budget = budget.checked_sub(file.size).ok_or_else(too_large)?;
+        let data = read_job_file(&job_file(&request.folder, n), file.size)
+            .map_err(|e| format!("unreadable file {}: {e}", file.path))?;
+        files.push((file.path, data));
+    }
     let job = TypstJob {
         main: request.main,
         files,
@@ -188,7 +210,20 @@ fn read_request(request: &[u8]) -> Result<(TypstJob, Render), String> {
         WireRender::Pdf => Render::Pdf,
         WireRender::Png { ppi, pages } => Render::Png { ppi, pages },
     };
-    Ok((job, render))
+    Ok((job, render, request.folder))
+}
+
+/// The bytes of the file at `path`, which must hold exactly `size` bytes.
+fn read_job_file(path: &Path, size: u64) -> io::Result<Vec<u8>> {
+    let mut data = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    File::open(path)?.take(size + 1).read_to_end(&mut data)?;
+    if data.len() as u64 != size {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{} bytes instead of {size}", data.len()),
+        ));
+    }
+    Ok(data)
 }
 
 /// Writes `value` as one JSON line and sends it at once.
@@ -239,18 +274,32 @@ impl CliCompiler {
         self
     }
 
-    /// Runs the helper on `job`.
+    /// Runs the helper on `job`, through a `formwork-` temporary folder removed after.
     pub fn run(&self, job: &TypstJob, render: Render) -> Result<Rendered, HelperError> {
+        let failed = |e: io::Error| {
+            HelperError::Failed(format!("cannot hand the job to the theme helper: {e}"))
+        };
+        let folder = tempfile::Builder::new()
+            .prefix("formwork-")
+            .tempdir()
+            .map_err(failed)?;
+        let request = request(job, render, folder.path()).map_err(failed)?;
         let mut child = helper::spawn(&self.cli, HELPER_COMMAND).map_err(|e| {
             HelperError::Failed(format!(
                 "cannot run the theme helper {}: {e}",
                 self.cli.display()
             ))
         })?;
-        helper::send(&mut child, request(job, render));
+        helper::send(&mut child, request);
         let lines = helper::read_lines(&mut child);
         let deadline = Instant::now() + self.time_limit;
-        let outcome = receive(&lines, deadline, self.time_limit, &self.cancel);
+        let outcome = receive(
+            &lines,
+            deadline,
+            self.time_limit,
+            &self.cancel,
+            folder.path(),
+        );
         helper::stop(&mut child, outcome.is_ok());
         outcome
     }
@@ -268,20 +317,22 @@ impl TypstCompiler for CliCompiler {
     }
 }
 
-/// The JSON request of `job`.
-fn request(job: &TypstJob, render: Render) -> Vec<u8> {
+/// The JSON request of `job`, whose files are written into `folder` first.
+fn request(job: &TypstJob, render: Render, folder: &Path) -> io::Result<Vec<u8>> {
+    let mut files = Vec::with_capacity(job.files.len());
+    for (n, (path, data)) in job.files.iter().enumerate() {
+        fs::write(job_file(folder, n), data)?;
+        files.push(WireFile {
+            path: path.clone(),
+            size: data.len() as u64,
+        });
+    }
     let request = WireRequest {
         protocol: PROTOCOL,
         version: VERSION.to_owned(),
+        folder: folder.to_path_buf(),
         main: job.main.clone(),
-        files: job
-            .files
-            .iter()
-            .map(|(path, data)| WireFile {
-                path: path.clone(),
-                data: STANDARD.encode(data),
-            })
-            .collect(),
+        files,
         fonts: job
             .fonts
             .iter()
@@ -297,15 +348,16 @@ fn request(job: &TypstJob, render: Render) -> Vec<u8> {
             Render::Png { ppi, pages } => WireRender::Png { ppi, pages },
         },
     };
-    serde_json::to_vec(&request).expect("a request serializes")
+    Ok(serde_json::to_vec(&request).expect("a request serializes"))
 }
 
-/// Reads the header, then the result, until `deadline`.
+/// Reads the header, then the result, until `deadline`. The files made are read from `folder`.
 fn receive(
     lines: &std::sync::mpsc::Receiver<String>,
     deadline: Instant,
     limit: Duration,
     cancel: &Cancel,
+    folder: &Path,
 ) -> Result<Rendered, HelperError> {
     let next = || match helper::next_line(lines, deadline, cancel) {
         Ok(line) => Ok(line),
@@ -337,9 +389,8 @@ fn receive(
             warnings,
             notices,
         } => {
-            let files = files
-                .iter()
-                .map(|file| STANDARD.decode(file).map_err(|_| unreadable()))
+            let files = (0..files)
+                .map(|n| fs::read(made_file(folder, n)).map_err(|_| unreadable()))
                 .collect::<Result<_, _>>()?;
             Ok(Rendered {
                 files,
@@ -429,30 +480,53 @@ mod tests {
             .collect()
     }
 
+    /// The request of `job` for a PDF, its files written into `folder`.
+    fn pdf_request(job: &TypstJob, folder: &Path) -> Vec<u8> {
+        request(job, Render::Pdf, folder).unwrap()
+    }
+
     #[test]
     fn the_helper_sends_its_header_then_the_result() {
-        let lines = served(&request(&job("= Acme"), Render::Pdf)[..]);
+        let folder = tempfile::tempdir().unwrap();
+        let lines = served(&pdf_request(&job("= Acme"), folder.path())[..]);
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0]["version"], VERSION);
-        let files = &lines[1]["rendered"]["files"];
-        assert_eq!(
-            STANDARD.decode(files[0].as_str().unwrap()).unwrap(),
-            b"= Acme"
-        );
-        let lines = served(&request(&job(""), Render::Pdf)[..]);
+        assert_eq!(lines[1]["rendered"]["files"], 1);
+        assert_eq!(fs::read(made_file(folder.path(), 0)).unwrap(), b"= Acme");
+        let lines = served(&pdf_request(&job(""), folder.path())[..]);
         assert_eq!(lines[1]["failed"], "empty");
     }
 
     #[test]
+    fn the_files_travel_as_they_are_beside_a_small_request() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut sent = job("= Acme");
+        let picture: Vec<u8> = (0..=255).cycle().take(MEGABYTE as usize).collect();
+        sent.files
+            .push(("images/2.png".to_owned(), picture.clone()));
+        let request = pdf_request(&sent, folder.path());
+        assert!(request.len() < 1024, "{} bytes", request.len());
+        assert_eq!(fs::read(job_file(folder.path(), 1)).unwrap(), picture);
+        let (read, _, _) = read_request(&request).unwrap();
+        assert_eq!(read, sent);
+    }
+
+    #[test]
     fn the_helper_says_why_it_reads_no_request() {
+        let folder = tempfile::tempdir().unwrap();
         let mut other =
-            serde_json::from_slice::<serde_json::Value>(&request(&job("x"), Render::Pdf)).unwrap();
+            serde_json::from_slice::<serde_json::Value>(&pdf_request(&job("x"), folder.path()))
+                .unwrap();
         other["protocol"] = (PROTOCOL + 1).into();
         let too_large = io::repeat(b' ').take(MAX_REQUEST_BYTES + 1);
+        // A file that is not the size the request says.
+        let truncated = pdf_request(&job("x"), folder.path());
+        fs::write(job_file(folder.path(), 0), [0]).unwrap();
         for lines in [
             served(&serde_json::to_vec(&other).unwrap()[..]),
             served(&b"not json"[..]),
             served(too_large),
+            served(&truncated[..]),
         ] {
             assert_eq!(lines.len(), 1, "{lines:?}");
             assert!(lines[0]["error"].is_string(), "{lines:?}");
@@ -487,14 +561,14 @@ mod tests {
 
     #[cfg(unix)]
     fn header(version: &str) -> String {
-        format!("echo '{{\"protocol\":1,\"version\":\"{version}\"}}'")
+        format!("echo '{{\"protocol\":{PROTOCOL},\"version\":\"{version}\"}}'")
     }
 
     #[cfg(unix)]
     #[test]
     fn smp_07_a_helper_of_another_version_is_refused() {
         let body = format!(
-            "{}\necho '{{\"rendered\":{{\"files\":[],\"pages\":0,\"missing_fonts\":[]}}}}'",
+            "{}\necho '{{\"rendered\":{{\"files\":0,\"pages\":0,\"missing_fonts\":[]}}}}'",
             header("0.0.1")
         );
         let error = run_with(&body, TIME_LIMIT).unwrap_err();
@@ -521,22 +595,16 @@ mod tests {
 
     #[test]
     fn the_wire_keeps_the_job() {
+        let folder = tempfile::tempdir().unwrap();
         let sent = job("= Orbis");
-        let (read, render) = read_request(&request(
-            &sent,
-            Render::Png {
-                ppi: 72.0,
-                pages: 2,
-            },
-        ))
-        .unwrap();
+        let png = Render::Png {
+            ppi: 72.0,
+            pages: 2,
+        };
+        let (read, render, read_folder) =
+            read_request(&request(&sent, png, folder.path()).unwrap()).unwrap();
         assert_eq!(read, sent);
-        assert_eq!(
-            render,
-            Render::Png {
-                ppi: 72.0,
-                pages: 2
-            }
-        );
+        assert_eq!(render, png);
+        assert_eq!(read_folder, folder.path());
     }
 }

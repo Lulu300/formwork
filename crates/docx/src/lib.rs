@@ -213,19 +213,69 @@ impl OpenedDocx {
 /// sync with their stores (TPL-38). `None` when the file needs neither and is exported
 /// as it is. The file itself is never changed.
 pub fn pdf_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
-    let mut package = package::Package::open(docx)?;
-    let mut warnings: Vec<Warning> = package.repair_properties()?.into_iter().collect();
-    let repaired = !warnings.is_empty();
-    let synced = template::bound_copies::sync(&mut package)?;
-    warnings.extend(synced.warnings);
-    let copy = match repaired || synced.value {
-        true => Some(package.save()?),
-        false => None,
-    };
+    let Output { value, warnings } = PdfCopy::open(docx)?;
     Ok(Output {
-        value: copy,
+        value: value.into_copy()?,
         warnings,
     })
+}
+
+/// A DOCX opened once to make the copy a PDF engine gets (SPEC §11): the repairs of
+/// [`pdf_copy`], then the changes of [`libreoffice_copy`] or [`onlyoffice_copy`] for that
+/// engine, saved once ([`PdfCopy::into_copy`]). The file itself is never changed.
+#[derive(Debug)]
+pub struct PdfCopy {
+    /// The file, as changed so far.
+    package: package::Package,
+    /// Whether a change was made, so that the copy differs from the file.
+    changed: bool,
+}
+
+impl PdfCopy {
+    /// Opens `docx` with its SharePoint properties part wrapped back in its root (TPL-39)
+    /// and its bound content controls in sync with their stores (TPL-38), with the
+    /// warnings of both.
+    pub fn open(docx: &[u8]) -> Result<Output<Self>, Error> {
+        let mut package = package::Package::open(docx)?;
+        let mut warnings: Vec<Warning> = package.repair_properties()?.into_iter().collect();
+        let repaired = !warnings.is_empty();
+        let synced = template::bound_copies::sync(&mut package)?;
+        warnings.extend(synced.warnings);
+        Ok(Output {
+            value: Self {
+                package,
+                changed: repaired || synced.value,
+            },
+            warnings,
+        })
+    }
+
+    /// Makes the copy LibreOffice gets, as [`libreoffice_copy`] does, and returns its
+    /// FLD-04 warnings.
+    pub fn for_libreoffice(&mut self) -> Result<Vec<Warning>, Error> {
+        self.change(template::field_results::flatten_for_libreoffice)
+    }
+
+    /// Makes the copy ONLYOFFICE gets, as [`onlyoffice_copy`] does, and returns its FLD-04
+    /// warnings.
+    pub fn for_onlyoffice(&mut self) -> Result<Vec<Warning>, Error> {
+        self.change(template::field_results::store_results)
+    }
+
+    /// The bytes of the copy; `None` when nothing changed and the file is exported as it is.
+    pub fn into_copy(self) -> Result<Option<Vec<u8>>, Error> {
+        self.changed.then(|| self.package.save()).transpose()
+    }
+
+    /// Applies `change` and returns its warnings.
+    fn change(
+        &mut self,
+        change: impl FnOnce(&mut package::Package) -> Result<Output<bool>, Error>,
+    ) -> Result<Vec<Warning>, Error> {
+        let changed = change(&mut self.package)?;
+        self.changed |= changed.value;
+        Ok(changed.warnings)
+    }
 }
 
 /// The copy of `docx` to hand LibreOffice for a PDF (SPEC §11, FLD-04): each field
@@ -234,7 +284,7 @@ pub fn pdf_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
 /// `None` when no field changes. The file itself is never changed. Warns FLD-04 for such
 /// an `IF` Formwork cannot work out.
 pub fn libreoffice_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
-    changed_copy(docx, template::field_results::flatten_for_libreoffice)
+    changed_copy(docx, PdfCopy::for_libreoffice)
 }
 
 /// The copy of `docx` to hand ONLYOFFICE for a PDF (SPEC §11, FLD-04): its converter
@@ -243,27 +293,23 @@ pub fn libreoffice_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
 /// Markdown. The file itself is never changed. Warns FLD-04 for each field code Formwork
 /// cannot work out.
 pub fn onlyoffice_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
-    // The main document holds the body.
-    changed_copy(docx, |package| {
-        template::field_results::store_results(package)
-    })
+    changed_copy(docx, PdfCopy::for_onlyoffice)
 }
 
 /// The copy of `docx` that `change` makes, with its warnings; `None` when it changes
 /// nothing.
 fn changed_copy(
     docx: &[u8],
-    change: impl FnOnce(&mut package::Package) -> Result<Output<bool>, Error>,
+    change: impl FnOnce(&mut PdfCopy) -> Result<Vec<Warning>, Error>,
 ) -> Result<Output<Option<Vec<u8>>>, Error> {
-    let mut package = package::Package::open(docx)?;
-    let changed = change(&mut package)?;
-    let copy = match changed.value {
-        true => Some(package.save()?),
-        false => None,
+    let mut copy = PdfCopy {
+        package: package::Package::open(docx)?,
+        changed: false,
     };
+    let warnings = change(&mut copy)?;
     Ok(Output {
-        value: copy,
-        warnings: changed.warnings,
+        value: copy.into_copy()?,
+        warnings,
     })
 }
 
@@ -424,7 +470,8 @@ pub fn document_title(markdown: &str, options: &Options) -> Result<Option<String
 }
 
 /// Reads the body blocks of a DOCX, between the body bounds of the profile (SPEC §8).
-/// Also gives the byte range of the body in the main document part.
+/// Also gives the byte range of the body in the main document part. The body is read at
+/// the range found here, so the main document is not searched for it a second time.
 pub(crate) fn read_body(
     package: &package::Package,
     profile: &Profile,
@@ -440,7 +487,7 @@ pub(crate) fn read_body(
         value: range,
         mut warnings,
     } = template::read_range(document, profile.body.start, &h1)?;
-    let body = read::read_body(package, &document[range.clone()], profile, metadata, placer)?;
+    let body = read::read_body_at(package, document, range.clone(), profile, metadata, placer)?;
     warnings.extend(body.warnings);
     let blocks = Output {
         value: body.value,

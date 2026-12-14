@@ -21,7 +21,7 @@ use crate::files::{
     read_text, remove_stale, write, write_new,
 };
 use crate::naming::{docx_name, with_suffix};
-use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile, chosen_variant};
+use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile};
 
 /// What to convert and how. Only `input` is required.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -693,49 +693,74 @@ fn pdf_source(
     }))
 }
 
-/// Exports `docx` to the PDF `pdf`. The engine writes into a temporary folder, so `pdf` is
-/// only written once the export succeeded, through the held file when the name was
-/// reserved. LibreOffice gets a copy in which the fields it shows wrong are their
-/// results, ONLYOFFICE one that stores the result of each field Formwork can work
-/// out (FLD-04). Returns the engine used.
-fn export_to(
-    docx: &Path,
+/// A DOCX to export to PDF.
+#[derive(Clone, Copy)]
+enum ExportSource<'a> {
+    /// A file, read for the copy the engine gets.
+    File(&'a Path),
+    /// A file just written, with its bytes, which the copy reuses instead of reading it.
+    Written(&'a Path, &'a [u8]),
+    /// Bytes without a file, exported through a temporary `document.docx`.
+    Memory(&'a [u8]),
+}
+
+/// Exports the DOCX `source` to the PDF `pdf`, through a copy when it needs one: its
+/// SharePoint properties part repaired and its bound fields in sync (SPEC §11, TPL-38,
+/// TPL-39), and for LibreOffice the fields it shows wrong made their results, for
+/// ONLYOFFICE the result of each field Formwork can work out stored (FLD-04). The copy
+/// is opened, changed and saved once. The repair warnings go to `warnings`, those already
+/// there left out; the engine's are in the result, with the engine used. The engine writes
+/// into a temporary folder, so `pdf` is only written once the export succeeded, through
+/// the held file when the name was reserved. The source file is never changed.
+fn export_claimed(
+    source: ExportSource,
     pdf: &Path,
     choice: PdfEngine,
+    warnings: &mut Vec<Warning>,
     claim: &mut Claim,
 ) -> Result<Output<Engine>, Error> {
-    let work = temp_folder()?;
-    let mut source = docx.to_path_buf();
-    let mut warnings = Vec::new();
-    let engine = formwork_pdf::engine_for(choice)?;
-    let copy = match engine {
-        Engine::LibreOffice => Some(formwork_docx::libreoffice_copy(&read(docx)?)?),
-        Engine::OnlyOffice => Some(formwork_docx::onlyoffice_copy(&read(docx)?)?),
-        Engine::Word => None,
+    let (file, bytes) = match source {
+        ExportSource::File(file) => (Some(file), std::borrow::Cow::Owned(read(file)?)),
+        ExportSource::Written(file, bytes) => (Some(file), bytes.into()),
+        ExportSource::Memory(bytes) => (None, bytes.into()),
     };
-    if let Some(copy) = copy {
-        warnings = copy.warnings;
-        if let Some(bytes) = copy.value {
-            source = work
-                .path()
-                .join(docx.file_name().unwrap_or("document.docx".as_ref()));
-            write(&source, &bytes)?;
-        }
+    let opened = formwork_docx::PdfCopy::open(&bytes)?;
+    for warning in opened.warnings {
+        add_once(warnings, warning);
     }
+    let mut copy = opened.value;
+    let work = temp_folder()?;
+    let engine = formwork_pdf::engine_for(choice)?;
+    let mut engine_warnings = match engine {
+        Engine::LibreOffice => copy.for_libreoffice()?,
+        Engine::OnlyOffice => copy.for_onlyoffice()?,
+        Engine::Word => Vec::new(),
+    };
+    let name = file
+        .and_then(Path::file_name)
+        .unwrap_or("document.docx".as_ref());
+    let exported_from = match (copy.into_copy()?, file) {
+        (None, Some(file)) => file.to_path_buf(),
+        (copied, _) => {
+            let path = work.path().join(name);
+            write(&path, copied.as_deref().unwrap_or(&bytes))?;
+            path
+        }
+    };
+    drop(bytes);
     let exported = work.path().join("export.pdf");
-    let engine = formwork_pdf::export_with(&source, &exported, engine)?;
+    let engine = formwork_pdf::export_with(&exported_from, &exported, engine)?;
     claim.deliver(pdf, &exported)?;
-    warnings.extend(engine.warnings);
+    engine_warnings.extend(engine.warnings);
     Ok(Output {
         value: engine.value,
-        warnings,
+        warnings: engine_warnings,
     })
 }
 
-/// Exports the DOCX `input` to the PDF `pdf`, as [`export_to`] does, through a copy when
-/// it needs one: its SharePoint properties part repaired and its bound fields in sync
-/// (SPEC §11, TPL-38, TPL-39). The copy's warnings go to `warnings`, those the Markdown
-/// conversion of the same file gave already left out. The input itself is never changed.
+/// Exports the DOCX `input` to the PDF `pdf`, as [`export_claimed`] does. The copy's
+/// repair warnings go to `warnings`, those the Markdown conversion of the same file gave
+/// already left out. The input itself is never changed.
 pub(crate) fn export_docx(
     input: &Path,
     pdf: &Path,
@@ -743,32 +768,10 @@ pub(crate) fn export_docx(
     warnings: &mut Vec<Warning>,
 ) -> Result<Output<Engine>, Error> {
     let mut claim = Claim::new(false);
-    let mut exported = export_claimed(input, pdf, choice, warnings, &mut claim)?;
+    let source = ExportSource::File(input);
+    let mut exported = export_claimed(source, pdf, choice, warnings, &mut claim)?;
     exported.warnings.extend(claim.take_warnings());
     Ok(exported)
-}
-
-/// Like [`export_docx`], with the conversion's output policy and held names.
-fn export_claimed(
-    input: &Path,
-    pdf: &Path,
-    choice: PdfEngine,
-    warnings: &mut Vec<Warning>,
-    claim: &mut Claim,
-) -> Result<Output<Engine>, Error> {
-    let copy = formwork_docx::pdf_copy(&read(input)?)?;
-    for warning in copy.warnings {
-        add_once(warnings, warning);
-    }
-    let Some(bytes) = copy.value else {
-        return export_to(input, pdf, choice, claim);
-    };
-    let work = temp_folder()?;
-    let source = work
-        .path()
-        .join(input.file_name().unwrap_or("document.docx".as_ref()));
-    write(&source, &bytes)?;
-    export_to(&source, pdf, choice, claim)
 }
 
 /// The outcome of a DOCX export with the id of its engine, as [`record_pdf`] takes it.
@@ -886,17 +889,12 @@ fn markdown_job<'m>(
             let lang = primary_subtag(lang.unwrap_or_default());
             FamilyPackage::of_built_in_theme(theme.clone(), &lang).resolve(None)?
         }
-        None => {
-            let family = store.load(chosen_profile(
-                request.profile.as_deref(),
-                front_matter.profile.as_deref(),
-            ))?;
-            chosen_variant(
-                &family,
-                request.lang.as_deref(),
-                front_matter.lang.as_deref(),
-            )?
-        }
+        None => load_chosen(
+            store,
+            chosen_profile(request.profile.as_deref(), front_matter.profile.as_deref()),
+            request.lang.as_deref(),
+            front_matter.lang.as_deref(),
+        )?,
     };
     let mut package = chosen.value;
     warnings.extend(chosen.warnings);
@@ -1215,17 +1213,19 @@ fn from_markdown(
             // A written document or web page stays when the PDF fails (D18).
             let document_written = paths.document.is_some() || converted.html.is_some();
             if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
-                let export = named(match (&paths.document, &docx) {
-                    (Some(document), _) => {
-                        export_claimed(document, pdf, choice, &mut warnings, &mut claim)
-                    }
-                    (None, docx) => {
-                        let work = temp_folder()?;
-                        let source = work.path().join("document.docx");
-                        write(&source, docx.as_deref().expect("a Word PDF has its DOCX"))?;
-                        export_claimed(&source, pdf, choice, &mut warnings, &mut claim)
-                    }
-                });
+                let docx = docx.as_deref().expect("a Word PDF has its DOCX");
+                // The DOCX in memory is the copy's source: the file is not read back.
+                let source = match &paths.document {
+                    Some(document) => ExportSource::Written(document, docx),
+                    None => ExportSource::Memory(docx),
+                };
+                let export = named(export_claimed(
+                    source,
+                    pdf,
+                    choice,
+                    &mut warnings,
+                    &mut claim,
+                ));
                 record_pdf(
                     export,
                     choice,
@@ -1408,7 +1408,7 @@ fn docx_to_markdown(
                 request.input.display(),
             ))),
             _ => named(export_claimed(
-                &request.input,
+                ExportSource::File(&request.input),
                 pdf,
                 choice,
                 &mut warnings,
@@ -1512,6 +1512,54 @@ fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), 
     ensure_absent(output, policy != OnExisting::Fail)
 }
 
+/// The variant of the profile `id` to convert with, read alone from its package
+/// ([`ProfileStore::load_variant`]): the caller's language `explicit`, else the document's,
+/// else the profile's default, as [`convert`] picks it. A profile with one variant has no
+/// choice to make, so the document's language counts only when it has several. A template
+/// whose bytes are damaged is named in the error.
+fn load_chosen(
+    store: &ProfileStore,
+    id: &str,
+    explicit: Option<&str>,
+    document: Option<&str>,
+) -> Result<Output<ProfilePackage>, Error> {
+    let loaded = store
+        .load_variant(id, explicit.or(document))
+        .map_err(|error| damaged_template(store, id, error))?;
+    let Output {
+        value,
+        mut warnings,
+    } = loaded;
+    // With one variant, the language a document asks for is not a choice (no PRF-03).
+    if explicit.is_none() && value.family.variants.len() <= 1 {
+        warnings.clear();
+    }
+    Ok(Output {
+        value: value.variant,
+        warnings,
+    })
+}
+
+/// `error`, the failure to read the profile `id`, or the error that names its damaged
+/// template: bytes that no longer match the CRC-32 of a template stored in the package fail
+/// only a whole read of it, with an I/O error that names no entry.
+fn damaged_template(store: &ProfileStore, id: &str, error: Error) -> Error {
+    let (Error::Io(_), Ok(family)) = (&error, store.load_family(id)) else {
+        return error;
+    };
+    let mut templates: Vec<&str> = (family.variants.values())
+        .filter_map(|variant| variant.template.as_deref())
+        .collect();
+    templates.dedup();
+    let damaged = templates
+        .into_iter()
+        .find(|path| matches!(store.read_entry(id, path), Err(Error::Io(_))));
+    match damaged {
+        Some(path) => Error::Profile(format!("template {path} in the package is damaged")),
+        None => error,
+    }
+}
+
 /// The profile variant to read a DOCX with, which embeds `metadata`. The profile is the
 /// request's, else the embedded profile id, else the default; an embedded id that is not
 /// installed falls back to the default (WRD-09), whose variant then ignores the embedded
@@ -1523,21 +1571,22 @@ fn docx_profile(
 ) -> Result<Output<ProfilePackage>, Error> {
     let embedded = embedded_choice(metadata);
     let mut warnings = Vec::new();
-    let (family, document_lang) = match (request.profile.as_deref(), embedded.profile) {
-        (Some(id), _) => (store.load(id)?, embedded.lang),
-        (None, Some(id)) => match store.load(&id) {
+    let explicit = request.lang.as_deref();
+    let embedded_lang = embedded.lang.as_deref();
+    let variant = match (request.profile.as_deref(), embedded.profile.as_deref()) {
+        (Some(id), _) => load_chosen(store, id, explicit, embedded_lang)?,
+        (None, Some(id)) => match load_chosen(store, id, explicit, embedded_lang) {
             Err(Error::ProfileNotFound(_)) => {
                 warnings.push(Warning::new(message::wrd_09_profile_missing(
-                    &id,
+                    id,
                     DEFAULT_PROFILE_ID,
                 )));
-                (store.load(DEFAULT_PROFILE_ID)?, None)
+                load_chosen(store, DEFAULT_PROFILE_ID, explicit, None)?
             }
-            loaded => (loaded?, embedded.lang),
+            loaded => loaded?,
         },
-        (None, None) => (store.load(DEFAULT_PROFILE_ID)?, None),
+        (None, None) => load_chosen(store, DEFAULT_PROFILE_ID, explicit, None)?,
     };
-    let variant = chosen_variant(&family, request.lang.as_deref(), document_lang.as_deref())?;
     warnings.extend(variant.warnings);
     Ok(Output {
         value: variant.value,
