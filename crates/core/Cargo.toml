@@ -22,3 +22,6 @@ sha2.workspace = true
 tempfile.workspace = true
 unicode-normalization.workspace = true
 zip.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+xattr = "1.7"

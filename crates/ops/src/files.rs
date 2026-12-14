@@ -1,18 +1,20 @@
 //! Reading and writing files, with errors that name the path.
 
+use std::env;
+use std::fmt::Display;
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
 
 use formwork_core::front_matter::lone_cr_as_lf;
-use formwork_core::{Error, message};
+use formwork_core::{Error, Warning, message};
 
 use crate::Format;
 
 mod claim;
 mod source;
 
-pub(crate) use claim::Claim;
+pub(crate) use claim::{Claim, remove_stale};
 pub(crate) use source::{Replaced, Source};
 
 /// Reads a whole file.
@@ -41,6 +43,13 @@ pub(crate) fn write_new(path: &Path, data: &[u8]) -> Result<(), Error> {
         .map_err(|e| named(e, path))
 }
 
+/// The name of the user, for names in the shared temporary folder.
+fn user_name() -> String {
+    env::var("USER")
+        .or_else(|_| env::var("USERNAME"))
+        .unwrap_or_default()
+}
+
 /// Opens a new file without replacing an existing one.
 fn create_new(path: &Path) -> Result<fs::File, Error> {
     create_folder(path)?;
@@ -56,7 +65,12 @@ fn create_new(path: &Path) -> Result<fs::File, Error> {
 
 /// Fails with [`Error::OutputExists`] when `path` exists, unless `force` is set.
 pub(crate) fn ensure_absent(path: &Path, force: bool) -> Result<(), Error> {
-    if force || !path.exists() {
+    if force {
+        return Ok(());
+    }
+    // An empty name left by a killed job is free again (ENC-06).
+    remove_stale(path);
+    if !path.exists() {
         return Ok(());
     }
     Err(Error::OutputExists(path.to_path_buf()))
@@ -98,4 +112,10 @@ fn named(error: io::Error, path: &Path) -> Error {
         error.kind(),
         format!("{}: {error}", path.display()),
     ))
+}
+
+/// The ENC-06 warning for the extended attributes `lost` when replacing `path`; none when
+/// all were kept.
+pub(crate) fn attributes_warning(path: impl Display, lost: &[String]) -> Option<Warning> {
+    (!lost.is_empty()).then(|| Warning::new(message::enc_06_attributes_lost(path, lost.join(", "))))
 }

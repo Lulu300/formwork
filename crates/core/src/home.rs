@@ -2,7 +2,7 @@
 
 use std::env;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
@@ -108,6 +108,39 @@ pub fn profiles_dir(home: &Path) -> Result<PathBuf, Error> {
 /// On Unix the file keeps the permissions of the file it replaces; a new file gets the
 /// usual ones (`0666` minus the umask), as `fs::write` gives.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    write_through_temp(path, &mut &*bytes, false).map(|_| ())
+}
+
+/// Replaces the existing file `path` with what `data` reads, keeping what makes it that
+/// file (ENC-06). Returns the names of the extended attributes that could not be kept.
+///
+/// Atomic, as [`write_atomic`], with the permissions and extended attributes (Finder
+/// tags) of the old file copied onto the new one. A file with other hard links (Unix) is
+/// written in place instead, so that the other names see the new content: that one case
+/// is not atomic, and a crash in the middle leaves the file half written. Hard links
+/// are not detected on Windows, where the file is replaced.
+pub fn write_keeping(path: &Path, mut data: impl Read) -> Result<Vec<String>, Error> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.nlink() > 1) {
+            let mut file = fs::OpenOptions::new().write(true).open(path)?;
+            let length = io::copy(&mut data, &mut file)?;
+            file.set_len(length)?;
+            file.sync_all()?;
+            return Ok(Vec::new());
+        }
+    }
+    write_through_temp(path, &mut data, true)
+}
+
+/// [`write_atomic`] for any reader; with `attributes` the extended attributes of the
+/// replaced file are copied too, and those that cannot be are returned.
+fn write_through_temp(
+    path: &Path,
+    data: &mut dyn Read,
+    attributes: bool,
+) -> Result<Vec<String>, Error> {
     let folder = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(folder)?;
     let mut builder = tempfile::Builder::new();
@@ -123,10 +156,38 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     if let Ok(existing) = fs::metadata(path) {
         temp.as_file().set_permissions(existing.permissions())?;
     }
-    temp.write_all(bytes)?;
+    io::copy(data, &mut temp)?;
     temp.as_file().sync_all()?;
+    #[cfg(unix)]
+    let lost = if attributes {
+        copy_attributes(path, temp.path())
+    } else {
+        Vec::new()
+    };
+    #[cfg(not(unix))]
+    let lost = {
+        let _ = attributes;
+        Vec::new()
+    };
     temp.persist(path).map_err(|e| Error::Io(e.error))?;
-    Ok(())
+    Ok(lost)
+}
+
+/// Copies the extended attributes of `from` onto `to`; the names of those that failed.
+#[cfg(unix)]
+fn copy_attributes(from: &Path, to: &Path) -> Vec<String> {
+    // A file without attributes, or a folder that cannot list them, has none to keep.
+    let Ok(names) = xattr::list(from) else {
+        return Vec::new();
+    };
+    names
+        .filter(|name| {
+            let copied = xattr::get(from, name)
+                .and_then(|value| value.map_or(Ok(()), |value| xattr::set(to, name, &value)));
+            copied.is_err()
+        })
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect()
 }
 
 fn config_error(path: &Path, error: impl std::fmt::Display) -> Error {

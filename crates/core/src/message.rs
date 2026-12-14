@@ -368,6 +368,14 @@ catalog! {
         en: "{path} is not a file of a conversion or of a pinned folder",
         fr: "{path} ne fait partie ni d’une conversion ni d’un dossier épinglé",
     }
+    usage_source_held(path) "usage.source-held" {
+        en: "{path} cannot be written: another program holds it (ENC-06); close it there and try again",
+        fr: "{path} ne peut pas être écrit : un autre programme le tient (ENC-06) ; fermez-le dans ce programme puis réessayez",
+    }
+    usage_source_read_only(path) "usage.source-read-only" {
+        en: "{path} cannot be written: it is read-only or you may not change it (ENC-06); allow writing and try again",
+        fr: "{path} ne peut pas être écrit : il est en lecture seule ou vous n’avez pas le droit de le modifier (ENC-06) ; autorisez l’écriture puis réessayez",
+    }
     usage_config_unreadable(path, error) "usage.config-unreadable" {
         en: "cannot read the Formwork settings {path}: {error}",
         fr: "Impossible de lire les réglages de Formwork {path} : {error}",
@@ -511,6 +519,10 @@ catalog! {
     enc_06_source_refused(path, reason) "ENC-06.source-refused" {
         en: "{path} cannot be written, as another program holds it or it is read-only ({reason}); it is left as it is, without the new values",
         fr: "{path} ne peut pas être écrit, car un autre programme le tient ou il est en lecture seule ({reason}) ; il est laissé tel quel, sans les nouvelles valeurs",
+    }
+    enc_06_attributes_lost(path, names) "ENC-06.attributes-lost" {
+        en: "{path} was replaced, but these extended attributes could not be kept: {names}",
+        fr: "{path} a été remplacé, mais ces attributs étendus n’ont pas pu être conservés : {names}",
     }
     fld_02_own_toc() "FLD-02.own-toc" {
         en: "Document starts with its own table of contents; the template may add one",

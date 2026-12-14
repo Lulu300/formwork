@@ -625,6 +625,108 @@ fn a_linked_source_is_rewritten_and_stays_a_link() {
     assert!(fs::read_to_string(&real).unwrap().contains("1.01"));
 }
 
+/// A Markdown file that is read-only fails the bump with the reason, in words (ENC-06).
+#[test]
+fn enc_06_a_read_only_source_fails_the_bump_with_the_reason() {
+    let home = Home::new();
+    let original = "---\nversion: \"1.00\"\n---\nBody\n";
+    let input = home.write("doc.md", original);
+    let mut permissions = fs::metadata(&input).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&input, permissions).unwrap();
+    if fs::OpenOptions::new().write(true).open(&input).is_ok() {
+        // Running as root: permissions do not stop a write.
+        return;
+    }
+    let error = bump_version(&home.store(), &input, &BumpRequest::default()).unwrap_err();
+    let Error::Usage(text) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(text.key(), "usage.source-read-only");
+    let message = error.to_string();
+    assert!(message.contains("ENC-06"), "{message}");
+    assert!(!message.contains("os error"), "{message}");
+    assert_eq!(fs::read_to_string(&input).unwrap(), original);
+}
+
+/// Another program that holds the file without sharing writes (Windows only).
+#[cfg(windows)]
+#[test]
+fn enc_06_a_source_held_by_another_program_fails_the_bump_with_the_reason() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let home = Home::new();
+    let original = "---\nversion: \"1.00\"\n---\nBody\n";
+    let input = home.write("doc.md", original);
+    // FILE_SHARE_READ only.
+    let _holder = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&input)
+        .unwrap();
+    let error = bump_version(&home.store(), &input, &BumpRequest::default()).unwrap_err();
+    assert!(matches!(&error, Error::Usage(text) if text.key() == "usage.source-held"));
+    assert!(!error.to_string().contains("os error"), "{error}");
+}
+
+/// A guarded write keeps permissions, hard links and, on macOS, extended attributes such
+/// as Finder tags (ENC-06).
+#[cfg(unix)]
+#[test]
+fn enc_06_guarded_writes_keep_permissions_hard_links_and_attributes() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let home = Home::new();
+    let tag = "formwork-test-tag";
+    for (write_back, linked) in [(false, false), (false, true), (true, false), (true, true)] {
+        let input = home.write("doc.md", "---\nversion: \"1.00\"\n---\nBody\n");
+        let link = home.work().join("link.md");
+        let _ = fs::remove_file(&link);
+        if linked {
+            fs::hard_link(&input, &link).unwrap();
+        }
+        fs::set_permissions(&input, fs::Permissions::from_mode(0o640)).unwrap();
+        let inode = fs::metadata(&input).unwrap().ino();
+        #[cfg(target_os = "macos")]
+        let tagged = std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "com.apple.metadata:_kMDItemUserTags", tag])
+            .arg(&input)
+            .status()
+            .is_ok_and(|status| status.success());
+
+        if write_back {
+            let mut asked = request(&input);
+            asked.write_back = true;
+            asked.output = Some(home.work().join(format!("out{linked}.docx")));
+            asked.values.insert("client".into(), "ACME".into());
+            assert!(converted(&home, &asked).value.input_updated);
+        } else {
+            bump_version(&home.store(), &input, &BumpRequest::default()).unwrap();
+        }
+
+        let meta = fs::metadata(&input).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o640);
+        // A file with other names is written in place; any other is replaced atomically.
+        assert_eq!(meta.ino() == inode, linked);
+        if linked {
+            assert_eq!(fs::read(&link).unwrap(), fs::read(&input).unwrap());
+        }
+        assert_ne!(
+            fs::read_to_string(&input).unwrap(),
+            "---\nversion: \"1.00\"\n---\nBody\n"
+        );
+        #[cfg(target_os = "macos")]
+        if tagged {
+            let shown = std::process::Command::new("/usr/bin/xattr")
+                .args(["-p", "com.apple.metadata:_kMDItemUserTags"])
+                .arg(&input)
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&shown.stdout).trim(), tag);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = tag;
+    }
+}
+
 #[test]
 fn profiles_are_created_exported_and_imported() {
     let home = Home::new();

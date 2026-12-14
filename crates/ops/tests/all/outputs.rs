@@ -280,6 +280,67 @@ fn d17_keep_both_gives_every_output_the_same_free_suffix() {
     assert_eq!(fs::read(&input).unwrap(), source);
 }
 
+/// What a killed job leaves for `name`: the empty file and the record of its reservation
+/// in the temporary folder (named as `files/claim.rs` does).
+fn leave_reservation(name: &Path) {
+    use sha2::{Digest, Sha256};
+    let file = fs::File::create(name).unwrap();
+    let modified = file.metadata().unwrap().modified().unwrap();
+    let nanos = modified
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let user = std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_default();
+    let digest = Sha256::digest(
+        std::path::absolute(name)
+            .unwrap()
+            .as_os_str()
+            .as_encoded_bytes(),
+    );
+    let record = std::env::temp_dir().join(format!("formwork-hold-{user}-{digest:x}"));
+    fs::write(record, nanos.to_string()).unwrap();
+}
+
+/// An empty output name left by a killed job is free again under every policy; the same
+/// empty file made by somebody else is not.
+#[test]
+fn enc_06_a_stale_reservation_is_swept_before_keep_both_and_fail_choose_names() {
+    let home = Home::new();
+    let store = home.store();
+    let input = home.write(
+        "spec.md",
+        "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n---\nBody\n",
+    );
+    let name = home.work().join("Spec-V1.0.docx");
+    for policy in [OnExisting::KeepBoth, OnExisting::Fail] {
+        leave_reservation(&name);
+        let asked = ConvertRequest {
+            on_existing: policy,
+            ..request(&input)
+        };
+        assert_eq!(
+            output_paths(&store, &asked).unwrap(),
+            std::slice::from_ref(&name)
+        );
+        let out = convert(&store, &asked).unwrap();
+        assert_eq!(out.value.output, name);
+        assert!(fs::metadata(&name).unwrap().len() > 0);
+        fs::remove_file(&name).unwrap();
+    }
+
+    // An empty file nobody reserved, or whose reservation is no longer its own, stays.
+    fs::write(&name, "").unwrap();
+    let keep = ConvertRequest {
+        on_existing: OnExisting::KeepBoth,
+        ..request(&input)
+    };
+    let out = convert(&store, &keep).unwrap();
+    assert_eq!(out.value.output, home.work().join("Spec-V1.0_2.docx"));
+    assert_eq!(fs::metadata(&name).unwrap().len(), 0);
+}
+
 #[test]
 fn d17_keep_both_names_the_docx_and_its_pdf_alike() {
     if !libreoffice_available() {
