@@ -15,16 +15,16 @@ Recheck at dispatch. Record the base commit, tool versions, core count, one-minu
 
 ## Brief format
 
-The second-level `Owns and dependencies` heading introduces exactly one fenced JSON object. Take this object and the dated quotes from the coordinator-approved base. Read the goal, acceptance and exclusions from the same Markdown file. The package table in WORKFLOW.md controls dispatch. For current IDs WP-156 through WP-165 use these fields.
+The second-level `Owns and dependencies` heading introduces exactly one fenced JSON object. Take this object and the dated quotes from the coordinator-approved base. Read the goal, acceptance and exclusions from the same Markdown file. The package table in WORKFLOW.md controls dispatch. `docs/work/phase.json` lists the active phase's package IDs (`phase`, `schedule`, `packages`). Only listed briefs are read, and an ID without a valid brief fails closed. IDs are `WP-nnn[a-z]`, `FIX-nn[n][a-z]` and `CHECK-nnn`. Use these fields.
 
 | Field | Rule |
 |---|---|
-| `id`, `branch` | Match file stem and `wp/<number-and-optional-letter>-<slug>`. Confirm actual branch and worktree. |
+| `id`, `branch` | Match file stem and `<wp|fix|check>/<number-and-optional-letter>-<slug>` for the ID's kind. Confirm actual branch and worktree. |
 | `dependsOn` | List of existing IDs with no cycle. The coordinator confirms verified integration, not just file existence. |
 | `spec`, `pitfalls` | Resolve the named sections via docs/spec/README.md and IDs via docs/pitfalls. Empty lists are explicit. Show only the specified references and rows. |
 | `owns` | Repo-relative files. A single `*` stays in a path component, `**/` means zero or more directories. Reject absolute paths, parent traversal and symlink escapes. A manifest includes the lockfile under the existing PLAN convention. Human restrictions in the brief can narrow a path further. |
 
-**Entry points to build.** `./fw context WP-156 --base <sha>` and `./fw check WP-156 --base <sha>` share a Node implementation with `node scripts/fw.mjs` on Windows. The coordinator supplies a full immutable base. Validate the assignment before running tasks. A changed brief cannot expand its own permissions. WP-156 first tests the new code on synthetic repositories. In normal verification the policy must come from the trusted base. Never run shell text from a brief.
+**Entry points to build.** `./fw context <id> --base <sha>` and `./fw check <id> --base <sha>` share a Node implementation with `node scripts/fw.mjs` on Windows. The coordinator supplies a full immutable base. Validate the assignment before running tasks. A changed brief cannot expand its own permissions. WP-156 first tests the new code on synthetic repositories. In normal verification the policy must come from the trusted base. Never run shell text from a brief.
 
 **Negative cases.** Include a staged deletion, unstaged change, untracked source, both paths of a rename, Unicode and spaces, a mode change, case aliases, a deceptive symlink, an outside path, an overlapping assignment and a newly committed private path removed later. Use Git name records with NUL separators. Test private-path detection with synthetic names only. A scope check must not open private files, follow links, stage changes or delete resources. Prefix checks alone cannot prove ownership.
 
@@ -34,7 +34,7 @@ The second-level `Owns and dependencies` heading introduces exactly one fenced J
 - Preserve the current Rust checks. The author formats. The verifier uses `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. Keep the standalone CLI and desktop checks independent so feature unification cannot mask a break. Check `cargo build --locked -p formwork` for CLI or shared engine changes.
 - For app or shared dependency changes, prepare the locked front end. Run `npm ci`, `npm run check`, `npm test` and `npm run build` from app. Run `cargo clippy --locked -p formwork-app --all-targets -- -D warnings` and `cargo test --locked -p formwork-app` from the repository. Keep the integrated app obligation on main. Run the actual new tooling tests on every workflow change.
 - Check integration test targets with Cargo metadata. Preserve the existing isolated `crates/ops/tests/store.rs` and `crates/pdf/tests/libreoffice.rs` binaries. Flag a new binary for review. Keep WP-00 contract review against docs/work/archive/WP-00.md with the coordinator.
-- `gate WORKFLOW` checks the selected packages, proofs and required integrated suites. It reports pending checks, failures and stale results separately. An absent runner, empty filter, skipped engine, cancellation or stale artifact cannot count as success. The verifier judges behavior and user intent. Only the coordinator records the gate decision.
+- `gate <phase>` checks the phase file's listed packages, proofs and the required integrated suites of that phase on main. It reports pending checks, failures and stale results separately. An absent runner, empty filter, skipped engine, cancellation or stale artifact cannot count as success. The verifier judges behavior and user intent. Only the coordinator records the gate decision.
 
 ## Static checks
 

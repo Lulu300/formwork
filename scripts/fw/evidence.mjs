@@ -1,10 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { assignment, checkScope } from "./scope.mjs";
+import { assignment, checkScope, plan } from "./scope.mjs";
 import { cargoMetadata, complete, requiredSuites, runChecks } from "./checks.mjs";
 
-const packages = ["WP-156", "WP-157", "WP-158", "WP-159", "WP-159b", "WP-160", "WP-161", "WP-162"];
 const integrated = ["rust", "tooling", "cli", "app"];
 
 function git(...args) {
@@ -22,19 +21,23 @@ function revision(base, tip = git("rev-parse", "HEAD")) {
   return { base, tip, tree: git("rev-parse", tip + "^{tree}") };
 }
 
-function clean(id, base) {
+// Evidence of the integrated phase run is stored as PHASE-<phase>.
+const stem = (id, main) => main ? "PHASE-" + id : id;
+
+/**
+ * Require a clean worktree root. With `main` also require the main branch.
+ * With a package ID and base, check its scope and return the changed paths.
+ */
+function clean(id, base, main) {
   if (git("rev-parse", "--show-prefix") ||
       git("status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none") ||
       git("ls-files", "-v").split("\n").some(entry => !entry.startsWith("H "))) {
     throw new Error("Run at a clean worktree root");
   }
-  if (id === "WORKFLOW" && git("branch", "--show-current") !== "main") {
+  if (main && git("branch", "--show-current") !== "main") {
     throw new Error("Verify the integrated revision on main");
   }
-  if (id !== "WORKFLOW" && id !== "CI") {
-    return checkScope(assignment(id, base).brief, base);
-  }
-  return [];
+  return id ? checkScope(assignment(id, base).brief, base) : [];
 }
 
 function directory(scratch) {
@@ -64,13 +67,17 @@ function summary(result) {
 
 /** Run full worktree checks or one CI suite. Neither mode can issue a reviewer decision. */
 export function verify(id, base, scratch, selection) {
-  if (!packages.includes(id) && id !== "WORKFLOW" && id !== "CI") throw new Error("Unknown package");
+  // The listed packages and the phase itself (the integrated run) are the only valid IDs.
+  const { phase, briefs } = id === "CI" ? {} : plan(base);
+  const main = id === phase;
+  if (id !== "CI" && !main && !briefs.has(id)) throw new Error("Unknown package");
+  const scoped = id === "CI" || main ? null : id;
   const dir = directory(scratch);
-  const name = id === "CI" ? "CI-" + selection : id;
-  if (!/^[\w-]+$/.test(name)) throw new Error("Invalid suite name");
+  const name = id === "CI" ? "CI-" + selection : stem(id, main);
+  if (!/^\w+(?:[.-]\w+)*$/.test(name)) throw new Error("Invalid suite name");
   const file = join(dir, name);
   const start = performance.now();
-  const result = { id, ...revision(base), selection: selection ?? null, checks: [], status: "incomplete" };
+  const result = { id, integrated: main, ...revision(base), selection: selection ?? null, checks: [], status: "incomplete" };
   const save = () => writeFileSync(file + ".json", JSON.stringify(result, null, 2) + "\n");
   // Invalidate a previous run before invoking any candidate code.
   save();
@@ -79,8 +86,8 @@ export function verify(id, base, scratch, selection) {
   const home = mkdtempSync(join(dir, "formwork-home-"));
   process.env.FORMWORK_HOME = home;
   try {
-    const paths = clean(id, base);
-    if (!selection && !paths.length && id !== "WORKFLOW") throw new Error("Empty package change");
+    const paths = clean(scoped, base, main);
+    if (!selection && !paths.length && !main) throw new Error("Empty package change");
     runChecks(result, paths, selection, text => appendFileSync(file + ".log", text));
     if (complete(result, result.required)) {
       result.status = selection ? "partial" : "complete";
@@ -97,7 +104,7 @@ export function verify(id, base, scratch, selection) {
     rmSync(home, { recursive: true, force: true });
     try {
       if (git("rev-parse", "HEAD") !== result.tip) throw new Error("HEAD changed during verification");
-      clean(id, base);
+      clean(scoped, base, main);
     } catch (error) {
       result.status = "stale";
       result.error = error.message;
@@ -135,7 +142,7 @@ function packageSuites(dir, { base, tip }) {
   }
 }
 
-function proofIssue(dir, proof, id, expected) {
+function proofIssue(dir, proof, id, expected, main) {
   if (!proof) return "pending";
   if (!matches(proof, id, expected) || proof.status === "stale") return "stale";
   if (proof.status === "failed") return "failed";
@@ -145,7 +152,7 @@ function proofIssue(dir, proof, id, expected) {
       !Array.isArray(proof.required) || !Array.isArray(proof.checks)) return "pending";
   let required;
   try {
-    required = id === "WORKFLOW" ? integrated : packageSuites(dir, expected);
+    required = main ? integrated : packageSuites(dir, expected);
   } catch (error) {
     console.error(id + " plan unavailable: " + error.message);
     return "pending";
@@ -164,34 +171,39 @@ function read(dir, name) {
 }
 
 /** Audit the coordinator's selected revisions and independent reports without granting PASS. */
-export function gate(scratch) {
+export function gate(phaseId, scratch) {
   const dir = directory(scratch);
   const ledger = read(dir, "gate");
-  clean("WORKFLOW");
+  clean(null, null, true);
   const head = git("rev-parse", "HEAD");
   const issues = { pending: [], failed: [], stale: [] };
+  // The ledger's base fixes the phase and its package list, as for every other check.
+  const { phase, packages } = plan(ledger?.base ?? head);
+  if (phase !== phaseId) throw new Error("The phase file at the base names phase " + phase);
   if (!Array.isArray(ledger?.openFixes)) issues.pending.push("FIX register");
   else if (ledger.openFixes.length) issues.failed.push("unresolved FIX");
-  for (const id of [...packages, "WORKFLOW"]) {
-    const assigned = id === "WORKFLOW" ? ledger : ledger?.packages?.[id];
+  for (const id of [...packages, phase]) {
+    const main = id === phase;
+    const label = stem(id, main);
+    const assigned = main ? ledger : ledger?.packages?.[id];
     if (!assigned?.base || !assigned.tip) {
-      issues.pending.push(id + " assignment");
+      issues.pending.push(label + " assignment");
       continue;
     }
     let expected;
     try {
       expected = revision(assigned.base, assigned.tip);
       git("merge-base", "--is-ancestor", expected.tip, head);
-      if (id === "WORKFLOW" ? head !== expected.tip : expected.base === expected.tip) {
+      if (main ? head !== expected.tip : expected.base === expected.tip) {
         throw new Error("Revision mismatch");
       }
     } catch {
-      issues.stale.push(id + " revision");
+      issues.stale.push(label + " revision");
       continue;
     }
-    const issue = proofIssue(dir, read(dir, id), id, expected);
-    if (issue) issues[issue].push(id + " checks");
-    if (id === "WORKFLOW") continue;
+    const issue = proofIssue(dir, read(dir, label), id, expected, main);
+    if (issue) issues[issue].push(label + " checks");
+    if (main) continue;
     const review = read(dir, id + ".review");
     if (review && !matches(review, id, expected)) issues.stale.push(id + " review");
     else if (review?.decision === "FIX") issues.failed.push(id + " FIX");

@@ -156,7 +156,7 @@ export function runChecks(result, paths, selection, log) {
     if (probe.record.status !== "ok") return;
     const metadata = JSON.parse(probe.stdout);
     target = metadata.target_directory ?? target;
-    result.required = requiredSuites(metadata, paths, result.id === "WORKFLOW");
+    result.required = requiredSuites(metadata, paths, result.integrated);
     result.metadata.isolated = Object.fromEntries(isolated);
   }
   if (selection) result.required = selection === "app" ? appSuites : [selection];

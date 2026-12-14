@@ -6,48 +6,75 @@ import { checkOverlap } from "./scope.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = path => readFileSync(new URL(path, root), "utf8").replaceAll("\r\n", "\n");
-const paths = readdirSync(new URL("docs/work/", root)).map(name => "docs/work/" + name);
 const template = read("docs/work/WP-156.md");
 const id = "WP-156";
-const brief = loadBriefs(paths, read).get(id);
+const phaseText = packages => JSON.stringify({ phase: "4.13", schedule: "docs/work/PHASE-4.13.md", packages });
+const phaseSource = (packages, files = {}) => path => path === "docs/work/phase.json"
+  ? phaseText(packages) : (files[path] ?? read(path));
+const current = loadBriefs(read);
 
+// Parse the historical WP-156 template as the only listed package.
 function parse(text) {
-  return loadBriefs(["docs/work/WP-156.md"], () => text).get(id);
+  return loadBriefs(phaseSource([id], { "docs/work/WP-156.md": text })).briefs.get(id);
 }
 
-function checkHeaders(files, readHeader) {
-  const expected = new Set();
-  for (const path of files) {
-    const match = /^docs\/work\/(WP-(\d+)[a-z]?)\.md$/.exec(path);
-    if (match && Number(match[2]) >= 156 && Number(match[2]) <= 165) expected.add(match[1]);
-  }
-  const briefs = loadBriefs(files, path => {
-    assert.doesNotMatch(path, /WP-155/);
-    return readHeader(path);
-  });
-  assert.deepEqual(new Set(briefs.keys()), expected);
-  for (const item of briefs.values()) {
+const brief = parse(template);
+
+test("the repository's phase file lists briefs that all resolve, including subsections and empty lists", () => {
+  const phase = JSON.parse(read("docs/work/phase.json"));
+  assert.equal(current.phase, phase.phase);
+  assert.deepEqual(current.packages, phase.packages);
+  assert.deepEqual([...current.briefs.keys()], phase.packages);
+  for (const item of current.briefs.values()) {
     assert.equal(references(item, read).length, item.spec.length + item.pitfalls.length);
   }
-  return briefs;
-}
-
-test("all discovered current headers resolve, including subsections and empty lists", () => {
-  const briefs = checkHeaders(paths, read);
-  assert.match(references(briefs.get("WP-163b"), read)[0], /front-matter\.md:\d+ ### 6\.2 /);
+  assert.match(references({ spec: ["§6.2"], pitfalls: [] }, read)[0], /front-matter\.md:\d+ ### 6\.2 /);
   assert.throws(() => references({ spec: ["§55"], pitfalls: [] }, read), /cannot uniquely resolve/);
   assert.throws(() => references({ spec: [], pitfalls: ["ENC-99"] }, read), /cannot uniquely resolve/);
 });
 
-test("an additional WP-159b can depend on an existing brief and resolve its references", () => {
-  const path = "docs/work/WP-159b.md";
-  const extra = template.replaceAll("WP-156", "WP-159b")
-    .replace("wp/156-brief-checks", "wp/159b-synthetic")
-    .replace('"dependsOn": []', '"dependsOn": ["WP-159"]');
-  const extended = checkHeaders(new Set([...paths, path]), name => name === path ? extra : read(name));
-  const added = extended.get("WP-159b");
-  assert.deepEqual(added.dependsOn, ["WP-159"]);
-  assert.deepEqual(references(added, read), references(brief, read));
+test("only listed briefs are read and FIX, CHECK and suffixed IDs follow their branch prefix", () => {
+  const swap = (newId, branch, dep = id) => template.replaceAll("WP-156", newId)
+    .replace("wp/156-brief-checks", branch).replace('"dependsOn": []', '"dependsOn": ["' + dep + '"]');
+  const files = {
+    "docs/work/FIX-73.md": swap("FIX-73", "fix/73-synthetic"),
+    "docs/work/FIX-412c.md": swap("FIX-412c", "fix/412c-synthetic", "FIX-73"),
+    "docs/work/CHECK-167.md": swap("CHECK-167", "check/167-synthetic"),
+    "docs/work/WP-159b.md": swap("WP-159b", "wp/159b-synthetic"),
+  };
+  const listed = [id, ...Object.keys(files).map(path => /([\w-]+)\.md$/.exec(path)[1])];
+  const loaded = loadBriefs(path => {
+    assert.doesNotMatch(path, /WP-155|WP-157/);
+    return phaseSource(listed, files)(path);
+  });
+  assert.deepEqual([...loaded.briefs.keys()], listed);
+  assert.deepEqual(loaded.briefs.get("FIX-412c").dependsOn, ["FIX-73"]);
+  assert.deepEqual(references(loaded.briefs.get("CHECK-167"), read), references(loaded.briefs.get(id), read));
+  for (const [path, text] of [
+    ["FIX-73", swap("FIX-73", "wp/73-synthetic")], ["CHECK-167", swap("CHECK-167", "fix/167-synthetic")],
+    ["WP-159b", swap("WP-159b", "wp/159-synthetic")], ["FIX-1", swap("FIX-1", "fix/1-synthetic")],
+  ]) {
+    assert.throws(() => loadBriefs(phaseSource([id, path], { ["docs/work/" + path + ".md"]: text })), path);
+  }
+});
+
+test("a phase file that is missing, malformed, empty or repeating, or a listed ID without a brief, fails closed", () => {
+  const bad = [
+    [() => { throw new Error("absent"); }, /Missing or malformed/],
+    [() => "{", /Missing or malformed/],
+    [() => "[]", /Invalid/],
+    [() => phaseText([]), /no packages/],
+    [() => phaseText([id, id]), /repeats/],
+    [() => phaseText(["WP-1566"]), /Invalid/],
+    [() => phaseText(["WP-156/../x"]), /Invalid/],
+    [() => phaseText(["WP-156", "WP-999"]), /no brief: WP-999/],
+    [() => JSON.stringify({ phase: "4.13", schedule: "s", packages: [id], extra: 1 }), /Invalid/],
+    [() => JSON.stringify({ phase: "four", schedule: "s", packages: [id] }), /Invalid/],
+  ];
+  for (const [phase, pattern] of bad) {
+    assert.throws(() => loadBriefs(path => path === "docs/work/phase.json" ? phase() : read(path)), pattern);
+  }
+  assert.throws(() => loadBriefs(phaseSource([id, "WP-157"], { "docs/work/WP-157.md": "# nothing" })), /WP-157/);
 });
 
 test("context retains instructions and exact dated quotes once, with only requested sources", () => {
@@ -84,8 +111,10 @@ test("missing, malformed, repeated and misplaced headers fail closed", () => {
     template.replace("2026-12-13", "undated"),
     template.replace('"branch"', '{'),
   ]) assert.throws(() => parse(bad));
-  assert.throws(() => loadBriefs(paths, path => path.endsWith("WP-156.md")
-    ? template.replace("[]", '["WP-160"]') : read(path)), /cycle/);
+  const cycle = { "docs/work/WP-156.md": template.replace("[]", '["WP-157"]'),
+    "docs/work/WP-157.md": template.replaceAll("WP-156", "WP-157").replace("wp/157-brief-checks", "wp/157-b")
+      .replace("wp/156-brief-checks", "wp/157-b").replace("[]", '["WP-156"]') };
+  assert.throws(() => loadBriefs(phaseSource([id, "WP-157"], cycle)), /cycle/);
 });
 
 test("patterns are portable, relative and bounded by whole path components", () => {
@@ -106,8 +135,4 @@ test("concurrent assignments account for wildcards, case aliases and future file
     assert.throws(() => checkOverlap(a, { id, owns: [path] }), /overlaps/);
   }
   checkOverlap(a, { id, owns: ["src/**/base.rs", "app/a/b/index.ts", "src/use.rs.bak"] });
-  const briefs = loadBriefs(paths, read);
-  for (const [a, b] of [[157, 158], [157, 159], [158, 159]]) {
-    checkOverlap(briefs.get("WP-" + a), briefs.get("WP-" + b));
-  }
 });
