@@ -652,9 +652,10 @@ fn read_part(docx: &Path, name: &str) -> Option<String> {
 /// The name of the main document part of `docx`, from its package relationships: it is
 /// `word/document.xml` in most files but not in all. `None` when they do not name one.
 fn main_part(docx: &Path) -> Option<String> {
+    static ELEMENT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"<Relationship\b[^>]*>").expect("valid regex"));
     let rels = read_part(docx, "_rels/.rels")?;
-    let element = Regex::new(r"<Relationship\b[^>]*>").ok()?;
-    let target = element.find_iter(&rels).find_map(|found| {
+    let target = ELEMENT.find_iter(&rels).find_map(|found| {
         let attributes = found.as_str();
         attribute(attributes, "Type")?
             .ends_with(MAIN_PART_TYPE)
@@ -677,7 +678,8 @@ fn write_copy(docx: &Path, main: &str, copy: &Path, xml: &str) -> Result<(), Err
         let entry = archive.by_index_raw(index).map_err(zip_error)?;
         if entry.name().ok().as_deref() == Some(main) {
             drop(entry);
-            let options = zip::write::SimpleFileOptions::default();
+            // A copy for one PDF export: the fast deflate level of a saved DOCX package.
+            let options = zip::write::SimpleFileOptions::default().compression_level(Some(2));
             writer.start_file(main, options).map_err(zip_error)?;
             writer.write_all(xml.as_bytes())?;
         } else {
