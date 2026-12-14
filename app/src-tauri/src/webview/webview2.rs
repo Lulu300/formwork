@@ -12,7 +12,10 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::TrySuspendCompletedHandler;
 use windows_core::Interface;
 
-/// Whether the window is minimized, and whether its renderer is suspended.
+use super::{Renderer, renderer_step};
+
+/// Whether the window is minimized, as its last resize on the main thread said, and
+/// whether its renderer is suspended. Both change on the main thread only.
 #[derive(Default)]
 struct Minimized {
     lowered: AtomicBool,
@@ -32,8 +35,8 @@ pub fn lower_while_minimized<R: Runtime>(window: &WebviewWindow<R>) {
         let (window, state) = (window.clone(), Arc::clone(&state));
         // A job kept the renderer awake when the window was minimized: suspend it now.
         memory::on_idle(move || {
-            if state.lowered.load(Ordering::Acquire) && window.is_minimized().unwrap_or(false) {
-                suspend(&window, &state);
+            if state.lowered.load(Ordering::Acquire) {
+                settle(&window, &state);
             }
         });
     }
@@ -47,15 +50,15 @@ pub fn lower_while_minimized<R: Runtime>(window: &WebviewWindow<R>) {
         if state.lowered.swap(minimized, Ordering::AcqRel) == minimized {
             return;
         }
-        if minimized {
-            set_level(&watched, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
-            if !memory::has_active_jobs() {
-                suspend(&watched, &state);
-            }
-        } else {
-            set_level(&watched, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
-            resume(&watched, &state);
-        }
+        set_level(
+            &watched,
+            if minimized {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+            } else {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+            },
+        );
+        settle(&watched, &state);
     });
 }
 
@@ -73,42 +76,44 @@ fn set_level<R: Runtime>(window: &WebviewWindow<R>, level: COREWEBVIEW2_MEMORY_U
     });
 }
 
-/// Hides the controller and suspends the renderer, once until [`resume`], then trims the
-/// app's heap and working set.
-fn suspend<R: Runtime>(window: &WebviewWindow<R>, state: &Minimized) {
-    if state.suspended.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let _ = window.with_webview(|platform| {
+/// Suspends or resumes the renderer to match the window. The step is chosen inside the
+/// main-thread call, from the state there, so it follows the resizes before it: a suspend
+/// queued just before the window is restored finds it restored and does nothing.
+fn settle<R: Runtime>(window: &WebviewWindow<R>, state: &Arc<Minimized>) {
+    let state = Arc::clone(state);
+    let _ = window.with_webview(move |platform| {
+        let step = renderer_step(
+            state.lowered.load(Ordering::Acquire),
+            state.suspended.load(Ordering::Acquire),
+            memory::has_active_jobs(),
+        );
+        let controller = platform.controller();
         // SAFETY: COM calls on the window's own WebView2, on the thread that owns it.
         unsafe {
-            let controller = platform.controller();
-            if let Ok(webview) = controller.CoreWebView2()
-                && let Ok(v3) = webview.cast::<ICoreWebView2_3>()
-                // WebView2 requires the controller to be hidden before TrySuspend.
-                && controller.SetIsVisible(false).is_ok()
-            {
-                let handler = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
-                let _ = v3.TrySuspend(&handler);
-            }
-        }
-    });
-    memory::trim_heap();
-    memory::trim_working_set();
-}
-
-/// Shows the controller again and resumes the renderer.
-fn resume<R: Runtime>(window: &WebviewWindow<R>, state: &Minimized) {
-    state.suspended.store(false, Ordering::Release);
-    let _ = window.with_webview(|platform| {
-        // SAFETY: COM calls on the window's own WebView2, on the thread that owns it.
-        unsafe {
-            let controller = platform.controller();
-            let _ = controller.SetIsVisible(true);
-            if let Ok(webview) = controller.CoreWebView2()
-                && let Ok(v3) = webview.cast::<ICoreWebView2_3>()
-            {
-                let _ = v3.Resume();
+            match step {
+                Renderer::Suspend => {
+                    state.suspended.store(true, Ordering::Release);
+                    if let Ok(webview) = controller.CoreWebView2()
+                        && let Ok(v3) = webview.cast::<ICoreWebView2_3>()
+                        // WebView2 requires the controller to be hidden before TrySuspend.
+                        && controller.SetIsVisible(false).is_ok()
+                    {
+                        let handler = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
+                        let _ = v3.TrySuspend(&handler);
+                    }
+                    memory::trim_heap();
+                    memory::trim_working_set();
+                }
+                Renderer::Resume => {
+                    state.suspended.store(false, Ordering::Release);
+                    let _ = controller.SetIsVisible(true);
+                    if let Ok(webview) = controller.CoreWebView2()
+                        && let Ok(v3) = webview.cast::<ICoreWebView2_3>()
+                    {
+                        let _ = v3.Resume();
+                    }
+                }
+                Renderer::Keep => {}
             }
         }
     });

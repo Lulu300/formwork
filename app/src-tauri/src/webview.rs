@@ -71,3 +71,45 @@ fn release_when_hidden<R: Runtime>(window: &WebviewWindow<R>) {
         _ => {}
     });
 }
+
+/// What a minimized-window watch should do with the web view's renderer next.
+#[cfg(any(windows, test))]
+#[derive(Debug, PartialEq, Eq)]
+enum Renderer {
+    /// Hide and suspend it.
+    Suspend,
+    /// Show and resume it.
+    Resume,
+    /// Leave it as it is.
+    Keep,
+}
+
+/// The next step for the renderer, decided on the main thread from the window's state
+/// there, so a suspend and a resume queued close together still end matching the window:
+/// suspend a minimized window's renderer once no job runs, resume a shown window's.
+#[cfg(any(windows, test))]
+fn renderer_step(minimized: bool, suspended: bool, busy: bool) -> Renderer {
+    match (minimized, suspended) {
+        (true, false) if !busy => Renderer::Suspend,
+        (false, true) => Renderer::Resume,
+        _ => Renderer::Keep,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_renderer_sleeps_only_while_minimized_and_idle_and_wakes_once_shown() {
+        // Minimized: suspend once no job runs, then stay suspended.
+        assert_eq!(renderer_step(true, false, false), Renderer::Suspend);
+        assert_eq!(renderer_step(true, false, true), Renderer::Keep);
+        assert_eq!(renderer_step(true, true, false), Renderer::Keep);
+        // Restored before a queued suspend ran: the suspend does nothing.
+        assert_eq!(renderer_step(false, false, false), Renderer::Keep);
+        // Restored after it ran: resume, busy or not.
+        assert_eq!(renderer_step(false, true, false), Renderer::Resume);
+        assert_eq!(renderer_step(false, true, true), Renderer::Resume);
+    }
+}
