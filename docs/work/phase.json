@@ -1,5 +1,17 @@
 {
   "phase": "4.13",
   "schedule": "docs/work/PHASE-4.13.md",
-  "packages": ["WP-166", "CHECK-167", "WP-168", "WP-170", "WP-171", "WP-172", "FIX-73"]
+  "packages": [
+    "WP-166",
+    "CHECK-167",
+    "WP-168",
+    "WP-170",
+    "WP-171",
+    "WP-172",
+    "FIX-73",
+    "WP-169",
+    "WP-173",
+    "WP-175",
+    "FIX-74"
+  ]
 }

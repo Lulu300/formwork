@@ -20,10 +20,10 @@ The second quote approves the split below and rules out Astra 6.3. Point 3: guar
 | [WP-171](WP-171.md) | MD → DOCX copies, re-parses and hot paths (points 10a–10c, 12) | Opus | 1 | CHECK-167 |
 | [WP-172](WP-172.md) | DOCX → MD comrak fast path (point 11) | Opus | 1 | CHECK-167 |
 | [FIX-73](FIX-73.md) | File safety: locked bump, reservations, guarded-write metadata | Sonnet | 1 | CHECK-167 |
-| WP-169 | App host: blocking pool, system font names, WebView and heap trim (points 1, 2, 5) | Opus | 2 | WP-168 |
-| WP-173 | Responsive and lean MCP (point 14) | Opus | 2 | WP-168 |
-| WP-175 | Multi-format overlap, one PDF copy pass, `render-theme` IPC, `load_variant` in convert (points 3, 13) | Opus | 2 | WP-168, WP-171, FIX-73 |
-| FIX-74 | Output consistency: date/version `multiple`, 4.11 app saving a 4.12 profile, `join: comma` ambiguity | Sonnet | 2 | WP-168 |
+| [WP-169](WP-169.md) | App host: blocking pool, system font names, WebView and heap trim (points 1, 2, 5) | Opus | 2 | WP-168 |
+| [WP-173](WP-173.md) | Responsive and lean MCP (point 14) | Opus | 2b | WP-169 |
+| [WP-175](WP-175.md) | Multi-format overlap, one PDF copy pass, `render-theme` IPC, `load_variant` in convert (points 3, 13) | Opus | 2 | WP-168, WP-171, FIX-73 |
+| [FIX-74](FIX-74.md) | Output consistency: date/version `multiple`, 4.11 app saving a 4.12 profile, `join: comma` ambiguity | Sonnet | 2b | WP-170, WP-171 |
 | WP-174 | Window focus storm, gallery and theme page caching (points 7, 8, host part of 9) | Sonnet | 3 | WP-169, WP-170 |
 | CHECK-176 | Gates 1 and 2: measures after waves 1–3 | Sonnet | 3 | WP-174, WP-175, WP-173 |
 | WP-177 | Reserve: convert and preview through the CLI (point 6) | Opus | 3b | CHECK-176 Gate 1 |
@@ -42,4 +42,5 @@ Briefs without links are written when their wave starts, from the merged result 
 - After each Rust wave dispatch `windows.yml` with `jobs=lint`. After each app merge run the two native app checks on main. After app/src-tauri changes dispatch `linux.yml`.
 - A Windows lint failure after a wave blocks the next wave until fixed.
 - WP-175 notes from the WP-168 review: a checksum failure inside a stored template now surfaces only on a full read, as a plain I/O error. Conversion must name the damaged template. `docs/spec/profile.md` should say that an edit keeping both size and CRC-32 reuses the cache.
+- Wave 2 order (2026-12-14): WP-169 moves the memory helpers into `formwork_ops::memory`, so WP-173 follows it. FIX-74 needs app/src and the template reader, so it follows WP-170 and WP-171.
 - CHECK-176 notes from the CHECK-167 review: make `scripts/mcp-measure.mjs` kill the server's process group so no `soffice` outlives a timeout, and record the load for every run.
