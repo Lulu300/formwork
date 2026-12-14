@@ -8,11 +8,12 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use formwork_core::Error;
+use formwork_core::home::write_keeping;
+use formwork_core::{Error, Warning, message};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
-use super::{create_folder, create_new, named, overwrite, user_name, write};
+use super::{create_folder, create_new, named, user_name, write};
 
 /// The output names a conversion holds with empty files until it fills them. Dropping the
 /// claim removes the ones left empty, e.g. a PDF that failed, and the folders it made
@@ -24,6 +25,8 @@ pub(crate) struct Claim {
     unfilled: HashMap<PathBuf, (Handle, Hold)>,
     /// The folders that holding a name created, the deepest first.
     folders: Vec<PathBuf>,
+    /// ENC-06 warnings of the files it replaced.
+    warnings: Vec<Warning>,
 }
 
 impl Claim {
@@ -34,7 +37,30 @@ impl Claim {
             exclusive,
             unfilled: HashMap::new(),
             folders: Vec::new(),
+            warnings: Vec::new(),
         }
+    }
+
+    /// The warnings of the replaced files so far.
+    pub(crate) fn take_warnings(&mut self) -> Vec<Warning> {
+        std::mem::take(&mut self.warnings)
+    }
+
+    /// Replaces the existing regular file `path` with `data`, keeping its permissions,
+    /// extended attributes and hard links (ENC-06); `false` when `path` is no such file.
+    fn replace_existing(&mut self, path: &Path, data: impl Read) -> Result<bool, Error> {
+        if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            return Ok(false);
+        }
+        let lost = write_keeping(path, data).map_err(|e| match e {
+            Error::Io(e) => named(e, path),
+            other => other,
+        })?;
+        if !lost.is_empty() {
+            let text = message::enc_06_attributes_lost(path.display(), lost.join(", "));
+            self.warnings.push(Warning::new(text));
+        }
+        Ok(true)
     }
 
     /// Holds `path`; [`Error::OutputExists`] when a file has taken it.
@@ -59,6 +85,8 @@ impl Claim {
     pub(crate) fn write(&mut self, path: &Path, data: &[u8]) -> Result<(), Error> {
         if self.exclusive {
             self.fill(path, data)
+        } else if self.replace_existing(path, data)? {
+            Ok(())
         } else {
             write(path, data)
         }
@@ -71,8 +99,8 @@ impl Claim {
         }
         // An existing PDF keeps its permissions, Finder tags and hard links (ENC-06); a
         // link is replaced by the new file, as before.
-        if path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
-            return overwrite(path, File::open(exported).map_err(|e| named(e, exported))?);
+        if self.replace_existing(path, File::open(exported).map_err(|e| named(e, exported))?)? {
+            return Ok(());
         }
         if fs::rename(exported, path).is_err() {
             create_folder(path)?;
@@ -333,6 +361,17 @@ mod tests {
         assert_eq!(
             (meta.ino(), meta.permissions().mode() & 0o777),
             (inode, 0o640)
+        );
+        // Without other names the file is replaced atomically, its mode copied.
+        let alone = work.path().join("alone.pdf");
+        fs::write(&alone, b"old").unwrap();
+        fs::set_permissions(&alone, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::write(&exported, b"newer").unwrap();
+        Claim::new(false).deliver(&alone, &exported).unwrap();
+        assert_eq!(fs::read(&alone).unwrap(), b"newer");
+        assert_eq!(
+            fs::metadata(&alone).unwrap().permissions().mode() & 0o777,
+            0o600
         );
         // A new name is simply moved into place.
         let fresh = work.path().join("fresh.pdf");

@@ -3,10 +3,11 @@
 
 use std::env;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Read, Seek, Write};
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use formwork_core::front_matter::lone_cr_as_lf;
+use formwork_core::home::write_keeping;
 use formwork_core::{Error, message};
 
 use super::{named, read, user_name};
@@ -31,13 +32,14 @@ impl Source {
         })
     }
 
-    /// Replaces the file with `data`, in place, when it still holds what was read;
-    /// `false`, leaving it alone, when it changed or is gone. A file that cannot be
+    /// Replaces the file with `data`, atomically, when it still holds what was read: the
+    /// names of the extended attributes that could not be kept (ENC-06). `None`, leaving
+    /// it alone, when it changed or is gone. A file that cannot be
     /// written, e.g. held by another program, is an error.
-    pub(crate) fn replace(&self, data: &[u8]) -> Result<bool, Error> {
+    pub(crate) fn replace(&self, data: &[u8]) -> Result<Option<Vec<String>>, Error> {
         match self.write_back(data)? {
-            Replaced::Done => Ok(true),
-            Replaced::Changed => Ok(false),
+            Replaced::Done(lost) => Ok(Some(lost)),
+            Replaced::Changed => Ok(None),
             Replaced::Refused(error) => Err(refusal(&self.path, &error)),
         }
     }
@@ -45,8 +47,8 @@ impl Source {
     /// [`replace`](Self::replace), but a file that cannot be written, because another
     /// program holds it or it is read-only, is left alone and reported (ENC-06). Formwork
     /// writers take turns; another program that saves between the comparison and the
-    /// write is not seen, and a crash in the middle of the write leaves the file half
-    /// written.
+    /// rename is not seen. A file with other hard links is written in place instead, and
+    /// a crash in the middle of that write leaves it half written.
     pub(crate) fn write_back(&self, data: &[u8]) -> Result<Replaced, Error> {
         let _turn = writers_turn()?;
         // The file a link points to is rewritten, and the link stays.
@@ -56,21 +58,12 @@ impl Source {
             Err(e) => return Err(named(e, &self.path)),
         };
         let attempt = || -> Result<Replaced, Error> {
-            // The same file is compared and rewritten, so that its permissions, Finder
-            // tags and hard links stay. Opening for writing is also what a read-only or
-            // held file refuses.
-            let mut file = OpenOptions::new().read(true).write(true).open(&target)?;
-            let mut current = Vec::with_capacity(self.bytes.len());
-            file.read_to_end(&mut current)?;
-            if current != self.bytes {
+            if fs::read(&target)? != self.bytes {
                 return Ok(Replaced::Changed);
             }
-            // The new data is written before the file is cut to its length.
-            file.rewind()?;
-            file.write_all(data)?;
-            file.set_len(data.len() as u64)?;
-            file.sync_all()?;
-            Ok(Replaced::Done)
+            // The rename alone would also replace a read-only file.
+            OpenOptions::new().write(true).open(&target)?;
+            Ok(Replaced::Done(write_keeping(&target, data)?))
         };
         match attempt() {
             Err(Error::Io(error)) if refused(&error) => Ok(Replaced::Refused(error)),
@@ -82,8 +75,8 @@ impl Source {
 
 /// What [`Source::write_back`] did.
 pub(crate) enum Replaced {
-    /// The file holds the new data.
-    Done,
+    /// The file holds the new data; the extended attributes that could not be kept.
+    Done(Vec<String>),
     /// The file changed or is gone since it was read: it is left alone.
     Changed,
     /// The file cannot be written: it is left alone.

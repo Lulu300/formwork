@@ -520,6 +520,10 @@ catalog! {
         en: "{path} cannot be written, as another program holds it or it is read-only ({reason}); it is left as it is, without the new values",
         fr: "{path} ne peut pas être écrit, car un autre programme le tient ou il est en lecture seule ({reason}) ; il est laissé tel quel, sans les nouvelles valeurs",
     }
+    enc_06_attributes_lost(path, names) "ENC-06.attributes-lost" {
+        en: "{path} was replaced, but these extended attributes could not be kept: {names}",
+        fr: "{path} a été remplacé, mais ces attributs étendus n’ont pas pu être conservés : {names}",
+    }
     fld_02_own_toc() "FLD-02.own-toc" {
         en: "Document starts with its own table of contents; the template may add one",
         fr: "Le document commence par sa propre table des matières ; le modèle peut en ajouter une",

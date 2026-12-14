@@ -366,6 +366,10 @@ fn english_texts_are_unchanged() {
             "doc.md cannot be written: it is read-only or you may not change it (ENC-06); allow writing and try again",
         ),
         (
+            enc_06_attributes_lost("doc.md", "a, b"),
+            "doc.md was replaced, but these extended attributes could not be kept: a, b",
+        ),
+        (
             enc_06_source_changed("doc.md"),
             "doc.md changed or disappeared during the conversion; it is left as it is, without the new values",
         ),

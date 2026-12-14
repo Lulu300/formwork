@@ -10,6 +10,7 @@ use formwork_core::version::{self, Bump};
 use formwork_core::{Error, Output, Profile, Warning};
 use serde::{Deserialize, Serialize};
 
+use crate::convert::attributes_warning;
 use crate::files::{Source, format_of, read_text};
 use crate::{Format, chosen_profile, chosen_variant};
 
@@ -222,10 +223,12 @@ pub fn bump_version(
             },
         )?;
         let updated = front_matter::update(&source.text, &front_matter)?;
-        if source.replace(updated.value.as_bytes())? {
+        if let Some(lost) = source.replace(updated.value.as_bytes())? {
+            let mut warnings = updated.warnings;
+            warnings.extend(attributes_warning(path.display(), &lost));
             return Ok(Output {
                 value: front_matter.version.unwrap_or_default(),
-                warnings: updated.warnings,
+                warnings,
             });
         }
     }

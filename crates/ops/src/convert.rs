@@ -296,7 +296,7 @@ pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Ve
         _ => docx_plan(request)?.paths(request, &markdown_output(request))?,
     };
     let paths = paths
-        .candidates(request, false)
+        .candidates(request)
         .next()
         .expect("some suffix is free");
     Ok(paths
@@ -504,14 +504,9 @@ impl Paths {
     }
 
     /// Under keep-both every output moves together, including the review file.
-    /// Even a dangling link takes its name, and a vanished input keeps its own. With
-    /// `sweep`, an empty reservation a killed job left is removed and its name is free
-    /// (ENC-06).
-    fn candidates<'a>(
-        &'a self,
-        request: &'a ConvertRequest,
-        sweep: bool,
-    ) -> impl Iterator<Item = Paths> + 'a {
+    /// Even a dangling link takes its name, and a vanished input keeps its own. An empty
+    /// reservation a killed job left is removed first: its name is free (ENC-06).
+    fn candidates<'a>(&'a self, request: &'a ConvertRequest) -> impl Iterator<Item = Paths> + 'a {
         let keep_both = request.on_existing() == OnExisting::KeepBoth;
         let last = if keep_both { usize::MAX } else { 1 };
         (1..=last)
@@ -531,9 +526,7 @@ impl Paths {
             .filter(move |paths| {
                 !keep_both
                     || paths.all().all(|path| {
-                        if sweep {
-                            remove_stale(path);
-                        }
+                        remove_stale(path);
                         path != &request.input && path.symlink_metadata().is_err()
                     })
             })
@@ -545,7 +538,7 @@ impl Paths {
         &'a self,
         request: &'a ConvertRequest,
     ) -> Result<impl Iterator<Item = Paths> + 'a, Error> {
-        let mut candidates = self.candidates(request, true).peekable();
+        let mut candidates = self.candidates(request).peekable();
         let paths = candidates.peek().expect("some suffix is free");
         for path in paths.outputs() {
             ensure_output(&request.input, path, request.on_existing())?;
@@ -749,7 +742,10 @@ pub(crate) fn export_docx(
     choice: PdfEngine,
     warnings: &mut Vec<Warning>,
 ) -> Result<Output<Engine>, Error> {
-    export_claimed(input, pdf, choice, warnings, &mut Claim::new(false))
+    let mut claim = Claim::new(false);
+    let mut exported = export_claimed(input, pdf, choice, warnings, &mut claim)?;
+    exported.warnings.extend(claim.take_warnings());
+    Ok(exported)
 }
 
 /// Like [`export_docx`], with the conversion's output policy and held names.
@@ -1280,9 +1276,10 @@ fn from_markdown(
                 let rewritten = front_matter::update(markdown, &job.front_matter)?;
                 let path = request.input.display();
                 match source.write_back(rewritten.value.as_bytes())? {
-                    Replaced::Done => {
+                    Replaced::Done(lost) => {
                         converted.input_updated = true;
                         warnings.extend(rewritten.warnings);
+                        warnings.extend(attributes_warning(path, &lost));
                     }
                     Replaced::Changed => {
                         warnings.push(Warning::new(message::enc_06_source_changed(path)));
@@ -1293,6 +1290,7 @@ fn from_markdown(
                     }
                 }
             }
+            warnings.extend(claim.take_warnings());
             Ok(Output {
                 value: converted,
                 warnings,
@@ -1427,10 +1425,16 @@ fn docx_to_markdown(
             &mut warnings,
         )?;
     }
+    warnings.extend(claim.take_warnings());
     Ok(Output {
         value: converted,
         warnings,
     })
+}
+
+/// Adds an ENC-06 warning for the extended attributes `lost` when replacing `path`.
+pub(crate) fn attributes_warning(path: impl std::fmt::Display, lost: &[String]) -> Option<Warning> {
+    (!lost.is_empty()).then(|| Warning::new(message::enc_06_attributes_lost(path, lost.join(", "))))
 }
 
 /// Converts the DOCX `input` to Markdown, with its review file to write at `review_path`.

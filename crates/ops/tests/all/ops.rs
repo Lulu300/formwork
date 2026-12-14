@@ -668,19 +668,21 @@ fn enc_06_a_source_held_by_another_program_fails_the_bump_with_the_reason() {
     assert!(!error.to_string().contains("os error"), "{error}");
 }
 
-/// A guarded write keeps the file itself: its permissions, hard links and, on macOS,
-/// extended attributes such as Finder tags (ENC-06).
+/// A guarded write keeps permissions, hard links and, on macOS, extended attributes such
+/// as Finder tags (ENC-06).
 #[cfg(unix)]
 #[test]
 fn enc_06_guarded_writes_keep_permissions_hard_links_and_attributes() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let home = Home::new();
     let tag = "formwork-test-tag";
-    for write_back in [false, true] {
+    for (write_back, linked) in [(false, false), (false, true), (true, false), (true, true)] {
         let input = home.write("doc.md", "---\nversion: \"1.00\"\n---\nBody\n");
         let link = home.work().join("link.md");
         let _ = fs::remove_file(&link);
-        fs::hard_link(&input, &link).unwrap();
+        if linked {
+            fs::hard_link(&input, &link).unwrap();
+        }
         fs::set_permissions(&input, fs::Permissions::from_mode(0o640)).unwrap();
         let inode = fs::metadata(&input).unwrap().ino();
         #[cfg(target_os = "macos")]
@@ -693,7 +695,7 @@ fn enc_06_guarded_writes_keep_permissions_hard_links_and_attributes() {
         if write_back {
             let mut asked = request(&input);
             asked.write_back = true;
-            asked.output = Some(home.work().join("out.docx"));
+            asked.output = Some(home.work().join(format!("out{linked}.docx")));
             asked.values.insert("client".into(), "ACME".into());
             assert!(converted(&home, &asked).value.input_updated);
         } else {
@@ -701,13 +703,14 @@ fn enc_06_guarded_writes_keep_permissions_hard_links_and_attributes() {
         }
 
         let meta = fs::metadata(&input).unwrap();
-        assert_eq!(
-            (meta.ino(), meta.permissions().mode() & 0o777),
-            (inode, 0o640)
-        );
-        assert_eq!(fs::read(&link).unwrap(), fs::read(&input).unwrap());
+        assert_eq!(meta.permissions().mode() & 0o777, 0o640);
+        // A file with other names is written in place; any other is replaced atomically.
+        assert_eq!(meta.ino() == inode, linked);
+        if linked {
+            assert_eq!(fs::read(&link).unwrap(), fs::read(&input).unwrap());
+        }
         assert_ne!(
-            fs::read_to_string(&link).unwrap(),
+            fs::read_to_string(&input).unwrap(),
             "---\nversion: \"1.00\"\n---\nBody\n"
         );
         #[cfg(target_os = "macos")]

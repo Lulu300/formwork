@@ -2,7 +2,7 @@
 
 use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Write};
 use std::path::Path;
 
 use formwork_core::front_matter::lone_cr_as_lf;
@@ -40,17 +40,6 @@ pub(crate) fn write_new(path: &Path, data: &[u8]) -> Result<(), Error> {
     create_new(path)?
         .write_all(data)
         .map_err(|e| named(e, path))
-}
-
-/// Replaces the content of the existing file `path` with `data` through the same file, so
-/// that its permissions, extended attributes (Finder tags) and hard links stay (ENC-06).
-pub(crate) fn overwrite(path: &Path, mut data: impl Read) -> Result<(), Error> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .open(path)
-        .map_err(|e| named(e, path))?;
-    let length = io::copy(&mut data, &mut file).map_err(|e| named(e, path))?;
-    file.set_len(length).map_err(|e| named(e, path))
 }
 
 /// The name of the user, for names in the shared temporary folder.
