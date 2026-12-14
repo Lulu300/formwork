@@ -61,7 +61,7 @@ describe("theme covers", () => {
  * asks `systemFonts` for the fonts.
  */
 async function buildHarness(
-  systemFonts: () => Promise<string[]>,
+  systemFonts: (refresh?: boolean) => Promise<string[]>,
 ): Promise<typeof import("./theme-catalog.harness.svelte")> {
   vi.stubGlobal("formworkSystemFonts", systemFonts);
   const built = await build({
@@ -72,7 +72,7 @@ async function buildHarness(
         name: "fake-api",
         enforce: "pre",
         resolveId: (id) => (id === "$lib/api" ? "\0api" : null),
-        load: (id) => (id === "\0api" ? "export const systemFonts = () => formworkSystemFonts();" : null),
+        load: (id) => (id === "\0api" ? "export const systemFonts = (refresh = false) => formworkSystemFonts(refresh);" : null),
       },
       svelte({ configFile: false }),
     ],
@@ -90,34 +90,44 @@ async function buildHarness(
 }
 
 describe("system fonts", () => {
-  it("are asked once per mount, released on unmount, and stale answers are ignored", async () => {
+  it("are asked when a font menu opens, once, released on unmount, and stale answers are ignored", async () => {
     const answers: ((fonts: string[]) => void)[] = [];
-    const systemFonts = vi.fn(() => new Promise<string[]>((resolve) => answers.push(resolve)));
-    const { mount, flushSync, themes } = await buildHarness(systemFonts);
+    const systemFonts = vi.fn((_refresh?: boolean) => new Promise<string[]>((resolve) => answers.push(resolve)));
+    const { mount, flushSync, themes, staleSystemFonts } = await buildHarness(systemFonts);
     const answer = async (n: number, fonts: string[]) => {
       answers[n](fonts);
       await new Promise((resolve) => setTimeout(resolve, 0));
       flushSync();
     };
 
-    const unmount = mount();
+    const first = mount();
+    expect(systemFonts).not.toHaveBeenCalled();
+    first.open();
+    first.open();
     expect(systemFonts).toHaveBeenCalledTimes(1);
+    expect(systemFonts).toHaveBeenLastCalledWith(false);
     await answer(0, ["Acme Sans"]);
     expect(themes.system).toEqual(["Acme Sans"]);
+    first.open();
     expect(systemFonts).toHaveBeenCalledTimes(1);
-    unmount();
+
+    // The window was away: the next opening asks for a new scan, keeping the list meanwhile.
+    staleSystemFonts();
+    first.open();
+    expect(systemFonts).toHaveBeenCalledTimes(2);
+    expect(systemFonts).toHaveBeenLastCalledWith(true);
+    expect(themes.system).toEqual(["Acme Sans"]);
+    await answer(1, ["Acme Sans", "Acme Mono"]);
+    expect(themes.system).toEqual(["Acme Sans", "Acme Mono"]);
+    first.unmount();
     expect(themes.system).toBeNull();
 
     // Unmounted before its answer: the late list is dropped.
-    mount()();
-    await answer(1, ["Stale"]);
+    const second = mount();
+    second.open();
+    second.unmount();
+    await answer(2, ["Stale"]);
     expect(themes.system).toBeNull();
-
-    const last = mount();
-    await answer(2, ["Acme Serif"]);
-    expect(themes.system).toEqual(["Acme Serif"]);
-    expect(systemFonts).toHaveBeenCalledTimes(3);
-    last();
     vi.unstubAllGlobals();
   });
 });

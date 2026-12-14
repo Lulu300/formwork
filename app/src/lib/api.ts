@@ -1121,7 +1121,13 @@ export type ThemeSlot = "logo" | "typst" | "css";
 export const themeCatalog = () => invoke<ThemeCatalog>("theme_catalog");
 
 /** The font families installed on this computer, sorted; read on each call. */
-export const systemFonts = () => invoke<string[]>("system_fonts");
+export const systemFonts = (refresh = false) => invoke<string[]>("system_fonts", { refresh });
+
+/**
+ * The thumbnails of the preview pages `files` (pages 2 and later, which a preview made
+ * with only the first page's thumbnail), made on the host when a preview opens.
+ */
+export const pageThumbnails = (files: string[]) => invoke<string[]>("page_thumbnails", { files });
 
 /** The family a new profile started from the built-in theme `base` would have, not installed. */
 export const themeProfileDraft = (base: string, langs: string[]) =>

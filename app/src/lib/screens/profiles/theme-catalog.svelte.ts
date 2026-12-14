@@ -56,13 +56,27 @@ export function loadGallery(language: Language): void {
 /** Generation counter so a `loadSystemFonts()` answer arriving after `releaseSystemFonts()` is ignored. */
 let systemFontsToken = 0;
 
-/** Reads the font families of this computer, unless read or being read already. */
+/** The window got the focus back since the fonts were read: the next read asks the host to scan again. */
+let systemFontsStale = false;
+
+/** Says that fonts may have been installed while the window was away (it got the focus back). */
+export function staleSystemFonts(): void {
+  systemFontsStale = true;
+}
+
+/**
+ * Reads the font families of this computer when a font menu opens, unless read or being
+ * read already. After the window was away, they are scanned again; the old list shows
+ * until the new one comes.
+ */
 function loadSystemFonts(): void {
-  if (themes.system !== null) return;
+  if (themes.system !== null && !systemFontsStale) return;
+  const refresh = systemFontsStale;
+  systemFontsStale = false;
   const token = ++systemFontsToken;
-  themes.system = [];
+  themes.system ??= [];
   api
-    .systemFonts()
+    .systemFonts(refresh)
     .then((families) => {
       if (token === systemFontsToken) themes.system = families;
     })
@@ -74,16 +88,19 @@ function loadSystemFonts(): void {
 /** Releases the OS font family list when no font menu is mounted. */
 function releaseSystemFonts(): void {
   systemFontsToken += 1;
+  systemFontsStale = false;
   themes.system = null;
 }
 
-/** Holds the font families of this computer while the calling component is mounted; call it during its setup. */
-export function useSystemFonts(): void {
-  $effect(() => {
-    // Loading reads and writes `themes.system`: tracked, the effect would restart itself without end.
-    untrack(loadSystemFonts);
-    return releaseSystemFonts;
-  });
+/**
+ * Holds the font families of this computer while the calling component is mounted; call it
+ * during its setup. Returns what to call when a font menu opens: the list is read then,
+ * not at mount.
+ */
+export function useSystemFonts(): () => void {
+  $effect(() => releaseSystemFonts);
+  // Loading reads and writes `themes.system`: untracked, a calling effect would restart itself without end.
+  return () => untrack(loadSystemFonts);
 }
 
 /** The built-in theme words of each language read so far; `undefined` until read. Reactive. */

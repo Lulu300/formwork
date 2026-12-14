@@ -9,7 +9,16 @@
 
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
-  import { imageUrl, loadPreview, previewOf, renderInBackground, renderOf, retryRender } from "$lib/profiles.svelte";
+  import {
+    imageUrl,
+    loadPageThumbs,
+    loadPreview,
+    previewOf,
+    renderInBackground,
+    renderOf,
+    retryRender,
+    thumbOf,
+  } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
@@ -49,6 +58,11 @@
   $effect(() => {
     void lang;
     page = 0;
+  });
+
+  // The pager strip shows small pictures: the pages after the first get theirs now.
+  $effect(() => {
+    void loadPageThumbs(preview).catch(() => undefined);
   });
 
   /** Opens the template of the shown language in Word: a copy for an installed profile. */
@@ -113,13 +127,15 @@
           aria-label={t("preview.goTo", { page: index + 1 })}
           onclick={() => (page = index)}
         >
-          <img
-            {@attach picture(imageUrl(preview.thumbs?.[index] ?? file))}
-            alt=""
-            draggable="false"
-            loading="lazy"
-            decoding="async"
-          />
+          {#if thumbOf(preview, index)}
+            <img
+              {@attach picture(imageUrl(thumbOf(preview, index) ?? file))}
+              alt=""
+              draggable="false"
+              loading="lazy"
+              decoding="async"
+            />
+          {/if}
         </button>
       {/each}
     </div>

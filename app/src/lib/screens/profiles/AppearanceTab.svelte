@@ -46,7 +46,7 @@
     THEME_TEXTS,
     themeFileName,
   } from "./theme";
-  import { themes, useSystemFonts } from "./theme-catalog.svelte";
+  import { staleSystemFonts, themes, useSystemFonts } from "./theme-catalog.svelte";
   import ThemeGallery from "./ThemeGallery.svelte";
   import VariantSwitch from "./VariantSwitch.svelte";
 
@@ -99,7 +99,13 @@
     };
   });
 
-  useSystemFonts();
+  // The fonts of this computer are read when a font menu opens; fonts installed while the
+  // window was away show at the next opening.
+  const loadFonts = useSystemFonts();
+  $effect(() => {
+    const stop = api.onFocusBack(staleSystemFonts);
+    return () => void stop.then((unlisten) => unlisten());
+  });
 
   $effect(() =>
     takeDrops((paths) => {
@@ -328,6 +334,7 @@
           <span class="caption" id={`font-${slot.key}`}>{slot.label}</span>
           <Select
             options={fonts(current)}
+            onopen={loadFonts}
             value={current}
             onchange={(family) => setIn("fonts", slot.key, family, slot.fallback)}
             labelledby={`font-${slot.key}`}

@@ -24,6 +24,7 @@
   import { deleteProfile, exportProfileFile, newMarkdownDocument } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
   import LanguageCard, { type CardActions } from "./LanguageCard.svelte";
+  import LoadFailed from "./LoadFailed.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import SuggestInput from "./SuggestInput.svelte";
   import { copyTexts, ownTexts, type TemplateChoice } from "./theme";
@@ -470,6 +471,8 @@
       onadd={(lang) => attempt(() => editor.addLanguage(lang, file, labelsOf(editor.lang)))}
       onclose={() => (adding = null)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
@@ -485,6 +488,8 @@
       onadd={addThemedLanguage}
       onclose={() => (addingLanguage = false)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
@@ -496,6 +501,8 @@
       onadd={(base) => attempt(() => (editor.isNew ? editor.startFromTheme(base, uiLanguage()) : editor.addTheme(base)))}
       onclose={() => (addingTheme = false)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
@@ -512,6 +519,8 @@
       onconfirm={() => attempt(() => editor.replaceTemplate(lang, file, labels))}
       onclose={() => (replacing = null)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
@@ -527,12 +536,16 @@
       onconfirm={() => attempt(() => editor.copyTemplate(lang, from, labels))}
       onclose={() => (copying = null)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
 {#if marking !== null && editor.id !== null}
   {#await import("./MarkDialog.svelte") then { default: MarkDialog }}
     <MarkDialog {editor} id={editor.id} lang={marking} {attempt} onclose={() => (marking = null)} />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
@@ -544,6 +557,8 @@
       onexport={() => attempt(() => exportProfileFile(editor.saved))}
       onclose={() => (deleting = false)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 
@@ -557,6 +572,8 @@
       onapply={(start) => setBodyStart(lang, start)}
       onclose={() => (bodyStart = null)}
     />
+  {:catch}
+    <LoadFailed />
   {/await}
 {/if}
 

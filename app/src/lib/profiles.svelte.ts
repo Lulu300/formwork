@@ -232,6 +232,27 @@ const loading = new Map<string, Promise<void>>();
 /** The URL the window shows a preview image file from (asset protocol). */
 export const imageUrl = (file: string) => convertFileSrc(file);
 
+/** The thumbnails of the pages after the first, made when a preview opened: file to thumbnail. */
+const pageThumbs = new SvelteMap<string, string>();
+
+/**
+ * The thumbnail of page `index` of `preview` (from 0): the first page's comes with the
+ * preview; the others are there once `loadPageThumbs` made them. `undefined` until then,
+ * so a pager never loads a full-size page for a strip.
+ */
+export function thumbOf(preview: api.Preview | null | undefined, index: number): string | undefined {
+  const file = preview?.files[index];
+  return preview?.thumbs?.[index] ?? (file === undefined ? undefined : pageThumbs.get(file));
+}
+
+/** Makes the thumbnails of the pages of `preview` that lack one, when a pager shows it. */
+export async function loadPageThumbs(preview: api.Preview | null | undefined): Promise<void> {
+  const files = (preview?.files ?? []).filter((file, index) => !preview?.thumbs?.[index] && !pageThumbs.has(file));
+  if (files.length === 0) return;
+  const thumbs = await api.pageThumbnails(files);
+  files.forEach((file, index) => void pageThumbs.set(file, thumbs[index]));
+}
+
 /** Adds package warnings (PRF-05) to the list notes, once each. */
 export function noteWarnings(warnings: api.Warning[]): void {
   const lines = warnings.map(warningLine).filter((line) => !profileList.notes.includes(line));

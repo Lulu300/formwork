@@ -90,6 +90,14 @@ describe("changes made outside the app", () => {
     expect(api.profilePreviews).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves the profile list as it is when a read finds nothing new", async () => {
+    const before = profileList.profiles;
+    listed(family("corp"), family("memo"));
+    await refreshProfiles();
+    expect(profileList.profiles).toBe(before);
+    expect(api.profilePreviews).not.toHaveBeenCalled();
+  });
+
   it("reads again the previews an event names, even when the profile data is the same", async () => {
     await refreshPreviews({ previews: [{ id: "memo", lang: null }] });
     expect(previewOf("memo", "en")?.files).toEqual(["new.png"]);

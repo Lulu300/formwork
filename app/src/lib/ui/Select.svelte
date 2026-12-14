@@ -30,6 +30,8 @@
     value: string;
     /** Runs when the user chooses another option. */
     onchange?: (value: string) => void;
+    /** Runs when the list opens, e.g. to read a long list only now. */
+    onopen?: () => void;
     /** The id of the button, for a `<label for>`. */
     id?: string;
     /** The id of the element that names the list, when no `<label for>` does. */
@@ -41,7 +43,7 @@
     tail?: Snippet<[SelectOption]>;
   }
 
-  let { options, value = $bindable(), onchange, id, labelledby, disabled = false, header, tail }: Props = $props();
+  let { options, value = $bindable(), onchange, onopen, id, labelledby, disabled = false, header, tail }: Props = $props();
 
   const listId = $props.id();
   let open = $state(false);
@@ -89,6 +91,7 @@
     active = at;
     scrollTop = windowed ? Math.max(0, at) * ROW_HEIGHT : 0;
     open = true;
+    onopen?.();
     await tick();
     place();
   }
