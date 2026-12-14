@@ -18,7 +18,7 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 | [WP-172](WP-172.md) | DOCX → MD comrak fast path | Opus | 1 | CHECK-167 | done (`65b603aa`, Mac PASS) |
 | [FIX-73](FIX-73.md) | File safety: locked bump, reservations, guarded-write metadata | Sonnet | 1 | CHECK-167 | done (`6fb57a05`, Mac PASS after 2 FIX rounds, Windows lint PASS run 6296) |
 | [WP-169](WP-169.md) | App host: blocking pool, system font names, WebView and heap trim | Opus | 2 | WP-168 | done (`b68ad6ff`, Mac PASS after 2 FIX rounds, Windows lint PASS run 1203; linux.yml failed, FIX-75) |
-| [WP-173](WP-173.md) | Responsive and lean MCP | Opus | 2 | WP-169 | in progress |
+| [WP-173](WP-173.md) | Responsive and lean MCP | Opus | 2 | WP-169 | done (`08e8d170`, Mac PASS after 1 FIX round) |
 | [WP-175](WP-175.md) | Multi-format overlap, PDF copy, `render-theme` IPC, convert `load_variant` | Opus | 2 | WP-168, WP-171, FIX-73 | done (`d2fcb76c`, Mac PASS) |
 | [FIX-74](FIX-74.md) | Output consistency | Sonnet | 2 | WP-170, WP-171 | done (`4be34446`, Mac PASS) |
 | [WP-174](WP-174.md) | Focus storm, gallery and theme page caching | Sonnet | 3 | WP-169, WP-170 | done (`15033936`, Mac PASS after 1 FIX round) |
@@ -48,6 +48,7 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 
 - Remaining file-safety limits after FIX-73 (ENC-06): an external editor that saves between the comparison and the rename can still race; a target with other hard links is written in place, which is not atomic; Windows cannot detect hard links and always replaces the file.
 - Remaining `join: comma` limit after FIX-74 (TPL-41): a value newly typed in Word with ", " inside reads as two values. The 4.11 editor drops non-`choice:` field `options` when it saves a 4.12 profile, with no trace to repair (PRF-06).
+- MCP after WP-173: a cancel does not stop a Word, LibreOffice or ONLYOFFICE PDF export (an ops/pdf limit, documented in `docs/spec/mcp.md`); the macOS heap trim (`malloc_zone_pressure_relief`) frees nothing on macOS 27.2.1.
 - The 4.12 Appearance gap did not reproduce in CHECK-167: five visits vary by 23 MB between runs on the same build.
 - The bake window was captured on screen only in its disabled state, and no Windows GUI check ran for 4.12.
 - Drive ejection on Windows (WP-143) is untested: no removable drive can be attached to the VM.
