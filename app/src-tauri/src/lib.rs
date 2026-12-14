@@ -25,7 +25,7 @@ mod watch_windows;
 mod webview;
 
 pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
-pub use profiles::FormworkHome;
+pub use profiles::{FormworkHome, ProfileListCache};
 pub use settings::{LoadedSettings, Settings, SettingsFile};
 pub use themes::ThemeRequests;
 use updates::PendingUpdate;

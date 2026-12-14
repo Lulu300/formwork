@@ -50,6 +50,7 @@ impl TestApp {
             .manage(formwork_app_lib::UiLanguage::default())
             .manage(formwork_app_lib::DiagramCli(cli))
             .manage(formwork_app_lib::ThemeRequests::default())
+            .manage(formwork_app_lib::ProfileListCache::default())
             .manage(formwork_app_lib::SettingsFile::in_folder(home.root()))
             .manage(formwork_app_lib::FormworkHome(home.root().to_path_buf()))
             .invoke_handler(formwork_app_lib::handler())
@@ -2767,7 +2768,7 @@ fn counting_cli(home: &Home, cli: &Path, log: &Path) -> PathBuf {
 
 #[cfg(unix)]
 #[test]
-fn the_gallery_renders_page_one_once_and_then_makes_nothing() {
+fn the_gallery_renders_page_one_in_one_helper_run_and_then_makes_nothing() {
     let Some(cli) = built_cli() else {
         return;
     };
@@ -2781,14 +2782,54 @@ fn the_gallery_renders_page_one_once_and_then_makes_nothing() {
     };
     let first = gallery();
     let themes = first.as_array().expect("pages").len();
-    assert_eq!(runs(), themes, "one helper run a theme, for page 1 only");
+    assert_eq!(themes, 7);
+    assert_eq!(runs(), 1, "one helper run for the tiles of every theme");
     assert!(
         first[0][1]
             .as_str()
-            .is_some_and(|page| page.ends_with("1-thumb.png"))
+            .is_some_and(|page| page.ends_with("-en.png") && !page.contains("-thumb"))
     );
     assert_eq!(gallery(), first);
-    assert_eq!(runs(), themes, "the second call is a cache hit");
+    assert_eq!(runs(), 1, "the second call is a cache hit");
+    let _ = fs::remove_file(&log);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_web_page_of_an_installed_theme_profile_is_made_once() {
+    let Some(cli) = built_cli() else {
+        return;
+    };
+    let log = std::env::temp_dir().join(format!("formwork-page-{}.log", std::process::id()));
+    let _ = fs::remove_file(&log);
+    let app = TestApp::with_cli(|home| Some(counting_cli(home, &cli, &log)));
+    let runs = || fs::read_to_string(&log).map_or(0, |text| text.lines().count());
+    let mut family = app
+        .invoke(
+            "theme_profile_draft",
+            json!({ "base": "report", "langs": ["en"] }),
+        )
+        .expect("draft");
+    family["id"] = json!("acme-notes");
+    family["name"] = json!("Acme notes");
+    app.invoke("save_theme_profile", json!({ "family": family }))
+        .expect("saved");
+    let installed = app.home.store().load_family("acme-notes").expect("family");
+    let family = serde_json::to_value(installed).expect("family as the window sends it");
+    let page = || {
+        app.invoke("theme_page", json!({ "family": family, "lang": "en" }))
+            .expect("web page")
+    };
+
+    let first = page();
+    let made = runs();
+    assert_eq!(made, 1, "the page is made by one helper run");
+    assert_eq!(page(), first);
+    assert_eq!(
+        runs(),
+        made,
+        "the installed profile's page comes from the cache"
+    );
     let _ = fs::remove_file(&log);
 }
 
