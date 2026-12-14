@@ -12,10 +12,10 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 |---|---|---|---|---|---|
 | [WP-166](WP-166.md) | Checks read the active phase's packages | Sonnet | 0 | — | done (`45038996`, Mac PASS) |
 | [CHECK-167](CHECK-167.md) | Baseline memory, speed and MCP measures | Sonnet | 0 | — | done (`793f0927`, Mac PASS) |
-| [WP-168](WP-168.md) | Profile store without needless decompression | Opus | 1 | CHECK-167 | in progress (base `89fc7b8e`) |
+| [WP-168](WP-168.md) | Profile store without needless decompression | Opus | 1 | CHECK-167 | review (`846f3c7f`) |
 | [WP-170](WP-170.md) | Front-end memory and keystroke work | Sonnet | 1 | CHECK-167 | in progress (base `89fc7b8e`) |
-| [WP-171](WP-171.md) | MD → DOCX copies, re-parses and hot paths | Opus | 1 | CHECK-167 | in progress (base `89fc7b8e`) |
-| [WP-172](WP-172.md) | DOCX → MD comrak fast path | Opus | 1 | CHECK-167 | in progress (base `89fc7b8e`) |
+| [WP-171](WP-171.md) | MD → DOCX copies, re-parses and hot paths | Opus | 1 | CHECK-167 | review (`6784e6e3`) |
+| [WP-172](WP-172.md) | DOCX → MD comrak fast path | Opus | 1 | CHECK-167 | done (`65b603aa`, Mac PASS) |
 | [FIX-73](FIX-73.md) | File safety: locked bump, reservations, guarded-write metadata | Sonnet | 1 | CHECK-167 | done (`6fb57a05`, Mac PASS after 2 FIX rounds; Windows lint pending) |
 | WP-169 | App host: blocking pool, system font names, WebView and heap trim | Opus | 2 | WP-168 | todo |
 | WP-173 | Responsive and lean MCP | Opus | 2 | WP-168 | todo |
