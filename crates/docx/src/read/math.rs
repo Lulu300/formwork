@@ -98,7 +98,7 @@ impl Reader<'_> {
             let omml = shown.to_xml();
             self.found.push(Found {
                 fingerprint: math::fingerprint(&omml),
-                styles: letter_styles(&shown),
+                styles: letter_styles(shown.elements()),
                 revised: has_revisions(equation),
                 omml,
                 text,
@@ -319,7 +319,7 @@ fn stored_styles(latex: &str) -> Vec<String> {
     math::to_omml(latex, Display::Inline)
         .ok()
         .and_then(|omml| super::xml::parse(&omml).ok())
-        .map(|nodes| letter_styles(&Node::wrapping(&nodes)))
+        .map(|nodes| letter_styles(&nodes))
         .unwrap_or_default()
 }
 
@@ -462,9 +462,9 @@ fn is_bold_style(node: &Node) -> bool {
 
 /// The style (`m:sty`, or `nor`) of each character of the equation, in order: what tells
 /// `\mathbf{F}` from `F` when their fingerprints are equal.
-fn letter_styles(node: &Node) -> Vec<String> {
+fn letter_styles<'a>(nodes: impl IntoIterator<Item = &'a Node>) -> Vec<String> {
     let mut out = Vec::new();
-    for run in node.descendants("m:r", &[]) {
+    for run in super::xml::descendants_of(nodes, "m:r", &[]) {
         let properties = run.child("m:rPr");
         let style = properties
             .and_then(|p| p.child("m:sty"))

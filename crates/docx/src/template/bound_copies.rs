@@ -3,6 +3,8 @@
 //! bindings. When Formwork reads or exports such a file, it picks the edited value and
 //! writes it into every copy and into the store of its own copy, never into the user's file.
 
+use std::ops::Range;
+
 use formwork_core::metadata::{EmbeddedMetadata, FieldRecord};
 use formwork_core::profile::Target;
 use formwork_core::{Error, Output, Warning, message};
@@ -11,8 +13,8 @@ use super::binding::{CORE_STORE_ID, Stores, bound_control_name, path_steps};
 use super::fill::{holds_no_text, text_parts};
 use super::props::text_part;
 use super::xml::{
-    Element, control_name, is_checkbox, parse, show_in_control, shown_text, shows_placeholder,
-    splice,
+    Element, control_name, is_checkbox, parse, parse_outside, show_in_control, shown_text,
+    shows_placeholder, splice,
 };
 use crate::package::Package;
 
@@ -50,11 +52,35 @@ struct Node {
 /// and in its store, with a TPL-38 warning when an edit decided it. Gives whether anything
 /// changed.
 pub(crate) fn sync(package: &mut Package) -> Result<Output<bool>, Error> {
+    sync_outside(package, None)
+}
+
+/// [`sync`], leaving out the elements at `body` of the main document, if given: the body a
+/// conversion wrote, which holds no bound control.
+pub(crate) fn sync_outside(
+    package: &mut Package,
+    body: Option<Range<usize>>,
+) -> Result<Output<bool>, Error> {
+    let bound = |xml: &str| xml.contains("w:dataBinding");
+    let mut body = body;
     let mut texts = Vec::new();
     for name in text_parts(package)? {
-        if (package.part_str(&name)).is_some_and(|xml| xml.contains("w:dataBinding")) {
+        // The main document comes first.
+        let skip = body.take();
+        let Some(xml) = package.part_str(&name) else {
+            continue;
+        };
+        let holds = match &skip {
+            Some(skip) => bound(&xml[..skip.start]) || bound(&xml[skip.end..]),
+            None => bound(xml),
+        };
+        if holds {
             let xml = text_part(package, &name)?;
-            texts.push((name, xml));
+            let root = match skip {
+                Some(skip) => parse_outside(&xml, skip)?,
+                None => parse(&xml)?,
+            };
+            texts.push(BoundPart { name, xml, root });
         }
     }
     let mut warnings = Vec::new();
@@ -68,7 +94,7 @@ pub(crate) fn sync(package: &mut Package) -> Result<Output<bool>, Error> {
     let mut stores = Stores::load(package)?;
     let mut writes: Vec<(usize, usize, String)> = Vec::new();
     let mut store_changed = false;
-    for node in bound_nodes(&texts)?.iter().filter(|node| node.plain) {
+    for node in bound_nodes(&texts).iter().filter(|node| node.plain) {
         let Some(stored) = stores.get(&node.store, &node.xpath) else {
             continue;
         };
@@ -86,12 +112,11 @@ pub(crate) fn sync(package: &mut Package) -> Result<Output<bool>, Error> {
         true => None,
         false => package.find_style_id("Placeholder Text")?,
     };
-    for (index, (name, xml)) in texts.iter().enumerate() {
+    for (index, BoundPart { name, xml, root }) in texts.iter().enumerate() {
         let mine: Vec<&(usize, usize, String)> = writes.iter().filter(|w| w.0 == index).collect();
         if mine.is_empty() {
             continue;
         }
-        let root = parse(xml)?;
         let mut edits = Vec::new();
         for sdt in root.descendants().into_iter().filter(|e| e.name == "w:sdt") {
             if let Some((_, _, value)) = mine.iter().find(|w| w.1 == sdt.span.start) {
@@ -113,13 +138,19 @@ pub(crate) fn sync(package: &mut Package) -> Result<Output<bool>, Error> {
     })
 }
 
-/// The store nodes the content controls of `texts` (part name, XML) are bound to, each
-/// with its copies. A control whose binding names no store or a path Formwork cannot
-/// follow is left out: there is nothing to compare it with.
-fn bound_nodes(texts: &[(String, String)]) -> Result<Vec<Node>, Error> {
+/// A text part that holds bound content controls.
+struct BoundPart {
+    name: String,
+    xml: String,
+    root: Element,
+}
+
+/// The store nodes the content controls of `texts` are bound to, each with its copies. A
+/// control whose binding names no store or a path Formwork cannot follow is left out:
+/// there is nothing to compare it with.
+fn bound_nodes(texts: &[BoundPart]) -> Vec<Node> {
     let mut nodes: Vec<Node> = Vec::new();
-    for (part, (_, xml)) in texts.iter().enumerate() {
-        let root = parse(xml)?;
+    for (part, BoundPart { xml, root, .. }) in texts.iter().enumerate() {
         for sdt in root.descendants().into_iter().filter(|e| e.name == "w:sdt") {
             let Some(binding) = sdt
                 .child("w:sdtPr")
@@ -164,7 +195,7 @@ fn bound_nodes(texts: &[(String, String)]) -> Result<Vec<Node>, Error> {
             }
         }
     }
-    Ok(nodes)
+    nodes
 }
 
 /// Whether the bound control `sdt` holds plain text in one paragraph, cell or run, which

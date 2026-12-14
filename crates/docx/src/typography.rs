@@ -213,12 +213,36 @@ impl Typographer {
         let mut slots = Vec::new();
         let mut notes = Vec::new();
         collect(inlines, &mut slots, &mut notes);
+        if self.changes_text() {
+            self.typeset(slots, dates_and_numbers);
+        }
+        for note in notes {
+            self.apply(note);
+        }
+    }
+
+    /// Whether a rule may change text: not when the language has none and none is set.
+    fn changes_text(&self) -> bool {
+        let rules = &self.rules;
+        rules.em_dash != EmDash::Keep
+            || rules.dates != Dates::Keep
+            || rules.numbers != Numbers::Keep
+            || rules.ellipsis
+            || rules.quotes != Quotes::Keep
+            || rules.apostrophe
+            || rules.space_before != SpaceBefore::Keep
+    }
+
+    /// Applies the rules to the text `slots` of a paragraph, the dates and numbers when
+    /// `dates_and_numbers`.
+    fn typeset(&self, slots: Vec<Slot>, dates_and_numbers: bool) {
         let mut line = Line::new(&slots, self.verbatim.as_ref());
         let rules = &self.rules;
         if rules.em_dash != EmDash::Keep {
             line.em_dash(rules.em_dash);
         }
-        if dates_and_numbers {
+        // Dates and numbers start with a digit: a paragraph without any has none.
+        if dates_and_numbers && line.chars.iter().any(|ch| ch.c.is_numeric()) {
             if let Dates::Format(format) = &rules.dates {
                 line.dates(format, &self.lang);
             }
@@ -238,14 +262,14 @@ impl Typographer {
         if rules.space_before != SpaceBefore::Keep {
             line.space_before(rules.space_before);
         }
+        if line.holds(&slots) {
+            return;
+        }
         let mut texts = line.slot_texts(slots.len());
         for (slot, new) in slots.into_iter().zip(&mut texts) {
             if let Slot::Text(text) = slot {
                 *text = std::mem::take(new);
             }
-        }
-        for note in notes {
-            self.apply(note);
         }
     }
 }
@@ -410,6 +434,19 @@ impl Line {
         self.chars.iter().map(|ch| ch.c).collect()
     }
 
+    /// Whether the text slots still hold the text of `slots`: no rule changed it.
+    fn holds(&self, slots: &[Slot]) -> bool {
+        let chars = (self.chars.iter()).filter_map(|ch| Some((ch.slot?, ch.c)));
+        let texts = slots
+            .iter()
+            .enumerate()
+            .flat_map(|(index, slot)| match slot {
+                Slot::Text(text) => Some(text.chars().map(move |c| (index, c))),
+                Slot::Opaque(_) => None,
+            });
+        texts.flatten().eq(chars)
+    }
+
     fn get(&self, index: usize) -> Option<char> {
         self.chars.get(index).map(|ch| ch.c)
     }
@@ -509,6 +546,9 @@ impl Line {
             };
             limit = range.start;
             kept.push((range, text, slot));
+        }
+        if kept.is_empty() {
+            return;
         }
         let mut chars = Vec::with_capacity(self.chars.len());
         let mut at = 0;

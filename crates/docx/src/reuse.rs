@@ -51,28 +51,69 @@ pub(crate) fn block_hashes(
     range: Range<usize>,
     profile: &Profile,
     base_dir: &Path,
-    typography: Option<&Typographer>,
+    typography: Option<Typeset>,
     moved_title: Option<&str>,
 ) -> Result<Vec<String>, Error> {
+    let typeset = typography.map(|typeset| typeset.of(source));
     let main = docx.main_document()?;
     let document = docx
         .part_str(&main)
         .ok_or_else(|| Error::Docx(format!("{main} is missing")))?;
     let mut placer = ImagePlacer::new(&base_dir.join("source.md"), metadata.images.clone());
     let mut read =
-        crate::read::read_body(docx, &document[range], profile, Some(metadata), &mut placer)?.value;
+        crate::read::read_body_at(docx, document, range, profile, Some(metadata), &mut placer)?
+            .value;
     read.splice(0..0, moved_title.map(title_heading));
-    let typeset;
-    let source = match typography {
-        Some(typographer) => {
-            let mut blocks = source.to_vec();
-            typographer.apply(&mut blocks);
-            typeset = blocks;
-            &typeset
-        }
-        None => source,
-    };
-    Ok(read_back_hashes(source, &read))
+    Ok(read_back_hashes(
+        typeset.as_deref().unwrap_or(source),
+        &read,
+    ))
+}
+
+/// The typography a body was written with: its rules, and the blocks written before and
+/// after they applied.
+pub(crate) struct Typeset<'a> {
+    /// The rules.
+    pub typographer: &'a Typographer,
+    /// The blocks written, before the rules applied.
+    pub written: Vec<Block>,
+    /// The same blocks, after the rules applied.
+    pub typeset: Vec<Block>,
+}
+
+impl Typeset<'_> {
+    /// How many written blocks a source block may be ahead of its own: those the conversion
+    /// adds, such as a TOC or a page break, before it.
+    const LOOKAHEAD: usize = 4;
+
+    /// The `source` blocks with the rules applied. The rules apply to each block apart, so a
+    /// source block written as it is takes its typeset copy; any other, such as the leading
+    /// heading moved to the title or a heading whose number was stripped, is typeset alone.
+    fn of(self, source: &[Block]) -> Vec<Block> {
+        let Self {
+            typographer,
+            written,
+            typeset,
+        } = self;
+        let mut typeset: Vec<Option<Block>> = typeset.into_iter().map(Some).collect();
+        let mut next = 0;
+        let mut copy = |block: &Block| {
+            let found = (next..written.len().min(next + Self::LOOKAHEAD))
+                .find(|&at| written[at] == *block)?;
+            next = found + 1;
+            typeset[found].take()
+        };
+        source
+            .iter()
+            .map(|block| {
+                copy(block).unwrap_or_else(|| {
+                    let mut alone = vec![block.clone()];
+                    typographer.apply(&mut alone);
+                    alone.remove(0)
+                })
+            })
+            .collect()
+    }
 }
 
 /// The heading a title taken from the leading `# Heading` gives back at the top of the
@@ -963,6 +1004,30 @@ mod tests {
             ..EmbeddedMetadata::default()
         };
         emit_body(parse(read), Some(&metadata), true)
+    }
+
+    /// A source block written as it is takes its typeset copy; one written otherwise, or
+    /// past the lookahead, is typeset alone, to the same result.
+    #[test]
+    fn typeset_source_blocks_match_the_rules_applied_to_them() {
+        let rules = formwork_core::typography::TypographyRules::defaults("fr");
+        let typographer = crate::typography::Typographer::new(rules, "fr").value;
+        let source =
+            parse("# Titre : un\n\nIl dit « oui » !\n\nLe 1er mai 2024 ; fin ?\n\nRien").value;
+        let mut written = source.clone();
+        written.remove(0);
+        written.insert(1, parse("Ajout : ici").value.remove(0));
+        let mut typeset = written.clone();
+        typographer.apply(&mut typeset);
+        let mut expected = source.clone();
+        typographer.apply(&mut expected);
+        assert_ne!(expected, source);
+        let made = Typeset {
+            typographer: &typographer,
+            written,
+            typeset,
+        };
+        assert_eq!(made.of(&source), expected);
     }
 
     fn ids(out: &Output<String>) -> Vec<&str> {

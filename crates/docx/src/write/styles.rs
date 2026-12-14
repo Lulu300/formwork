@@ -61,9 +61,16 @@ impl StyleKey {
 #[derive(Debug, Default)]
 pub(super) struct Styles {
     ids: BTreeMap<StyleKey, String>,
+    /// How many styles were added to the template so far: the styles part changes only then.
+    added: usize,
 }
 
 impl Styles {
+    /// How many styles were added to the template so far.
+    pub fn added(&self) -> usize {
+        self.added
+    }
+
     /// The style id for `key`. A style missing from the template is added from
     /// the Formwork defaults, with a TPL-15 warning.
     pub fn id(
@@ -81,6 +88,7 @@ impl Styles {
             Some(id) => id,
             None => {
                 warnings.push(Warning::new(message::tpl_15_style(&name)));
+                self.added += 1;
                 add_default(package, key, &name)?
             }
         };

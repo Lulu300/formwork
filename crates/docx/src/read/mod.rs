@@ -4,6 +4,7 @@
 //! quote bounds), which [`Reader::group`] folds into code blocks, lists, quotes and alerts.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use formwork_core::message::{self, Text};
 use formwork_core::metadata::Bookmark;
@@ -61,11 +62,39 @@ pub fn read_body(
     metadata: Option<&EmbeddedMetadata>,
     images: &mut ImagePlacer,
 ) -> Result<Output<Vec<Block>>, Error> {
+    read_located(package, body_xml, None, profile, metadata, images)
+}
+
+/// [`read_body`] of the body at `range` of `document`, the text of the main document of
+/// `package`, known to be the body range of the profile: what comes before it is read
+/// without looking for the body again.
+pub(crate) fn read_body_at(
+    package: &Package,
+    document: &str,
+    range: Range<usize>,
+    profile: &Profile,
+    metadata: Option<&EmbeddedMetadata>,
+    images: &mut ImagePlacer,
+) -> Result<Output<Vec<Block>>, Error> {
+    let body_xml = &document[range.clone()];
+    let located = Some((document, range));
+    read_located(package, body_xml, located, profile, metadata, images)
+}
+
+/// [`read_body`], with the main document and the body range in it when known.
+fn read_located(
+    package: &Package,
+    body_xml: &str,
+    located: Option<(&str, Range<usize>)>,
+    profile: &Profile,
+    metadata: Option<&EmbeddedMetadata>,
+    images: &mut ImagePlacer,
+) -> Result<Output<Vec<Block>>, Error> {
     let nodes = xml::parse(body_xml)?;
     let mut reader = Reader::new(package, profile, metadata, images)?;
     reader.collect_heading_targets(&nodes);
-    reader.code_bookmarks =
-        has_code_bookmark(&Node::wrapping(&nodes)) || reader.notes.values().any(has_code_bookmark);
+    reader.code_bookmarks = has_code_bookmark(&nodes)
+        || (reader.notes.values()).any(|note| has_code_bookmark(note.elements()));
     let mut items = Vec::new();
     reader.blocks_of(nodes.iter(), &mut items);
     let mut blocks = reader.group(items, Scope::Body);
@@ -76,7 +105,10 @@ pub fn read_body(
         "an equation placeholder is left in the body"
     );
     if profile.options.page_break_after_toc != Some(false) {
-        let template_toc = follows_template_toc(package, profile, body_xml)?;
+        let template_toc = match located {
+            Some((document, range)) => follows_toc(document, &range)?,
+            None => follows_template_toc(package, profile, body_xml)?,
+        };
         toc_break::remove_breaks(&mut blocks, template_toc, package, profile)?;
     }
     heading_break::remove_breaks(&mut blocks, package, profile)?;
@@ -101,11 +133,15 @@ fn follows_template_toc(
         profile.body.start,
         &start_heading_ids(package, profile)?,
     ) {
-        Ok(range) if document.get(range.clone()) == Some(body_xml) => {
-            Ok(toc_break::follows_toc(document, &range)? == toc_break::TocGap::Empty)
-        }
+        Ok(range) if document.get(range.clone()) == Some(body_xml) => follows_toc(document, &range),
         _ => Ok(false),
     }
+}
+
+/// Whether the body at `range` of the main document `document` starts right after the
+/// template TOC (TPL-18).
+fn follows_toc(document: &str, range: &Range<usize>) -> Result<bool, Error> {
+    Ok(toc_break::follows_toc(document, range)? == toc_break::TocGap::Empty)
 }
 
 /// A paragraph waiting to be grouped with its neighbours.
@@ -349,9 +385,8 @@ impl<'a> Reader<'a> {
 
     /// Maps the Word bookmark of every heading to the GitHub slug of its text (LNK-01).
     fn collect_heading_targets(&mut self, nodes: &[Node]) {
-        let root = Node::wrapping(nodes);
         let mut slugger = Slugger::default();
-        for p in root.descendants("w:p", &["mc:Fallback"]) {
+        for p in xml::descendants_of(nodes, "w:p", &["mc:Fallback"]) {
             let style = p.child("w:pPr").and_then(|n| n.child_val("w:pStyle"));
             if !matches!(self.styles.role(style), Role::Heading(_)) {
                 continue;
@@ -843,12 +878,14 @@ fn continues(first: &Para, next: &Para, in_quote: bool) -> bool {
     }
 }
 
-/// True when `node` holds the bookmark of a Formwork code block (COD-02).
-fn has_code_bookmark(node: &Node) -> bool {
-    node.descendants("w:bookmarkStart", &[]).iter().any(|b| {
-        b.attr("w:name")
-            .is_some_and(|n| n.starts_with(CODE_BOOKMARK))
-    })
+/// True when `nodes` hold the bookmark of a Formwork code block (COD-02).
+fn has_code_bookmark<'a>(nodes: impl IntoIterator<Item = &'a Node>) -> bool {
+    xml::descendants_of(nodes, "w:bookmarkStart", &[])
+        .iter()
+        .any(|b| {
+            b.attr("w:name")
+                .is_some_and(|n| n.starts_with(CODE_BOOKMARK))
+        })
 }
 
 /// True when the paragraph `p` is a caption Formwork wrote: it starts a caption bookmark

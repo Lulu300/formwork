@@ -38,7 +38,7 @@ use self::slug::{Slugger, bookmark_name};
 use self::styles::{HeaderRule, Styles, header_rule};
 use self::xml::{
     HANGING, HIDDEN_MARK, Indent, ParaProps, RunProps, checkbox, declare_math, declare_w14,
-    element, esc, first_attr, first_element, run, text_run,
+    element, esc, first_attr, first_element, push_text_run, run, text_run,
 };
 use crate::diagram;
 use crate::html_table::{self, HtmlTable, alignment_name};
@@ -122,6 +122,9 @@ pub struct WrittenBody {
     pub equations: Vec<Equation>,
     /// Each Mermaid diagram drawn as a picture, in document order (MER-01).
     pub mermaid: Vec<MermaidEntry>,
+    /// The blocks written, with the typography applied, when there is typography: source
+    /// reuse takes them rather than typesetting the blocks again (TYP-04).
+    pub typeset: Option<Vec<Block>>,
 }
 
 /// One heading listed in a table of contents.
@@ -175,7 +178,9 @@ pub fn write_body(
     let mut xml = String::new();
     writer.blocks(&mut xml, written, Ctx::BODY)?;
     writer.declare_namespaces();
-    Ok(writer.finish(xml))
+    let mut output = writer.finish(xml);
+    output.value.typeset = typed;
+    Ok(output)
 }
 
 /// The entry paragraphs of a TOC field listing `entries` down to `depth` (FLD-01).
@@ -554,6 +559,9 @@ struct Writer<'a> {
     cell_picture: Option<u32>,
     warnings: Vec<Warning>,
     styles: Styles,
+    /// The styles part as read for the alignment of pictures, with how many styles had
+    /// been added then: read again once one is (LAY-14).
+    read_styles: Option<(usize, crate::read::Styles)>,
     numbering: Numbering,
     headings: Vec<TocEntry>,
     /// Index in `headings` of each heading block, by address.
@@ -640,6 +648,7 @@ impl<'a> Writer<'a> {
             main,
             warnings: Vec::new(),
             styles: Styles::default(),
+            read_styles: None,
             numbering: Numbering::default(),
             headings: Vec::new(),
             heading_index: HashMap::new(),
@@ -723,6 +732,7 @@ impl<'a> Writer<'a> {
                 bookmarks: self.bookmarks,
                 equations: self.equations,
                 mermaid: self.mermaid,
+                typeset: None,
             },
             warnings: self.warnings,
         }
@@ -763,13 +773,26 @@ impl<'a> Writer<'a> {
 
     /// Writes a paragraph, starting with the pending runs if any.
     fn paragraph(&mut self, out: &mut String, props: &ParaProps, runs: &str) {
-        self.paragraph_xml(out, &props.xml(), runs);
+        out.push_str("<w:p>");
+        props.push(out);
+        self.paragraph_end(out, runs);
     }
 
     /// Like [`Self::paragraph`], with its `w:pPr` element written out.
     fn paragraph_xml(&mut self, out: &mut String, ppr: &str, runs: &str) {
-        let pending = self.pending_runs.take().unwrap_or_default();
-        *out += &format!("<w:p>{ppr}{pending}{runs}</w:p>");
+        out.push_str("<w:p>");
+        out.push_str(ppr);
+        self.paragraph_end(out, runs);
+    }
+
+    /// Ends the paragraph whose properties `out` ends with: the pending runs, `runs`, and
+    /// the closing tag.
+    fn paragraph_end(&mut self, out: &mut String, runs: &str) {
+        if let Some(pending) = self.pending_runs.take() {
+            out.push_str(&pending);
+        }
+        out.push_str(runs);
+        out.push_str("</w:p>");
     }
 
     /// A paragraph in the style of `role`, indented for the context.
@@ -990,18 +1013,16 @@ impl<'a> Writer<'a> {
                 indent: ctx.indent_for(StyleRole::CodeBlock),
                 ..ParaProps::styled(&style)
             };
-            let runs: String = tokens
-                .iter()
-                .map(|token| {
-                    let props = RunProps {
-                        color: token.color.clone(),
-                        bold: token.bold,
-                        italic: token.italic,
-                        ..RunProps::default()
-                    };
-                    text_run(&props, &token.text)
-                })
-                .collect();
+            let mut runs = String::new();
+            for token in tokens {
+                let props = RunProps {
+                    color: token.color.clone(),
+                    bold: token.bold,
+                    italic: token.italic,
+                    ..RunProps::default()
+                };
+                push_text_run(&mut runs, &props, &token.text);
+            }
             self.paragraph(out, &props, &runs);
         }
         self.wrap_in_bookmark(out, start, &name);
@@ -1468,7 +1489,7 @@ impl<'a> Writer<'a> {
             props
         };
         match inline {
-            Inline::Text(text) => *out += &text_run(props, text),
+            Inline::Text(text) => push_text_run(out, props, text),
             Inline::Emphasis(content) => {
                 *out += &self.inlines(content, &nested(|p| p.italic = true), ctx)?;
             }
@@ -1769,7 +1790,14 @@ impl<'a> Writer<'a> {
             return Ok(None);
         };
         let wanted = jc_value(wanted);
-        let styles = crate::read::Styles::read(self.package, self.profile)?;
+        let added = self.styles.added();
+        let styles = match &mut self.read_styles {
+            Some((at, styles)) if *at == added => styles,
+            slot => {
+                let styles = crate::read::Styles::read(self.package, self.profile)?;
+                &slot.insert((added, styles)).1
+            }
+        };
         let given = styles
             .paragraph_property(Some(style), "w:jc")
             .and_then(|(jc, _)| jc.attr("w:val"));

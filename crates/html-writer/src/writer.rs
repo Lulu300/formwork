@@ -838,12 +838,17 @@ impl<'a> Writer<'a> {
         let mut link = format!("{open}{content}</a>");
         if content.contains("</a>") {
             // Closing and opening it again around inner links can leave empty pieces.
-            let empty = format!(
-                "{}(?:<(?:em|strong|del|u|sub|sup)>)*(?:</(?:em|strong|del|u|sub|sup)>)*</a>",
-                regex::escape(&open)
-            );
-            let empty = Regex::new(&empty).expect("valid regex");
-            link = empty.replace_all(&link, "").into_owned();
+            static EMPTY: LazyLock<Regex> = LazyLock::new(|| {
+                Regex::new(
+                    r"(<a\b[^>]*>)(?:<(?:em|strong|del|u|sub|sup)>)*(?:</(?:em|strong|del|u|sub|sup)>)*</a>",
+                )
+                .expect("valid regex")
+            });
+            let piece = |found: &regex::Captures| match &found[1] == open.as_str() {
+                true => String::new(),
+                false => found[0].to_owned(),
+            };
+            link = EMPTY.replace_all(&link, piece).into_owned();
         }
         match &self.link_open {
             Some(outer) => {

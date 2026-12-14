@@ -39,46 +39,57 @@ pub(crate) type Replacement = (Range<usize>, String);
 
 /// Parses a part into its element tree. The root is a synthetic element that spans the text.
 pub(crate) fn parse(xml: &str) -> Result<Element, Error> {
-    let mut reader = Reader::from_str(xml);
+    parse_outside(xml, xml.len()..xml.len())
+}
+
+/// Parses a part into its element tree, leaving out the elements in `skip`: whole sibling
+/// elements, such as the body a conversion wrote, that the caller does not need to look
+/// into. The tree keeps the spans of the text, so edits splice `xml` as usual.
+pub(crate) fn parse_outside(xml: &str, skip: Range<usize>) -> Result<Element, Error> {
     let mut stack = vec![Element {
         name: String::new(),
         span: 0..xml.len(),
         inner: 0..xml.len(),
         children: Vec::new(),
     }];
-    loop {
-        let before = position(&reader);
-        let event = reader
-            .read_event()
-            .map_err(|e| Error::Docx(format!("invalid XML: {e}")))?;
-        let after = position(&reader);
-        match event {
-            Event::Start(e) => stack.push(Element {
-                name: e.name().as_ref().to_owned(),
-                span: before..after,
-                inner: after..after,
-                children: Vec::new(),
-            }),
-            Event::Empty(e) => {
-                let element = Element {
+    for (from, to) in [(0, skip.start), (skip.end, xml.len())] {
+        let mut reader = Reader::from_str(&xml[from..to]);
+        // The second piece closes elements the first one opened; the names are checked below.
+        reader.config_mut().allow_unmatched_ends = from > 0;
+        loop {
+            let before = from + position(&reader);
+            let event = reader
+                .read_event()
+                .map_err(|e| Error::Docx(format!("invalid XML: {e}")))?;
+            let after = from + position(&reader);
+            match event {
+                Event::Start(e) => stack.push(Element {
                     name: e.name().as_ref().to_owned(),
                     span: before..after,
                     inner: after..after,
                     children: Vec::new(),
-                };
-                last(&mut stack)?.children.push(element);
+                }),
+                Event::Empty(e) => {
+                    let element = Element {
+                        name: e.name().as_ref().to_owned(),
+                        span: before..after,
+                        inner: after..after,
+                        children: Vec::new(),
+                    };
+                    last(&mut stack)?.children.push(element);
+                }
+                Event::End(e) => {
+                    let mut element = stack
+                        .pop()
+                        .filter(|open| !stack.is_empty() && open.name == e.name().as_ref())
+                        .ok_or_else(|| Error::Docx("invalid XML: unexpected closing tag".into()))?;
+                    element.inner.end = before;
+                    element.span.end = after;
+                    last(&mut stack)?.children.push(element);
+                }
+                Event::Eof => break,
+                _ => {}
             }
-            Event::End(_) => {
-                let mut element = stack
-                    .pop()
-                    .filter(|_| !stack.is_empty())
-                    .ok_or_else(|| Error::Docx("invalid XML: unexpected closing tag".into()))?;
-                element.inner.end = before;
-                element.span.end = after;
-                last(&mut stack)?.children.push(element);
-            }
-            Event::Eof => break,
-            _ => {}
         }
     }
     match (stack.pop(), stack.is_empty()) {
@@ -896,6 +907,30 @@ mod tests {
         assert_eq!(p.find("w:t").unwrap().text(xml), "x & y");
         assert_eq!(p.child("w:br").unwrap().raw(xml), "<w:br/>");
         assert!(parse("<a><b></a>").is_err());
+    }
+
+    #[test]
+    fn parsing_outside_a_run_of_elements_keeps_the_others_where_they_are() {
+        let xml =
+            r#"<w:body><w:p>a</w:p><w:tbl><w:p>b</w:p></w:tbl><w:p>c</w:p><w:sectPr/></w:body>"#;
+        let skip = xml.find("<w:tbl>").unwrap()..xml.find("<w:p>c").unwrap() + "<w:p>c</w:p>".len();
+        let whole = parse(xml).unwrap();
+        let outside = parse_outside(xml, skip.clone()).unwrap();
+        let spans = |root: &Element| -> Vec<_> {
+            root.find("w:body")
+                .unwrap()
+                .children
+                .iter()
+                .map(|c| c.span.clone())
+                .collect()
+        };
+        let kept: Vec<_> = spans(&whole)
+            .into_iter()
+            .filter(|span| span.end <= skip.start || span.start >= skip.end)
+            .collect();
+        assert_eq!(spans(&outside), kept);
+        assert_eq!(outside.find("w:sectPr").unwrap().raw(xml), "<w:sectPr/>");
+        assert!(parse_outside("<a><b>x</b></c>", 3..11).is_err());
     }
 
     #[test]

@@ -30,6 +30,7 @@ use crate::markdown::{
 use crate::math;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value};
+use crate::reuse::Typeset;
 use crate::typography::{Typographer, set_hyphenation};
 use crate::write::xml::take_replaced;
 use crate::write::{
@@ -269,7 +270,9 @@ pub(crate) fn markdown_to_docx(
         &package.lang,
     )?;
     warnings.extend(written.warnings);
-    let body = written.value;
+    let mut body = written.value;
+    // Source reuse takes the blocks as written and typeset, rather than typesetting again.
+    let typeset = body.typeset.take().map(|typeset| (blocks, typeset));
 
     // The body goes in last, so filling never touches generated text.
     let document = text_part(&docx, &main)?;
@@ -314,9 +317,11 @@ pub(crate) fn markdown_to_docx(
     let marks = body_range(&document, profile.body.start, &h1)?;
     let marked = document[marks.clone()] == format!("{start_tag}{end_tag}")
         && marks.start + start_tag.len() == at;
-    let finished = xml::splice(&document, vec![(at..at, body.xml.clone())]);
+    let body_len = body.xml.len();
+    let without_body = marked && holds_no_field_place(&body.xml);
+    let finished = xml::splice(&document, vec![(at..at, std::mem::take(&mut body.xml))]);
     let range = if marked {
-        marks.start..marks.end + body.xml.len()
+        marks.start..marks.end + body_len
     } else {
         body_range(&finished, profile.body.start, &h1)?
     };
@@ -346,7 +351,7 @@ pub(crate) fn markdown_to_docx(
             range,
         )
     };
-    let fields = if marked && holds_no_field_place(&body.xml) {
+    let fields = if without_body {
         docx.set_part(&main, document.into_bytes());
         let fields = record_fields(&docx, marks)?;
         docx.set_part(&main, finished.into_bytes());
@@ -356,8 +361,15 @@ pub(crate) fn markdown_to_docx(
         record_fields(&docx, range.clone())?
     };
     warnings.extend(fields.warnings);
+    // Where the body lies once the parts around it change: between its bookmark tags.
+    let body_at = |docx: &Package| {
+        let document = docx.part_str(&main)?;
+        let start = document.find(&start_tag)? + start_tag.len();
+        Some(start..start + document[start..].find(&end_tag)?)
+    };
     if !save {
-        warnings.extend(field_results::write_results(&mut docx)?);
+        let body = body_at(&docx);
+        warnings.extend(field_results::write_results(&mut docx, body)?);
         warnings.extend(take_replaced());
         return Ok(Output {
             value: Vec::new(),
@@ -390,6 +402,14 @@ pub(crate) fn markdown_to_docx(
         .title
         .as_deref()
         .filter(|_| title_from == Some(TitleFrom::Heading));
+    let typography = typographer
+        .as_ref()
+        .zip(typeset)
+        .map(|(typographer, (written, typeset))| Typeset {
+            typographer,
+            written,
+            typeset,
+        });
     metadata.block_hashes = crate::reuse::block_hashes(
         &docx,
         &metadata,
@@ -397,16 +417,18 @@ pub(crate) fn markdown_to_docx(
         range,
         profile,
         base_dir,
-        typographer.as_ref(),
+        typography,
         moved_title,
     )?;
     docx.set_metadata(&metadata)?;
     // Every bound copy, named or not, shows the value Formwork stored (TPL-38). The record
     // just written tells this fill from an edit, so the store wins.
-    warnings.extend(bound_copies::sync(&mut docx)?.warnings);
+    let body = body_at(&docx);
+    warnings.extend(bound_copies::sync_outside(&mut docx, body)?.warnings);
     // Once every field is filled and every copy synced, so the results read the values
     // the document shows.
-    warnings.extend(field_results::write_results(&mut docx)?);
+    let body = body_at(&docx);
+    warnings.extend(field_results::write_results(&mut docx, body)?);
     if let Some(typographer) = &typographer {
         set_hyphenation(&mut docx, typographer.hyphenation())?;
     }

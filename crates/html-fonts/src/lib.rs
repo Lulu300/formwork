@@ -61,10 +61,18 @@ impl FontEmbedder for ShippedFonts {
                 None => chosen.push((best, family.to_owned(), request.chars.clone())),
             }
         }
-        let css = chosen
-            .iter()
-            .map(|(face, family, chars)| face_rule(face, family, chars))
-            .collect::<Result<String, String>>()?;
+        // Each face is subset on its own thread; the rules keep their order.
+        let css = std::thread::scope(|scope| {
+            let rules: Vec<_> = (chosen.iter())
+                .map(|(face, family, chars)| scope.spawn(move || face_rule(face, family, chars)))
+                .collect();
+            (rules.into_iter())
+                .map(|rule| {
+                    rule.join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                })
+                .collect::<Result<String, String>>()
+        })?;
         Ok(EmbeddedFonts { css, missing })
     }
 }

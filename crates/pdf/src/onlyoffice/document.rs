@@ -20,9 +20,7 @@ pub(super) fn warnings(docx: &Path, font_list: &Path) -> Vec<Warning> {
     let mut warnings = Vec::new();
     let families = font_families(&parts);
     if let Ok(list) = fs::read_to_string(font_list) {
-        let variable_only = variable_only(&list, &families, |path, index| {
-            fs::read(path).is_ok_and(|data| is_variable(&data, index))
-        });
+        let variable_only = variable_only(&list, &families, is_variable_file);
         for family in variable_only {
             warnings.push(Warning::new(message::pdf_14_variable_font(family)));
         }
@@ -131,11 +129,64 @@ fn section(list: &str, name: &str) -> Option<Vec<Value>> {
     serde_json::from_str(&value[..=end]).ok()
 }
 
-/// Whether face `index` of the font file `data` is a variable font (it has an `fvar`
-/// table). A file that cannot be read counts as static.
-fn is_variable(data: &[u8], index: u32) -> bool {
-    ttf_parser::RawFace::parse(data, index)
-        .is_ok_and(|face| face.table(ttf_parser::Tag::from_bytes(b"fvar")).is_some())
+/// Whether face `index` of the font file at `path` is variable: it has an `fvar` table. Only
+/// its headers and the table directory of the face are read: a collection (`.ttc`) can
+/// weigh 20 MB and more.
+fn is_variable_file(path: &str, index: u32) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    let Ok(size) = file.metadata().map(|metadata| metadata.len()) else {
+        return false;
+    };
+    let mut head = Vec::new();
+    // Extends `head`, the start of the file, to `len` bytes, or to the end of the file.
+    let mut read_to = |head: &mut Vec<u8>, len: usize| {
+        let more = len.saturating_sub(head.len()) as u64;
+        (&mut file).take(more).read_to_end(head).is_ok()
+    };
+    let number = |head: &[u8], at: usize, width: usize| {
+        let bytes = head.get(at..at + width)?;
+        Some(bytes.iter().fold(0usize, |n, &b| n << 8 | usize::from(b)))
+    };
+    if !read_to(&mut head, 12) {
+        return false;
+    }
+    // A collection lists the offset of each face's table directory after its header.
+    let start = if head.starts_with(b"ttcf") {
+        let Some(faces) = number(&head, 8, 4) else {
+            return false;
+        };
+        if !read_to(&mut head, 12 + 4 * faces) {
+            return false;
+        }
+        match number(&head, 12 + 4 * index as usize, 4) {
+            Some(start) => start,
+            None => return false,
+        }
+    } else {
+        0
+    };
+    let tables = read_to(&mut head, start + 12)
+        .then(|| number(&head, start + 4, 2))
+        .flatten();
+    match tables {
+        Some(tables) => {
+            read_to(&mut head, start + 12 + 16 * tables) && has_fvar(&head, index, size)
+        }
+        None => false,
+    }
+}
+
+/// Whether the table directory of face `index`, in `head`, the start of a font file of
+/// `size` bytes, lists an `fvar` table that lies in the file.
+fn has_fvar(head: &[u8], index: u32, size: u64) -> bool {
+    let tag = ttf_parser::Tag::from_bytes(b"fvar");
+    ttf_parser::RawFace::parse(head, index).is_ok_and(|face| {
+        (face.table_records)
+            .binary_search_by(|record| record.tag.cmp(&tag))
+            .is_some_and(|(_, table)| u64::from(table.offset) + u64::from(table.length) <= size)
+    })
 }
 
 #[cfg(test)]
@@ -184,12 +235,48 @@ window["__fonts_ranges"] = [
         assert!(variable_only("not a font list", &all, variable_file).is_empty());
     }
 
+    /// Whether the font file `data` is variable, read whole.
+    fn is_variable(data: &[u8], index: u32) -> bool {
+        has_fvar(data, index, data.len() as u64)
+    }
+
     /// PDF-14: a synthetic font file with an `fvar` table is variable, one without is not.
     #[test]
     fn pdf_14_a_font_file_with_an_fvar_table_is_variable() {
         assert!(is_variable(&sfnt(&[b"fvar", b"head"]), 0));
         assert!(!is_variable(&sfnt(&[b"head"]), 0));
         assert!(!is_variable(b"not a font", 0));
+    }
+
+    /// PDF-14: the faces of a collection are told apart from their table directories alone;
+    /// a table past the end of the file does not count.
+    #[test]
+    fn pdf_14_the_face_of_a_collection_is_read_from_its_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let (static_face, variable_face) = (sfnt(&[b"head"]), sfnt(&[b"fvar", b"head"]));
+        let first = 20;
+        let second = first + static_face.len();
+        let mut collection = b"ttcf\0\x01\0\0\0\0\0\x02".to_vec();
+        for offset in [first, second] {
+            collection.extend(u32::try_from(offset).unwrap().to_be_bytes());
+        }
+        collection.extend(&static_face);
+        collection.extend(&variable_face);
+        // Table data far past the directories, as in a large collection.
+        collection.resize(1 << 20, 0);
+        let path = dir.path().join("fonts.ttc");
+        std::fs::write(&path, &collection).unwrap();
+        let path = path.to_str().unwrap();
+        assert!(!is_variable_file(path, 0));
+        assert!(is_variable_file(path, 1));
+        assert!(!is_variable_file(path, 2), "no third face");
+        let mut beyond = sfnt(&[b"fvar"]);
+        beyond[12 + 8..12 + 12].copy_from_slice(&64u32.to_be_bytes());
+        beyond[12 + 12..12 + 16].copy_from_slice(&1u32.to_be_bytes());
+        let single = dir.path().join("beyond.ttf");
+        std::fs::write(&single, &beyond).unwrap();
+        assert!(!is_variable_file(single.to_str().unwrap(), 0));
+        assert!(!is_variable_file("/no/such/font.ttf", 0));
     }
 
     /// A TrueType font file with empty tables named `tags`: only its table directory.
