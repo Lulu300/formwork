@@ -467,6 +467,28 @@ fn tpl_41_a_date_field_of_several_values_is_marked_as_multi_line_text() {
 }
 
 #[test]
+fn tpl_41_multiple_on_a_single_value_source_keeps_the_date_picker() {
+    // A hand-written `multiple: true` on a field that reads `date` changes nothing.
+    let mut profile = marks_profile();
+    profile.fields["signed"].source = Some("date".into());
+    profile.fields["signed"].multiple = true;
+    let first = mark(&template(), &profile, "fr").unwrap().value;
+    let document = part(&first.template, "word/document.xml");
+    let start = document
+        .find(r#"<w:tag w:val="formwork:signed"/>"#)
+        .unwrap();
+    assert!(
+        document[start..start + document[start..].find("</w:sdtPr>").unwrap()].contains("<w:date>")
+    );
+    // A save that marks again leaves it as it is.
+    let again = remark(&first.template, &profile, "fr")
+        .unwrap()
+        .value
+        .template;
+    assert_eq!(again, first.template);
+}
+
+#[test]
 fn tpl_29_a_place_split_into_its_own_field_retags_its_mark() {
     let mut profile = marks_profile();
     profile.fields.shift_remove("approver");

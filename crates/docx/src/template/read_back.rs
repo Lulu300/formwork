@@ -424,7 +424,8 @@ fn set(
         } else {
             lenient(separator)
         };
-        split_list(value, pattern)
+        let parts = split_list(value, pattern);
+        rejoin_known(parts, separator, &front_matter.items(key))
     } else {
         vec![value.to_owned()]
     };
@@ -455,6 +456,25 @@ fn split_list(value: &str, pattern: &str) -> Vec<String> {
         .filter(|item| !item.is_empty())
         .map(str::to_owned)
         .collect()
+}
+
+/// Puts back together the parts of a value that holds its own `separator`: a run of parts
+/// that joins to one of the `known` values (read before the edit) is that value again, so
+/// "Paris, France" survives an edit of its neighbours (FMT-06, TPL-41). A value typed new
+/// with the separator inside cannot be told from two values and stays split.
+fn rejoin_known(parts: Vec<String>, separator: &str, known: &[String]) -> Vec<String> {
+    let mut items = Vec::with_capacity(parts.len());
+    let mut at = 0;
+    while at < parts.len() {
+        // The longest run first, so "A, B, C" wins over "A, B" when both are known.
+        let run = (at + 1..parts.len())
+            .rev()
+            .find(|&end| known.contains(&parts[at..=end].join(separator)));
+        let end = run.unwrap_or(at);
+        items.push(parts[at..=end].join(separator));
+        at = end + 1;
+    }
+    items
 }
 
 /// The dates of a list read back, ISO. At least one date must be present and each date

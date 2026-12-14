@@ -552,6 +552,36 @@ fn tpl_41_a_value_holding_a_comma_or_a_reserved_key_keeps_its_values() {
 }
 
 #[test]
+fn tpl_41_a_comma_joined_value_holding_a_comma_survives_edits_of_its_neighbours() {
+    let (profile, markdown) = several_values();
+    let markdown = markdown.replace("[C-7, C-8]", r#"["Paris, France", Lyon]"#);
+    let (output, _) = convert(profile.clone(), controls_template(), &markdown);
+    // Unedited: the value stays whole.
+    let (unchanged, warnings) = back(&output, &profile);
+    assert!(!ids(&warnings).contains(&"WRD-11"), "{warnings:?}");
+    assert!(
+        unchanged.contains("code:\n  - Paris, France\n  - Lyon\n")
+            || unchanged.contains("code: [\"Paris, France\", Lyon]\n"),
+        "{unchanged}"
+    );
+    // A neighbour edited in Word: the recorded value is still one value.
+    let edited = edit_parts(&output, |name, xml| match name {
+        "word/document.xml" => xml.replace("Paris, France, Lyon<", "Paris, France, Nice<"),
+        _ => xml,
+    });
+    let (back_markdown, _) = back(&edited, &profile);
+    assert!(
+        back_markdown.contains("  - Paris, France\n  - Nice\n"),
+        "{back_markdown}"
+    );
+    // An old file without the profile's setting reads as before.
+    let mut single = profile;
+    single.fields.get_mut("code").unwrap().multiple = false;
+    let (back_markdown, _) = back(&edited, &single);
+    assert!(back_markdown.contains("Paris, France"), "{back_markdown}");
+}
+
+#[test]
 fn tpl_41_a_checkbox_group_checks_and_reads_back_each_value() {
     let (profile, markdown) = several_values();
     let markdown = markdown.replace("access: [Open, Restricted]\n", "access: [Open, Banana]\n");

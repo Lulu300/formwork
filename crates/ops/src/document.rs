@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use formwork_core::front_matter::{self, FrontMatter, holds_several};
+use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message;
 use formwork_core::profile::{DefaultDates, Field, Join};
 use formwork_core::profile::{ProfilePackage, ProfileStore};
@@ -125,7 +125,7 @@ pub(crate) fn form_fields(
             format: field.format.clone(),
             default: field.default.as_ref().and_then(|d| d.value(dates)),
             options: field.options.clone(),
-            multiple: field.multiple && holds_several(field.source_or(key)),
+            multiple: field.holds_several(key),
             join: field.join.unwrap_or_default(),
             word: field.target.is_some(),
         })
@@ -141,7 +141,7 @@ fn form_value(
     field: &Field,
 ) -> Option<String> {
     let source = field.source_or(key);
-    if !field.multiple {
+    if !field.holds_several(key) {
         let value = front_matter.text(source, profile)?;
         return Some(profile.option_for(key, &value).to_owned());
     }

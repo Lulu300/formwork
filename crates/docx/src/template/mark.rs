@@ -185,17 +185,17 @@ fn spec<'p>(
             let date = field_date_format(profile, &FrontMatter::default(), field, source)
                 .map(ldml_to_word);
             // A date picker holds one date and a drop-down list one item: a field with
-            // several values stays text.
+            // several values stays text. `multiple` on a source that holds one value
+            // (`date`, `version`) has no effect, so its picker stays (TPL-41).
+            let several = field.holds_several(key);
             match date {
-                Some(format) if !field.multiple => Kind::Date {
+                Some(format) if !several => Kind::Date {
                     format,
                     lid: lid.clone(),
                 },
-                _ if !field.options.is_empty() && !field.multiple => {
-                    Kind::List(field.options.clone())
-                }
+                _ if !field.options.is_empty() && !several => Kind::List(field.options.clone()),
                 _ => Kind::Text {
-                    multi_line: field.multiple && field.join.unwrap_or_default() == Join::Line,
+                    multi_line: several && field.join.unwrap_or_default() == Join::Line,
                 },
             }
         }
