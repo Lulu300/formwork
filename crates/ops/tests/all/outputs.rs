@@ -320,7 +320,10 @@ fn enc_06_a_stale_reservation_is_swept_before_keep_both_and_fail_choose_names() 
             on_existing: policy,
             ..request(&input)
         };
-        assert_eq!(output_paths(&store, &asked).unwrap(), [name.clone()]);
+        assert_eq!(
+            output_paths(&store, &asked).unwrap(),
+            std::slice::from_ref(&name)
+        );
         let out = convert(&store, &asked).unwrap();
         assert_eq!(out.value.output, name);
         assert!(fs::metadata(&name).unwrap().len() > 0);
