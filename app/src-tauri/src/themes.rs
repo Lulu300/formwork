@@ -79,7 +79,7 @@ pub fn theme_catalog(ui: State<'_, UiLanguage>) -> ThemeCatalog {
 }
 
 /// The font families installed on this computer, sorted by name: the font menus list them
-/// after the shipped ones. The OS names them ([`crate::fonts`]); the list is read again
+/// after the shipped ones, scanned once per session ([`crate::fonts`]) and read again
 /// once a font folder changes, or with `refresh`.
 #[tauri::command]
 pub async fn system_fonts(refresh: Option<bool>) -> Vec<String> {

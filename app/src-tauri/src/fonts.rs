@@ -1,8 +1,7 @@
 //! The font families installed on this computer, for the theme font menus (SPEC §14,
-//! §15). The OS names them from its own family list, without opening a font file in the
-//! app: CoreText on macOS, DirectWrite on Windows, `fc-list` on Linux, which runs apart
-//! so fontconfig's cache never stays in the app. The list is kept, a few kilobytes, until
-//! a font folder changes or the window asks to read it again.
+//! §15). fontdb scans the font folders once per session, off the async workers, and the
+//! heap is trimmed after; the list, a few kilobytes, is kept until a font folder changes
+//! or the window asks to read it again.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -33,7 +32,7 @@ pub fn families(refresh: bool) -> Vec<String> {
     {
         return known.families.clone();
     }
-    let families = sorted(os_families());
+    let families = sorted(system_families());
     *known = Some(Known {
         stamp,
         families: families.clone(),
@@ -45,7 +44,7 @@ pub fn families(refresh: bool) -> Vec<String> {
 fn sorted(names: Vec<String>) -> Vec<String> {
     let unique: BTreeSet<String> = names
         .into_iter()
-        .filter(|name| !name.is_empty() && !name.starts_with('.'))
+        .filter(|name| !name.starts_with('.'))
         .collect();
     unique.into_iter().collect()
 }
@@ -77,97 +76,18 @@ fn font_folders_stamp() -> Vec<Stamp> {
     stamp
 }
 
-/// The visible font families of CoreText, sorted for display, with no font file opened.
-#[cfg(target_os = "macos")]
-fn os_families() -> Vec<String> {
-    use objc2_core_foundation::{CFArray, CFRetained, CFString};
-    use objc2_core_text::CTFontManagerCopyAvailableFontFamilyNames;
-
-    // SAFETY: the call takes no argument and returns an owned array (CTFontManager.h).
-    let names = unsafe { CTFontManagerCopyAvailableFontFamilyNames() };
-    // SAFETY: CoreText documents the array as holding CFStrings only.
-    let names: CFRetained<CFArray<CFString>> = unsafe { CFRetained::cast_unchecked(names) };
-    names.iter().map(|name| name.to_string()).collect()
-}
-
-/// The families of DirectWrite's system font collection, by their US English name, else
-/// their first one.
-#[cfg(windows)]
-fn os_families() -> Vec<String> {
-    use windows::Win32::Graphics::DirectWrite::{
-        DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection,
+/// The first family name of each font fontdb finds in the system font folders.
+fn system_families() -> Vec<String> {
+    let names = {
+        let mut database = fontdb::Database::new();
+        database.load_system_fonts();
+        database
+            .faces()
+            .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
+            .collect()
     };
-    use windows::core::{BOOL, w};
-
-    // SAFETY: plain DirectWrite COM calls on objects this function owns; each buffer is
-    // sized from the length DirectWrite reports, plus its terminating NUL.
-    unsafe {
-        let Ok(factory) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) else {
-            return Vec::new();
-        };
-        let mut collection: Option<IDWriteFontCollection> = None;
-        if factory
-            .GetSystemFontCollection(&mut collection, false)
-            .is_err()
-        {
-            return Vec::new();
-        }
-        let Some(collection) = collection else {
-            return Vec::new();
-        };
-        let mut families = Vec::new();
-        for index in 0..collection.GetFontFamilyCount() {
-            let Ok(names) = collection
-                .GetFontFamily(index)
-                .and_then(|family| family.GetFamilyNames())
-            else {
-                continue;
-            };
-            let mut at = 0;
-            let mut exists = BOOL::default();
-            if names
-                .FindLocaleName(w!("en-us"), &mut at, &mut exists)
-                .is_err()
-                || !exists.as_bool()
-            {
-                at = 0;
-            }
-            let Ok(length) = names.GetStringLength(at) else {
-                continue;
-            };
-            let mut buffer = vec![0u16; length as usize + 1];
-            if names.GetString(at, &mut buffer).is_ok() {
-                families.push(String::from_utf16_lossy(&buffer[..length as usize]));
-            }
-        }
-        families
-    }
-}
-
-/// The first family name of each font fontconfig knows, from `fc-list` run apart; none
-/// when it cannot run, so the menus offer the shipped fonts alone.
-#[cfg(target_os = "linux")]
-fn os_families() -> Vec<String> {
-    use std::process::{Command, Stdio};
-
-    let output = formwork_core::appimage::user_environment(&mut Command::new("fc-list"))
-        .args(["--format", "%{family[0]}\\n"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
-    match output {
-        Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .map(str::to_owned)
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// No family list on other systems: the menus offer the shipped fonts alone.
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-fn os_families() -> Vec<String> {
-    Vec::new()
+    crate::memory::trim_heap();
+    names
 }
 
 #[cfg(test)]
@@ -176,7 +96,7 @@ mod tests {
 
     #[test]
     fn hidden_and_repeated_families_are_left_out_and_the_rest_sorted() {
-        let names = ["Zapfino", ".SF NS", "Arial", "", "Arial", "Courier"];
+        let names = ["Zapfino", ".SF NS", "Arial", "Arial", "Courier"];
         assert_eq!(
             sorted(names.map(String::from).to_vec()),
             ["Arial", "Courier", "Zapfino"]
@@ -187,7 +107,7 @@ mod tests {
     fn the_families_are_kept_until_a_refresh() {
         let first = families(true);
         assert_eq!(families(false), first);
-        // On a Mac the OS always has families; elsewhere a test machine may have none.
+        // A Mac always has system fonts; elsewhere a test machine may have none.
         if cfg!(target_os = "macos") {
             assert!(first.iter().any(|name| name == "Helvetica"), "{first:?}");
         }

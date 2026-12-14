@@ -20,6 +20,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Reads the font families of this computer for the theme font menus; already linked
+# through `resvg`.
+fontdb.workspace = true
 formwork-core.workspace = true
 # The look of the built-in themes, for the theme gallery; already linked through ops.
 formwork-docx.workspace = true
@@ -50,19 +53,14 @@ tempfile.workspace = true
 # Configures Tauri's Tokio worker pool (`memory.rs`); already linked through Tauri.
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time"] }
 
-# The web view settings of `webview`, and the OS font family list of `fonts`, through the
-# crates Tauri already links on each platform.
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFString"] }
-objc2-core-text = { version = "0.3", default-features = false, features = ["std", "CTFontManager"] }
-
+# The web view settings of `webview`, through the crates Tauri already links on each
+# platform.
 [target.'cfg(target_os = "linux")'.dependencies]
 # `v2_34`: the memory pressure settings; Tauri's wry asks for a newer WebKitGTK already.
 webkit2gtk = { version = "2", features = ["v2_34"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38"
-windows = { version = "0.61", features = ["Win32_Graphics_DirectWrite"] }
 windows-core = "0.61"
 # The watch lets go of folders while the window is minimized and of a drive to eject
 # (`watch_windows`); the version Tauri already links.
