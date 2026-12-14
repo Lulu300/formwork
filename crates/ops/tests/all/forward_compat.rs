@@ -312,6 +312,39 @@ fn prf_06_an_installed_later_format_does_not_block_an_import() {
 /// profile loads, lists and converts with a PRF-09 warning, and its next save drops the
 /// option, so that 4.0 still reads the file.
 #[test]
+fn prf_06_prf_07_one_language_reads_as_a_load_gives_it() {
+    let home = Home::new();
+    let store = home.store();
+    // Keys and files of a later Formwork, an original and an entry with an unsafe path.
+    let yaml = ACME_YAML
+        .replace("kind: Rapport\n", "kind: Rapport\nslides: { on: true }\n")
+        .replace(
+            "    template: templates/fr.docx\n",
+            "    template: templates/fr.docx\n    original: originals/fr.docx\n    later: 1\n",
+        );
+    let bytes = zip_of(&[
+        ("profile.yaml", yaml.as_bytes()),
+        ("templates/fr.docx", &template()),
+        ("templates/en.docx", &docx_of(&["English"])),
+        ("theme/logo.svg", LOGO),
+        ("originals/fr.docx", &template()),
+        ("later/notes.txt", b"kept"),
+        ("../escape.txt", b"left out"),
+    ]);
+    fs::write(store.dir().unwrap().join("acme.formwork-profile"), bytes).unwrap();
+    let loaded = store.load("acme").unwrap();
+    assert!(loaded.warnings.iter().any(|w| w.id == "PRF-07"));
+    for lang in [None, Some("en"), Some("de")] {
+        let read = store.load_variant("acme", lang).unwrap();
+        assert_eq!(read, loaded.variant(lang).unwrap(), "{lang:?}");
+        let family = &read.value.family;
+        assert!(family.unknown.contains_key("slides"));
+        assert!(family.variants["fr"].unknown.contains_key("later"));
+        assert_eq!(read.value.variant.theme_files["theme/logo.svg"], LOGO);
+    }
+}
+
+#[test]
 fn prf_09_a_profile_with_the_typst_engine_of_4_0_loads_converts_and_saves() {
     let home = Home::new();
     let store = home.store();
