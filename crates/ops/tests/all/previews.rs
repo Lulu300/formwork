@@ -5,6 +5,7 @@ use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Cursor;
 use std::path::Path;
 
 use common::{
@@ -63,6 +64,20 @@ fn entries(folder: &Path) -> Vec<String> {
         .unwrap_or_default();
     names.sort();
     names
+}
+
+/// Flips a byte inside the entry `name` of the package file `path`, past the first 8 and
+/// away from its end, so that only a read of that whole entry finds the damage: its CRC-32
+/// no longer matches, the zip directories stay as they were.
+pub(crate) fn damage(path: &Path, name: &str) {
+    let mut bytes = fs::read(path).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+    let entry = archive.by_name(name).unwrap();
+    let (start, size) = (entry.data_start().unwrap(), entry.compressed_size());
+    drop(entry);
+    let at = (start + 8 + (size - 8) / 2) as usize;
+    bytes[at] ^= 0xff;
+    fs::write(path, bytes).unwrap();
 }
 
 /// Renders `corp` with `engine` and checks what is stored and what the app gets.
@@ -126,6 +141,31 @@ fn current_previews_tell_whether_the_word_pages_still_show_the_profile() {
     package.family.variants["en"].layout.widow_control = Some(true);
     store.save(&package).unwrap();
     assert!(current(Some("en")).stale);
+}
+
+#[test]
+fn previews_shown_before_show_again_without_reading_the_template_or_the_images() {
+    let home = Home::new();
+    let store = home.store();
+    let mut shown = previews(2, "a");
+    shown.record.hash = Some(store.load(CORP).unwrap().word_hash().unwrap());
+    store_previews(&store, CORP, shown);
+    let current = || current_previews(&store, home.root(), CORP, None).unwrap();
+    let first = current();
+    assert!(!first.value.as_ref().unwrap().stale);
+    // Damaged where only a whole read looks: a load fails, a copy shown before still shows.
+    let file = store.dir().unwrap().join("corp.formwork-profile");
+    let template = store.load_family(CORP).unwrap().variants["en"]
+        .template
+        .clone()
+        .unwrap();
+    for entry in [template.as_str(), "previews/en/1.png", "previews/en/2.png"] {
+        damage(&file, entry);
+    }
+    assert!(store.load(CORP).is_err());
+    assert_eq!(current(), first);
+    let files = preview_files(&store, home.root(), CORP, Some("en")).unwrap();
+    assert_eq!(files.value, first.value.map(|current| current.preview));
 }
 
 #[test]

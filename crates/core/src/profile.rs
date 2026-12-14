@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File};
-use std::io::{BufReader, ErrorKind};
+use std::io::{BufReader, Cursor, ErrorKind, Read};
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 use crate::family::{
-    FamilyPackage, ProfileFamily, built_in_default, needs_later_formwork, template_lang,
+    FamilyPackage, PackageSummary, ProfileFamily, VariantPackage, VariantPreviews,
+    built_in_default, needs_later_formwork, template_lang,
 };
 use crate::home;
 use crate::layout::{Layout, PageNumbers};
@@ -801,45 +802,33 @@ impl ProfileStore {
     /// needs only its settings, such as `modified`, opens. The id `default` gives the
     /// built-in profile when none is installed.
     pub fn load_family(&self, id: &str) -> Result<ProfileFamily, Error> {
-        match File::open(self.path_of(id)?) {
-            Ok(file) => Ok(FamilyPackage::family_from_reader(BufReader::new(file))?.value),
-            Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => {
-                Ok(built_in_default()?.family)
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound => Err(Error::ProfileNotFound(id.to_owned())),
-            Err(e) => Err(e.into()),
+        match self.open(id)? {
+            Some(file) => Ok(FamilyPackage::family_from_reader(file)?.value),
+            None => Ok(built_in_default()?.family),
         }
     }
 
     /// Reads a single entry (e.g. one variant template or a theme logo) from an installed
     /// profile package without unpacking the rest of the archive; `None` when absent.
     pub fn read_entry(&self, id: &str, entry: &str) -> Result<Option<Vec<u8>>, Error> {
-        match File::open(self.path_of(id)?) {
-            Ok(file) => FamilyPackage::read_entry_from_reader(BufReader::new(file), entry),
-            Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => {
-                let default = built_in_default()?;
-                Ok(default
-                    .templates
-                    .get(entry)
-                    .or_else(|| default.theme_files.get(entry))
-                    .or_else(|| default.unknown_files.get(entry))
-                    .cloned())
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound => Err(Error::ProfileNotFound(id.to_owned())),
-            Err(e) => Err(e.into()),
-        }
+        let Some(file) = self.open(id)? else {
+            let default = built_in_default()?;
+            return Ok(default
+                .templates
+                .get(entry)
+                .or_else(|| default.theme_files.get(entry))
+                .or_else(|| default.unknown_files.get(entry))
+                .cloned());
+        };
+        FamilyPackage::read_entry_from_reader(file, entry)
     }
 
     /// Reads only the `theme/` files of an installed profile without unpacking templates,
     /// originals or previews.
     pub fn load_theme_files(&self, id: &str) -> Result<BTreeMap<String, Vec<u8>>, Error> {
-        match File::open(self.path_of(id)?) {
-            Ok(file) => FamilyPackage::theme_files_from_reader(BufReader::new(file)),
-            Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => {
-                Ok(built_in_default()?.theme_files)
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound => Err(Error::ProfileNotFound(id.to_owned())),
-            Err(e) => Err(e.into()),
+        match self.open(id)? {
+            Some(file) => FamilyPackage::theme_files_from_reader(file),
+            None => Ok(built_in_default()?.theme_files),
         }
     }
 
@@ -847,17 +836,74 @@ impl ProfileStore {
     /// The id `default` loads the built-in profile when none is installed. A format 1 file
     /// loads as a family of one variant, and stays as it is on disk until it is saved.
     pub fn load(&self, id: &str) -> Result<FamilyPackage, Error> {
-        let bytes = match fs::read(self.path_of(id)?) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => {
-                return built_in_default();
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                return Err(Error::ProfileNotFound(id.to_owned()));
-            }
-            Err(e) => return Err(e.into()),
+        let Some(mut file) = self.open(id)? else {
+            return built_in_default();
         };
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
         FamilyPackage::from_bytes(&bytes)
+    }
+
+    /// One language of an installed profile, `lang` else the default one, as
+    /// [`ProfileStore::load`] followed by [`FamilyPackage::variant`] gives it, with the same
+    /// errors and warnings, but reading of the package only `profile.yaml`, the zip
+    /// directories, and that language's template and previews and the theme files whole:
+    /// never the originals, the other languages' previews or the entries this Formwork does
+    /// not know, and the other templates only a piece at a time through the hash. What a
+    /// conversion or a theme render needs. A language the profile lacks gives the
+    /// default one with a PRF-03 warning; a damaged entry that only a whole read finds,
+    /// such as another language's preview image, gives the warning a load gives only when
+    /// it is that language's.
+    pub fn load_variant(
+        &self,
+        id: &str,
+        lang: Option<&str>,
+    ) -> Result<Output<VariantPackage>, Error> {
+        match self.open(id)? {
+            Some(file) => FamilyPackage::variant_from_reader(file, lang),
+            None => built_in_default()?.variant(lang),
+        }
+    }
+
+    /// The previews of one language of an installed profile, `lang` else the default one,
+    /// and the Word hash they are current with, as [`ProfileStore::load`] followed by
+    /// [`FamilyPackage::variant_previews`] gives them, with the same errors and warnings,
+    /// but reading of the package only `profile.yaml`, the zip directories and that
+    /// language's previews whole, and the templates a piece at a time through the hash.
+    pub fn load_previews(
+        &self,
+        id: &str,
+        lang: Option<&str>,
+    ) -> Result<Output<VariantPreviews>, Error> {
+        match self.open(id)? {
+            Some(file) => FamilyPackage::previews_from_reader(file, lang),
+            None => built_in_default()?.variant_previews(lang),
+        }
+    }
+
+    /// The [`PackageSummary`] of an installed profile: its family, its warnings as
+    /// [`ProfileStore::list`] gives them, its preview records and the digests that stand
+    /// for its hashes, read from `profile.yaml` and the zip directories alone. What finding
+    /// a render made before needs. The id `default` gives the built-in profile when none is
+    /// installed.
+    pub fn load_summary(&self, id: &str) -> Result<PackageSummary, Error> {
+        match self.open(id)? {
+            Some(file) => FamilyPackage::summary_from_reader(file),
+            None => {
+                FamilyPackage::summary_from_reader(Cursor::new(built_in_default()?.to_bytes()?))
+            }
+        }
+    }
+
+    /// The package file of the installed profile `id`, buffered; `None` for the built-in
+    /// `default` when none is installed, and [`Error::ProfileNotFound`] for another id.
+    fn open(&self, id: &str) -> Result<Option<BufReader<File>>, Error> {
+        match File::open(self.path_of(id)?) {
+            Ok(file) => Ok(Some(BufReader::new(file))),
+            Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => Ok(None),
+            Err(e) if e.kind() == ErrorKind::NotFound => Err(Error::ProfileNotFound(id.to_owned())),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Whether a profile file with this id is installed. The built-in `default` alone is not.
@@ -1479,6 +1525,41 @@ options:
         assert_eq!(listed[0].name, "Company");
         assert_eq!(store.load("default").unwrap(), installed);
         assert!(store.is_installed("default").unwrap());
+    }
+
+    #[test]
+    fn a_variant_and_a_summary_read_what_a_load_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(dir.path());
+        let corp = package("corp");
+        store.install(&corp).unwrap();
+        // The built-in `default` until one is installed, then the installed profiles.
+        for id in ["default", "corp"] {
+            let loaded = store.load(id).unwrap();
+            for lang in [None, Some("fr-FR"), Some("de")] {
+                let variant = store.load_variant(id, lang).unwrap();
+                assert_eq!(variant, loaded.variant(lang).unwrap(), "{id} {lang:?}");
+                let previews = store.load_previews(id, lang).unwrap();
+                assert_eq!(previews, loaded.variant_previews(lang).unwrap());
+            }
+            let summary = store.load_summary(id).unwrap();
+            assert_eq!(summary.family, loaded.family);
+            assert_eq!(summary.warnings, loaded.warnings);
+            let records: Vec<_> = summary.previews.values().map(|p| &p.record).collect();
+            let shown: Vec<_> = loaded.previews.values().map(|p| &p.record).collect();
+            assert_eq!(records, shown);
+        }
+        for missing in [
+            store.load_variant("nope", None).map(drop),
+            store.load_previews("nope", None).map(drop),
+            store.load_summary("nope").map(drop),
+        ] {
+            assert!(matches!(missing, Err(Error::ProfileNotFound(id)) if id == "nope"));
+        }
+        assert!(matches!(
+            store.load_variant("../x", None),
+            Err(Error::Profile(_))
+        ));
     }
 
     #[test]

@@ -361,6 +361,72 @@ pub struct PreviewRecord {
     pub hash: Option<String>,
 }
 
+/// One language of a profile family with what converting with it needs:
+/// [`FamilyPackage::variant`] of a whole package, or what
+/// [`crate::ProfileStore::load_variant`] reads of one without the other languages'
+/// templates and previews and without the originals and the other files.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VariantPackage {
+    /// The family, as in `profile.yaml`: the settings of every language.
+    pub family: ProfileFamily,
+    /// The language merged with the family data, with its template and the theme files:
+    /// what [`FamilyPackage::resolve`] gives.
+    pub variant: ProfilePackage,
+    /// The previews of this language; `None` when it has none or they cannot be read.
+    pub previews: Option<Previews>,
+    /// What reading the package left out, as [`FamilyPackage::warnings`] holds it.
+    pub warnings: Vec<Warning>,
+}
+
+/// The previews of one language of a profile family and whether they are current:
+/// [`FamilyPackage::variant_previews`] of a whole package, or what
+/// [`crate::ProfileStore::load_previews`] reads of one: its `profile.yaml`, that
+/// language's previews, and its templates through the Word hash only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VariantPreviews {
+    /// The family, as in `profile.yaml`.
+    pub family: ProfileFamily,
+    /// Key of the language, e.g. `fr`.
+    pub lang: String,
+    /// Its previews; `None` when it has none or they cannot be read.
+    pub previews: Option<Previews>,
+    /// [`FamilyPackage::word_hash`] of the package, which current previews record.
+    pub word_hash: String,
+    /// What reading the package left out, as [`FamilyPackage::warnings`] holds it.
+    pub warnings: Vec<Warning>,
+}
+
+/// What `profile.yaml` and the zip directories of a profile package tell without reading
+/// its templates, theme files, originals or preview images
+/// ([`crate::ProfileStore::load_summary`]): the family, the preview records, and digests
+/// that change whenever the content they stand for may change, to find what was made from
+/// the package before. A digest covers the size and the CRC-32 of each entry it stands
+/// for, as the zip directory declares them, not the bytes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackageSummary {
+    /// The family, as in `profile.yaml`.
+    pub family: ProfileFamily,
+    /// The previews of the languages that have readable ones, by variant key.
+    pub previews: BTreeMap<String, PreviewSummary>,
+    /// Lowercase hex SHA-256 that stands for [`FamilyPackage::hash`]: of the same
+    /// `profile.yaml` text, then of each template and theme file by path, size and CRC-32.
+    pub digest: String,
+    /// What reading the package gives, as [`FamilyPackage::family_from_bytes`] gives them.
+    pub warnings: Vec<Warning>,
+}
+
+/// The previews of one language in a [`PackageSummary`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct PreviewSummary {
+    /// What the images show.
+    pub record: PreviewRecord,
+    /// Lowercase hex SHA-256 that stands for [`FamilyPackage::word_hash`] and the preview
+    /// entries of this language: the `profile.yaml` text of the Word hash, each template
+    /// by path, size and CRC-32, the language, then the record and each image by size and
+    /// CRC-32.
+    pub digest: String,
+}
+
 impl Previews {
     /// Reads previews from their record and their images: `image(n)` gives the bytes of
     /// image `n` (from 1), `None` when it is missing. There must be one PNG image per page,
@@ -591,6 +657,29 @@ impl ProfileFamily {
             .keys()
             .find(|key| primary_subtag(key) == wanted)
             .map(String::as_str)
+    }
+
+    /// The key of the variant for the language tag `lang`, else of the default one: a
+    /// `lang` the family lacks falls back to the default with a PRF-03 warning naming both
+    /// languages ([`FamilyPackage::resolve`]).
+    fn chosen_key(&self, lang: Option<&str>) -> Output<String> {
+        let mut warnings = Vec::new();
+        let key = match lang.map(|lang| (lang, self.variant_for(lang))) {
+            Some((_, Some(key))) => key,
+            Some((lang, None)) => {
+                warnings.push(Warning::new(message::prf_03_missing_lang(
+                    &self.id,
+                    lang,
+                    &self.default_lang,
+                )));
+                &self.default_lang
+            }
+            None => &self.default_lang,
+        };
+        Output {
+            value: key.to_owned(),
+            warnings,
+        }
     }
 
     /// The variant `lang` (a key of `variants`) merged with the family data; `None` when
@@ -976,25 +1065,141 @@ impl FamilyPackage {
     /// [`MAX_ENTRY_BYTES`] is an error. A later format fails with [`Error::Unsupported`]
     /// ([`needs_later_formwork`], PRF-06).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        Self::read_archive(Cursor::new(bytes), true)
+        Self::read_archive(&mut open_archive(Cursor::new(bytes))?, Payloads::All)
     }
 
     /// The family of a `.formwork-profile` zip and the warnings reading it gives, without
-    /// keeping the templates (each is checked to be a zip) or reading the originals, the
-    /// preview images and the theme files:
-    /// what a listing needs. Same checks and warnings as [`FamilyPackage::from_bytes`]
-    /// (PRF-01, PRF-05, PRF-06, PRF-07, PRF-09, SMP-04, SMP-16), except that a preview image
-    /// is checked only for its size and PNG signature.
+    /// keeping the templates or reading the originals, the preview images and the theme
+    /// files: what a listing needs. Same checks and warnings as
+    /// [`FamilyPackage::from_bytes`] (PRF-01, PRF-05, PRF-06, PRF-07, PRF-09, SMP-04,
+    /// SMP-16), except that a preview image is checked only for its size and PNG signature,
+    /// and a template stored as Formwork writes it only from the zip directories: its own,
+    /// read in place, says it is a zip without inflating it, so damaged bytes inside it fail
+    /// only a load.
     pub fn family_from_bytes(bytes: &[u8]) -> Result<Output<ProfileFamily>, Error> {
         Self::family_from_reader(Cursor::new(bytes))
     }
 
     /// Like [`FamilyPackage::family_from_bytes`], streaming directly from `reader` so the
-    /// package's preview images, originals and other files are never loaded into memory.
+    /// package's templates, preview images, originals and other files are never loaded
+    /// into memory.
     pub fn family_from_reader<R: Read + Seek>(reader: R) -> Result<Output<ProfileFamily>, Error> {
-        let package = Self::read_archive(reader, false)?;
+        let package = Self::read_archive(&mut open_archive(reader)?, Payloads::None)?;
         Ok(Output {
             value: package.family,
+            warnings: package.warnings,
+        })
+    }
+
+    /// [`FamilyPackage::variant`] of the `.formwork-profile` zip in `reader`, reading only
+    /// `profile.yaml`, the zip directories and the entries this language needs whole: its
+    /// template and previews and the theme files. The other entries are checked as by
+    /// [`FamilyPackage::family_from_reader`], with the same warnings, and never kept. The
+    /// other templates go through the hash a piece at a time, without being kept: the hash
+    /// of the whole package is recorded in each DOCX.
+    pub(crate) fn variant_from_reader<R: Read + Seek>(
+        reader: R,
+        lang: Option<&str>,
+    ) -> Result<Output<VariantPackage>, Error> {
+        let mut archive = open_archive(reader)?;
+        let (mut package, chosen) = Self::read_language(&mut archive, lang)?;
+        let key = &chosen.value;
+        let path = (package.family.variants.get(key)).and_then(|v| v.template.clone());
+        // A format 1 template is read whole already, for its language.
+        if let Some(path) =
+            path.filter(|path| package.template_of(path).is_ok_and(<[u8]>::is_empty))
+        {
+            let data = checked_template(&path, read_entry(&mut archive, &path)?)?;
+            package.templates.insert(path, data);
+        }
+        package.read_entries(&mut archive, Payloads::Variant(key))?;
+        let hash = package.streamed_hash(&mut archive, Hash::Profile)?;
+        let variant = package.resolved(key, || Ok(hash))?;
+        Ok(Output {
+            value: VariantPackage {
+                previews: package.previews.remove(key),
+                family: package.family,
+                variant,
+                warnings: package.warnings,
+            },
+            warnings: chosen.warnings,
+        })
+    }
+
+    /// [`FamilyPackage::variant_previews`] of the `.formwork-profile` zip in `reader`,
+    /// reading only `profile.yaml`, the zip directories and this language's previews whole.
+    /// The other entries are checked as by [`FamilyPackage::family_from_reader`], with the
+    /// same warnings, and never kept; the templates go through the Word hash a piece at a
+    /// time.
+    pub(crate) fn previews_from_reader<R: Read + Seek>(
+        reader: R,
+        lang: Option<&str>,
+    ) -> Result<Output<VariantPreviews>, Error> {
+        let mut archive = open_archive(reader)?;
+        let (mut package, chosen) = Self::read_language(&mut archive, lang)?;
+        let key = chosen.value;
+        package.read_entries(&mut archive, Payloads::Previews(&key))?;
+        Ok(Output {
+            value: VariantPreviews {
+                word_hash: package.streamed_hash(&mut archive, Hash::Word)?,
+                previews: package.previews.remove(&key),
+                family: package.family,
+                lang: key,
+                warnings: package.warnings,
+            },
+            warnings: chosen.warnings,
+        })
+    }
+
+    /// Reads `profile.yaml`, checks the templates in place and picks the language `lang`,
+    /// else the default one with a PRF-03 warning, as [`FamilyPackage::resolve`] does.
+    fn read_language<R: Read + Seek>(
+        archive: &mut ZipArchive<R>,
+        lang: Option<&str>,
+    ) -> Result<(Self, Output<String>), Error> {
+        let package = Self::read_settings(archive, false)?;
+        let chosen = package.family.chosen_key(lang);
+        Ok((package, chosen))
+    }
+
+    /// The [`PackageSummary`] of the `.formwork-profile` zip in `reader`, read as
+    /// [`FamilyPackage::family_from_reader`] reads it.
+    pub(crate) fn summary_from_reader<R: Read + Seek>(reader: R) -> Result<PackageSummary, Error> {
+        let mut archive = open_archive(reader)?;
+        let package = Self::read_archive(&mut archive, Payloads::None)?;
+        let templates = package.used_template_paths();
+        let mut hasher = Sha256::new();
+        hasher.update(package.hash_yaml()?.as_bytes());
+        let theme_files = package.theme_files.keys().map(String::as_str);
+        for path in templates.iter().copied().chain(theme_files) {
+            hash_declared(&mut hasher, &mut archive, path)?;
+        }
+        let mut word = Sha256::new();
+        word.update(package.word_yaml()?.as_bytes());
+        for path in &templates {
+            hash_declared(&mut word, &mut archive, path)?;
+        }
+        let mut previews = BTreeMap::new();
+        for (lang, shown) in &package.previews {
+            let mut entries = word.clone();
+            entries.update(lang.as_bytes());
+            entries.update([0]);
+            let images = (1..=shown.images.len()).map(|n| preview_image(lang, n));
+            for name in std::iter::once(preview_record(lang)).chain(images) {
+                hash_declared(&mut entries, &mut archive, &name)?;
+            }
+            previews.insert(
+                lang.clone(),
+                PreviewSummary {
+                    record: shown.record.clone(),
+                    digest: format!("{:x}", entries.finalize()),
+                },
+            );
+        }
+        Ok(PackageSummary {
+            family: package.family,
+            previews,
+            digest: format!("{:x}", hasher.finalize()),
             warnings: package.warnings,
         })
     }
@@ -1006,8 +1211,7 @@ impl FamilyPackage {
         reader: R,
         entry: &str,
     ) -> Result<Option<Vec<u8>>, Error> {
-        let mut archive =
-            ZipArchive::new(reader).map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
+        let mut archive = open_archive(reader)?;
         if archive.index_for_name(entry).is_none() {
             return Ok(None);
         }
@@ -1021,8 +1225,7 @@ impl FamilyPackage {
     pub fn theme_files_from_reader<R: Read + Seek>(
         reader: R,
     ) -> Result<BTreeMap<String, Vec<u8>>, Error> {
-        let mut archive =
-            ZipArchive::new(reader).map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
+        let mut archive = open_archive(reader)?;
         let names: Vec<String> = archive
             .file_names()
             .filter_map(|name| name.ok().map(|n| n.into_owned()))
@@ -1043,19 +1246,79 @@ impl FamilyPackage {
         Ok(files)
     }
 
-    /// Reads a package; without `payloads`, the entries it keeps are left empty
-    /// ([`FamilyPackage::family_from_bytes`]).
-    fn read_archive<R: Read + Seek>(reader: R, payloads: bool) -> Result<Self, Error> {
-        let mut archive =
-            ZipArchive::new(reader).map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
-        let yaml = read_entry(&mut archive, PROFILE_YAML)?;
-        let mut package = Self::from_yaml(&yaml, payloads, |path| read_entry(&mut archive, path))?;
-        package.warnings.extend(package.family.theme_warnings());
-        package.read_previews(&mut archive, payloads);
-        package.read_unknown_files(&mut archive, payloads)?;
-        package.drop_lost_originals();
-        package.warnings.extend(package.missing_theme_files());
+    /// Reads a package, keeping whole what `payloads` asks for; the other entries it keeps
+    /// are left empty ([`FamilyPackage::family_from_bytes`]).
+    fn read_archive<R: Read + Seek>(
+        archive: &mut ZipArchive<R>,
+        payloads: Payloads,
+    ) -> Result<Self, Error> {
+        let mut package = Self::read_settings(archive, payloads.templates())?;
+        package.read_entries(archive, payloads)?;
         Ok(package)
+    }
+
+    /// Reads `profile.yaml` and checks the templates it names, kept whole only with
+    /// `whole`, else checked in place ([`check_template`]).
+    fn read_settings<R: Read + Seek>(
+        archive: &mut ZipArchive<R>,
+        whole: bool,
+    ) -> Result<Self, Error> {
+        let yaml = read_entry(archive, PROFILE_YAML)?;
+        Self::from_yaml(&yaml, whole, |path, whole| match whole {
+            true => checked_template(path, read_entry(archive, path)?),
+            false => check_template(archive, path).map(|()| Vec::new()),
+        })
+    }
+
+    /// Reads the entries besides `profile.yaml` and the templates, keeping whole what
+    /// `payloads` asks for, and adds the warnings of the theme settings.
+    fn read_entries<R: Read + Seek>(
+        &mut self,
+        archive: &mut ZipArchive<R>,
+        payloads: Payloads,
+    ) -> Result<(), Error> {
+        self.warnings.extend(self.family.theme_warnings());
+        self.read_previews(archive, payloads);
+        self.read_unknown_files(archive, payloads)?;
+        self.drop_lost_originals();
+        self.warnings.extend(self.missing_theme_files());
+        Ok(())
+    }
+
+    /// The language `lang` of this package (else the default one, with a PRF-03 warning,
+    /// as [`FamilyPackage::resolve`] picks it) with what converting with it needs: what
+    /// [`crate::ProfileStore::load_variant`] reads of an installed profile.
+    pub fn variant(&self, lang: Option<&str>) -> Result<Output<VariantPackage>, Error> {
+        let Output { value, warnings } = self.resolve(lang)?;
+        Ok(Output {
+            value: VariantPackage {
+                family: self.family.clone(),
+                previews: self.previews.get(&value.lang).cloned(),
+                warnings: self.warnings.clone(),
+                variant: value,
+            },
+            warnings,
+        })
+    }
+
+    /// The previews of the language `lang` of this package (else the default one, with a
+    /// PRF-03 warning) and the Word hash they are current with: what
+    /// [`crate::ProfileStore::load_previews`] reads of an installed profile.
+    pub fn variant_previews(&self, lang: Option<&str>) -> Result<Output<VariantPreviews>, Error> {
+        let Output {
+            value: key,
+            warnings,
+        } = self.family.chosen_key(lang);
+        Ok(Output {
+            value: VariantPreviews {
+                family: self.family.clone(),
+                previews: self.previews.get(&key).cloned(),
+                word_hash: self.word_hash()?,
+                warnings: self.warnings.clone(),
+                lang: key,
+            },
+            warnings,
+        })
     }
 
     /// Writes a `.formwork-profile` zip in format 2, or 3 with a language without a Word
@@ -1110,15 +1373,19 @@ impl FamilyPackage {
     /// previews, do not count, so saving an unchanged family, or a format 1 package in
     /// format 2, keeps its hash, and a package without theme files hashes as before 4.1.
     pub fn hash(&self) -> Result<String, Error> {
-        let unstamped = ProfileFamily {
-            modified: None,
-            ..self.family.clone()
-        };
         let theme_files = self
             .theme_files
             .iter()
             .map(|(path, data)| (path.as_str(), data.as_slice()));
-        self.digest(&yaml_of(&unstamped)?, theme_files)
+        self.digest(&self.hash_yaml()?, theme_files)
+    }
+
+    /// `profile.yaml` as [`FamilyPackage::hash`] reads it: without `modified`.
+    fn hash_yaml(&self) -> Result<String, Error> {
+        yaml_of(&ProfileFamily {
+            modified: None,
+            ..self.family.clone()
+        })
     }
 
     /// The hash of what the Word previews draw: [`FamilyPackage::hash`] of the package
@@ -1127,6 +1394,12 @@ impl FamilyPackage {
     /// as it was, so the Word previews stay current; a package without a theme part has
     /// the same value as [`FamilyPackage::hash`], as before 4.1.
     pub fn word_hash(&self) -> Result<String, Error> {
+        self.digest(&self.word_yaml()?, std::iter::empty())
+    }
+
+    /// `profile.yaml` as [`FamilyPackage::word_hash`] reads it: without `modified`, the
+    /// theme part and the languages without a Word template.
+    fn word_yaml(&self) -> Result<String, Error> {
         let mut family = ProfileFamily {
             modified: None,
             theme: None,
@@ -1142,8 +1415,10 @@ impl FamilyPackage {
         // language it no longer has, which only a save must refuse.
         let body = serde_saphyr::to_string(&family)
             .map_err(|e| Error::Profile(format!("{PROFILE_YAML}: {e}")))?;
-        let yaml = format!("format_version: {}\n{body}", family.format_version());
-        self.digest(&yaml, std::iter::empty())
+        Ok(format!(
+            "format_version: {}\n{body}",
+            family.format_version()
+        ))
     }
 
     /// SHA-256 of `yaml`, then of each template the family uses and each of `files`, with
@@ -1156,10 +1431,58 @@ impl FamilyPackage {
         let mut hasher = Sha256::new();
         hasher.update(yaml.as_bytes());
         for (path, data) in self.used_templates()?.into_iter().chain(files) {
-            hasher.update(path.as_bytes());
-            hasher.update([0]);
-            hasher.update((data.len() as u64).to_le_bytes());
+            hash_header(&mut hasher, path, data.len() as u64);
             hasher.update(data);
+        }
+        Ok(format!("{:x}", hasher.finalize()))
+    }
+
+    /// [`FamilyPackage::hash`] or [`FamilyPackage::word_hash`] of a package read from
+    /// `archive` with some of its templates left empty: those go through the hash from
+    /// `archive` a piece at a time, without being kept. The profile hash needs the theme
+    /// files whole.
+    fn streamed_hash<R: Read + Seek>(
+        &self,
+        archive: &mut ZipArchive<R>,
+        which: Hash,
+    ) -> Result<String, Error> {
+        let mut hasher = Sha256::new();
+        let yaml = match which {
+            Hash::Profile => self.hash_yaml()?,
+            Hash::Word => self.word_yaml()?,
+        };
+        hasher.update(yaml.as_bytes());
+        let mut buffer = vec![0; 64 * 1024];
+        for path in self.used_template_paths() {
+            let data = self.template_of(path)?;
+            if !data.is_empty() {
+                hash_header(&mut hasher, path, data.len() as u64);
+                hasher.update(data);
+                continue;
+            }
+            let mut entry = archive.by_name(path).map_err(|_| missing(path))?;
+            let size = entry.size();
+            hash_header(&mut hasher, path, size);
+            let mut read = 0;
+            loop {
+                let n = entry.read(&mut buffer)?;
+                read += n as u64;
+                if n == 0 || read > size {
+                    break;
+                }
+                hasher.update(&buffer[..n]);
+            }
+            if read != size {
+                return Err(Error::Profile(format!(
+                    "template {path} in the package is damaged"
+                )));
+            }
+        }
+        if let Hash::Profile = which {
+            for (path, data) in &self.theme_files {
+                hash_header(&mut hasher, path, data.len() as u64);
+                hasher.update(data);
+            }
         }
         Ok(format!("{:x}", hasher.finalize()))
     }
@@ -1169,20 +1492,24 @@ impl FamilyPackage {
     /// ([`ProfileFamily::shared_aliases`]): what the engines convert with. A `lang` the family
     /// lacks falls back to the default variant with a PRF-03 warning naming both languages.
     pub fn resolve(&self, lang: Option<&str>) -> Result<Output<ProfilePackage>, Error> {
+        let Output {
+            value: key,
+            warnings,
+        } = self.family.chosen_key(lang);
+        Ok(Output {
+            value: self.resolved(&key, || self.hash())?,
+            warnings,
+        })
+    }
+
+    /// The variant `key` as [`FamilyPackage::resolve`] gives it, with the package hash
+    /// that `hash` gives.
+    fn resolved(
+        &self,
+        key: &str,
+        hash: impl FnOnce() -> Result<String, Error>,
+    ) -> Result<ProfilePackage, Error> {
         let family = &self.family;
-        let mut warnings = Vec::new();
-        let key = match lang.map(|lang| (lang, family.variant_for(lang))) {
-            Some((_, Some(key))) => key,
-            Some((lang, None)) => {
-                warnings.push(Warning::new(message::prf_03_missing_lang(
-                    &family.id,
-                    lang,
-                    &family.default_lang,
-                )));
-                &family.default_lang
-            }
-            None => &family.default_lang,
-        };
         let mut profile = family.profile(key).ok_or_else(|| family.no_default())?;
         profile.option_aliases = family.shared_aliases(key);
         let template = match &profile.template {
@@ -1190,24 +1517,21 @@ impl FamilyPackage {
             None => None,
         };
         let variant = family.variants[key].theme.as_ref();
-        Ok(Output {
-            value: ProfilePackage {
-                profile,
-                template,
-                theme: family
-                    .theme
-                    .as_ref()
-                    .map(|theme| theme.for_variant(variant)),
-                pdf_from_theme: variant.and_then(|theme| theme.pdf) == Some(ThemePdf::Default),
-                theme_files: match family.theme {
-                    Some(_) => self.theme_files.clone(),
-                    None => BTreeMap::new(),
-                },
-                organization: family.organization.clone(),
-                lang: key.to_owned(),
-                hash: self.hash()?,
+        Ok(ProfilePackage {
+            profile,
+            template,
+            theme: family
+                .theme
+                .as_ref()
+                .map(|theme| theme.for_variant(variant)),
+            pdf_from_theme: variant.and_then(|theme| theme.pdf) == Some(ThemePdf::Default),
+            theme_files: match family.theme {
+                Some(_) => self.theme_files.clone(),
+                None => BTreeMap::new(),
             },
-            warnings,
+            organization: family.organization.clone(),
+            lang: key.to_owned(),
+            hash: hash()?,
         })
     }
 
@@ -1239,12 +1563,14 @@ impl FamilyPackage {
         }
     }
 
-    /// Reads `profile.yaml` in either format; `template` gives a template's bytes by path.
-    /// Each template is checked to be a zip, but kept only with `payloads`.
+    /// Reads `profile.yaml` in either format; `template(path, whole)` gives the bytes of a
+    /// template checked to be a zip, or with `whole` false checks it and gives none. Each
+    /// template is read whole only with `payloads`, except a format 1 template, whose
+    /// language names its variant.
     fn from_yaml(
         yaml: &[u8],
         payloads: bool,
-        mut template: impl FnMut(&str) -> Result<Vec<u8>, Error>,
+        mut template: impl FnMut(&str, bool) -> Result<Vec<u8>, Error>,
     ) -> Result<Self, Error> {
         let parse_error = |e: serde_saphyr::Error| Error::Profile(format!("{PROFILE_YAML}: {e}"));
         // One pass reads the format and the keys this Formwork does not know; the format
@@ -1264,7 +1590,7 @@ impl FamilyPackage {
                 let path = profile.template.clone().ok_or_else(|| {
                     Error::Profile(format!("{PROFILE_YAML} of format 1 has no template"))
                 })?;
-                let data = checked_template(&path, template(&path)?)?;
+                let data = template(&path, true)?;
                 let lang = template_lang(&data);
                 let mut package = Self::single(profile, lang, data);
                 package.warnings = drop_engine_options(&mut package.family);
@@ -1277,8 +1603,7 @@ impl FamilyPackage {
                 let mut templates = BTreeMap::new();
                 for path in family.variants.values().filter_map(|v| v.template.as_ref()) {
                     if !templates.contains_key(path) {
-                        let data = checked_template(path, template(path)?)?;
-                        templates.insert(path.clone(), if payloads { data } else { Vec::new() });
+                        templates.insert(path.clone(), template(path, payloads)?);
                     }
                 }
                 Ok(Self {
@@ -1301,15 +1626,16 @@ impl FamilyPackage {
 
     /// The templates the variants use, by path, each once.
     fn used_templates(&self) -> Result<BTreeMap<&str, &[u8]>, Error> {
-        let paths: BTreeSet<&str> = self
-            .family
-            .variants
-            .values()
-            .filter_map(|variant| variant.template.as_deref())
-            .collect();
-        paths
+        self.used_template_paths()
             .into_iter()
             .map(|path| Ok((path, self.template_of(path)?)))
+            .collect()
+    }
+
+    /// The paths of the templates the variants use, each once, in the order of the hashes.
+    fn used_template_paths(&self) -> BTreeSet<&str> {
+        (self.family.variants.values())
+            .filter_map(|variant| variant.template.as_deref())
             .collect()
     }
 
@@ -1332,9 +1658,10 @@ impl FamilyPackage {
 
     /// Reads the previews of the family's variants from `archive`. Those that cannot be
     /// read are left out with a PRF-05 warning: the profile stays usable without them.
-    /// Without `payloads`, an image is read only as far as its PNG signature.
-    fn read_previews<R: Read + Seek>(&mut self, archive: &mut ZipArchive<R>, payloads: bool) {
+    /// An image that `payloads` does not ask for is read only as far as its PNG signature.
+    fn read_previews<R: Read + Seek>(&mut self, archive: &mut ZipArchive<R>, payloads: Payloads) {
         for lang in self.family.variants.keys() {
+            let whole = payloads.previews(lang);
             let name = preview_record(lang);
             if archive.index_for_name(&name).is_none() {
                 continue;
@@ -1345,7 +1672,7 @@ impl FamilyPackage {
                     Previews::read(&record, |n| {
                         let image = preview_image(lang, n);
                         match archive.index_for_name(&image) {
-                            Some(_) => read_preview_image(archive, &image, payloads).map(Some),
+                            Some(_) => read_preview_image(archive, &image, whole).map(Some),
                             None => Ok(None),
                         }
                     })
@@ -1369,12 +1696,12 @@ impl FamilyPackage {
     /// would take the kept entries past [`MAX_UNKNOWN_BYTES`] in all, is left out with a
     /// PRF-07 warning: Formwork 4.0 keeps the theme files within the same bound. Past
     /// [`MAX_THEME_FILES`] theme files, the others are left out with one PRF-07 warning
-    /// that counts them. Without `payloads`, the files are kept empty, by the sizes their
-    /// entries declare.
+    /// that counts them. The files `payloads` does not ask for are kept empty, by the
+    /// sizes their entries declare.
     fn read_unknown_files<R: Read + Seek>(
         &mut self,
         archive: &mut ZipArchive<R>,
-        payloads: bool,
+        payloads: Payloads,
     ) -> Result<(), Error> {
         let names: Vec<_> = archive
             .file_names()
@@ -1410,7 +1737,11 @@ impl FamilyPackage {
                 continue;
             }
             let room = MAX_UNKNOWN_BYTES - kept;
-            let read = match payloads {
+            let whole = match is_theme_file(&name) {
+                true => payloads.theme_files(),
+                false => payloads.unknown_files(),
+            };
+            let read = match whole {
                 true => read_limited(archive, &name, room)?.map(|data| (data.len() as u64, data)),
                 false => declared_size(archive, &name, room)?.map(|size| (size, Vec::new())),
             };
@@ -1772,9 +2103,10 @@ fn yaml_of(family: &ProfileFamily) -> Result<String, Error> {
 /// with the previews rendered when it last changed, so it shows its pages at once.
 /// Previews that cannot be read are left out with a PRF-05 warning.
 pub fn built_in_default() -> Result<FamilyPackage, Error> {
-    let mut package =
-        FamilyPackage::from_yaml(DEFAULT_PROFILE, true, |_| Ok(DEFAULT_TEMPLATE.to_vec()))
-            .map_err(|e| Error::Profile(format!("built-in profile: {e}")))?;
+    let mut package = FamilyPackage::from_yaml(DEFAULT_PROFILE, true, |path, _| {
+        checked_template(path, DEFAULT_TEMPLATE.to_vec())
+    })
+    .map_err(|e| Error::Profile(format!("built-in profile: {e}")))?;
     let previews = Previews::read(DEFAULT_PREVIEW_RECORD, |n| {
         Ok(DEFAULT_PREVIEW_IMAGES
             .get(n - 1)
@@ -1880,20 +2212,18 @@ fn declared_size<R: Read + Seek>(
     name: &str,
     limit: u64,
 ) -> Result<Option<u64>, Error> {
-    let entry = archive
-        .by_name(name)
-        .map_err(|_| Error::Profile(format!("package has no {name}")))?;
+    let entry = archive.by_name(name).map_err(|_| missing(name))?;
     Ok((entry.size() <= limit).then_some(entry.size()))
 }
 
-/// A preview image as [`read_entry`] reads it, or, without `payloads`, only its first
-/// bytes: the PNG signature that tells it from another file.
+/// A preview image as [`read_entry`] reads it, or, without `whole`, only its first bytes:
+/// the PNG signature that tells it from another file.
 fn read_preview_image<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     name: &str,
-    payloads: bool,
+    whole: bool,
 ) -> Result<Vec<u8>, Error> {
-    if payloads {
+    if whole {
         return read_entry(archive, name);
     }
     check_entry(archive, name)?;
@@ -1927,9 +2257,7 @@ fn read_limited<R: Read + Seek>(
     name: &str,
     limit: u64,
 ) -> Result<Option<Vec<u8>>, Error> {
-    let entry = archive
-        .by_name(name)
-        .map_err(|_| Error::Profile(format!("package has no {name}")))?;
+    let entry = archive.by_name(name).map_err(|_| missing(name))?;
     let size = entry.size();
     Ok(crate::archive::read_limited(entry, size, limit)?)
 }
@@ -1944,14 +2272,115 @@ fn preview_image(lang: &str, n: usize) -> String {
     format!("{PREVIEWS}/{lang}/{n}.png")
 }
 
+/// The error of a package without the entry `name`.
+fn missing(name: &str) -> Error {
+    Error::Profile(format!("package has no {name}"))
+}
+
 /// `data` when it is a zip, as a `.docx` or `.dotx` template is.
 fn checked_template(path: &str, data: Vec<u8>) -> Result<Vec<u8>, Error> {
     if ZipArchive::new(Cursor::new(&data)).is_err() {
-        return Err(Error::Profile(format!(
-            "template {path} is not a .docx or .dotx file"
-        )));
+        return Err(not_a_template(path));
     }
     Ok(data)
+}
+
+/// The error of a template `path` that is not a zip.
+fn not_a_template(path: &str) -> Error {
+    Error::Profile(format!("template {path} is not a .docx or .dotx file"))
+}
+
+/// Fails as [`checked_template`] of [`read_entry`] does, without inflating the template
+/// `path` of `archive`: a template stored as is, as Formwork writes it, has its own zip
+/// directory read in place, the few bytes at its end. A compressed template, or one whose
+/// sizes disagree, is read whole as a load reads it. Damaged bytes inside a stored
+/// template, which its CRC-32 tells only when it is read whole, fail only a load.
+fn check_template<R: Read + Seek>(archive: &mut ZipArchive<R>, path: &str) -> Result<(), Error> {
+    check_entry(archive, path)?;
+    match archive.by_name_seek(path) {
+        Ok(entry) if entry.size() == entry.compressed_size() => match ZipArchive::new(entry) {
+            Ok(_) => Ok(()),
+            Err(_) => Err(not_a_template(path)),
+        },
+        _ => checked_template(path, read_entry(archive, path)?).map(drop),
+    }
+}
+
+/// Opens a package as a zip.
+fn open_archive<R: Read + Seek>(reader: R) -> Result<ZipArchive<R>, Error> {
+    ZipArchive::new(reader).map_err(|e| Error::Profile(format!("not a zip file: {e}")))
+}
+
+/// Feeds `hasher` what comes before the bytes of a package entry in the profile hashes:
+/// its path and its size.
+fn hash_header(hasher: &mut Sha256, path: &str, size: u64) {
+    hasher.update(path.as_bytes());
+    hasher.update([0]);
+    hasher.update(size.to_le_bytes());
+}
+
+/// Feeds `hasher` the entry `name` of `archive` as its zip directory declares it: its path,
+/// its size and its CRC-32, without reading it.
+fn hash_declared<R: Read + Seek>(
+    hasher: &mut Sha256,
+    archive: &mut ZipArchive<R>,
+    name: &str,
+) -> Result<(), Error> {
+    let entry = archive.by_name(name).map_err(|_| missing(name))?;
+    hash_header(hasher, name, entry.size());
+    hasher.update(entry.crc32().to_le_bytes());
+    Ok(())
+}
+
+/// What a read of a package keeps whole besides `profile.yaml`. The templates and files
+/// it does not are checked from the zip directories, without being inflated, and kept
+/// empty; the preview images are read as far as their PNG signature.
+#[derive(Debug, Clone, Copy)]
+enum Payloads<'a> {
+    /// Every entry: a load.
+    All,
+    /// None: a listing.
+    None,
+    /// The previews of this variant and the theme files; its template is read apart.
+    Variant(&'a str),
+    /// The previews of this variant only.
+    Previews(&'a str),
+}
+
+/// Which of the profile hashes a read computes.
+#[derive(Debug, Clone, Copy)]
+enum Hash {
+    /// [`FamilyPackage::hash`].
+    Profile,
+    /// [`FamilyPackage::word_hash`].
+    Word,
+}
+
+impl Payloads<'_> {
+    /// Whether the templates are read whole.
+    fn templates(self) -> bool {
+        matches!(self, Self::All)
+    }
+
+    /// Whether the preview images of the variant `lang` are read whole.
+    fn previews(self, lang: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::None => false,
+            Self::Variant(key) | Self::Previews(key) => key == lang,
+        }
+    }
+
+    /// Whether the theme files are read whole.
+    fn theme_files(self) -> bool {
+        matches!(self, Self::All | Self::Variant(_))
+    }
+
+    /// Whether the entries this Formwork does not know, the originals included, are read
+    /// whole.
+    fn unknown_files(self) -> bool {
+        matches!(self, Self::All)
+    }
 }
 
 #[cfg(test)]

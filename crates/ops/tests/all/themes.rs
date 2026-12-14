@@ -1097,6 +1097,53 @@ fn running(pid: &str) -> bool {
 }
 
 /// Runs `render` while a fake helper that tells its pid and then waits is the CLI, cancels
+#[cfg(unix)]
+#[test]
+fn a_theme_preview_rendered_before_shows_again_from_the_zip_directories_alone() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    let store = home.store();
+    acme(&store);
+    let mut package = store.load("acme").unwrap();
+    package.theme_files.insert(
+        "theme/logo.svg".into(),
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".repeat(9),
+    );
+    package
+        .unknown_files
+        .insert("notes.txt".into(), b"kept as it is".repeat(9));
+    store.save(&package).unwrap();
+    // A helper that counts its runs and draws one page.
+    let runs = home.root().join("runs");
+    let cli = home.root().join("formwork");
+    let page = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
+    let script = format!(
+        "#!/bin/sh\ncat > /dev/null\necho run >> '{}'\n\
+         echo '{{\"protocol\":1,\"version\":\"{}\"}}'\n\
+         echo '{{\"rendered\":{{\"files\":[\"{page}\"],\"pages\":1,\"missing_fonts\":[]}}}}'\n",
+        runs.display(),
+        env!("CARGO_PKG_VERSION"),
+    );
+    std::fs::write(&cli, script).unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let render = || {
+        let cancel = formwork_ops::Cancel::default();
+        formwork_ops::render_theme_pages(&store, home.root(), "acme", None, Some(&cli), 1, &cancel)
+            .unwrap()
+    };
+    let first = render();
+    assert_eq!(first.value.files.len(), 1);
+    // Damaged where only a whole read looks: a load fails, the render made before shows.
+    let file = store.dir().unwrap().join("acme.formwork-profile");
+    for entry in ["theme/logo.svg", "notes.txt"] {
+        crate::previews::damage(&file, entry);
+    }
+    assert!(store.load("acme").is_err());
+    assert_eq!(render(), first);
+    assert_eq!(std::fs::read_to_string(&runs).unwrap(), "run\n");
+}
+
 /// it once the helper started, and checks that the helper is killed and that no file
 /// named `cached` (the render's cache entry) was kept.
 #[cfg(unix)]
