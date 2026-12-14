@@ -257,7 +257,8 @@ fn parse_tree<'a>(arena: &'a Arena<'a>, text: &str, math: bool) -> &'a AstNode<'
     loop {
         let root = parse_document(arena, &text, &options(math));
         let mut openers = Vec::new();
-        if math {
+        // Without a `$` there is no formula to read as text.
+        if math && text.contains('$') {
             for (open, block) in text_formulas(root, &text) {
                 match block_text_openers(&text, block) {
                     Some(block) => openers.extend(block),

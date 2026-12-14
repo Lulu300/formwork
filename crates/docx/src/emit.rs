@@ -1,5 +1,5 @@
 //! Document model → canonical Markdown (SPEC §8), with minimal escaping and a
-//! re-parse check of every emitted inline sequence (INL-04).
+//! re-parse check of every emitted inline sequence that is not plain text (INL-04).
 
 use std::ops::Range;
 
@@ -222,19 +222,30 @@ impl Emitter {
         table_row(texts)
     }
 
-    /// Emits an inline sequence, then re-parses it and falls back to a more
-    /// cautious tier when the formatting does not survive (INL-04).
+    /// Emits an inline sequence. Plain text is written as it is: it cannot read back
+    /// otherwise. Anything else is checked with a re-parse (INL-04).
     fn inlines(&mut self, inlines: &[Inline], context: Context) -> String {
         self.warn_comment_ends(inlines);
         let expected = normalize(inlines, context);
+        if let [Inline::Text(text)] = expected.as_slice()
+            && reads_back_as_is(text)
+        {
+            return text.clone();
+        }
+        self.verified(&expected, context)
+    }
+
+    /// Emits normalized inlines, then re-parses them and falls back to a more cautious
+    /// tier when the formatting does not survive (INL-04).
+    fn verified(&mut self, expected: &[Inline], context: Context) -> String {
         if expected.is_empty() {
             return String::new();
         }
         let first_label = self.footnotes.len() + 1;
         let mut rendered = Rendered::default();
         for tier in [Tier::Minimal, Tier::Delimiters, Tier::Html, Tier::Escaped] {
-            rendered = Renderer::render(&expected, context, tier, first_label);
-            if reparses_to(&rendered, context, first_label, &expected) {
+            rendered = Renderer::render(expected, context, tier, first_label);
+            if reparses_to(&rendered, context, first_label, expected) {
                 self.footnotes.append(&mut rendered.footnotes);
                 return rendered.markdown;
             }
@@ -1065,6 +1076,38 @@ fn closing_hashes(chars: &[Char]) -> Option<usize> {
 // Re-parse check (INL-04).
 // ---------------------------------------------------------------------------
 
+/// The characters that may be Markdown syntax anywhere in a line: inline syntax, math
+/// (`$`, MTH-01), the closing `#` of a heading (HDG-07) and the `|` of a cell (TBL-03).
+const INLINE_TRIGGERS: &[char] = &[
+    '*', '_', '~', '`', '[', ']', '<', '>', '\\', '$', '&', '!', '#', '|',
+];
+
+/// Whether `text`, normalized text written as it is, reads back as this one text in a
+/// paragraph, a heading or a table cell, so that no re-parse is needed (INL-04). It holds
+/// no inline trigger, no control character and no web or e-mail address (LNK-09). It
+/// neither starts nor ends with white space, and starts no block (TXT-02): its first
+/// character is no ASCII punctuation but `(`, `"` or `'`, no byte order mark, and no
+/// number followed by `.` or `)`. It is one line, as normalized text has no newline.
+/// Anything else, `$` included, takes the re-parse.
+fn reads_back_as_is(text: &str) -> bool {
+    let (Some(first), Some(last)) = (text.chars().next(), text.chars().next_back()) else {
+        return false;
+    };
+    let edge_space = first.is_whitespace() || last.is_whitespace();
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    let starts_block = (first.is_ascii_punctuation() && !matches!(first, '(' | '"' | '\''))
+        || first == '\u{feff}'
+        || (digits > 0 && matches!(text[digits..].chars().next(), Some('.' | ')')));
+    let lowercase = text.to_ascii_lowercase();
+    let address = text.contains('@') || lowercase.contains("://") || lowercase.contains("www.");
+    !edge_space
+        && !starts_block
+        && !address
+        && !text
+            .chars()
+            .any(|c| c.is_control() || INLINE_TRIGGERS.contains(&c))
+}
+
 /// Whether rendered inlines parse back to `expected` in their context.
 fn reparses_to(
     rendered: &Rendered,
@@ -1893,5 +1936,135 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// An inline sequence emitted in `context`, with the warnings: through the plain-text
+    /// shortcut when it applies, or always through the re-parse when `reparse` is set.
+    fn emitted(inlines: &[Inline], context: Context, reparse: bool) -> (String, Vec<Warning>) {
+        let mut emitter = Emitter::default();
+        let markdown = if reparse {
+            emitter.warn_comment_ends(inlines);
+            emitter.verified(&normalize(inlines, context), context)
+        } else {
+            emitter.inlines(inlines, context)
+        };
+        (markdown, emitter.warnings)
+    }
+
+    const CONTEXTS: [Context; 3] = [Context::Paragraph, Context::Heading, Context::Cell];
+
+    /// INL-04: plain text skips the re-parse and is written as the re-parse would write
+    /// it. One trigger of each class takes the re-parse.
+    #[test]
+    fn inl_04_plain_text_skips_the_reparse_up_to_each_trigger() {
+        let plain = [
+            "Team 1",
+            "Item 1.1",
+            "Step 1: run the check",
+            "(see) \"a\" l'été",
+            "1,5 kg",
+            "x\u{a0}y",
+            "well-known = 2 + 2",
+            "w.x/y z",
+        ];
+        for text in plain {
+            assert!(reads_back_as_is(text), "{text:?}");
+            for context in CONTEXTS {
+                let inlines = [t(text)];
+                let fast = emitted(&inlines, context, false);
+                assert_eq!(fast, (text.to_string(), Vec::new()), "{context:?}");
+                assert_eq!(fast, emitted(&inlines, context, true), "{context:?}");
+            }
+        }
+        let triggers: [(&str, &[&str]); 7] = [
+            (
+                "inline syntax",
+                &[
+                    "a*b", "a_b", "a~b", "a`b", "a[b", "a]b", "a<b", "a>b", "a\\b", "a&b", "a!b",
+                ],
+            ),
+            ("heading end, cell end", &["a #", "a|b"]),
+            ("math (MTH-01)", &["5 $", "a $x$"]),
+            (
+                "block start (TXT-02)",
+                &[
+                    "- a",
+                    "+ a",
+                    "* a",
+                    "# a",
+                    "> a",
+                    "= a",
+                    "1. a",
+                    "12) a",
+                    ".a",
+                    "\u{feff}a",
+                ],
+            ),
+            (
+                "web address (LNK-09)",
+                &["see https://x.org", "go to WWW.x.org", "ftp://x"],
+            ),
+            ("e-mail address (LNK-09)", &["a@b.co"]),
+            (
+                "edge space, control",
+                &["\u{a0}a", "a\u{a0}", "a\rb", "a\u{0}b", "a\u{b}b"],
+            ),
+        ];
+        for (class, texts) in triggers {
+            for text in texts {
+                assert!(!reads_back_as_is(text), "{class}: {text:?}");
+            }
+        }
+    }
+
+    /// INL-04: over generated inline sequences, the plain-text shortcut writes what the
+    /// re-parse writes, with the same warnings, in every context.
+    #[test]
+    fn inl_04_plain_text_shortcut_matches_the_reparse() {
+        const PLAIN: &[&str] = &[
+            "a", "Z", "é", "1", "42", " ", "  ", "-", "+", "=", ":", ".", ",", ")", "(", "/", "\"",
+            "'", "%", "^", "{", "}", "«", "»", "€", "w", "ww", "http", "x.org", "\u{2028}",
+        ];
+        const RISKY: &[&str] = &[
+            "*", "_", "~", "`", "[", "]", "<", ">", "\\", "$", "&", "#", "|", "!", "@", "www.",
+            "s://", "\u{a0}", "\t", "\r", "\n", "\u{0}", "\u{feff}", "\u{ad}", "\u{2011}",
+        ];
+        // A fixed xorshift sequence: the cases are the same on every run.
+        let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state % bound as u64).expect("below bound")
+        };
+        let (mut cases, mut shortcuts) = (0, 0);
+        for _ in 0..5000 {
+            let text: String = (0..=next(6))
+                .map(|_| match next(8) {
+                    0 => RISKY[next(RISKY.len())],
+                    _ => PLAIN[next(PLAIN.len())],
+                })
+                .collect();
+            let inlines = match next(5) {
+                0 => vec![t("a "), Inline::Strong(vec![t(&text)])],
+                _ => vec![t(&text)],
+            };
+            for context in CONTEXTS {
+                cases += 1;
+                let expected = normalize(&inlines, context);
+                if matches!(expected.as_slice(), [Inline::Text(text)] if reads_back_as_is(text)) {
+                    shortcuts += 1;
+                }
+                assert_eq!(
+                    emitted(&inlines, context, false),
+                    emitted(&inlines, context, true),
+                    "{inlines:?} in {context:?}"
+                );
+            }
+        }
+        assert!(
+            shortcuts * 4 > cases,
+            "{shortcuts} shortcuts in {cases} cases"
+        );
     }
 }
