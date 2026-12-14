@@ -83,9 +83,6 @@
   });
 
   let frame = $state<HTMLIFrameElement>();
-  /** The size of the box the page shows in; the frame is laid out at twice that and zoomed to half. */
-  let webWidth = $state(0);
-  let webHeight = $state(0);
 
   // A page rendered again replaces the one in the frame, without a history entry of its own.
   $effect(() => {
@@ -187,13 +184,11 @@
       {/each}
     </div>
   {:else if view.mode === "page" && view.web}
-    <div class="web" class:busy bind:clientWidth={webWidth} bind:clientHeight={webHeight}>
+    <div class="web" class:busy>
       <!-- Blank while another tab is shown: a hidden frame would keep the page in memory. -->
       {#if nav.tab === "profiles"}<iframe
         bind:this={frame}
         {@attach blankOnLeave}
-        style:width="{webWidth * 2}px"
-        style:height="{webHeight * 2}px"
         sandbox=""
         referrerpolicy="no-referrer"
         title={t("themePreview.frame", { name: editor.family.name })}
@@ -311,8 +306,8 @@
   }
 
   /* The page laid out at twice the column's width, shown at half size: the layout of a narrow
-     window, not of a phone. `zoom` shrinks the frame itself; a scaled 200% layer would
-     need a backing surface four times as large. */
+     window, not of a phone. (`zoom: 0.5` on the frame shrinks its box but not the page
+     in it, in WebKit.) */
   .web {
     position: relative;
     flex: 1;
@@ -327,9 +322,12 @@
     position: absolute;
     top: 0;
     left: 0;
+    width: 200%;
+    height: 200%;
     border: 0;
     background: #fff;
-    zoom: 0.5;
+    transform: scale(0.5);
+    transform-origin: 0 0;
   }
 
   .state {
