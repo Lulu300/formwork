@@ -18,6 +18,7 @@
   import DropZone from "$lib/ui/DropZone.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu from "$lib/ui/Menu.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
@@ -463,7 +464,9 @@
 
 {#if adding}
   {@const file = adding.file}
-  {#await import("./LanguageDialog.svelte") then { default: LanguageDialog }}
+  {#await import("./LanguageDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: LanguageDialog }}
     <LanguageDialog
       {file}
       detected={adding.detected}
@@ -478,7 +481,9 @@
 
 {#if addingLanguage}
   {@const from = editor.lang}
-  {#await import("./AddLanguageDialog.svelte") then { default: AddLanguageDialog }}
+  {#await import("./AddLanguageDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: AddLanguageDialog }}
     <AddLanguageDialog
       name={family.name}
       {from}
@@ -494,7 +499,9 @@
 {/if}
 
 {#if addingTheme}
-  {#await import("./AddThemeDialog.svelte") then { default: AddThemeDialog }}
+  {#await import("./AddThemeDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: AddThemeDialog }}
     <AddThemeDialog
       name={family.name}
       start={editor.isNew}
@@ -509,7 +516,9 @@
 {#if replacing}
   {@const { lang, file, dryRun, first } = replacing}
   {@const labels = labelsOf(lang)}
-  {#await import("./ReplaceDialog.svelte") then { default: ReplaceDialog }}
+  {#await import("./ReplaceDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: ReplaceDialog }}
     <ReplaceDialog
       {lang}
       {file}
@@ -527,7 +536,9 @@
 {#if copying}
   {@const { lang, from, dryRun } = copying}
   {@const labels = labelsOf(lang)}
-  {#await import("./ReplaceDialog.svelte") then { default: ReplaceDialog }}
+  {#await import("./ReplaceDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: ReplaceDialog }}
     <ReplaceDialog
       {lang}
       {from}
@@ -542,7 +553,9 @@
 {/if}
 
 {#if marking !== null && editor.id !== null}
-  {#await import("./MarkDialog.svelte") then { default: MarkDialog }}
+  {#await import("./MarkDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: MarkDialog }}
     <MarkDialog {editor} id={editor.id} lang={marking} {attempt} onclose={() => (marking = null)} />
   {:catch}
     <LoadFailed />
@@ -550,7 +563,9 @@
 {/if}
 
 {#if deleting}
-  {#await import("./DeleteDialog.svelte") then { default: DeleteDialog }}
+  {#await import("./DeleteDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: DeleteDialog }}
     <DeleteDialog
       profile={editor.saved}
       ondelete={remove}
@@ -564,7 +579,9 @@
 
 {#if bodyStart !== null}
   {@const lang = bodyStart}
-  {#await import("./BodyStartDialog.svelte") then { default: BodyStartDialog }}
+  {#await import("./BodyStartDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: BodyStartDialog }}
     <BodyStartDialog
       name={family.name}
       {lang}
