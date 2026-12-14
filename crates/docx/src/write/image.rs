@@ -53,6 +53,20 @@ pub(crate) fn system_fonts() -> Arc<usvg::fontdb::Database> {
         .clone()
 }
 
+/// The fonts usvg needs to read `svg`: the system fonts when it may show text, else none,
+/// which spares indexing them for a drawing made of shapes only, such as an outlined
+/// diagram. Text may come from a `text` element, an entity or a nested picture.
+fn fonts_for(svg: &[u8]) -> Arc<usvg::fontdb::Database> {
+    let holds = |needle: &[u8]| svg.windows(needle.len()).any(|w| w == needle);
+    let text = [b"text".as_slice(), b"<!ENTITY", b"image"]
+        .iter()
+        .any(|needle| holds(needle));
+    match text {
+        true => system_fonts(),
+        false => Arc::default(),
+    }
+}
+
 /// Drops the cached system font database so long-lived hosts release its metadata when idle;
 /// any in-flight render keeps its `Arc` until finished.
 pub(crate) fn release_fonts() {
@@ -326,7 +340,7 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
 /// warning naming the image `src`.
 pub(crate) fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
     let options = usvg::Options {
-        fontdb: system_fonts(),
+        fontdb: fonts_for(&svg),
         ..usvg::Options::default()
     };
     let tree =
@@ -371,7 +385,7 @@ pub(crate) fn self_contained_svg(
     let seen_nested = Arc::clone(&dropped);
     let folder = folder.and_then(|folder| folder.canonicalize().ok());
     let options = usvg::Options {
-        fontdb: system_fonts(),
+        fontdb: fonts_for(svg),
         image_href_resolver: usvg::ImageHrefResolver {
             // A `data:` SVG inside the SVG is drawn without its own links too (N10).
             resolve_data: Box::new(move |mime, data, options| {

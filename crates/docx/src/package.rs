@@ -31,6 +31,10 @@ const TEMPLATE_MAIN: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml";
 /// Magic bytes of an OLE2 container, i.e. a legacy `.doc` file (WRD-10).
 const OLE_MAGIC: [u8; 4] = [0xD0, 0xCF, 0x11, 0xE0];
+/// The deflate level of the parts a saved package compresses: about twice as fast as the
+/// default level 6 on a large body, for a third more bytes, where level 1 gives two thirds
+/// more.
+const FAST_DEFLATE: i64 = 2;
 /// Namespace of `ds:datastoreItem`, the properties of a custom XML part.
 const DS_NAMESPACE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/customXml";
 /// Namespace of relationship ids (`r:id`) and base of relationship types.
@@ -169,11 +173,13 @@ impl Package {
 
     /// Serializes the package. Untouched parts keep their exact bytes, apart from a byte
     /// order mark dropped when opened. Pictures in a compressed format are stored as they
-    /// are; every other part is deflated.
+    /// are; every other part is deflated, at [`FAST_DEFLATE`].
     pub fn save(&self) -> Result<Vec<u8>, Error> {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
-        let deflated = options.compression_method(zip::CompressionMethod::Deflated);
+        let deflated = options
+            .compression_method(zip::CompressionMethod::Deflated)
+            .compression_level(Some(FAST_DEFLATE));
         let stored = options.compression_method(zip::CompressionMethod::Stored);
         for (name, data) in &self.parts {
             let options = if is_compressed_media(name) {

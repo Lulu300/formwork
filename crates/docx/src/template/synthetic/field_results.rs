@@ -10,6 +10,7 @@ use formwork_core::{ProfilePackage, Warning};
 
 use super::{NAMESPACES, field, p, part, run, template_with};
 use crate::package::Package;
+use crate::template::field_results::write_results;
 use crate::template::xml::{Element, parse};
 use crate::{add_property_fields, inspect, libreoffice_copy, markdown_to_docx, onlyoffice_copy};
 
@@ -307,4 +308,53 @@ fn fld_04_tpl_40_a_property_field_shows_the_value_the_linked_property_ends_with(
     .unwrap();
     let (_, texts) = header_texts(&output.value);
     assert_eq!(texts, ["Ours"]);
+}
+
+/// FLD-04: a conversion's body is read only for a field that may look into it (a `REF`, a
+/// `STYLEREF` to a style it uses), and the results are those of the whole document.
+#[test]
+fn fld_04_the_body_is_read_for_the_fields_that_look_into_it() {
+    let body = format!(
+        r#"{}{}{}"#,
+        styled(
+            "Titre1",
+            &format!(
+                r#"<w:bookmarkStart w:id="9" w:name="_Heading"/>{}<w:bookmarkEnd w:id="9"/>"#,
+                run("Body heading")
+            )
+        ),
+        styled("CoverTitle", &run("Body title")),
+        p("Body text"),
+    );
+    // The result each field stores, reading the body or not: `None` keeps the old one.
+    let cases = [
+        (r#" REF _Heading \h "#, Some("Body heading")),
+        // The style occurs in the cover and in the body: the result depends on the page.
+        (r#" STYLEREF "Cover Title" "#, None),
+        (r#" IF "a" = "a" "yes" "no" "#, Some("yes")),
+    ];
+    for (code, expected) in cases {
+        let document = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NAMESPACES}><w:body>{}<w:p>{}</w:p>{body}<w:sectPr/></w:body></w:document>"#,
+            styled("CoverTitle", &run("Cover")),
+            field(code, &run("old")),
+        );
+        let start = document.find(&body).unwrap();
+        let results = |body: Option<std::ops::Range<usize>>| {
+            let mut package = Package::open(&template_with(&document)).unwrap();
+            package.set_part("word/styles.xml", styles().into_bytes());
+            let warnings = write_results(&mut package, body).unwrap();
+            (part(&package, "word/document.xml"), warnings)
+        };
+        let (whole, warnings) = results(None);
+        assert_eq!(
+            results(Some(start..start + body.len())),
+            (whole.clone(), warnings)
+        );
+        let shown = format!(
+            "<w:t xml:space=\"preserve\">{}</w:t>",
+            expected.unwrap_or("old")
+        );
+        assert!(whole.contains(&shown), "{code}: {whole}");
+    }
 }

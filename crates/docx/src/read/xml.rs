@@ -25,14 +25,6 @@ pub enum Child {
 }
 
 impl Node {
-    /// A node that holds these elements, to search them as one tree.
-    pub fn wrapping(nodes: &[Node]) -> Self {
-        Self {
-            children: nodes.iter().cloned().map(Child::Node).collect(),
-            ..Self::default()
-        }
-    }
-
     /// Value of the attribute with this qualified name.
     pub fn attr(&self, key: &str) -> Option<&str> {
         self.attrs
@@ -73,9 +65,7 @@ impl Node {
     /// All descendant elements with this name, in document order, not entering
     /// elements named in `skip`.
     pub fn descendants<'a>(&'a self, name: &str, skip: &[&str]) -> Vec<&'a Node> {
-        let mut out = Vec::new();
-        self.collect(name, skip, &mut out);
-        out
+        descendants_of(self.elements(), name, skip)
     }
 
     /// The same element with other children.
@@ -109,17 +99,30 @@ impl Node {
         }
         out.push_str(&format!("</{}>", self.name));
     }
+}
 
-    fn collect<'a>(&'a self, name: &str, skip: &[&str], out: &mut Vec<&'a Node>) {
-        for node in self.elements() {
-            if node.name == name {
-                out.push(node);
-            }
-            if !skip.contains(&node.name.as_str()) {
-                node.collect(name, skip, out);
+/// The elements named `name` among `nodes` and their descendants, in document order, not
+/// entering elements named in `skip`: a body range searched as one tree.
+pub fn descendants_of<'a>(
+    nodes: impl IntoIterator<Item = &'a Node>,
+    name: &str,
+    skip: &[&str],
+) -> Vec<&'a Node> {
+    fn collect<'a>(node: &'a Node, name: &str, skip: &[&str], out: &mut Vec<&'a Node>) {
+        if node.name == name {
+            out.push(node);
+        }
+        if !skip.contains(&node.name.as_str()) {
+            for child in node.elements() {
+                collect(child, name, skip, out);
             }
         }
     }
+    let mut out = Vec::new();
+    for node in nodes {
+        collect(node, name, skip, &mut out);
+    }
+    out
 }
 
 fn xml_err(e: impl std::fmt::Display) -> Error {

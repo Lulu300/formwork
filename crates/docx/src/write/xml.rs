@@ -1,8 +1,10 @@
 //! Small XML helpers: escaping, run and paragraph properties in ECMA-376 order,
 //! and lookups in template parts.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 use formwork_core::{Warning, message};
 use quick_xml::Reader;
@@ -25,8 +27,16 @@ thread_local! {
 /// Characters XML 1.0 forbids (control characters) become U+FFFD so the part stays
 /// well-formed, and are recorded for the warning of [`take_replaced`] (TXT-12).
 pub(crate) fn esc(text: &str) -> String {
+    let mut out = String::new();
+    push_esc(&mut out, text);
+    out
+}
+
+/// Appends [`esc`] of `text` to `out`.
+pub(crate) fn push_esc(out: &mut String, text: &str) {
     if text.chars().all(is_xml_char) {
-        return escape(text).into_owned();
+        out.push_str(&escape(text));
+        return;
     }
     let cleaned: String = text
         .chars()
@@ -38,7 +48,25 @@ pub(crate) fn esc(text: &str) -> String {
             '\u{FFFD}'
         })
         .collect();
-    escape(&cleaned).into_owned()
+    out.push_str(&escape(&cleaned));
+}
+
+/// Appends `<tag>`, the content `write` appends, and `</tag>` to `out`; nothing when
+/// `write` appends nothing.
+fn push_wrapped(out: &mut String, tag: &str, write: impl FnOnce(&mut String)) {
+    let start = out.len();
+    out.push('<');
+    out.push_str(tag);
+    out.push('>');
+    let open = out.len();
+    write(out);
+    if out.len() == open {
+        out.truncate(start);
+    } else {
+        out.push_str("</");
+        out.push_str(tag);
+        out.push('>');
+    }
 }
 
 /// One warning for the characters [`esc`] replaced by U+FFFD on this thread since the
@@ -107,51 +135,59 @@ impl ParaProps {
     /// The `w:pPr` element; empty when no property is set.
     pub fn xml(&self) -> String {
         let mut x = String::new();
-        if let Some(style) = &self.style {
-            x += &format!(r#"<w:pStyle w:val="{}"/>"#, esc(style));
-        }
-        if self.keep_next {
-            x += "<w:keepNext/>";
-        }
-        if self.keep_lines {
-            x += "<w:keepLines/>";
-        }
-        if let Some((ilvl, num_id)) = self.num {
-            x += &format!(
-                r#"<w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="{num_id}"/></w:numPr>"#
-            );
-        }
-        if self.number_tab.is_some() || self.right_tab.is_some() {
-            x += "<w:tabs>";
-            if let Some(pos) = self.number_tab {
-                x += &format!(r#"<w:tab w:val="left" w:pos="{pos}"/>"#);
+        self.push(&mut x);
+        x
+    }
+
+    /// Appends [`Self::xml`] to `out`.
+    pub fn push(&self, out: &mut String) {
+        push_wrapped(out, "w:pPr", |x| {
+            if let Some(style) = &self.style {
+                x.push_str(r#"<w:pStyle w:val=""#);
+                push_esc(x, style);
+                x.push_str(r#""/>"#);
             }
-            if let Some(pos) = self.right_tab {
-                x += &format!(r#"<w:tab w:val="right" w:leader="dot" w:pos="{pos}"/>"#);
+            if self.keep_next {
+                x.push_str("<w:keepNext/>");
             }
-            x += "</w:tabs>";
-        }
-        if self.collapsed {
-            x += r#"<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>"#;
-        }
-        if let Some(indent) = self.indent {
-            x += &format!(r#"<w:ind w:left="{}""#, indent.left);
-            if indent.hanging > 0 {
-                x += &format!(r#" w:hanging="{}""#, indent.hanging);
+            if self.keep_lines {
+                x.push_str("<w:keepLines/>");
             }
-            x += "/>";
-        }
-        if let Some(align) = self.align {
-            x += &format!(r#"<w:jc w:val="{align}"/>"#);
-        }
-        if self.hidden {
-            x += HIDDEN_MARK;
-        }
-        if x.is_empty() {
-            x
-        } else {
-            format!("<w:pPr>{x}</w:pPr>")
-        }
+            if let Some((ilvl, num_id)) = self.num {
+                let _ = write!(
+                    x,
+                    r#"<w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="{num_id}"/></w:numPr>"#
+                );
+            }
+            if self.number_tab.is_some() || self.right_tab.is_some() {
+                x.push_str("<w:tabs>");
+                if let Some(pos) = self.number_tab {
+                    let _ = write!(x, r#"<w:tab w:val="left" w:pos="{pos}"/>"#);
+                }
+                if let Some(pos) = self.right_tab {
+                    let _ = write!(x, r#"<w:tab w:val="right" w:leader="dot" w:pos="{pos}"/>"#);
+                }
+                x.push_str("</w:tabs>");
+            }
+            if self.collapsed {
+                x.push_str(
+                    r#"<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>"#,
+                );
+            }
+            if let Some(indent) = self.indent {
+                let _ = write!(x, r#"<w:ind w:left="{}""#, indent.left);
+                if indent.hanging > 0 {
+                    let _ = write!(x, r#" w:hanging="{}""#, indent.hanging);
+                }
+                x.push_str("/>");
+            }
+            if let Some(align) = self.align {
+                let _ = write!(x, r#"<w:jc w:val="{align}"/>"#);
+            }
+            if self.hidden {
+                x.push_str(HIDDEN_MARK);
+            }
+        });
     }
 }
 
@@ -181,71 +217,89 @@ impl RunProps {
     /// The `w:rPr` element; empty when no property is set.
     pub fn xml(&self) -> String {
         let mut x = String::new();
-        if let Some(style) = &self.style {
-            x += &format!(r#"<w:rStyle w:val="{}"/>"#, esc(style));
-        }
-        for (on, tag) in [
-            (self.bold, "<w:b/>"),
-            (self.italic, "<w:i/>"),
-            (self.strike, "<w:strike/>"),
-            (self.hidden, "<w:vanish/>"),
-        ] {
-            if on {
-                x += tag;
+        self.push(&mut x);
+        x
+    }
+
+    /// Appends [`Self::xml`] to `out`.
+    pub fn push(&self, out: &mut String) {
+        push_wrapped(out, "w:rPr", |x| {
+            if let Some(style) = &self.style {
+                x.push_str(r#"<w:rStyle w:val=""#);
+                push_esc(x, style);
+                x.push_str(r#""/>"#);
             }
-        }
-        if let Some(color) = &self.color {
-            x += &format!(r#"<w:color w:val="{color}"/>"#);
-        }
-        if self.underline {
-            x += r#"<w:u w:val="single"/>"#;
-        }
-        if let Some(align) = self.vert_align {
-            x += &format!(r#"<w:vertAlign w:val="{align}"/>"#);
-        }
-        if x.is_empty() {
-            x
-        } else {
-            format!("<w:rPr>{x}</w:rPr>")
-        }
+            for (on, tag) in [
+                (self.bold, "<w:b/>"),
+                (self.italic, "<w:i/>"),
+                (self.strike, "<w:strike/>"),
+                (self.hidden, "<w:vanish/>"),
+            ] {
+                if on {
+                    x.push_str(tag);
+                }
+            }
+            if let Some(color) = &self.color {
+                let _ = write!(x, r#"<w:color w:val="{color}"/>"#);
+            }
+            if self.underline {
+                x.push_str(r#"<w:u w:val="single"/>"#);
+            }
+            if let Some(align) = self.vert_align {
+                let _ = write!(x, r#"<w:vertAlign w:val="{align}"/>"#);
+            }
+        });
     }
 }
 
 /// A run of text. Tabs become `w:tab` and newlines `w:br`; spaces are kept
 /// (COD-01, TXT-06). Empty text gives no run.
 pub(super) fn text_run(props: &RunProps, text: &str) -> String {
+    let mut out = String::new();
+    push_text_run(&mut out, props, text);
+    out
+}
+
+/// Appends [`text_run`] of `text` to `out`.
+pub(super) fn push_text_run(out: &mut String, props: &RunProps, text: &str) {
     if text.is_empty() {
-        return String::new();
+        return;
     }
-    let mut content = String::new();
-    let mut piece = String::new();
-    let flush = |piece: &mut String, content: &mut String| {
+    // A piece of text between tabs and line breaks, carriage returns left out.
+    let piece = |out: &mut String, piece: &str| {
+        let piece = match piece.contains('\r') {
+            true => Cow::Owned(piece.replace('\r', "")),
+            false => Cow::Borrowed(piece),
+        };
         if !piece.is_empty() {
-            *content += &format!(r#"<w:t xml:space="preserve">{}</w:t>"#, esc(piece));
-            piece.clear();
+            out.push_str(r#"<w:t xml:space="preserve">"#);
+            push_esc(out, &piece);
+            out.push_str("</w:t>");
         }
     };
-    for c in text.chars() {
-        match c {
-            '\t' => {
-                flush(&mut piece, &mut content);
-                content += "<w:tab/>";
-            }
-            '\n' => {
-                flush(&mut piece, &mut content);
-                content += "<w:br/>";
-            }
-            '\r' => {}
-            c => piece.push(c),
-        }
+    out.push_str("<w:r>");
+    props.push(out);
+    let mut start = 0;
+    for (at, separator) in text.match_indices(['\t', '\n']) {
+        piece(out, &text[start..at]);
+        out.push_str(if separator == "\t" {
+            "<w:tab/>"
+        } else {
+            "<w:br/>"
+        });
+        start = at + 1;
     }
-    flush(&mut piece, &mut content);
-    run(props, &content)
+    piece(out, &text[start..]);
+    out.push_str("</w:r>");
 }
 
 /// A run holding `content` (text, break, drawing...) with these properties.
 pub(super) fn run(props: &RunProps, content: &str) -> String {
-    format!("<w:r>{}{content}</w:r>", props.xml())
+    let mut out = String::from("<w:r>");
+    props.push(&mut out);
+    out.push_str(content);
+    out.push_str("</w:r>");
+    out
 }
 
 /// The first element named `name` (local name) whose attribute `attr` equals

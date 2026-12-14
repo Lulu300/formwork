@@ -16,8 +16,11 @@ use formwork_core::{Error, Output, Warning, message};
 use super::checkbox::glyph;
 use super::fill::{text_parts, warn_once};
 use super::props::{self, Standard, set_content, text_part};
-use super::xml::{Edit, Element, collapse, is_checkbox, parse, run_with_text, splice};
+use super::xml::{
+    Edit, Element, collapse, is_checkbox, parse, parse_outside, run_with_text, splice,
+};
 use crate::package::{Package, REL_STYLES};
+use crate::write::xml::esc;
 
 /// Stores, in the text parts of `package`, the result of each field Formwork can work
 /// out, so that ONLYOFFICE and a first opening show it, reading the document as it is:
@@ -25,14 +28,28 @@ use crate::package::{Package, REL_STYLES};
 /// out stays as it is, with an FLD-04 warning per field code.
 /// A `STYLEREF` whose style occurs more than once depends on the page: it keeps its
 /// field and its stored result, silently.
-pub(crate) fn write_results(package: &mut Package) -> Result<Vec<Warning>, Error> {
-    Ok(store_results(package)?.warnings)
+///
+/// `body` is the byte range of the main document that holds the body a conversion wrote,
+/// if known. Its fields (TOC, `PAGEREF`, `SEQ`) vary with the page, so it is read only for
+/// a field that may look into it: a `REF` to a bookmark, or a `STYLEREF` to a style the
+/// body may use, such as a heading's.
+pub(crate) fn write_results(
+    package: &mut Package,
+    body: Option<Range<usize>>,
+) -> Result<Vec<Warning>, Error> {
+    Ok(results(package, body)?.warnings)
 }
 
 /// [`write_results`], giving also whether a stored result changed: none does in a DOCX
 /// Formwork made, whose results are already right.
 pub(crate) fn store_results(package: &mut Package) -> Result<Output<bool>, Error> {
-    each_part(package, |sources, fields, xml, warnings| {
+    results(package, None)
+}
+
+/// [`store_results`], with the body at `body` of the main document read only when a field
+/// may look into it.
+fn results(package: &mut Package, body: Option<Range<usize>>) -> Result<Output<bool>, Error> {
+    each_part(package, body, |sources, fields, xml, warnings| {
         let mut edits = Vec::new();
         for (index, field) in fields.iter().enumerate() {
             match sources.outcome(fields, index) {
@@ -52,7 +69,7 @@ pub(crate) fn store_results(package: &mut Package) -> Result<Output<bool>, Error
 /// `STYLEREF` of each page. Gives whether a part changed, and an FLD-04 warning for each
 /// such `IF` it cannot work out.
 pub(crate) fn flatten_for_libreoffice(package: &mut Package) -> Result<Output<bool>, Error> {
-    each_part(package, |sources, fields, xml, warnings| {
+    each_part(package, None, |sources, fields, xml, warnings| {
         let mut edits = Vec::new();
         for (index, field) in fields.iter().enumerate() {
             let Shape::Complex { begin, end, .. } = field.shape else {
@@ -83,9 +100,11 @@ pub(crate) fn flatten_for_libreoffice(package: &mut Package) -> Result<Output<bo
 
 /// Applies to each text part of `package` the edits `edit` finds, given the sources, the
 /// fields of the part and its text. Gives whether a part changed, with the warnings `edit`
-/// gave.
+/// gave. The fields of the main document at `body`, if given, are not read: see
+/// [`write_results`].
 fn each_part(
     package: &mut Package,
+    body: Option<Range<usize>>,
     mut edit: impl FnMut(&Sources, &[Field], &str, &mut Vec<Warning>) -> Vec<Edit>,
 ) -> Result<Output<bool>, Error> {
     let names = text_parts(package)?;
@@ -95,16 +114,23 @@ fn each_part(
         .collect::<Result<Vec<_>, _>>()?;
     let mut warnings = Vec::new();
     // Most templates have none of these fields: nothing more to read.
-    if !texts
-        .iter()
-        .any(|xml| xml.contains("w:fldChar") || xml.contains("w:fldSimple"))
-    {
+    let has_fields = |xml: &str| xml.contains("w:fldChar") || xml.contains("w:fldSimple");
+    let outside = |index: usize, xml: &'_ str| match (index, &body) {
+        (0, Some(body)) => has_fields(&xml[..body.start]) || has_fields(&xml[body.end..]),
+        _ => has_fields(xml),
+    };
+    if !texts.iter().enumerate().any(|(i, xml)| outside(i, xml)) {
         return Ok(Output {
             value: false,
             warnings,
         });
     }
-    let sources = Sources::load(package, texts)?;
+    let mut sources = Sources::load(package, texts, body)?;
+    if sources.parts[0].body.is_some()
+        && (sources.parts.iter()).any(|part| sources.reads_body(&fields(&part.root, &part.xml)))
+    {
+        sources.parts[0] = Part::new(std::mem::take(&mut sources.parts[0].xml), None)?;
+    }
     let mut changed = Vec::new();
     for (name, part) in names.into_iter().zip(&sources.parts) {
         let fields = fields(&part.root, &part.xml);
@@ -272,12 +298,18 @@ fn display(fields: &[Field], index: usize) -> String {
 struct Part {
     xml: String,
     root: Element,
+    /// The byte range of the body a conversion wrote, which `root` leaves out.
+    body: Option<Range<usize>>,
 }
 
 impl Part {
-    fn new(xml: String) -> Result<Self, Error> {
-        let root = parse(&xml)?;
-        Ok(Self { xml, root })
+    /// The part `xml`, its tree without the elements at `body`, if given.
+    fn new(xml: String, body: Option<Range<usize>>) -> Result<Self, Error> {
+        let root = match &body {
+            Some(body) => parse_outside(&xml, body.clone())?,
+            None => parse(&xml)?,
+        };
+        Ok(Self { xml, root, body })
     }
 }
 
@@ -299,11 +331,19 @@ struct Style {
 }
 
 impl<'p> Sources<'p> {
-    /// The sources of the text parts `parts`, in [`text_parts`] order.
-    fn load(package: &'p Package, parts: Vec<String>) -> Result<Self, Error> {
-        let parts = parts.into_iter().map(Part::new).collect::<Result<_, _>>()?;
+    /// The sources of the text parts `parts`, in [`text_parts`] order, the main document
+    /// without the elements at `body`, if given.
+    fn load(
+        package: &'p Package,
+        parts: Vec<String>,
+        body: Option<Range<usize>>,
+    ) -> Result<Self, Error> {
+        let mut body = body;
+        let parts = (parts.into_iter())
+            .map(|xml| Part::new(xml, body.take()))
+            .collect::<Result<_, _>>()?;
         let styles = match package.main_related(REL_STYLES)? {
-            Some(name) => Some(Part::new(text_part(package, &name)?)?),
+            Some(name) => Some(Part::new(text_part(package, &name)?, None)?),
             None => None,
         };
         Ok(Self {
@@ -381,8 +421,35 @@ impl<'p> Sources<'p> {
         }
     }
 
+    /// Whether a field of `fields` may read the body the main document's tree leaves out:
+    /// a `REF`, when the body holds bookmarks (each heading has one, LNK-01), or a
+    /// `STYLEREF` to a style the body may use. A field with a nested one in its code may.
+    fn reads_body(&self, fields: &[Field]) -> bool {
+        let main = &self.parts[0];
+        let Some(body) = main.body.clone() else {
+            return false;
+        };
+        let body = &main.xml[body];
+        fields.iter().any(|field| {
+            let nested = field.code.iter().any(|p| matches!(p, Piece::Field(_)));
+            match keyword(field).as_str() {
+                "REF" => body.contains("<w:bookmarkStart"),
+                "STYLEREF" if nested => true,
+                "STYLEREF" => self.named_style(field).is_some_and(|style| {
+                    style.default || body.contains(&format!("w:val=\"{}\"", esc(&style.id)))
+                }),
+                _ => false,
+            }
+        })
+    }
+
     /// Whether `field` is a `STYLEREF` to a character style.
     fn character_style(&self, field: &Field) -> bool {
+        self.named_style(field).is_some_and(|style| style.character)
+    }
+
+    /// The style the first argument of `field` names, its nested fields left out.
+    fn named_style(&self, field: &Field) -> Option<Style> {
         let code: Vec<(char, bool)> = field
             .code
             .iter()
@@ -392,9 +459,7 @@ impl<'p> Sources<'p> {
             })
             .flat_map(|text| text.chars().map(|c| (c, false)))
             .collect();
-        Code::read(&code)
-            .and_then(|code| self.style(code.args.first()?))
-            .is_some_and(|style| style.character)
+        Code::read(&code).and_then(|code| self.style(code.args.first()?))
     }
 
     /// The paragraph or character style called `name`, else whose id is `name`.

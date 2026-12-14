@@ -7,7 +7,7 @@ use formwork_core::{Error, Profile};
 
 use super::headings::heading_name;
 use super::toc;
-use super::xml::{Element, parse};
+use super::xml::{Element, parse_outside};
 use crate::model::Block;
 use crate::package::Package;
 use crate::read::{Styles, on_off};
@@ -27,11 +27,12 @@ pub(crate) enum TocGap {
 }
 
 /// What lies between the template TOC of `document_xml` and the body at the byte range
-/// `body`: empty paragraphs, a page or section break, or other content. A continuous
-/// section break is no break.
+/// `body_range`, a run of whole elements of `w:body` as [`super::body_range`] gives it:
+/// empty paragraphs, a page or section break, or other content. A continuous section break
+/// is no break. What the body holds is not read.
 pub(crate) fn follows_toc(document_xml: &str, body_range: &Range<usize>) -> Result<TocGap, Error> {
     let start = body_range.start;
-    let root = parse(document_xml)?;
+    let root = parse_outside(document_xml, body_range.clone())?;
     let (Some(body), Some((_, _, last))) = (root.find("w:body"), toc::locate(&root, document_xml))
     else {
         return Ok(TocGap::NoToc);
@@ -230,7 +231,11 @@ mod tests {
         assert!(!follows("<w:p><w:r><w:t>Text</w:t></w:r></w:p>", ""));
         let xml = document(&format!("<w:p/>{}", TOC.replace("{tail}", "")));
         assert_eq!(
-            follows_toc(&xml, &(xml.find("<w:p/>").unwrap()..xml.len())).unwrap(),
+            follows_toc(
+                &xml,
+                &(xml.find("<w:p/>").unwrap()..xml.rfind("<w:sectPr").unwrap())
+            )
+            .unwrap(),
             TocGap::NoToc,
             "body before the TOC"
         );
