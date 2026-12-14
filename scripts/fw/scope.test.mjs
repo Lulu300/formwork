@@ -25,6 +25,10 @@ function markdown(id, branch, owns) {
   ].join("\n");
 }
 
+function phaseFile(packages) {
+  return JSON.stringify({ phase: "4.13", schedule: "docs/work/PHASE-4.13.md", packages });
+}
+
 function repository(t) {
   const parent = mkdtempSync(join(tmpdir(), "formwork-scope-"));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
@@ -47,6 +51,7 @@ function repository(t) {
   write(file, markdown("WP-156", branch, owned));
   write("docs/work/WP-157.md", markdown("WP-157", "wp/157-other", ["src/*/future.js"]));
   write("docs/work/WP-155.md", "Legacy brief");
+  write("docs/work/phase.json", phaseFile(["WP-156", "WP-157"]));
   write("outside");
   write("src/a.js");
   git("add", ".");
@@ -168,6 +173,68 @@ test("a later revert cannot mask an unauthorized commit", t => {
   commit();
   git("revert", "--no-edit", "HEAD");
   fail(/history.*outside/);
+});
+
+test("FIX and CHECK briefs with a letter suffix use their own branch prefix", t => {
+  const { write, git, commit, head, ok, fail } = repository(t);
+  const extra = [["FIX-73", "fix/73-guard"], ["CHECK-167", "check/167-baseline"], ["WP-159b", "wp/159b-extra"],
+    ["FIX-412c", "fix/412c-late"]];
+  for (const [id, name] of extra) write("docs/work/" + id + ".md", markdown(id, name, ["src/**/*.js"]));
+  write("docs/work/phase.json", phaseFile(["WP-156", "WP-157", ...extra.map(([id]) => id)]));
+  git("add", ".");
+  commit();
+  const base = head();
+  for (const [id, name] of extra) {
+    git("branch", "-m", name);
+    ok("check", base, id);
+    assert.match(ok("context", base, id), new RegExp("Branch " + name));
+  }
+  // Another kind's prefix or the wrong number cannot pass.
+  write("docs/work/FIX-74.md", markdown("FIX-74", "wp/74-wrong", ["src/**/*.js"]));
+  write("docs/work/phase.json", phaseFile(["WP-156", "FIX-74"]));
+  git("add", ".");
+  commit();
+  fail(/invalid id, branch/, "check", head(), "FIX-74");
+});
+
+test("only packages listed in the phase file at the base are known", t => {
+  const { write, git, commit, head, ok, fail, base } = repository(t);
+  write("docs/work/FIX-73.md", markdown("FIX-73", "fix/73-late", ["src/**/*.js"]));
+  write("docs/work/phase.json", phaseFile(["WP-156", "WP-157", "FIX-73"]));
+  git("add", ".");
+  commit();
+  fail(/Unknown current package: FIX-73/, "context", base, "FIX-73");
+  fail(/Unknown current package: WP-199/, "context", head(), "WP-199");
+  git("reset", "-q", "--hard", base);
+  ok("context", base);
+});
+
+test("a missing, malformed, empty or repeating phase file and an absent brief fail closed", t => {
+  const { write, git, commit, head, fail } = repository(t);
+  const bases = [];
+  for (const text of [
+    "{", phaseFile(["WP-156", "WP-157", "WP-156"]), phaseFile([]), phaseFile(["WP-156", "WP-157", "WP-200"]),
+    phaseFile(["WP-156", "WP-157", "wp-9"]), phaseFile(["WP-156", "WP-157", "../WP-157"]),
+    JSON.stringify({ phase: "4.13", packages: ["WP-156"] }),
+    JSON.stringify({ phase: "x/y", schedule: "s", packages: ["WP-156"] }),
+    JSON.stringify({ phase: "4.13", schedule: "s", packages: ["WP-156"], extra: 1 }),
+  ]) {
+    write("docs/work/phase.json", text);
+    git("add", ".");
+    commit();
+    bases.push(head());
+  }
+  git("rm", "-q", "docs/work/phase.json");
+  commit();
+  bases.push(head());
+  const expected = [/malformed/, /repeats/, /no packages/, /no brief: WP-200/, /Invalid/, /Invalid/, /Invalid/,
+    /Invalid/, /Invalid/, /Missing or malformed/];
+  bases.forEach((sha, i) => fail(expected[i], "context", sha));
+  write("docs/work/phase.json", phaseFile(["WP-156", "WP-157"]));
+  write("docs/work/WP-157.md", "# not a brief");
+  git("add", ".");
+  commit();
+  fail(/WP-157: expected one JSON header/, "context", head());
 });
 
 test("base, branch, package and concurrent worktree must match", t => {

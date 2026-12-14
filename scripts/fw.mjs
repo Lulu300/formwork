@@ -7,8 +7,8 @@ try {
   const [command, id, flag, value, option, scratch, extra] = process.argv.slice(2);
   if (command === "ci" && id && flag === undefined) {
     if (!ci(id)) process.exitCode = 1;
-  } else if (command === "gate" && id === "WORKFLOW" && flag === "--scratch" && option === undefined) {
-    if (!gate(value)) process.exitCode = 1;
+  } else if (command === "gate" && id && flag === "--scratch" && option === undefined) {
+    if (!gate(id, value)) process.exitCode = 1;
   } else if (["verify", "suite"].includes(command) && flag === "--base" && value &&
       option === "--scratch" && scratch && extra === undefined) {
     if (command === "verify" && id === "CI") throw new Error("Use suite for CI");
@@ -20,7 +20,7 @@ try {
     else console.log(id + " scope OK (" + checkScope(brief, value).length + " changed paths)");
   } else {
     throw new Error("Usage: fw <context|check|verify> <id> --base <sha> [--scratch <dir>], " +
-      "fw suite <name> --base <sha> --scratch <dir>, fw ci <name>, fw gate WORKFLOW --scratch <dir>");
+      "fw suite <name> --base <sha> --scratch <dir>, fw ci <name>, fw gate <phase> --scratch <dir>");
   }
 } catch (error) {
   console.error("fw: " + error.message);

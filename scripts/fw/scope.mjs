@@ -104,8 +104,8 @@ function checkPath(path, { pattern = false, directories, regular = false, names 
   }
 }
 
-/** Validate the immutable base, current worktree and assignment before either command. */
-export function assignment(id, base) {
+/** Validate the immutable base and read the active phase with its listed briefs from Git objects. */
+export function plan(base) {
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base) ||
       git("rev-parse", "--verify", base + "^{commit}").trim() !== base) {
     throw new Error("Supply a full base commit SHA");
@@ -116,7 +116,12 @@ export function assignment(id, base) {
     if (!cache.has(path)) cache.set(path, git("cat-file", "blob", base + ":" + path).replaceAll("\r\n", "\n"));
     return cache.get(path);
   }
-  const briefs = loadBriefs(records("ls-tree", "-z", "--name-only", base, "docs/work/"), read);
+  return { ...loadBriefs(read), read };
+}
+
+/** Validate the base, current worktree and assignment of one listed package before either command. */
+export function assignment(id, base) {
+  const { briefs, read } = plan(base);
   const brief = briefs.get(id);
   if (!brief) throw new Error("Unknown current package: " + id);
   checkWorktree(brief, briefs);

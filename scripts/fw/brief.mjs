@@ -1,4 +1,10 @@
 const fields = ["id", "branch", "dependsOn", "spec", "pitfalls", "owns"];
+const phaseFile = "docs/work/phase.json";
+const phaseFields = ["phase", "schedule", "packages"];
+const idPattern = /^(?:WP-\d{3}|FIX-\d{2,3}|CHECK-\d{3})[a-z]?$/;
+
+// WP-159b becomes wp/159b, FIX-73 becomes fix/73 and CHECK-167 becomes check/167.
+const branchPrefix = id => id.toLowerCase().replace("-", "/");
 
 function validatePattern(pattern) {
   const parts = pattern.split("/");
@@ -13,7 +19,7 @@ function validatePattern(pattern) {
 function parseBrief(id, text) {
   const [goal, ownership, decisions, acceptance, extra] = text.trim().split(/^## /m);
   const block = /^Owns and dependencies\s+```json\n([\s\S]+)\n```\s*$/.exec(ownership);
-  if (!/^WP-\d{3}[a-z]?$/.test(id) || !goal.startsWith("# " + id + " ") ||
+  if (!idPattern.test(id) || !goal.startsWith("# " + id + " ") ||
       !block || text.match(/^```json/gm)?.length !== 1 || extra !== undefined ||
       !decisions?.startsWith("User decisions\n") || !acceptance?.startsWith("Acceptance\n")) {
     throw new Error(id + ": expected one JSON header, User decisions and Acceptance");
@@ -30,7 +36,7 @@ function parseBrief(id, text) {
   if (header?.id !== id || keys?.length !== fields.length ||
       Object.keys(header).some(key => !fields.includes(key)) ||
       typeof header.branch !== "string" ||
-      !new RegExp("^wp/" + id.slice(3) + "-[a-z0-9]+(?:-[a-z0-9]+)*$").test(header.branch)) {
+      !new RegExp("^" + branchPrefix(id) + "-[a-z0-9]+(?:-[a-z0-9]+)*$").test(header.branch)) {
     throw new Error(id + ": invalid id, branch or unknown field");
   }
   for (const field of fields.slice(2)) {
@@ -52,14 +58,42 @@ function parseBrief(id, text) {
   return { ...header, goal: goal.trim(), decisions: decisions.trim(), acceptance };
 }
 
-/** Load current-phase headers and validate the dependency graph at the supplied revision. */
-export function loadBriefs(paths, read) {
+/** Read the active phase and its package list. Any missing or malformed field fails closed. */
+export function loadPhase(read) {
+  let value;
+  try {
+    value = JSON.parse(read(phaseFile));
+  } catch (error) {
+    throw new Error("Missing or malformed " + phaseFile + ": " + error.message.split("\n")[0]);
+  }
+  const { phase, schedule, packages } = value ?? {};
+  if (typeof value !== "object" || Object.keys(value).length !== phaseFields.length ||
+      phaseFields.some(key => !Object.hasOwn(value, key)) ||
+      typeof phase !== "string" || !/^\d+(?:\.\d+)*$/.test(phase) ||
+      typeof schedule !== "string" || !schedule.trim() ||
+      !Array.isArray(packages) || packages.some(id => typeof id !== "string" || !idPattern.test(id))) {
+    throw new Error("Invalid " + phaseFile + ": expected phase, schedule and package IDs");
+  }
+  if (!packages.length) throw new Error(phaseFile + " lists no packages");
+  if (new Set(packages).size !== packages.length) throw new Error(phaseFile + " repeats a package ID");
+  return { phase, schedule, packages };
+}
+
+/**
+ * Load the briefs of the phase's listed packages and validate their dependency graph.
+ * A listed package without a readable, valid brief fails closed. Other briefs are never read.
+ */
+export function loadBriefs(read) {
+  const { phase, schedule, packages } = loadPhase(read);
   const briefs = new Map();
-  for (const path of paths) {
-    const match = /^docs\/work\/(WP-(?:15[6-9]|16[0-5])[^/]*)\.md$/.exec(path);
-    if (!match) continue;
-    const id = match[1];
-    briefs.set(id, parseBrief(id, read(path)));
+  for (const id of packages) {
+    let text;
+    try {
+      text = read("docs/work/" + id + ".md");
+    } catch (error) {
+      throw new Error("Listed package has no brief: " + id);
+    }
+    briefs.set(id, parseBrief(id, text));
   }
   const done = new Set();
   const visiting = new Set();
@@ -73,7 +107,7 @@ export function loadBriefs(paths, read) {
     done.add(id);
   }
   for (const id of briefs.keys()) visit(id);
-  return briefs;
+  return { phase, schedule, packages, briefs };
 }
 
 function sourceLine(path, lines, id, matches) {

@@ -7,6 +7,8 @@ import { test } from "node:test";
 
 const cli = new URL("../fw.mjs", import.meta.url);
 const id = "WP-157";
+const phase = "4.13";
+const listed = ["WP-156", "WP-157", "WP-158", "WP-159", "WP-159b", "WP-160", "WP-161", "WP-162"];
 
 // Substitute only the external build tools. Use real Git, Node and the trusted launcher.
 const fake = `
@@ -74,10 +76,16 @@ function fixture(t) {
   }
   write(".gitignore", "target/\n");
   const header = { id, branch: "wp/157-verification", owns: ["fw", "app/test.ts"], dependsOn: [], spec: [], pitfalls: [] };
-  write("docs/work/WP-157.md", [
-    "# WP-157 synthetic", "## Owns and dependencies", "```json", JSON.stringify(header), "```",
-    "## User decisions", "", "## Acceptance", "Run checks.",
-  ].join("\n"));
+  // Every listed package needs a brief at the base. Only WP-157 is verified in the worktree.
+  for (const name of listed) {
+    const own = name === id ? header
+      : { ...header, id: name, branch: "wp/" + name.slice(3) + "-other", owns: ["other/" + name] };
+    write("docs/work/" + name + ".md", [
+      "# " + name + " synthetic", "## Owns and dependencies", "```json", JSON.stringify(own), "```",
+      "## User decisions", "", "## Acceptance", "Run checks.",
+    ].join("\n"));
+  }
+  write("docs/work/phase.json", JSON.stringify({ phase, schedule: "docs/work/PHASE-4.13.md", packages: listed }));
   write("scripts/fw/example.test.mjs", 'import { test } from "node:test"; test("real execution", () => {});');
   write("fake.mjs", fake);
   git("init", "-q", "-b", header.branch);
@@ -121,6 +129,9 @@ test("trusted tool on a historical checkout records only execution and isolates 
   assertNativeOrder(read("CI-app"));
   assert.deepEqual(read(id), proof);
   assert.equal(run("ok", "suite", "unknown").status, 1);
+  const unknown = run("ok", "verify", "WP-999");
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /Unknown package/);
   assert.equal(run("failed").status, 1);
   assert.match(readFileSync(join(scratch, id + ".log"), "utf8"), /MTH-01/);
   assert.equal(read(id).checks.at(-1).exit, 101);
@@ -174,7 +185,7 @@ test("reject dirty input, tracked changes on exit and even a same-tree HEAD chan
   assert.equal(read(id).status, "stale");
 });
 
-test("gate requires all eight independent reports, integrated execution and current CI evidence", t => {
+test("gate requires all listed independent reports, integrated execution and current CI evidence", t => {
   const { git, read, save, run, write } = fixture(t);
   git("branch", "-m", "main");
   const history = {};
@@ -186,20 +197,23 @@ test("gate requires all eight independent reports, integrated execution and curr
     git("commit", "-qm", "test: change " + path);
     history[number] = { base, tip: git("rev-parse", "HEAD"), tree: git("rev-parse", "HEAD^{tree}") };
   }
-  const result = run("ok", "verify", "WORKFLOW");
+  const result = run("ok", "verify", phase);
   assert.equal(result.status, 0, result.stderr + result.stdout);
-  const proof = read("WORKFLOW");
+  const proof = read("PHASE-4.13");
   assertNativeOrder(proof);
   const { base, tip } = proof;
   const platform = { tip, status: "ok", executed: 2, unavailable: 0, report: "job 1" };
   const ledger = { base, tip, packages: {}, openFixes: [], requiredCI: ["platform"], ci: { platform } };
-  const gate = () => run("ok", "gate", "WORKFLOW");
+  const gate = () => run("ok", "gate", phase);
+  const wrong = run("ok", "gate", "9.9");
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /names phase 4\.13/);
   const tooling = { base, tip: history[158].base, tree: git("rev-parse", history[158].base + "^{tree}") };
-  for (const number of [156, 157, 158, 159, "159b", 160, 161, 162]) {
+  for (const number of listed.map(name => name.slice(3))) {
     const id = "WP-" + number;
     const revision = history[number] ?? tooling;
     const required = history[number] ? [...proof.required] : ["rust", "tooling"];
-    if (number === 160) required.pop(); // CLI only
+    if (number === "160") required.pop(); // CLI only
     const checks = proof.checks.filter(check => required.includes(check.suite));
     ledger.packages[id] = { ...revision, author: "A" };
     save(id, { ...proof, id, ...revision, required, checks });
@@ -238,10 +252,10 @@ test("gate requires all eight independent reports, integrated execution and curr
   const missing = read("WP-161");
   delete missing.checks.at(-1).cliPresent;
   save("WP-161", missing);
-  save("WORKFLOW", { ...proof, checks: proof.checks.slice(0, -1) });
+  save("PHASE-4.13", { ...proof, checks: proof.checks.slice(0, -1) });
   const blocked = gate();
   assert.equal(blocked.status, 1);
-  assert.match(blocked.stdout, /pending: .*WP-161 checks.*WORKFLOW checks.*platform CI/);
+  assert.match(blocked.stdout, /pending: .*WP-161 checks.*PHASE-4.13 checks.*platform CI/);
   assert.match(blocked.stdout, /failed: .*FIX.*WP-159 checks/);
   assert.match(blocked.stdout, /stale: WP-158 checks/);
 });
