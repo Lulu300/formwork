@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use formwork_core::home::write_keeping;
-use formwork_core::{Error, Warning, message};
+use formwork_core::{Error, Warning};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
-use super::{create_folder, create_new, named, user_name, write};
+use super::{attributes_warning, create_folder, create_new, named, user_name, write};
 
 /// The output names a conversion holds with empty files until it fills them. Dropping the
 /// claim removes the ones left empty, e.g. a PDF that failed, and the folders it made
@@ -56,10 +56,8 @@ impl Claim {
             Error::Io(e) => named(e, path),
             other => other,
         })?;
-        if !lost.is_empty() {
-            let text = message::enc_06_attributes_lost(path.display(), lost.join(", "));
-            self.warnings.push(Warning::new(text));
-        }
+        self.warnings
+            .extend(attributes_warning(path.display(), &lost));
         Ok(true)
     }
 

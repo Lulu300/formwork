@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::document::default_dates;
 use crate::files::{
-    Claim, Replaced, Source, ensure_absent, folder_of, format_of, read, read_text, remove_stale,
-    write, write_new,
+    Claim, Replaced, Source, attributes_warning, ensure_absent, folder_of, format_of, read,
+    read_text, remove_stale, write, write_new,
 };
 use crate::naming::{docx_name, with_suffix};
 use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile, chosen_variant};
@@ -1430,11 +1430,6 @@ fn docx_to_markdown(
         value: converted,
         warnings,
     })
-}
-
-/// Adds an ENC-06 warning for the extended attributes `lost` when replacing `path`.
-pub(crate) fn attributes_warning(path: impl std::fmt::Display, lost: &[String]) -> Option<Warning> {
-    (!lost.is_empty()).then(|| Warning::new(message::enc_06_attributes_lost(path, lost.join(", "))))
 }
 
 /// Converts the DOCX `input` to Markdown, with its review file to write at `review_path`.

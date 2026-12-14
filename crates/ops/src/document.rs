@@ -10,8 +10,7 @@ use formwork_core::version::{self, Bump};
 use formwork_core::{Error, Output, Profile, Warning};
 use serde::{Deserialize, Serialize};
 
-use crate::convert::attributes_warning;
-use crate::files::{Source, format_of, read_text};
+use crate::files::{Source, attributes_warning, format_of, read_text};
 use crate::{Format, chosen_profile, chosen_variant};
 
 /// What the app's metadata form shows for a Markdown file (SPEC §6.2, §14).

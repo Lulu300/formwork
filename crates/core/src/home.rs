@@ -158,13 +158,17 @@ fn write_through_temp(
     }
     io::copy(data, &mut temp)?;
     temp.as_file().sync_all()?;
-    let mut lost = Vec::new();
     #[cfg(unix)]
-    if attributes {
-        lost = copy_attributes(path, temp.path());
-    }
+    let lost = if attributes {
+        copy_attributes(path, temp.path())
+    } else {
+        Vec::new()
+    };
     #[cfg(not(unix))]
-    let _ = attributes;
+    let lost = {
+        let _ = attributes;
+        Vec::new()
+    };
     temp.persist(path).map_err(|e| Error::Io(e.error))?;
     Ok(lost)
 }
