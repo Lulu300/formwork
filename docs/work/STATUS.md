@@ -18,15 +18,17 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 | [WP-172](WP-172.md) | DOCX → MD comrak fast path | Opus | 1 | CHECK-167 | done (`65b603aa`, Mac PASS) |
 | [FIX-73](FIX-73.md) | File safety: locked bump, reservations, guarded-write metadata | Sonnet | 1 | CHECK-167 | done (`6fb57a05`, Mac PASS after 2 FIX rounds, Windows lint PASS run 6296) |
 | [WP-169](WP-169.md) | App host: blocking pool, system font names, WebView and heap trim | Opus | 2 | WP-168 | done (`b68ad6ff`, Mac PASS after 2 FIX rounds, Windows lint PASS run 1203; linux.yml failed, FIX-75) |
-| [WP-173](WP-173.md) | Responsive and lean MCP | Opus | 2 | WP-169 | done (`08e8d170`, Mac PASS after 1 FIX round) |
+| [WP-173](WP-173.md) | Responsive and lean MCP | Opus | 2b | WP-169 | done (`08e8d170`, Mac PASS after 1 FIX round) |
 | [WP-175](WP-175.md) | Multi-format overlap, PDF copy, `render-theme` IPC, convert `load_variant` | Opus | 2 | WP-168, WP-171, FIX-73 | done (`d2fcb76c`, Mac PASS) |
-| [FIX-74](FIX-74.md) | Output consistency | Sonnet | 2 | WP-170, WP-171 | done (`4be34446`, Mac PASS) |
+| [FIX-74](FIX-74.md) | Output consistency | Sonnet | 2b | WP-170, WP-171 | done (`4be34446`, Mac PASS) |
 | [WP-174](WP-174.md) | Focus storm, gallery and theme page caching | Sonnet | 3 | WP-169, WP-170 | done (`15033936`, Mac PASS after 1 FIX round) |
 | [FIX-75](FIX-75.md) | Linux app build after WP-169 (`linux.yml` run 1204) | Sonnet | 3 | WP-169, WP-174 | done (`d54cb8af`, Mac PASS, linux.yml run 1209 and Windows lint run 1210 PASS) |
 | [CHECK-176](CHECK-176.md) | Gates 1 and 2 measures | Sonnet | 3 | WP-173, WP-174, WP-175, FIX-75 | done (`4c3e1572`, Mac PASS; Gate 1 not met, Gate 2 met on memory only) |
 | WP-177 | Reserve: convert and preview through the CLI | Opus | 3b | CHECK-176 | carried forward (Gate 1 not met: +3.4 MB) |
-| [WP-178](WP-178.md) | Selective `block_hashes` read-back | Opus | 3b | CHECK-176 | done (`92dc4ea5`, Mac PASS after 3 FIX rounds; CLI MD → DOCX peak footprint 75 → 37 MB) |
+| [WP-178](WP-178.md) | Selective `block_hashes` read-back | Opus | 3b | CHECK-176 | done (`92dc4ea5`, Mac PASS after 2 FIX rounds, the user consulted; CLI MD → DOCX peak footprint 75 → 37 MB) |
 | [WP-180](WP-180.md) | Leftovers: `profiles_dir` cache, `UpdatedDialog` branches, MCP script header | Sonnet | 3b | CHECK-176 | done (`78a04804`, Mac PASS; no `profiles_dir` cache: 10.6 µs per call) |
+| [FIX-76](FIX-76.md) | Gate FIX: pinned folder reading race | Sonnet | 4 | gate review | in progress |
+| [FIX-77](FIX-77.md) | Gate cleanups | Sonnet | 4 | gate review | in progress |
 | WP-179 | Version 4.13.0, docs, packages | Sonnet | 4 | gate | todo |
 
 ## Closed phase — WORKFLOW

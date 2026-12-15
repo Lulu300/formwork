@@ -31,6 +31,8 @@ The second quote approves the split below and rules out Astra 6.3. Point 3: guar
 | [WP-178](WP-178.md) | Selective `block_hashes` read-back (point 10d) | Opus | 3b | CHECK-176 Gate 2 |
 | [WP-180](WP-180.md) | Leftovers: `profiles_dir` cache, `UpdatedDialog` branches, MCP script header | Sonnet | 3b | CHECK-176 |
 | — | Integration review at the gate | Opus | 4 | all |
+| [FIX-76](FIX-76.md) | Gate FIX: pinned folder reading race | Sonnet | 4 | gate review |
+| [FIX-77](FIX-77.md) | Gate cleanups: silent tile drop, test-only PDF copy helpers, variant choice, load message | Sonnet | 4 | gate review |
 | WP-179 | Version 4.13.0, docs, packages (publishing needs the user's go) | Sonnet | 4 | gate |
 
 Briefs without links are written when their wave starts, from the merged result of the previous wave. WP-177 and WP-178 run only if CHECK-176 shows their gate is met. Otherwise they are carried forward.
@@ -51,3 +53,4 @@ Briefs without links are written when their wave starts, from the merged result 
 - Notes from the CHECK-176 review for the gate review and WP-179: `UpdatedDialog` in `app/src/routes/+page.svelte` still has no pending or error branch; the `scripts/mcp-measure.mjs` header should say it is Unix-only; the MCP footprint after 25 s idle varies (24 to 43 MB); WebContent now idles about 10 MB higher than at CHECK-167 on both the base and the new build, so CHECK-176 is the reference for later phases.
 - 2026-12-15: the user approved WP-178 (Gate 2 met on memory) and the remaining planned items, packaged as WP-180. WP-177 is carried forward.
 - 2026-12-15: after two FIX rounds on WP-178 the user chose: "3e tour prudent (Recommandé) — Tout bloc qui contient un commentaire HTML est relu, sans finesse. Plus un test qui génère de nombreux documents aléatoires et compare l'ancienne et la nouvelle méthode, pour ne plus découvrir les cas un par un. Puis une revue indépendante."
+- Gate review (2026-12-15, at `4491a12e`): FIX for the pinned reading race (FIX-76) and rule cleanups (FIX-77). For WP-179: `docs/GUIDE.md` 1158–1159 is stale after FIX-73 (Finder tags, hard links, leftover empty files). Carried forward: previews do not name a damaged stored template; `fw verify` and `fw gate` cannot use a phase base without `phase.json` and refuse a detached checkout.
