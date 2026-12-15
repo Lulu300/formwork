@@ -35,7 +35,7 @@ mod tests;
 
 pub use images::ImagePlacer;
 use inline::{Field, Following};
-pub(crate) use inline::{canonical as canonical_inlines, on_off};
+pub(crate) use inline::{TASK_GLYPHS, canonical as canonical_inlines, on_off};
 pub use review::Review;
 pub(crate) use review::read as read_review;
 use styles::Numbering;

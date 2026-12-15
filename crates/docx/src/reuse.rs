@@ -26,7 +26,7 @@ use crate::html_table::HtmlTable;
 use crate::markdown::{SourceNode, parse_sourced, parse_with_math};
 use crate::model::{Block, Inline};
 use crate::package::Package;
-use crate::read::{ImagePlacer, Piece, canonical_inlines};
+use crate::read::{ImagePlacer, Piece, TASK_GLYPHS, canonical_inlines};
 use crate::typography::Typographer;
 use crate::write::xml::is_xml_char;
 use crate::write::{html_text, visit_blocks};
@@ -219,16 +219,29 @@ fn only_bookmarks(mut xml: &str) -> bool {
 /// which are read back: quotes and alerts (QUO-01, QUO-02), nested lists and items with
 /// more than one paragraph (LST-04), raw HTML (HTM-01, TBL-09), formulas and refused ones
 /// (MTH-02), footnotes (FTN-01), pictures and diagrams (IMG-08, MER-01, LAY-19), tables
-/// whose columns of numbers the layout aligns (LAY-20), empty paragraphs (TXT-11), and
-/// text Word cannot hold (TXT-12) or gives back otherwise, such as a tab in a paragraph.
+/// whose columns of numbers the layout aligns (LAY-20), empty paragraphs (TXT-11), those
+/// of comments only (HTM-02), list items that start with a task glyph (LST-06), and text
+/// Word cannot hold (TXT-12) or gives back otherwise, such as a tab in a paragraph.
 fn reads_back_as_written(block: &Block, rules: &LayoutRules) -> bool {
-    let text = |content: &[Inline]| !content.is_empty() && plain_inlines(content);
+    // A paragraph or a heading of comments only reads back as comment blocks (HTM-02).
+    let text = |content: &[Inline]| {
+        !content
+            .iter()
+            .all(|inline| matches!(inline, Inline::Comment(_)))
+            && plain_inlines(content)
+    };
     match block {
         Block::Paragraph(content) | Block::Heading { content, .. } => text(content),
         Block::CodeBlock { code, .. } => crate::diagram::source(block).is_none() && xml_text(code),
-        Block::List(list) => list.items.iter().all(
-            |item| matches!(item.content.as_slice(), [Block::Paragraph(content)] if text(content)),
-        ),
+        // An item whose text starts with a task glyph reads back as a task (LST-06).
+        Block::List(list) => list.items.iter().all(|item| match item.content.as_slice() {
+            [Block::Paragraph(content)] => {
+                let glyph =
+                    matches!(content.first(), Some(Inline::Text(t)) if t.starts_with(TASK_GLYPHS));
+                text(content) && !glyph
+            }
+            _ => false,
+        }),
         Block::Table(table) => {
             !rules.align_numbers
                 && (table.header.iter())
@@ -1191,6 +1204,14 @@ A note[^1] and a picture ![Pixel](pixel.png \"A pixel\").
 
 - [ ] task
 - [x] done
+
+- ☐ glyph
+
+1. ☑ x
+
+- <!-- only a comment -->
+
+# <!-- only a comment -->
 
 - first
 -
