@@ -211,3 +211,5 @@ Both recovery clones and the temporary home were removed. This review dispatched
 ## Decision
 
 GO on 2026-12-15: "GO, macOS dans WP-179 (Recommandé) — Je consigne le GO. WP-179 démarre ; je lance la CI macOS (runner Mac démarré puis arrêté) sur le commit de version. Les rapports de revue tiennent lieu d'enregistrements, et le manque de l'outil `fw` est reporté à la phase suivante." macOS CI runs on the version commit in WP-179. The review reports stand as the review records. The `fw` phase-base gap is carried to the next phase.
+
+After the GO: WP-179 merged as `84a26bef` (Mac PASS). On `c5cfa2c7`, macOS tests (task 6485) and all six `ci.yml` jobs passed. The Mac runner was stopped after the run.
