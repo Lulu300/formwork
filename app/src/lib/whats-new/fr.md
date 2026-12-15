@@ -14,6 +14,14 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.13.0
+
+- La conversion est plus rapide et consomme moins de mémoire, dans l'application comme en ligne de commande.
+- L'application est plus légère : la liste des profils, la galerie de thèmes et les pages déjà vues s'affichent plus vite.
+- L'assistant IA reste réactif pendant un export long, peut l'annuler et libère sa mémoire au repos.
+- Un fichier que Formwork réécrit garde ses étiquettes du Finder, ses permissions et ses liens.
+- Les dossiers épinglés affichent des compteurs à jour et leur dernière conversion.
+
 ## 4.12.0
 
 - Les champs du formulaire montrent leur valeur par défaut ; un champ peut être une liste à un ou plusieurs choix, prendre plusieurs valeurs, ou proposer un calendrier pour les dates.

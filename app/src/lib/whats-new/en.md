@@ -14,6 +14,14 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.13.0
+
+- Converting is faster and uses less memory, in the app and on the command line.
+- The app is lighter: the profile list, the theme gallery and the pages you reopen show up faster.
+- The AI assistant stays responsive during a long export, can cancel it, and frees its memory when idle.
+- A file Formwork rewrites keeps its Finder tags, permissions and links.
+- Pinned folders show up-to-date counts and their latest conversion.
+
 ## 4.12.0
 
 - Fields in the form show their default value, and a field can be a list with one or several choices, take several values, or offer a calendar for dates.
