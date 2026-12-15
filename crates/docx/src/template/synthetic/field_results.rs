@@ -12,7 +12,7 @@ use super::{NAMESPACES, field, p, part, run, template_with};
 use crate::package::Package;
 use crate::template::field_results::write_results;
 use crate::template::xml::{Element, parse};
-use crate::{add_property_fields, inspect, libreoffice_copy, markdown_to_docx, onlyoffice_copy};
+use crate::{PdfCopy, add_property_fields, changed_copy, inspect, markdown_to_docx};
 
 /// A paragraph in the paragraph style `style`.
 fn styled(style: &str, content: &str) -> String {
@@ -219,7 +219,7 @@ fn fld_04_results_are_stored_and_an_unknown_field_warns_once() {
 #[test]
 fn fld_04_libreoffice_gets_the_nested_if_and_character_style_as_text() {
     let (docx, _) = convert();
-    let copy = libreoffice_copy(&docx).unwrap();
+    let copy = changed_copy(&docx, PdfCopy::for_libreoffice).unwrap();
     // The IF Formwork cannot work out stays, with its warning.
     assert_eq!(copy.warnings.len(), 1);
     let copy = copy.value.expect("fields were flattened");
@@ -242,7 +242,7 @@ fn fld_04_onlyoffice_gets_the_results_of_a_docx_edited_elsewhere() {
     let path = dir.path().join("edited.docx");
     std::fs::write(&path, template()).unwrap();
     let on_disk = std::fs::read(&path).unwrap();
-    let copy = onlyoffice_copy(&on_disk).unwrap();
+    let copy = changed_copy(&on_disk, PdfCopy::for_onlyoffice).unwrap();
     let fld: Vec<&Warning> = copy.warnings.iter().filter(|w| w.id == "FLD-04").collect();
     assert_eq!(fld.len(), 1, "{:?}", copy.warnings);
     let (_, texts) = header_texts(&copy.value.expect("stale results were stored"));
@@ -267,7 +267,7 @@ fn fld_04_onlyoffice_gets_the_results_of_a_docx_edited_elsewhere() {
 
     // A DOCX made from Markdown stores the right results already: no copy.
     let (docx, _) = convert();
-    let copy = onlyoffice_copy(&docx).unwrap();
+    let copy = changed_copy(&docx, PdfCopy::for_onlyoffice).unwrap();
     assert!(copy.value.is_none());
     assert_eq!(copy.warnings.len(), 1, "the unknown IF still warns");
 }

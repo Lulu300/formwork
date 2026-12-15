@@ -208,21 +208,10 @@ impl OpenedDocx {
     }
 }
 
-/// The copy of `docx` to hand a PDF engine (SPEC §11), when it needs one: its SharePoint
+/// A DOCX opened once to make the copy a PDF engine gets (SPEC §11): its SharePoint
 /// properties part wrapped back in its root (TPL-39) and its bound content controls in
-/// sync with their stores (TPL-38). `None` when the file needs neither and is exported
-/// as it is. The file itself is never changed.
-pub fn pdf_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
-    let Output { value, warnings } = PdfCopy::open(docx)?;
-    Ok(Output {
-        value: value.into_copy()?,
-        warnings,
-    })
-}
-
-/// A DOCX opened once to make the copy a PDF engine gets (SPEC §11): the repairs of
-/// [`pdf_copy`], then the changes of [`libreoffice_copy`] or [`onlyoffice_copy`] for that
-/// engine, saved once ([`PdfCopy::into_copy`]). The file itself is never changed.
+/// sync with their stores (TPL-38), then the changes for that engine, saved once
+/// ([`PdfCopy::into_copy`]). The file itself is never changed.
 #[derive(Debug)]
 pub struct PdfCopy {
     /// The file, as changed so far.
@@ -250,14 +239,17 @@ impl PdfCopy {
         })
     }
 
-    /// Makes the copy LibreOffice gets, as [`libreoffice_copy`] does, and returns its
-    /// FLD-04 warnings.
+    /// Makes the copy LibreOffice gets (SPEC §11, FLD-04): each field LibreOffice shows
+    /// wrong, an `IF` whose condition holds another field or a character-style `STYLEREF`,
+    /// becomes the result Formwork works out for it, as plain text. Returns the FLD-04
+    /// warnings, one for an `IF` Formwork cannot work out.
     pub fn for_libreoffice(&mut self) -> Result<Vec<Warning>, Error> {
         self.change(template::field_results::flatten_for_libreoffice)
     }
 
-    /// Makes the copy ONLYOFFICE gets, as [`onlyoffice_copy`] does, and returns its FLD-04
-    /// warnings.
+    /// Makes the copy ONLYOFFICE gets (SPEC §11, FLD-04): its converter computes no field,
+    /// so the copy stores the result of each field Formwork can work out. Returns the
+    /// FLD-04 warnings, one for each field code Formwork cannot work out.
     pub fn for_onlyoffice(&mut self) -> Result<Vec<Warning>, Error> {
         self.change(template::field_results::store_results)
     }
@@ -278,26 +270,9 @@ impl PdfCopy {
     }
 }
 
-/// The copy of `docx` to hand LibreOffice for a PDF (SPEC §11, FLD-04): each field
-/// LibreOffice shows wrong, an `IF` whose condition holds another field or a
-/// character-style `STYLEREF`, becomes the result Formwork works out for it, as plain text.
-/// `None` when no field changes. The file itself is never changed. Warns FLD-04 for such
-/// an `IF` Formwork cannot work out.
-pub fn libreoffice_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
-    changed_copy(docx, PdfCopy::for_libreoffice)
-}
-
-/// The copy of `docx` to hand ONLYOFFICE for a PDF (SPEC §11, FLD-04): its converter
-/// computes no field, so the copy stores the result of each field Formwork can work out.
-/// `None` when every stored result is already right, as in a DOCX Formwork made from
-/// Markdown. The file itself is never changed. Warns FLD-04 for each field code Formwork
-/// cannot work out.
-pub fn onlyoffice_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
-    changed_copy(docx, PdfCopy::for_onlyoffice)
-}
-
 /// The copy of `docx` that `change` makes, with its warnings; `None` when it changes
-/// nothing.
+/// nothing. Only tests make a copy from bytes: the engines go through [`PdfCopy`].
+#[cfg(test)]
 fn changed_copy(
     docx: &[u8],
     change: impl FnOnce(&mut PdfCopy) -> Result<Vec<Warning>, Error>,
@@ -309,6 +284,16 @@ fn changed_copy(
     let warnings = change(&mut copy)?;
     Ok(Output {
         value: copy.into_copy()?,
+        warnings,
+    })
+}
+
+/// The repair copy of `docx` (TPL-38, TPL-39), for tests.
+#[cfg(test)]
+fn pdf_copy(docx: &[u8]) -> Result<Output<Option<Vec<u8>>>, Error> {
+    let Output { value, warnings } = PdfCopy::open(docx)?;
+    Ok(Output {
+        value: value.into_copy()?,
         warnings,
     })
 }

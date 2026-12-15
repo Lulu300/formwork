@@ -679,26 +679,31 @@ fn parts(bytes: &[u8]) -> std::collections::BTreeMap<String, Vec<u8>> {
 /// nothing changes.
 #[test]
 fn the_copy_a_pdf_engine_gets_is_made_in_one_pass() {
-    use formwork_docx::{PdfCopy, libreoffice_copy, onlyoffice_copy, pdf_copy};
+    use formwork_docx::PdfCopy;
 
-    // An engine's copy made from bytes, and the same change made on an opened copy.
-    type EngineCopy = fn(&[u8]) -> Result<Output<Option<Vec<u8>>>, Error>;
     type Change = fn(&mut PdfCopy) -> Result<Vec<formwork_core::Warning>, Error>;
+    // The copy made in two passes: the repair copy, saved, then opened again for the engine.
+    let two_passes = |docx: &[u8], change: Change| {
+        let repaired = PdfCopy::open(docx).unwrap();
+        let repaired_bytes = repaired
+            .value
+            .into_copy()
+            .unwrap()
+            .expect("the part is repaired");
+        let mut copy = PdfCopy::open(&repaired_bytes).unwrap().value;
+        let warnings = change(&mut copy).unwrap();
+        let bytes = copy.into_copy().unwrap().unwrap_or(repaired_bytes);
+        (bytes, warnings, repaired.warnings)
+    };
     let broken = common::with_broken_properties(common::stale_field_docx());
-    let engines: [(EngineCopy, Change); 2] = [
-        (onlyoffice_copy, PdfCopy::for_onlyoffice),
-        (libreoffice_copy, PdfCopy::for_libreoffice),
-    ];
-    for (two_passes, one_pass) in engines {
-        let repaired = pdf_copy(&broken).unwrap();
-        let repaired_bytes = repaired.value.clone().expect("the part is repaired");
-        let engine = two_passes(&repaired_bytes).unwrap();
-        let expected = engine.value.unwrap_or(repaired_bytes);
+    let engines: [Change; 2] = [PdfCopy::for_onlyoffice, PdfCopy::for_libreoffice];
+    for one_pass in engines {
+        let (expected, engine_warnings, repair_warnings) = two_passes(&broken, one_pass);
 
         let opened = PdfCopy::open(&broken).unwrap();
-        assert_eq!(opened.warnings, repaired.warnings);
+        assert_eq!(opened.warnings, repair_warnings);
         let mut copy = opened.value;
-        assert_eq!(one_pass(&mut copy).unwrap(), engine.warnings);
+        assert_eq!(one_pass(&mut copy).unwrap(), engine_warnings);
         assert_eq!(parts(&copy.into_copy().unwrap().unwrap()), parts(&expected));
     }
     // A DOCX Formwork made needs no copy for LibreOffice.

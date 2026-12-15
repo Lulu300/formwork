@@ -459,9 +459,15 @@ fn gallery(
         );
         remove_old_gallery_tiles(&folder);
         for (theme, png) in cold.iter().zip(drawn) {
-            // A tile that failed stays out of the gallery and is tried at the next open.
-            if let Ok(png) = png {
-                let _ = write_tile(&tile(theme.as_str()), &png);
+            // A tile that failed stays out of the gallery and is tried at the next open (SMP-21).
+            let written = png
+                .map_err(|error| error.to_string())
+                .and_then(|png| write_tile(&tile(theme.as_str()), &png).map_err(|e| e.to_string()));
+            if let Err(error) = written {
+                eprintln!(
+                    "formwork: SMP-21: the gallery tile of {} ({lang}) is left out: {error}",
+                    theme.as_str()
+                );
             }
         }
     }
