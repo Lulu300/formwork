@@ -140,16 +140,73 @@ fn chosen_profile<'a>(explicit: Option<&'a str>, front_matter: Option<&'a str>) 
     explicit.or(front_matter).unwrap_or(DEFAULT_PROFILE_ID)
 }
 
-/// Picks the variant of `package` to convert with: the caller's language, else the
+/// Picks the variant to convert with: the caller's language `explicit`, else the
 /// document's (front matter `lang`, or the variant recorded in a DOCX), else the family's
-/// default. A family with one variant has no choice to make, so the document's language
-/// only counts when it has several; a language it lacks gives the default variant and a
-/// PRF-03 warning.
+/// default. `pick` loads the variant for the language asked, with the number of variants of
+/// its family. A family with one variant has no choice to make, so the document's language
+/// is not one and its PRF-03 fallback is not reported; with several, a language the family
+/// lacks gives the default variant and a PRF-03 warning.
+fn choose_variant<T>(
+    explicit: Option<&str>,
+    document: Option<&str>,
+    pick: impl FnOnce(Option<&str>) -> Result<(Output<T>, usize), Error>,
+) -> Result<Output<T>, Error> {
+    let (mut chosen, variants) = pick(explicit.or(document))?;
+    if explicit.is_none() && variants <= 1 {
+        chosen.warnings.clear();
+    }
+    Ok(chosen)
+}
+
+/// The variant of `package` to convert with, as [`choose_variant`] picks it.
 fn chosen_variant(
     package: &FamilyPackage,
     explicit: Option<&str>,
     document: Option<&str>,
 ) -> Result<Output<ProfilePackage>, Error> {
-    let document = document.filter(|_| package.family.variants.len() > 1);
-    package.resolve(explicit.or(document))
+    choose_variant(explicit, document, |lang| {
+        Ok((package.resolve(lang)?, package.family.variants.len()))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `choose_variant` asks `pick` for, and the warnings it keeps (PRF-03), for a
+    /// family of `variants` that always warns.
+    fn choose(
+        explicit: Option<&str>,
+        document: Option<&str>,
+        variants: usize,
+    ) -> (Option<String>, usize) {
+        let mut asked = None;
+        let chosen = choose_variant(explicit, document, |lang| {
+            asked = lang.map(str::to_owned);
+            Ok((
+                Output {
+                    value: (),
+                    warnings: vec![Warning::new(formwork_core::message::prf_03_missing_lang(
+                        "p", "a", "b",
+                    ))],
+                },
+                variants,
+            ))
+        })
+        .unwrap();
+        (asked, chosen.warnings.len())
+    }
+
+    #[test]
+    fn the_variant_is_the_callers_language_else_the_documents() {
+        assert_eq!(choose(Some("fr"), Some("en"), 2), (Some("fr".into()), 1));
+        assert_eq!(choose(None, Some("en"), 2), (Some("en".into()), 1));
+        assert_eq!(choose(None, None, 2), (None, 1));
+    }
+
+    #[test]
+    fn a_family_of_one_variant_keeps_a_fallback_only_for_the_callers_language() {
+        assert_eq!(choose(None, Some("en"), 1).1, 0);
+        assert_eq!(choose(Some("fr"), Some("en"), 1).1, 1);
+    }
 }
