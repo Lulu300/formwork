@@ -29,7 +29,7 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 | [WP-180](WP-180.md) | Leftovers: `profiles_dir` cache, `UpdatedDialog` branches, MCP script header | Sonnet | 3b | CHECK-176 | done (`78a04804`, Mac PASS; no `profiles_dir` cache: 10.6 µs per call) |
 | [FIX-76](FIX-76.md) | Gate FIX: pinned folder reading race | Sonnet | 4 | gate review | done (`5d9bfeca`, Mac PASS; also the newest conversion now names a shared output's source) |
 | [FIX-77](FIX-77.md) | Gate cleanups | Sonnet | 4 | gate review | done (`d9a25428`, Mac PASS; new pitfall SMP-21) |
-| [WP-179](WP-179.md) | Version 4.13.0, docs, packages | Sonnet | 4 | gate GO 2026-12-15 ([GATE-4.13](GATE-4.13.md)) | done (`67c984fb`, Mac PASS; on `c5cfa2c7` macOS CI task 6485 and all `ci.yml` jobs green; publishing needs the user's go) |
+| [WP-179](WP-179.md) | Version 4.13.0, docs, packages | Sonnet | 4 | gate GO 2026-12-15 ([GATE-4.13](GATE-4.13.md)) | done (`67c984fb`, Mac PASS; on `c5cfa2c7` macOS CI task 6485 and all `ci.yml` jobs green; publishing approved on 2026-12-15 once the Word checks on the Windows VM and the signed dist builds pass) |
 
 ## Closed phase — WORKFLOW
 
