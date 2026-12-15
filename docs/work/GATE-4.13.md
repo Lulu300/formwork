@@ -1,6 +1,6 @@
 # GATE-4.13 — Product phase review
 
-**Pending the user's decision.** All 18 listed packages passed independent Mac review, including the two gate FIX packages. Each merged as its reviewed tip with no merge change. The integrated run passed all four suites at `f8cfd5ff`, and every dispatched CI job passed at that revision. Technical verdict on recheck: **PASS**. Remaining gaps are evidence records, not defects:
+**GO on 2026-12-15.** All 18 listed packages passed independent Mac review, including the two gate FIX packages. Each merged as its reviewed tip with no merge change. The integrated run passed all four suites at `f8cfd5ff`, and every dispatched CI job passed at that revision. Technical verdict on recheck: **PASS**. Remaining gaps are evidence records, not defects:
 
 - macOS CI was not dispatched.
 - Eight package evidence files and all review records are missing.
@@ -15,6 +15,8 @@ See the [schedule and decisions](PHASE-4.13.md), the [audit notes](V4.13.md) and
 - 2026-12-15: "oui je suis d'accord avec toi, il faut reprendre et intégrer le reste des tickets qui étaient prévus" — WP-178 approved (Gate 2 met on memory); the remaining planned items became WP-180; WP-177 carried forward.
 - 2026-12-15: after two FIX rounds on WP-178: "3e tour prudent (Recommandé) — Tout bloc qui contient un commentaire HTML est relu, sans finesse. Plus un test qui génère de nombreux documents aléatoires et compare l'ancienne et la nouvelle méthode, pour ne plus découvrir les cas un par un. Puis une revue indépendante."
 - 2026-12-15: on FIX-73 and WP-169, which each passed a third review after two FIX rounds without prior consultation: "Oui, conserver les deux (Recommandé) — Je consigne ta validation dans le bilan de phase, comme pour WP-161 à la phase précédente."
+
+- 2026-12-15: "GO, macOS dans WP-179 (Recommandé) — Je consigne le GO. WP-179 démarre ; je lance la CI macOS (runner Mac démarré puis arrêté) sur le commit de version. Les rapports de revue tiennent lieu d'enregistrements, et le manque de l'outil `fw` est reporté à la phase suivante."
 
 Publishing 4.13.0 is not pre-approved. WP-179 (version, docs, packages) follows this gate.
 
@@ -208,4 +210,4 @@ Both recovery clones and the temporary home were removed. This review dispatched
 
 ## Decision
 
-Pending the user's decision.
+GO on 2026-12-15: "GO, macOS dans WP-179 (Recommandé) — Je consigne le GO. WP-179 démarre ; je lance la CI macOS (runner Mac démarré puis arrêté) sur le commit de version. Les rapports de revue tiennent lieu d'enregistrements, et le manque de l'outil `fw` est reporté à la phase suivante." macOS CI runs on the version commit in WP-179. The review reports stand as the review records. The `fw` phase-base gap is carried to the next phase.

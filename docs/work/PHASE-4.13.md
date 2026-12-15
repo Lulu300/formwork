@@ -33,7 +33,7 @@ The second quote approves the split below and rules out Astra 6.3. Point 3: guar
 | — | Integration review at the gate | Opus | 4 | all |
 | [FIX-76](FIX-76.md) | Gate FIX: pinned folder reading race | Sonnet | 4 | gate review |
 | [FIX-77](FIX-77.md) | Gate cleanups: silent tile drop, test-only PDF copy helpers, variant choice, load message | Sonnet | 4 | gate review |
-| WP-179 | Version 4.13.0, docs, packages (publishing needs the user's go) | Sonnet | 4 | gate |
+| [WP-179](WP-179.md) | Version 4.13.0, docs, packages (publishing needs the user's go) | Sonnet | 4 | gate |
 
 Briefs without links are written when their wave starts, from the merged result of the previous wave. WP-177 and WP-178 run only if CHECK-176 shows their gate is met. Otherwise they are carried forward.
 
