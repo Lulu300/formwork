@@ -25,7 +25,8 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 | [FIX-75](FIX-75.md) | Linux app build after WP-169 (`linux.yml` run 1204) | Sonnet | 3 | WP-169, WP-174 | done (`d54cb8af`, Mac PASS, linux.yml run 1209 and Windows lint run 1210 PASS) |
 | [CHECK-176](CHECK-176.md) | Gates 1 and 2 measures | Sonnet | 3 | WP-173, WP-174, WP-175, FIX-75 | done (`4c3e1572`, Mac PASS; Gate 1 not met, Gate 2 met on memory only) |
 | WP-177 | Reserve: convert and preview through the CLI | Opus | 3b | CHECK-176 | carried forward (Gate 1 not met: +3.4 MB) |
-| WP-178 | Reserve: selective `block_hashes` read-back | Opus | 3b | CHECK-176 | waiting for the user (Gate 2: 48 % of MD → DOCX peak RSS, 24 % of time) |
+| [WP-178](WP-178.md) | Selective `block_hashes` read-back | Opus | 3b | CHECK-176 | in progress (Gate 2: 48 % of MD → DOCX peak RSS, 24 % of time) |
+| [WP-180](WP-180.md) | Leftovers: `profiles_dir` cache, `UpdatedDialog` branches, MCP script header | Sonnet | 3b | CHECK-176 | in progress |
 | WP-179 | Version 4.13.0, docs, packages | Sonnet | 4 | gate | todo |
 
 ## Closed phase — WORKFLOW

@@ -27,8 +27,9 @@ The second quote approves the split below and rules out Astra 6.3. Point 3: guar
 | [WP-174](WP-174.md) | Window focus storm, gallery and theme page caching (points 7, 8, host part of 9) | Sonnet | 3 | WP-169, WP-170 |
 | [FIX-75](FIX-75.md) | Linux app build after WP-169 | Sonnet | 3 | WP-169, WP-174 |
 | [CHECK-176](CHECK-176.md) | Gates 1 and 2: measures after waves 1–3 | Sonnet | 3 | WP-174, WP-175, WP-173, FIX-75 |
-| WP-177 | Reserve: convert and preview through the CLI (point 6) | Opus | 3b | CHECK-176 Gate 1 |
-| WP-178 | Reserve: selective `block_hashes` read-back (point 10d) | Opus | 3b | CHECK-176 Gate 2 |
+| WP-177 | Reserve: convert and preview through the CLI (point 6), carried forward: Gate 1 not met | Opus | 3b | CHECK-176 Gate 1 |
+| [WP-178](WP-178.md) | Selective `block_hashes` read-back (point 10d) | Opus | 3b | CHECK-176 Gate 2 |
+| [WP-180](WP-180.md) | Leftovers: `profiles_dir` cache, `UpdatedDialog` branches, MCP script header | Sonnet | 3b | CHECK-176 |
 | — | Integration review at the gate | Opus | 4 | all |
 | WP-179 | Version 4.13.0, docs, packages (publishing needs the user's go) | Sonnet | 4 | gate |
 
@@ -48,3 +49,4 @@ Briefs without links are written when their wave starts, from the merged result 
 - CHECK-176 notes from the WP-174 review: glance at the inline spinner shown while a lazy modal dialog loads; the `UpdatedDialog` block in `routes/+page.svelte` still has no pending or error branch; the `profiles_dir` cache in `crates/core` was not done.
 - CHECK-176 notes from the CHECK-167 review: make `scripts/mcp-measure.mjs` kill the server's process group so no `soffice` outlives a timeout, and record the load for every run.
 - Notes from the CHECK-176 review for the gate review and WP-179: `UpdatedDialog` in `app/src/routes/+page.svelte` still has no pending or error branch; the `scripts/mcp-measure.mjs` header should say it is Unix-only; the MCP footprint after 25 s idle varies (24 to 43 MB); WebContent now idles about 10 MB higher than at CHECK-167 on both the base and the new build, so CHECK-176 is the reference for later phases.
+- 2026-12-15: the user approved WP-178 (Gate 2 met on memory) and the remaining planned items, packaged as WP-180. WP-177 is carried forward.
