@@ -1277,21 +1277,19 @@ fn checkbox_state(sdt: &Node) -> Option<bool> {
     )
 }
 
+/// The glyphs that mark a task at the start of a list item: ☐ open, the others done
+/// (LST-06).
+pub(crate) const TASK_GLYPHS: [char; 3] = ['☐', '☑', '☒'];
+
 /// A ☐ / ☑ at the start of a list item becomes a task marker, whether it comes from a
 /// checkbox control or from a plain glyph (LST-06).
 fn task_marker(content: &mut Vec<Inline>) -> Option<bool> {
     let Some(Inline::Text(text)) = content.first_mut() else {
         return None;
     };
-    let done = match text.chars().next()? {
-        '☐' => false,
-        '☑' | '☒' => true,
-        _ => return None,
-    };
-    let rest = text
-        .trim_start_matches(['☐', '☑', '☒'])
-        .trim_start()
-        .to_owned();
+    let glyph = text.chars().next().filter(|c| TASK_GLYPHS.contains(c))?;
+    let done = glyph != '☐';
+    let rest = text.trim_start_matches(TASK_GLYPHS).trim_start().to_owned();
     if rest.is_empty() {
         content.remove(0);
     } else {

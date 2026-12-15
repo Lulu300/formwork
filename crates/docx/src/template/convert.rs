@@ -30,7 +30,7 @@ use crate::markdown::{
 use crate::math;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value};
-use crate::reuse::Typeset;
+use crate::reuse::{Typeset, Written};
 use crate::typography::{Typographer, set_hyphenation};
 use crate::write::xml::take_replaced;
 use crate::write::{
@@ -272,7 +272,7 @@ pub(crate) fn markdown_to_docx(
     warnings.extend(written.warnings);
     let mut body = written.value;
     // Source reuse takes the blocks as written and typeset, rather than typesetting again.
-    let typeset = body.typeset.take().map(|typeset| (blocks, typeset));
+    let typeset = body.typeset.take();
 
     // The body goes in last, so filling never touches generated text.
     let document = text_part(&docx, &main)?;
@@ -402,22 +402,28 @@ pub(crate) fn markdown_to_docx(
         .title
         .as_deref()
         .filter(|_| title_from == Some(TitleFrom::Heading));
-    let typography = typographer
-        .as_ref()
-        .zip(typeset)
-        .map(|(typographer, (written, typeset))| Typeset {
-            typographer,
-            written,
-            typeset,
-        });
+    let written = Written {
+        blocks: &blocks,
+        typography: typographer
+            .as_ref()
+            .zip(typeset)
+            .map(|(typographer, typeset)| Typeset {
+                typographer,
+                typeset,
+            }),
+        // The body was inserted at `at`.
+        ranges: (body.block_ranges.iter())
+            .map(|block| at + block.start..at + block.end)
+            .collect(),
+    };
     metadata.block_hashes = crate::reuse::block_hashes(
         &docx,
         &metadata,
         &as_written.body(math::enabled(options)).blocks,
+        written,
         range,
         profile,
         base_dir,
-        typography,
         moved_title,
     )?;
     docx.set_metadata(&metadata)?;

@@ -19,6 +19,7 @@ mod tests;
 pub(crate) mod xml;
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::Path;
 
 use formwork_core::diagram::{DiagramRenderer, DiagramResult};
@@ -125,6 +126,10 @@ pub struct WrittenBody {
     /// The blocks written, with the typography applied, when there is typography: source
     /// reuse takes them rather than typesetting the blocks again (TYP-04).
     pub typeset: Option<Vec<Block>>,
+    /// The range in `xml` of each block written, the separator paragraph before it
+    /// included: the ranges follow one another and cover `xml`. Source reuse reads back
+    /// only the ranges of the blocks Word or the writer transforms.
+    pub block_ranges: Vec<Range<usize>>,
 }
 
 /// One heading listed in a table of contents.
@@ -176,10 +181,11 @@ pub fn write_body(
     )?;
     writer.draw_diagrams(written, diagrams)?;
     let mut xml = String::new();
-    writer.blocks(&mut xml, written, Ctx::BODY)?;
+    let block_ranges = writer.blocks(&mut xml, written, Ctx::BODY)?;
     writer.declare_namespaces();
     let mut output = writer.finish(xml);
     output.value.typeset = typed;
+    output.value.block_ranges = block_ranges;
     Ok(output)
 }
 
@@ -733,6 +739,7 @@ impl<'a> Writer<'a> {
                 equations: self.equations,
                 mermaid: self.mermaid,
                 typeset: None,
+                block_ranges: Vec::new(),
             },
             warnings: self.warnings,
         }
@@ -829,9 +836,17 @@ impl<'a> Writer<'a> {
     /// gets a collapsed one, or Word and LibreOffice draw the two as one box (COD-12).
     /// The paragraph goes before a quote that starts with a table or code, so it stays
     /// out of the quote's bookmark range. With `lists.keep_with_intro`, a paragraph right
-    /// before a list keeps with it (LAY-21).
-    fn blocks(&mut self, out: &mut String, blocks: &[Block], ctx: Ctx) -> Result<(), Error> {
+    /// before a list keeps with it (LAY-21). Gives the range in `out` of each block, the
+    /// paragraph before it included.
+    fn blocks(
+        &mut self,
+        out: &mut String,
+        blocks: &[Block],
+        ctx: Ctx,
+    ) -> Result<Vec<Range<usize>>, Error> {
+        let mut ranges = Vec::with_capacity(blocks.len());
         for (index, block) in blocks.iter().enumerate() {
+            let before = out.len();
             if starts_with_table(block) && ends_with_table(out) {
                 self.paragraph(out, &ParaProps::default(), "");
             } else if self.ends_with_code(out)? && starts_with_code(block) {
@@ -848,8 +863,9 @@ impl<'a> Writer<'a> {
             if intro && self.layout.keep_list_intro && ctx.part == Part::Main {
                 keep_last_with_next(out, start);
             }
+            ranges.push(before..out.len());
         }
-        Ok(())
+        Ok(ranges)
     }
 
     fn block(&mut self, out: &mut String, block: &Block, ctx: Ctx) -> Result<(), Error> {
