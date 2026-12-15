@@ -1,6 +1,6 @@
 # CHECK-181 report: 4.13.0 release checks
 
-Base `db6803d0`. Word LTSC 2024 on the Windows VM (Windows 11), CLI and setup file from the dist package of run 1237. Packages: Windows run 1237 (`3aebb87a`, 57 min) and Linux run 1238 (`3aebb87a`, 15 min); the macOS package of run 1236 on `3aebb87a` hit the 30-minute Mac cap during the artifact upload (the build itself passed), so the macOS package comes from the rerun, run 1242 on `db6803d0` (only `docs/work` differs from `3aebb87a`). Synthetic files only (fixtures of `tests/fixtures/` with a front matter, plus two synthetic profiles made from a generated DOCX).
+Base `db6803d0`. Word LTSC 2024 on the Windows VM (Windows 11), CLI and setup file from the dist package of run 1237. Packages: Windows run 1237 (`3aebb87a`, 57 min) and Linux run 1238 (`3aebb87a`, 15 min); the macOS package of run 1236 on `3aebb87a` hit the 30-minute Mac cap during the artifact upload (the build itself passed), so the macOS package comes from the rerun, run 1244 on `db6803d0` (about 30 minutes; runs 1241, 1242 and 1243 were cancelled or failed during the artifact upload because of a bad network link on the Mac, the build itself passing each time). Only `docs/work` differs between `db6803d0` and `3aebb87a`, and no build embeds the commit. Synthetic files only (fixtures of `tests/fixtures/` with a front matter, plus two synthetic profiles made from a generated DOCX).
 
 | Check | OS | Result | Evidence |
 |---|---|---|---|
@@ -17,7 +17,9 @@ Base `db6803d0`. Word LTSC 2024 on the Windows VM (Windows 11), CLI and setup fi
 | Uninstall | Windows | pass | `%LOCALAPPDATA%\Formwork` and the `PATH` entry gone, the Installed apps entry gone, `%APPDATA%\Formwork` kept |
 | Signature, Windows setup file | all | pass | verifies against `plugins.updater.pubkey`; trusted comment `file:Formwork-4.13.0-windows-x64-setup.exe version:4.13.0`; `.sha256` matches |
 | Signature, Linux `.deb` and AppImage | all | pass | both verify; trusted comments end in `version:4.13.0`; the three Linux `.sha256` files match |
-| Signature, macOS `.app.tar.gz`; `latest.json`; universal app | macOS | pending | run 1242 (`db6803d0`, started 16:50) was still running after the allowed wait; the macOS signature, the universal `Formwork.app` (`lipo -archs`, CLI `--version`) and the full six-platform `latest.json` (`scripts/write-latest-json.sh 4.13.0`, which needs the macOS archive) are not checked. Linux and Windows signatures are verified; the Windows and Linux entries of `latest.json` need the same script run |
+| Signature, macOS `.app.tar.gz` | macOS | pass | verifies against the pubkey; trusted comment `file:Formwork-4.13.0-macos-universal.app.tar.gz version:4.13.0`; the `.pkg.sha256` matches |
+| Universal `Formwork.app` from the update archive | macOS | pass | one `Formwork.app` at the top; `lipo -archs` of `Contents/MacOS/formwork-app` and `Contents/MacOS/formwork` both print `x86_64 arm64`; `formwork --version` prints `formwork 4.13.0` |
+| `scripts/write-latest-json.sh 4.13.0` on the four update files and their signatures | all | pass | version 4.13.0; six platforms (`darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, `linux-x86_64`, `linux-x86_64-deb`, `linux-x86_64-appimage`); each `signature` equals its `.sig` file and each `url` names the matching file; notes are the CHANGELOG entry |
 
 ## Observations
 
@@ -33,4 +35,4 @@ None found.
 
 ## Cleanup and retained paths
 
-VM: `C:\Users\agent\formwork-check181`, the two `systemprofile\Desktop` folders, the 4.13.0 install and the scheduled task are removed. Mac: artifact and verifier folders are removed at the end (see the summary).
+VM: `C:\Users\agent\formwork-check181`, the two `systemprofile\Desktop` folders, the 4.13.0 install and the scheduled task are removed. Mac: the downloaded artifacts and unpacked archives are removed; only the signature verifier folder (2.2 MB) and a copy of the generated `latest.json` stay for the reviewer (see the summary).
