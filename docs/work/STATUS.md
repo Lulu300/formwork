@@ -30,6 +30,7 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 | [FIX-76](FIX-76.md) | Gate FIX: pinned folder reading race | Sonnet | 4 | gate review | done (`5d9bfeca`, Mac PASS; also the newest conversion now names a shared output's source) |
 | [FIX-77](FIX-77.md) | Gate cleanups | Sonnet | 4 | gate review | done (`d9a25428`, Mac PASS; new pitfall SMP-21) |
 | [WP-179](WP-179.md) | Version 4.13.0, docs, packages | Sonnet | 4 | gate GO 2026-12-15 ([GATE-4.13](GATE-4.13.md)) | done (`67c984fb`, Mac PASS; on `c5cfa2c7` macOS CI task 6485 and all `ci.yml` jobs green; publishing approved on 2026-12-15 once the Word checks on the Windows VM and the signed dist builds pass) |
+| [CHECK-181](CHECK-181.md) | 4.13.0 release checks: Word on Windows, signed packages | Sonnet | 5 | WP-179 | in progress |
 
 ## Closed phase — WORKFLOW
 
