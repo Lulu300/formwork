@@ -84,7 +84,7 @@ WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Ma
 
 ## Engineering phase between 4.12 and 4.13
 
-The user approved [GATE-WORKFLOW](GATE-WORKFLOW.md) on 2026-12-13. [WORKFLOW](WORKFLOW.md) covered WP-156 through WP-162, advisory WP-159b and the separate PDF-16 test correction WP-162a. WP-163a/b, WP-164a/b and WP-165 remain reserved. Phase 4.13 started on 2026-12-14: see the [schedule](PHASE-4.13.md) and [STATUS](STATUS.md). From 4.13 on, `docs/work/phase.json` lists the packages the checks accept.
+The user approved [GATE-WORKFLOW](GATE-WORKFLOW.md) on 2026-12-13. [WORKFLOW](WORKFLOW.md) covered WP-156 through WP-162, advisory WP-159b and the separate PDF-16 test correction WP-162a. WP-163a/b, WP-164a/b and WP-165 remain reserved. Phase 4.13 started on 2026-12-14: see the [schedule](PHASE-4.13.md) and [STATUS](STATUS.md). From 4.13 on, `docs/work/phase.json` lists the packages the checks accept. Phase 4.13 closed with the 4.13.0 release on 2026-12-15; the next phase is not chosen yet (see [STATUS](STATUS.md)).
 
 ## Module owners
 

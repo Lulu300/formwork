@@ -1,8 +1,18 @@
 # Status history
 
-Finished work and the phase log through WORKFLOW on 2026-12-13. The current state is in `docs/work/STATUS.md`.
+Finished work and the phase log through 4.13.0 on 2026-12-15. The current state is in `docs/work/STATUS.md`.
 
 ## Phase log
+
+### 4.13.0
+
+4.13.0 phase (2026-12-14 to 2026-12-15): measured resource use, a responsive MCP server, file safety and output consistency ([schedule](../PHASE-4.13.md), audit notes in [V4.13](../V4.13.md)). User choices: the phase split with no Astra 6.3; guarded writes keep Finder tags, other extended attributes, permissions and hard links; "output consistency" means the FIX-74 scope; FIX-73 and WP-169 kept after a third round run without consulting the user; WP-178 round 3 "3e tour prudent"; gate GO on 2026-12-15 with macOS CI in WP-179; publishing "Publier après Word et installeurs". Every package was merged after an independent Mac PASS:
+- **Baseline and measures** (WP-166, CHECK-167, CHECK-176): checks read `docs/work/phase.json`; CHECK-176 is the memory and MCP reference for later phases. Gate 1 was not met (+3.4 MB), so WP-177 is carried forward.
+- **Engine** (WP-168, WP-171, WP-172, WP-175, WP-178, all Opus): profile store without needless decompression, fewer copies and re-parses for MD → DOCX, a comrak fast path for DOCX → MD, multi-format overlap and one PDF copy, selective `block_hashes` read-back (CLI MD → DOCX peak footprint 75 → 37 MB).
+- **App** (WP-169 Opus, WP-170, WP-174, WP-180, FIX-75, FIX-76): blocking pool, system font names, WebView and heap trim, lighter front end, no focus storm, gallery and theme page caches, `UpdatedDialog` pending and error branches, Linux build fix, pinned folder reading race fixed.
+- **MCP** (WP-173 Opus): answers `ping`, reads and cancels during a conversion or an export, and releases memory after 20 s idle.
+- **File safety and output** (FIX-73, FIX-74, FIX-77): locked `version bump` reports ENC-06, reservations are cleaned up, guarded writes keep file metadata; line and comma fields and dates stay consistent; pitfall SMP-21 and the PDF copy helpers removed from the public `formwork-docx` API.
+- **Release** (WP-179, CHECK-181): version, docs and what's new; Word on the Windows VM (no repair prompt, untouched blocks kept, equations and diagrams editable, PDF page counts equal), four update signatures, six-platform `latest.json`. Packages: Windows run 1237 and Linux run 1238 at `3aebb87a`, macOS run 1244 at `db6803d0` (they differ only in `docs/work`). The macOS run passed only once the Mac had a clean Internet link (earlier runs hit the 30-minute cap during the artifact upload). The GitHub upload from the Mac timed out on a lossy link, `gh` removed its draft, and the release was published from vm-agents with the same files (checked byte for byte). Tag `v4.13.0` on `f6ccd90c`, published on 2026-12-15.
 
 ### WORKFLOW engineering phase
 
