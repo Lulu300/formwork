@@ -230,15 +230,20 @@ fn start(dir: PathBuf, probe: Arc<Probe>, read: fn(&Path) -> io::Result<Vec<Entr
             io::ErrorKind::PermissionDenied => Access::Denied,
             _ => Access::Unreachable,
         });
+        // Forget the reading before publishing it: a caller that finds it in `RUNNING` then
+        // always gets one still to come, never one already published (and stale by the time
+        // it is used). A caller that already holds the probe still receives the reading.
+        {
+            let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+            if running
+                .get(&key)
+                .is_some_and(|known| Arc::ptr_eq(known, &probe))
+            {
+                running.remove(&key);
+            }
+        }
         *probe.reading.lock().unwrap_or_else(PoisonError::into_inner) = Some(reading);
         probe.done.notify_all();
-        let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
-        if running
-            .get(&key)
-            .is_some_and(|known| Arc::ptr_eq(known, &probe))
-        {
-            running.remove(&key);
-        }
     });
 }
 
@@ -296,15 +301,18 @@ pub fn list(dir: &Path, entries: &[history::Entry], timeout: Duration) -> Listin
         .map(|conversion| (conversion.input.as_path(), *conversion))
         .collect();
     // The file each written file comes from, so an output does not look never converted.
-    let sources: BTreeMap<&Path, &Path> = latest
-        .iter()
-        .flat_map(|conversion| {
-            [Some(&conversion.output), conversion.pdf.as_ref()]
-                .into_iter()
-                .flatten()
-                .map(|written| (written.as_path(), conversion.input.as_path()))
-        })
-        .collect();
+    // `latest` is newest first: the first input to name an output is the latest writer.
+    let mut sources: BTreeMap<&Path, &Path> = BTreeMap::new();
+    for conversion in &latest {
+        for written in [Some(&conversion.output), conversion.pdf.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            sources
+                .entry(written.as_path())
+                .or_insert(conversion.input.as_path());
+        }
+    }
     let mut items: Vec<Item> = found
         .into_iter()
         .map(|entry| Item {
@@ -738,15 +746,53 @@ mod tests {
         );
         // Once it answers, the reading ends; the next call reads it again.
         ANSWER.store(true, Ordering::SeqCst);
-        assert_eq!(
-            probe(dir, Duration::from_secs(10), slow)
-                .ok()
-                .map(|e| e.len()),
-            Some(0)
-        );
         wait_until_done(dir);
         assert!(probe(dir, Duration::from_secs(10), slow).is_ok());
         assert_eq!(SLOW_READS.load(Ordering::SeqCst), 2);
+    }
+
+    static HELD_GO: AtomicBool = AtomicBool::new(false);
+
+    fn held(_: &Path) -> io::Result<Vec<Entry>> {
+        while !HELD_GO.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(2));
+        }
+        Ok(Vec::new())
+    }
+
+    #[test]
+    fn a_reading_is_forgotten_before_it_is_published() {
+        let dir = Path::new("/formwork-test/held");
+        let reading = begin(dir, held);
+        // Holding `RUNNING` stands for a caller arriving as the reading lands.
+        let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        HELD_GO.store(true, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(150));
+        assert!(
+            reading.reading.lock().unwrap().is_none(),
+            "published while still joinable"
+        );
+        drop(running);
+        assert!(wait(&reading, Duration::from_secs(10)).is_ok());
+        wait_until_done(dir);
+    }
+
+    #[test]
+    fn the_latest_conversion_names_the_source_of_a_shared_output() {
+        let root = tempfile::tempdir().expect("root");
+        let (old, new) = (root.path().join("a.md"), root.path().join("b.md"));
+        fs::write(&old, "x").expect("a");
+        fs::write(&new, "x").expect("b");
+        let out = root.path().join("out.docx");
+        fs::write(&out, "x").expect("out");
+        let write = |input: &Path| Conversion {
+            output: out.clone(),
+            ..converted(input)
+        };
+        let entries = vec![write(&old), write(&new)];
+        let listing = list(root.path(), &entries, READ_TIMEOUT);
+        let item = listing.items.iter().find(|i| i.path == out).expect("out");
+        assert_eq!(item.source.as_deref(), Some(new.as_path()));
     }
 
     #[test]
