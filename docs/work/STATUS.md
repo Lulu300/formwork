@@ -27,7 +27,7 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 | WP-177 | Reserve: convert and preview through the CLI | Opus | 3b | CHECK-176 | carried forward (Gate 1 not met: +3.4 MB) |
 | [WP-178](WP-178.md) | Selective `block_hashes` read-back | Opus | 3b | CHECK-176 | done (`92dc4ea5`, Mac PASS after 2 FIX rounds, the user consulted; CLI MD → DOCX peak footprint 75 → 37 MB) |
 | [WP-180](WP-180.md) | Leftovers: `profiles_dir` cache, `UpdatedDialog` branches, MCP script header | Sonnet | 3b | CHECK-176 | done (`78a04804`, Mac PASS; no `profiles_dir` cache: 10.6 µs per call) |
-| [FIX-76](FIX-76.md) | Gate FIX: pinned folder reading race | Sonnet | 4 | gate review | in progress |
+| [FIX-76](FIX-76.md) | Gate FIX: pinned folder reading race | Sonnet | 4 | gate review | done (`5d9bfeca`, Mac PASS; also the newest conversion now names a shared output's source) |
 | [FIX-77](FIX-77.md) | Gate cleanups | Sonnet | 4 | gate review | in progress |
 | WP-179 | Version 4.13.0, docs, packages | Sonnet | 4 | gate | todo |
 
