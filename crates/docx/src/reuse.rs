@@ -219,14 +219,16 @@ fn only_bookmarks(mut xml: &str) -> bool {
 /// which are read back: quotes and alerts (QUO-01, QUO-02), nested lists and items with
 /// more than one paragraph (LST-04), raw HTML (HTM-01, TBL-09), formulas and refused ones
 /// (MTH-02), footnotes (FTN-01), pictures and diagrams (IMG-08, MER-01, LAY-19), tables
-/// whose columns of numbers the layout aligns (LAY-20), and text Word cannot hold (TXT-12).
+/// whose columns of numbers the layout aligns (LAY-20), empty paragraphs (TXT-11), and
+/// text Word cannot hold (TXT-12) or gives back otherwise, such as a tab in a paragraph.
 fn reads_back_as_written(block: &Block, rules: &LayoutRules) -> bool {
+    let text = |content: &[Inline]| !content.is_empty() && plain_inlines(content);
     match block {
-        Block::Paragraph(content) | Block::Heading { content, .. } => plain_inlines(content),
+        Block::Paragraph(content) | Block::Heading { content, .. } => text(content),
         Block::CodeBlock { code, .. } => crate::diagram::source(block).is_none() && xml_text(code),
-        Block::List(list) => list.items.iter().all(|item| {
-            matches!(item.content.as_slice(), [Block::Paragraph(content)] if plain_inlines(content))
-        }),
+        Block::List(list) => list.items.iter().all(
+            |item| matches!(item.content.as_slice(), [Block::Paragraph(content)] if text(content)),
+        ),
         Block::Table(table) => {
             !rules.align_numbers
                 && (table.header.iter())
@@ -240,13 +242,14 @@ fn reads_back_as_written(block: &Block, rules: &LayoutRules) -> bool {
 }
 
 /// Whether `inlines` read back as written: text, plain formatting, links to other
-/// documents, code and line breaks, with no picture, footnote or formula, and nothing
-/// Word cannot hold, in the form the reader gives them back, such as edge spaces outside
-/// formats (INL-02).
+/// documents, code and line breaks, with no picture, footnote or formula, no tab, which
+/// reads back as a space, and nothing Word cannot hold, in the form the reader gives them
+/// back, such as edge spaces outside formats (INL-02) and a link title on one line.
 fn plain_inlines(inlines: &[Inline]) -> bool {
     fn kinds(inlines: &[Inline]) -> bool {
+        let text = |text: &str| xml_text(text) && !text.contains('\t');
         inlines.iter().all(|inline| match inline {
-            Inline::Text(text) | Inline::Code(text) | Inline::Comment(text) => xml_text(text),
+            Inline::Text(t) | Inline::Code(t) | Inline::Comment(t) => text(t),
             Inline::Emphasis(content)
             | Inline::Strong(content)
             | Inline::Strikethrough(content)
@@ -262,7 +265,11 @@ fn plain_inlines(inlines: &[Inline]) -> bool {
             } => {
                 !url.starts_with('#')
                     && xml_text(url)
-                    && title.as_deref().is_none_or(xml_text)
+                    && title.as_deref().is_none_or(|title| {
+                        xml_text(title)
+                            && title.split_whitespace().collect::<Vec<_>>().join(" ") == title
+                            && !title.is_empty()
+                    })
                     && kinds(content)
             }
             Inline::LineBreak => true,
@@ -1301,26 +1308,31 @@ Text Word cannot hold: \u{1}.
             .block_hashes
     }
 
-    /// The Markdown and the folder of every fixture but the front matter ones, which
-    /// test the front matter, not the body.
-    fn fixture_documents() -> Vec<(String, PathBuf)> {
+    /// The Markdown files of every fixture but the front matter ones, which test the front
+    /// matter, not the body, and of the torture corpus.
+    fn fixture_documents() -> Vec<PathBuf> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
-        let folders = |dir: &Path| -> Vec<PathBuf> {
+        let entries = |dir: &Path| -> Vec<PathBuf> {
             let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
                 .into_iter()
                 .flatten()
                 .flatten()
                 .map(|entry| entry.path())
-                .filter(|path| path.is_dir())
                 .collect();
             found.sort();
             found
         };
-        folders(&root)
-            .into_iter()
-            .filter(|category| !category.ends_with("fmt"))
-            .flat_map(|category| folders(&category))
-            .filter_map(|dir| Some((std::fs::read_to_string(dir.join("input.md")).ok()?, dir)))
+        let torture = entries(&root.join("torture")).into_iter().filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            name.strip_suffix(".md")
+                .is_some_and(|name| !name.contains('.') && name != "README")
+        });
+        (entries(&root).into_iter())
+            .filter(|category| !category.ends_with("fmt") && !category.ends_with("torture"))
+            .flat_map(|category| entries(&category))
+            .map(|dir| dir.join("input.md"))
+            .filter(|input| input.is_file())
+            .chain(torture)
             .collect()
     }
 
@@ -1329,15 +1341,21 @@ Text Word cannot hold: \u{1}.
     fn assert_selective_hashes_are_full_ones(package: &ProfilePackage) {
         let pixel = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/img/IMG-02-native-size");
-        let mut documents = fixture_documents();
+        let mut documents: Vec<(String, PathBuf)> = (fixture_documents().into_iter())
+            .map(|path| {
+                let markdown = std::fs::read_to_string(&path).expect("fixture");
+                (markdown, path)
+            })
+            .collect();
         assert!(documents.len() > 100, "the fixtures are missing");
-        documents.push((EVERY_KIND.to_owned(), pixel));
+        documents.push((EVERY_KIND.to_owned(), pixel.join("every-kind.md")));
         let differ: Vec<String> = (documents.iter())
-            .filter(|(markdown, dir)| {
+            .filter(|(markdown, path)| {
+                let dir = path.parent().expect("folder");
                 stored_hashes(markdown, dir, package, false)
                     != stored_hashes(markdown, dir, package, true)
             })
-            .map(|(_, dir)| dir.display().to_string())
+            .map(|(_, path)| path.display().to_string())
             .collect();
         assert!(differ.is_empty(), "hashes differ:\n{}", differ.join("\n"));
     }
