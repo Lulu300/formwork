@@ -25,7 +25,7 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 | [FIX-75](FIX-75.md) | Linux app build after WP-169 (`linux.yml` run 1204) | Sonnet | 3 | WP-169, WP-174 | done (`d54cb8af`, Mac PASS, linux.yml run 1209 and Windows lint run 1210 PASS) |
 | [CHECK-176](CHECK-176.md) | Gates 1 and 2 measures | Sonnet | 3 | WP-173, WP-174, WP-175, FIX-75 | done (`4c3e1572`, Mac PASS; Gate 1 not met, Gate 2 met on memory only) |
 | WP-177 | Reserve: convert and preview through the CLI | Opus | 3b | CHECK-176 | carried forward (Gate 1 not met: +3.4 MB) |
-| [WP-178](WP-178.md) | Selective `block_hashes` read-back | Opus | 3b | CHECK-176 | in progress (Gate 2: 48 % of MD → DOCX peak RSS, 24 % of time) |
+| [WP-178](WP-178.md) | Selective `block_hashes` read-back | Opus | 3b | CHECK-176 | done (`92dc4ea5`, Mac PASS after 3 FIX rounds; CLI MD → DOCX peak footprint 75 → 37 MB) |
 | [WP-180](WP-180.md) | Leftovers: `profiles_dir` cache, `UpdatedDialog` branches, MCP script header | Sonnet | 3b | CHECK-176 | done (`78a04804`, Mac PASS; no `profiles_dir` cache: 10.6 µs per call) |
 | WP-179 | Version 4.13.0, docs, packages | Sonnet | 4 | gate | todo |
 
@@ -50,6 +50,7 @@ Started on 2026-12-14 at the user's request. The [schedule](PHASE-4.13.md) quote
 - Remaining file-safety limits after FIX-73 (ENC-06): an external editor that saves between the comparison and the rename can still race; a target with other hard links is written in place, which is not atomic; Windows cannot detect hard links and always replaces the file.
 - Remaining `join: comma` limit after FIX-74 (TPL-41): a value newly typed in Word with ", " inside reads as two values. The 4.11 editor drops non-`choice:` field `options` when it saves a 4.12 profile, with no trace to repair (PRF-06).
 - MCP after WP-173: a cancel does not stop a Word, LibreOffice or ONLYOFFICE PDF export (an ops/pdf limit, documented in `docs/spec/mcp.md`); the macOS heap trim (`malloc_zone_pressure_relief`) frees nothing on macOS 27.2.1.
+- Selective `block_hashes` after WP-178: a template whose Normal style is numbered, or whose list definitions disagree with the bullet or ordered kind, is not covered by the equality tests; a wrong hash only loses reuse of an unchanged block.
 - The 4.12 Appearance gap did not reproduce in CHECK-167: five visits vary by 23 MB between runs on the same build.
 - The bake window was captured on screen only in its disabled state, and no Windows GUI check ran for 4.12.
 - Drive ejection on Windows (WP-143) is untested: no removable drive can be attached to the VM.
