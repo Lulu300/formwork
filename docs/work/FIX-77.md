@@ -20,6 +20,7 @@ Apply the advisory findings of the 4.13 integration review that break project ru
     "crates/docx/src/template/synthetic/field_results.rs",
     "crates/ops/tests/all/pdf.rs",
     "crates/ops/src/lib.rs",
+    "crates/ops/src/convert.rs",
     "docs/pitfalls/**/*"
   ]
 }
