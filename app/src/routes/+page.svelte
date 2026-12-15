@@ -25,7 +25,9 @@
   import { appSettings, applyLanguage, loadSettings } from "$lib/settings.svelte";
   import AlertHost from "$lib/ui/AlertHost.svelte";
   import Banner from "$lib/ui/Banner.svelte";
+  import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import Logo from "$lib/ui/Logo.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
   import ToastHost from "$lib/ui/ToastHost.svelte";
   import { checkAtStart, noteAtStart, updates } from "$lib/updates.svelte";
 
@@ -182,8 +184,12 @@
   <ImportHost />
   <PdfFailureHost />
   {#if updates.note}
-    {#await import("$lib/components/UpdatedDialog.svelte") then { default: UpdatedDialog }}
+    {#await import("$lib/components/UpdatedDialog.svelte")}
+      <Spinner label={t("editor.loading")} />
+    {:then { default: UpdatedDialog }}
       <UpdatedDialog note={updates.note} onclose={() => (updates.note = null)} />
+    {:catch}
+      <LoadFailed />
     {/await}
   {/if}
   <AlertHost />
