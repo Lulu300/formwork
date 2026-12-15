@@ -73,6 +73,7 @@
   "editor.elsewhere": "This profile was changed elsewhere.",
   "editor.reload": "Reload",
   "editor.loading": "Loading…",
+  "ui.loadFailed": "This part of the app could not be loaded. Close this window and open it again.",
   "editor.loadFailed": "This part of the editor could not be loaded. Close the editor and open it again.",
   "editor.removedElsewhere": "This profile was removed elsewhere.",
   "editor.removedClosed": "The profile {name} was removed elsewhere.",

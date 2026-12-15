@@ -21,7 +21,7 @@ use crate::files::{
     read_text, remove_stale, write, write_new,
 };
 use crate::naming::{docx_name, with_suffix};
-use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile};
+use crate::{DEFAULT_PROFILE_ID, Format, choose_variant, chosen_profile};
 
 /// What to convert and how. Only `input` is required.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1513,30 +1513,26 @@ fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), 
 }
 
 /// The variant of the profile `id` to convert with, read alone from its package
-/// ([`ProfileStore::load_variant`]): the caller's language `explicit`, else the document's,
-/// else the profile's default, as [`convert`] picks it. A profile with one variant has no
-/// choice to make, so the document's language counts only when it has several. A template
-/// whose bytes are damaged is named in the error.
+/// ([`ProfileStore::load_variant`]) and chosen as [`choose_variant`] does. A template whose
+/// bytes are damaged is named in the error.
 fn load_chosen(
     store: &ProfileStore,
     id: &str,
     explicit: Option<&str>,
     document: Option<&str>,
 ) -> Result<Output<ProfilePackage>, Error> {
-    let loaded = store
-        .load_variant(id, explicit.or(document))
-        .map_err(|error| damaged_template(store, id, error))?;
-    let Output {
-        value,
-        mut warnings,
-    } = loaded;
-    // With one variant, the language a document asks for is not a choice (no PRF-03).
-    if explicit.is_none() && value.family.variants.len() <= 1 {
-        warnings.clear();
-    }
-    Ok(Output {
-        value: value.variant,
-        warnings,
+    choose_variant(explicit, document, |lang| {
+        let loaded = store
+            .load_variant(id, lang)
+            .map_err(|error| damaged_template(store, id, error))?;
+        let variants = loaded.value.family.variants.len();
+        Ok((
+            Output {
+                value: loaded.value.variant,
+                warnings: loaded.warnings,
+            },
+            variants,
+        ))
     })
 }
 

@@ -73,6 +73,7 @@
   "editor.elsewhere": "Ce profil a été modifié ailleurs.",
   "editor.reload": "Recharger",
   "editor.loading": "Chargement…",
+  "ui.loadFailed": "Cette partie de l’application n’a pas pu être chargée. Fermez cette fenêtre et rouvrez-la.",
   "editor.loadFailed": "Cette partie de l’éditeur n’a pas pu être chargée. Fermez l’éditeur et rouvrez-le.",
   "editor.removedElsewhere": "Ce profil a été supprimé ailleurs.",
   "editor.removedClosed": "Le profil {name} a été supprimé ailleurs.",
