@@ -3,6 +3,10 @@
 // use syntax highlighting and an SVG, and how fast it answers `ping` (and a cancel) while a
 // multi-second PDF export runs.
 //
+// Runs on macOS and Linux only, not on Windows: it starts the server in its own process
+// group and kills the whole group at the end (`detached`, a negative pid), reads the memory
+// and the child processes with `ps`, and on macOS uses `footprint` and `heap`.
+//
 // Usage: node scripts/mcp-measure.mjs [--cli PATH] [--pages N] [--json]
 //   --cli    the formwork CLI (default: target/release/formwork of this checkout)
 //   --pages  about how many sections the PDF export document has (default 80, a few seconds)
