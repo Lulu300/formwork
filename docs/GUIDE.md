@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.12. For installation and a first conversion, start with the [README](../README.md#install); the 4.12.0 installers are `Formwork-4.12.0-macos-universal.pkg` (macOS), `Formwork-4.12.0-windows-x64-setup.exe` (Windows), `formwork_4.12.0_amd64.deb` and `formwork-4.12.0-linux-x64.tar.gz` (Linux), and `Formwork-4.12.0-linux-x86_64.AppImage` (Linux, see the [README](../README.md#install) for its CLI). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.13. For installation and a first conversion, start with the [README](../README.md#install); the 4.13.0 installers are `Formwork-4.13.0-macos-universal.pkg` (macOS), `Formwork-4.13.0-windows-x64-setup.exe` (Windows), `formwork_4.13.0_amd64.deb` and `formwork-4.13.0-linux-x64.tar.gz` (Linux), and `Formwork-4.13.0-linux-x86_64.AppImage` (Linux, see the [README](../README.md#install) for its CLI). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -555,7 +555,7 @@ See [Where profiles live](#where-profiles-live).
 formwork mcp
 ```
 
-Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its 24 tools call the same code as the commands above:
+Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its 27 tools call the same code as the commands above:
 
 | Tool | Same as |
 |---|---|
@@ -579,8 +579,12 @@ Starts the MCP server on stdin and stdout, for AI agents. You do not run it by h
 | `export_profiles` | `profile export`; without `ids`, every installed profile |
 | `import_profiles` | `profile import`, with a `choices` entry (`replace`, `keep_both` or `skip`) for each installed id; `dry_run` lists the profiles of the file, new or installed, with both modification dates |
 | `remove_profile` | `profile remove` |
+| `template_texts`, `edit_template_texts` | `profile template texts`, and `profile template texts --apply` with `dry_run` |
+| `copy_template` | `profile template copy`, with `dry_run` |
 
 The convert tools return `lang`, the variant used, and `pdf_error` when the document is written but its PDF fails. A tool replaces an existing output or profile only when the agent passes `force` (or `on_existing` for outputs). All paths must be absolute.
+
+Since 4.13 the server answers `ping`, resource reads and a cancel while a conversion or an export runs (two tool calls at once, a third waits), a cancel ends the call at once, and after 20 s with no call it releases its caches and returns memory to the system. The LibreOffice, Word or ONLYOFFICE export itself runs to its end after a cancel.
 
 ## Desktop app
 
@@ -1114,7 +1118,7 @@ The warnings of 4.12:
 | ID | When |
 |---|---|
 | TPL-41 | A field with several values or a list of choices meets a place that holds one text: a value outside the list of a text place is written as given, a drop-down list gets the first value only, a value that no check box matches leaves the boxes as they are. A repeated `--set` for a key that holds one value is an error. |
-| ENC-06 | The Markdown was edited or removed while a conversion wrote its outputs: `--write-back` and `version bump` leave it as it is now, the outputs stay, `input_updated` is `false` in JSON and the exit code is 2. |
+| ENC-06 | The Markdown was edited or removed while a conversion wrote its outputs: `--write-back` and `version bump` leave it as it is now, the outputs stay, `input_updated` is `false` in JSON and the exit code is 2. The same code when a guarded write could not copy a file's extended attributes (Finder tags) to its new file, or the file is held or read-only (the warning gives the reason). |
 | WRD-11 | A field edited in Word cannot be read as a whole: an invalid date or extra values for a key that holds one keep the earlier values. |
 
 The layout rules `tables.align_numbers` (LAY-20) and `lists.keep_with_intro` (LAY-21) give no warning of their own.
@@ -1139,7 +1143,7 @@ The warnings of the 4.1 and 4.2 features:
 
 | ID | When |
 |---|---|
-| SMP-01 to SMP-20 | The theme PDF and the web page: an HTML comment dropped (01), a remote image left out (02), a font that is not shipped (03), an unknown key in a `theme` record, kept (04), a built-in theme asked for next to a profile (05), a missing or failing helper (07), a script the fonts do not cover (08), a link that could run code (11), something the base theme cannot use (12), a theme file the package lacks (16), and custom Typst or CSS that tries to leave its sandbox (17, 18). Since 4.2: a theme word shown in English because the language has no built-in word for it and the profile sets none (19, once per conversion, naming the language and the words), and a theme text (`notice`, `cover_note`, `closing`) that holds a picture, raw HTML or a block, shown as plain text (20). [SMP.md](pitfalls/SMP.md) lists each. |
+| SMP-01 to SMP-21 | The theme PDF and the web page: an HTML comment dropped (01), a remote image left out (02), a font that is not shipped (03), an unknown key in a `theme` record, kept (04), a built-in theme asked for next to a profile (05), a missing or failing helper (07), a script the fonts do not cover (08), a link that could run code (11), something the base theme cannot use (12), a theme file the package lacks (16), and custom Typst or CSS that tries to leave its sandbox (17, 18). Since 4.2: a theme word shown in English because the language has no built-in word for it and the profile sets none (19, once per conversion, naming the language and the words), and a theme text (`notice`, `cover_note`, `closing`) that holds a picture, raw HTML or a block, shown as plain text (20). Since 4.13, in the app: a tile of the theme gallery that cannot be drawn is left out and drawn again at the next open, with a line on standard error (21). [SMP.md](pitfalls/SMP.md) lists each. |
 | PRF-08 to PRF-11 | A language with no Word template asked for a Word document (08); a profile package near the 64 MB limit that Formwork 4.0 would cut (10); an original template that is missing or belongs to another language (11). PRF-09 reads a 4.0 `pdf_engine: typst` option as unset. |
 | TPL-23 | A replaced template is checked: a document that does not convert with it, a field that writes nowhere, a version table or body start that is gone. Each problem comes with its fix (`profile template check`). |
 | TPL-24 to TPL-26 | A repeating section left as it is (24), a value that is not a choice of a drop-down list (25), a date control in another language than the variant's (26). |
@@ -1155,8 +1159,8 @@ The layout rules give no warning of their own: `inspect` and `profile show --lay
 
 ## Known limitations
 
-- **Saving the Markdown at the same moment as a conversion.** Write-back and `version bump` compare the file with what was read and replace it atomically, so an edit made earlier is kept (ENC-06). An editor that saves between the comparison and the replacement is not seen: coordinate shared work and turn write-back off while another editor is saving. The replacement keeps the permissions of the file, not Finder tags or hard links, and a symbolic link to it is kept.
-- **Empty files left by a killed conversion.** The output names are held with empty files while a conversion runs. A killed process may leave them; check that an empty file belongs to a failed job before deleting it, or the next `fail` conversion stops on "exists".
+- **Saving the Markdown at the same moment as a conversion.** Write-back and `version bump` compare the file with what was read and replace it atomically, so an edit made earlier is kept (ENC-06). An editor that saves between the comparison and the replacement is not seen: coordinate shared work and turn write-back off while another editor is saving. The new file gets the permissions and the extended attributes (Finder tags on macOS) of the old one, and a symbolic link to it is kept; an attribute that cannot be copied is named in an ENC-06 warning. The same holds for an existing output replaced with `--force` or `replace`, PDF included. A file with other hard links (macOS and Linux) is written in place instead, so the other names see the new content: that one case is not atomic, and a crash in the middle of it leaves the file half written. Windows does not detect hard links and replaces the file.
+- **Empty files left by a killed conversion.** The output names are held with empty files while a conversion runs. The next conversion that targets such a name removes it, unless a live job holds it or the file was written or replaced since, so a killed job rarely leaves one behind. Check that an empty file you find belongs to a failed job before deleting it.
 - **Commas in a value.** With `join: comma`, a value that holds a comma and a space ("Paris, France") stays whole after an edit in Word as long as the document already held it, so changing a neighbour keeps it. A value you newly type in Word with a comma and a space inside still comes back as two values, with no warning, because it cannot be told from two values. Use one value per line (see [Fields with several values](#fields-with-several-values)).
 - **Watched folders on Windows.** While the app window is shown, a folder it watches (the profile folder, a pinned folder, the folder of the open file) may block renaming or deleting its parent folder. A minimized window holds no folder.
 - **ONLYOFFICE's font refresh needs `Xvfb` on Linux** (package `xvfb`), and the app must have been opened once for its font list. Without them the PDF uses the old list, with a warning (PDF-13, PDF-16).

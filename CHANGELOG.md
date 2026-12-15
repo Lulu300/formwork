@@ -2,6 +2,45 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.13.0] - unreleased
+
+### Added
+
+- MCP server: it answers `ping`, resource reads and `notifications/cancelled` while a conversion or an export runs, and a cancel ends the call at once. After 20 s with no call it releases its caches and returns memory to the system.
+- App: a gallery tile that cannot be drawn or written is left out and drawn again at the next open, and a line on standard error names the theme, the language and the cause (SMP-21).
+- `scripts/mcp-measure.mjs` (macOS and Linux) measures the MCP server's memory, the `ping` latency during an export and the cancel. It runs the server in its own process group and ends it on timeout, on a signal and at exit, so no `soffice` is left behind.
+
+### Changed
+
+- MD → DOCX and DOCX → MD are faster and use less memory. On the 100-page `perf --full` document (Apple M5 Pro, release build, 4.12.0 against this version): MD → DOCX 0.166 s to 0.091 s, DOCX → MD 0.102 s to 0.076 s, peak memory 117.1 to 95.0 MiB and peak footprint 108.3 to 57 MB. Converting that document with the CLI peaks at about 37 MB of footprint instead of 75 MB. The writer hands the blocks it typeset to the reuse check, which reads back only the blocks Word or the writer transforms (every block with an HTML comment included); the body is read once; DOCX → MD skips the second Markdown parse for plain text; regexes are compiled once; fonts are subset in parallel; and the DOCX package is compressed at a lighter level (the file is about 7 % larger). The DOCX parts are the same as before.
+- The profile store reads less: listing profiles, previews, the theme page and the variant a conversion needs read the ZIP directory of each stored template instead of inflating it. Listing 10 profiles takes 1.5 ms instead of 6.1 ms, and a warm preview lookup 2.4 ms instead of 158 ms. A damaged byte inside a stored template or image now fails only a whole read, where a conversion names the template.
+- A conversion to DOCX and PDF opens the DOCX once, changes it for the PDF engine and saves it, instead of reading the file back for each engine, and the theme helper receives its files through a temporary folder rather than in its request.
+- MCP server: tool calls run on a small pool, two at a time (a third waits), so a long export no longer blocks the protocol. `ping` during a PDF export is answered in 0 ms where it waited about 1.4 s. After a cancel, the LibreOffice, Word or ONLYOFFICE export itself runs on for about 1.7 s.
+- App: commands run on a blocking pool and give memory back after a heavy one; the window clears its browsing data when it is hidden or minimized; WebView2 is suspended while the window is minimized and idle; the system font names are listed once per session and only when a font menu opens; and the font menus draw only the rows in view. Window focus no longer starts a burst of folder reads: pinned folders are opened once and in parallel, the history is read once, and a file whose content did not change is not written again (pinned folders, history, `config.json`, `settings.json`). The theme gallery draws its tiles in one helper run (77 ms instead of 1.6 to 3.1 s cold, 86 KB on disk instead of 569 KB), a theme's page 1 is cached, and its pages 2 to 4 load when the pager opens. Idle footprint is 102 MB (101.6, 102.9 and 102.3 MB, load 7 to 9) and 127 MB after the tour of the three main screens (128.0, 126.6 and 136.5 MB); the app's own process stays at 31 to 38 MB. The WebKit helper reads about 10 MB higher than for 4.12.0 on this machine, also for a 4.12.0 build rebuilt the same day.
+- A lazily loaded dialog shows a spinner while it loads, and a plain "could not load" message in English and French if it fails (the updated window included).
+
+### Fixed
+
+- Write-back, `version bump` and the replacement of an existing output (PDF included) keep the permissions and the extended attributes of the file, Finder tags among them, which the new file lost before. They stay atomic. A file with other hard links is written in place, so the other names see the new content; an attribute that cannot be copied is named in an ENC-06 warning (hard links are not detected on Windows).
+- `version bump` on a Markdown file that another program holds or that is read-only says which of the two it is, in English and French, instead of the system's message (ENC-06).
+- An empty file reserved for an output by a killed conversion is removed by the next conversion that targets it, also by "keep both" and "fail", and the names the app shows before converting match the conversion (ENC-06).
+- A field with `multiple` on a date, version, language, profile or table-of-contents source keeps its picker when marked, instead of becoming a text control (TPL-41).
+- With `join: comma`, a value that holds a comma and a space ("Paris, France") is no longer split into two when another value is edited in Word. A value newly typed in Word with a comma and a space inside still reads as two (TPL-41).
+- App: the home page's modified count and the latest conversion of a pinned folder no longer show a stale reading, and the newest conversion names the source of an output that two conversions share.
+
+### Compatibility
+
+- The profile format is unchanged, and Formwork 4.12 and older read and write the profiles of 4.13.0. Previews and the theme page cache are drawn again once, under new keys, and the gallery tiles in a new folder.
+- The CLI and the app of 4.13.0 must be the same version: the protocol of the theme helper went from 1 to 3. The installers put both in place.
+- A new Unix dependency, `xattr` 1.7, copies extended attributes.
+- A file with other hard links is written in place, not atomically (ENC-06): a crash in the middle of that write leaves it half written.
+
+### Library API
+
+- `formwork-docx`: removed `pdf_copy`, `libreoffice_copy` and `onlyoffice_copy`. Use the new `PdfCopy` (`open`, `for_libreoffice`, `for_onlyoffice`, `into_copy`), which reads, changes and saves once for any number of engines.
+- `formwork-core`: added `ProfileStore::load_variant`, `load_previews` and `load_summary`, with `PackageSummary`, `PreviewSummary`, `VariantPackage`, `VariantPreviews`, `FamilyPackage::variant` and `variant_previews`; `Field::holds_several`; and `home::write_keeping`, which writes a file as guarded writes do and returns the warnings of the attributes it could not copy.
+- `formwork-ops`: added the `memory` module (`track_job`, `ActiveJob`, `has_active_jobs`, `on_idle`, `trim_heap`, `trim_working_set`), `theme_pdf::render_gallery_tiles` and `CliCompiler::run_all`; `theme_pdf::PROTOCOL` is 3.
+
 ## [4.12.0] - 2026-12-13
 
 ### Added
