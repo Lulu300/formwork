@@ -15,6 +15,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::LazyLock;
 
+use formwork_core::layout::LayoutRules;
 use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning, message};
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -25,8 +26,9 @@ use crate::html_table::HtmlTable;
 use crate::markdown::{SourceNode, parse_sourced, parse_with_math};
 use crate::model::{Block, Inline};
 use crate::package::Package;
-use crate::read::ImagePlacer;
+use crate::read::{ImagePlacer, Piece, canonical_inlines};
 use crate::typography::Typographer;
+use crate::write::xml::is_xml_char;
 use crate::write::{html_text, visit_blocks};
 
 /// Warnings about structure Word cannot hold, which the source restores (QUO-01, QUO-02),
@@ -37,9 +39,10 @@ const RESTORED: [&str; 3] = ["QUO-01", "QUO-02", "TBL-04"];
 /// body as written, the hash of what it reads back as. The body, at `range` of the main
 /// document, is read as DOCX → MD reads it with `metadata`, with images found in
 /// `base_dir`, and with the heading of `moved_title`, a title the leading heading gave, on
-/// top. Source blocks are paired with the blocks read back after the `typography` the body
-/// was written with, so a block that differs from its source only by typography still
-/// pairs (TYP-04).
+/// top. Only the XML of the `written` blocks that may read back otherwise is read: the
+/// others stand for themselves ([`reads_back_as_written`]). Source blocks are paired with
+/// the blocks read back after the typography the body was written with, so a block that
+/// differs from its source only by typography still pairs (TYP-04).
 #[allow(
     clippy::too_many_arguments,
     reason = "what the conversion knows of the body it wrote"
@@ -48,21 +51,43 @@ pub(crate) fn block_hashes(
     docx: &Package,
     metadata: &EmbeddedMetadata,
     source: &[Block],
+    written: Written,
     range: Range<usize>,
     profile: &Profile,
     base_dir: &Path,
-    typography: Option<Typeset>,
     moved_title: Option<&str>,
 ) -> Result<Vec<String>, Error> {
-    let typeset = typography.map(|typeset| typeset.of(source));
     let main = docx.main_document()?;
     let document = docx
         .part_str(&main)
         .ok_or_else(|| Error::Docx(format!("{main} is missing")))?;
+    let Written {
+        blocks,
+        typography,
+        ranges,
+    } = written;
+    let shown = typography
+        .as_ref()
+        .map_or(blocks, |typeset| typeset.typeset.as_slice());
+    let pieces = pieces(document, shown, &ranges, &range, &profile.layout.rules());
+    // The full read-back the selective one must agree with, for the tests only.
+    #[cfg(test)]
+    let pieces = match tests::FULL_READ_BACK.get() {
+        true => vec![Piece::Xml(range.clone())],
+        false => pieces,
+    };
+    let typeset = typography.map(|typeset| typeset.of(blocks, source));
     let mut placer = ImagePlacer::new(&base_dir.join("source.md"), metadata.images.clone());
-    let mut read =
-        crate::read::read_body_at(docx, document, range, profile, Some(metadata), &mut placer)?
-            .value;
+    let mut read = crate::read::read_pieces(
+        docx,
+        document,
+        range,
+        pieces,
+        profile,
+        Some(metadata),
+        &mut placer,
+    )?
+    .value;
     read.splice(0..0, moved_title.map(title_heading));
     Ok(read_back_hashes(
         typeset.as_deref().unwrap_or(source),
@@ -70,14 +95,23 @@ pub(crate) fn block_hashes(
     ))
 }
 
-/// The typography a body was written with: its rules, and the blocks written before and
-/// after they applied.
+/// The body as the conversion wrote it.
+pub(crate) struct Written<'a> {
+    /// The blocks written, before typography.
+    pub blocks: &'a [Block],
+    /// The typography they were written with.
+    pub typography: Option<Typeset<'a>>,
+    /// Where the XML of each block lies in the main document, the paragraph written
+    /// before it included.
+    pub ranges: Vec<Range<usize>>,
+}
+
+/// The typography a body was written with: its rules, and the blocks written after they
+/// applied.
 pub(crate) struct Typeset<'a> {
     /// The rules.
     pub typographer: &'a Typographer,
-    /// The blocks written, before the rules applied.
-    pub written: Vec<Block>,
-    /// The same blocks, after the rules applied.
+    /// The blocks written, after the rules applied.
     pub typeset: Vec<Block>,
 }
 
@@ -87,12 +121,12 @@ impl Typeset<'_> {
     const LOOKAHEAD: usize = 4;
 
     /// The `source` blocks with the rules applied. The rules apply to each block apart, so a
-    /// source block written as it is takes its typeset copy; any other, such as the leading
-    /// heading moved to the title or a heading whose number was stripped, is typeset alone.
-    fn of(self, source: &[Block]) -> Vec<Block> {
+    /// source block written as it is, among the `written` blocks, takes its typeset copy;
+    /// any other, such as the leading heading moved to the title or a heading whose number
+    /// was stripped, is typeset alone.
+    fn of(self, written: &[Block], source: &[Block]) -> Vec<Block> {
         let Self {
             typographer,
-            written,
             typeset,
         } = self;
         let mut typeset: Vec<Option<Block>> = typeset.into_iter().map(Some).collect();
@@ -114,6 +148,133 @@ impl Typeset<'_> {
             })
             .collect()
     }
+}
+
+/// The pieces the body at `range` of `document` is read back as: each block of `blocks`,
+/// as written at its range among `ranges` with the layout `rules`, stands for itself when
+/// it reads back as written; the XML of the others, and what `range` holds around the blocks, is read.
+/// The whole range is read when the blocks do not lie in it as written, or when it holds
+/// more than bookmarks around them.
+fn pieces(
+    document: &str,
+    blocks: &[Block],
+    ranges: &[Range<usize>],
+    range: &Range<usize>,
+    rules: &LayoutRules,
+) -> Vec<Piece> {
+    let whole = || vec![Piece::Xml(range.clone())];
+    let (Some(first), Some(last)) = (ranges.first(), ranges.last()) else {
+        return whole();
+    };
+    let inside = range.start <= first.start && last.end <= range.end;
+    if blocks.len() != ranges.len()
+        || !inside
+        || !only_bookmarks(&document[range.start..first.start])
+        || !only_bookmarks(&document[last.end..range.end])
+    {
+        return whole();
+    }
+    let mut pieces = Vec::new();
+    let mut xml = range.start..first.start;
+    // A block written at the top level starts with no indent and no list level: the last
+    // paragraph of the block before it reads the same without it (LST-04).
+    for (block, at) in blocks.iter().zip(ranges) {
+        if reads_back_as_written(block, rules) {
+            if !xml.is_empty() {
+                pieces.push(Piece::Xml(xml));
+            }
+            pieces.push(Piece::Block(block.clone()));
+            xml = at.end..at.end;
+        } else {
+            xml.end = at.end;
+        }
+    }
+    xml.end = range.end;
+    if !xml.is_empty() {
+        pieces.push(Piece::Xml(xml));
+    }
+    pieces
+}
+
+/// Whether `xml` holds bookmark tags only, such as those of the body (TPL-09).
+fn only_bookmarks(mut xml: &str) -> bool {
+    loop {
+        xml = xml.trim_start();
+        if xml.is_empty() {
+            return true;
+        }
+        let tag = xml.starts_with("<w:bookmarkStart ") || xml.starts_with("<w:bookmarkEnd ");
+        match xml.find("/>") {
+            Some(end) if tag => xml = &xml[end + 2..],
+            _ => return false,
+        }
+    }
+}
+
+/// Whether `block`, written at the top level of the body with the layout `rules`, reads
+/// back as itself, its hash then needing no read-back. The one place that says which
+/// blocks are lossless: text with plain formatting, links and code, in a paragraph, a
+/// heading, a list of one level whose items each hold such a paragraph, or a table; a
+/// code block; a break, a TOC or a comment. Word or the writer transforms the others,
+/// which are read back: quotes and alerts (QUO-01, QUO-02), nested lists and items with
+/// more than one paragraph (LST-04), raw HTML (HTM-01, TBL-09), formulas and refused ones
+/// (MTH-02), footnotes (FTN-01), pictures and diagrams (IMG-08, MER-01, LAY-19), tables
+/// whose columns of numbers the layout aligns (LAY-20), and text Word cannot hold (TXT-12).
+fn reads_back_as_written(block: &Block, rules: &LayoutRules) -> bool {
+    match block {
+        Block::Paragraph(content) | Block::Heading { content, .. } => plain_inlines(content),
+        Block::CodeBlock { code, .. } => crate::diagram::source(block).is_none() && xml_text(code),
+        Block::List(list) => list.items.iter().all(|item| {
+            matches!(item.content.as_slice(), [Block::Paragraph(content)] if plain_inlines(content))
+        }),
+        Block::Table(table) => {
+            !rules.align_numbers
+                && (table.header.iter())
+                    .chain(table.rows.iter().flatten())
+                    .all(|cell| plain_inlines(cell))
+        }
+        Block::ThematicBreak | Block::PageBreak | Block::Toc => true,
+        Block::Comment(text) => xml_text(text),
+        Block::Quote(_) | Block::Alert { .. } | Block::Html(_) | Block::Math(_) => false,
+    }
+}
+
+/// Whether `inlines` read back as written: text, plain formatting, links to other
+/// documents, code and line breaks, with no picture, footnote or formula, and nothing
+/// Word cannot hold, in the form the reader gives them back, such as edge spaces outside
+/// formats (INL-02).
+fn plain_inlines(inlines: &[Inline]) -> bool {
+    fn kinds(inlines: &[Inline]) -> bool {
+        inlines.iter().all(|inline| match inline {
+            Inline::Text(text) | Inline::Code(text) | Inline::Comment(text) => xml_text(text),
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content) => kinds(content),
+            // A link to a heading reads back by the bookmark the writer found for it, if
+            // any (LNK-01).
+            Inline::Link {
+                url,
+                title,
+                content,
+            } => {
+                !url.starts_with('#')
+                    && xml_text(url)
+                    && title.as_deref().is_none_or(xml_text)
+                    && kinds(content)
+            }
+            Inline::LineBreak => true,
+            Inline::Image { .. } | Inline::Footnote(_) | Inline::Math(_) => false,
+        })
+    }
+    kinds(inlines) && canonical_inlines(inlines) == inlines
+}
+
+/// Whether Word holds every character of `text` (TXT-12).
+fn xml_text(text: &str) -> bool {
+    text.chars().all(is_xml_char)
 }
 
 /// The heading a title taken from the leading `# Heading` gives back at the top of the
@@ -985,6 +1146,256 @@ mod tests {
     use super::*;
     use crate::markdown::parse;
 
+    use std::cell::Cell;
+    use std::path::PathBuf;
+
+    use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult};
+    use formwork_core::profile::{FirstH1, ProfileStore, ThematicBreak};
+    use formwork_core::typography::Typography;
+    use formwork_core::{FamilyPackage, ProfilePackage};
+
+    thread_local! {
+        /// Makes [`block_hashes`] read the whole body back, as it did before it read only
+        /// the blocks that may read back otherwise.
+        pub(super) static FULL_READ_BACK: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// A document with a block of every kind, and inlines of every kind, at the top level
+    /// and nested, with what the selective read-back must read: an empty list item
+    /// before a block, text Word cannot hold, a refused formula and a diagram.
+    const EVERY_KIND: &str = "# Every kind
+
+Text with *emphasis*, **strong *both***, ~~strike~~, <u>under</u>, H<sub>2</sub>O,
+x<sup>2</sup>, `code`, a [link](https://example.com \"Title\"), a [heading
+link](#lists), a line\\
+break, an <!-- inline comment --> and $x^2$ inline.
+
+A note[^1] and a picture ![Pixel](pixel.png \"A pixel\").
+
+## Lists
+
+- one
+- two
+  - nested
+- three
+
+3. three
+4. four
+
+- [ ] task
+- [x] done
+
+- first
+-
+
+Paragraph after the open item.
+
+- item
+
+  with a second paragraph
+
+  ```
+  code in item
+  ```
+
+> A quote
+>
+> - with a list
+>
+> > nested
+
+> [!NOTE]
+> An alert.
+
+| Left | Center | Right | None |
+|:---|:---:|---:|---|
+| a | **b** | `c` | [d](https://e.org) |
+| <br> | e<br>f | | g |
+
+<table><tr><td colspan=\"2\">merged</td></tr></table>
+
+<div>raw html</div>
+
+---
+
+<!-- pagebreak -->
+
+<!-- toc -->
+
+<!-- a comment -->
+
+$$
+\\frac{a}{b}
+$$
+
+$$
+\\begin{unknown}x
+$$
+
+```rust
+fn main() {}
+```
+
+```mermaid
+graph TD; A-->B
+```
+
+```
+
+  indented line
+```
+
+Text Word cannot hold: \u{1}.
+
+[^1]: The note, with `code`.
+";
+
+    /// Draws every diagram as a box.
+    struct Boxes;
+
+    impl DiagramRenderer for Boxes {
+        fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
+            let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"><rect width="320" height="120"/></svg>"#;
+            (requests.iter())
+                .map(|_| DiagramResult::Svg {
+                    svg: svg.into(),
+                    notes: Vec::new(),
+                })
+                .collect()
+        }
+    }
+
+    /// The built-in default profile in `lang`, as `change` sets it.
+    fn default_package(lang: &str, change: impl FnOnce(&mut Profile)) -> ProfilePackage {
+        let none = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-profiles");
+        let built_in = ProfileStore::new(none)
+            .load("default")
+            .expect("built-in default")
+            .resolve(None)
+            .expect("default variant")
+            .value;
+        let mut profile = built_in.profile;
+        change(&mut profile);
+        let template = built_in.template.expect("built-in template");
+        FamilyPackage::single(profile, lang.into(), template)
+            .resolve(None)
+            .expect("variant")
+            .value
+    }
+
+    /// The `block_hashes` the conversion of `markdown` with `package` stores, with the
+    /// whole body read back when `full`.
+    fn stored_hashes(
+        markdown: &str,
+        dir: &Path,
+        package: &ProfilePackage,
+        full: bool,
+    ) -> Vec<String> {
+        FULL_READ_BACK.set(full);
+        let docx = crate::markdown_to_docx(markdown, dir, package, &[], true, None, &Boxes);
+        FULL_READ_BACK.set(false);
+        let docx = docx.expect("MD → DOCX").value;
+        crate::read_metadata(&docx)
+            .expect("metadata")
+            .expect("Formwork metadata")
+            .block_hashes
+    }
+
+    /// The Markdown and the folder of every fixture but the front matter ones, which
+    /// test the front matter, not the body.
+    fn fixture_documents() -> Vec<(String, PathBuf)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+        let folders = |dir: &Path| -> Vec<PathBuf> {
+            let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.is_dir())
+                .collect();
+            found.sort();
+            found
+        };
+        folders(&root)
+            .into_iter()
+            .filter(|category| !category.ends_with("fmt"))
+            .flat_map(|category| folders(&category))
+            .filter_map(|dir| Some((std::fs::read_to_string(dir.join("input.md")).ok()?, dir)))
+            .collect()
+    }
+
+    /// Converts every fixture and [`EVERY_KIND`] with `package`, reading the body back
+    /// selectively and whole, and panics with those whose stored hashes differ.
+    fn assert_selective_hashes_are_full_ones(package: &ProfilePackage) {
+        let pixel = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/img/IMG-02-native-size");
+        let mut documents = fixture_documents();
+        assert!(documents.len() > 100, "the fixtures are missing");
+        documents.push((EVERY_KIND.to_owned(), pixel));
+        let differ: Vec<String> = (documents.iter())
+            .filter(|(markdown, dir)| {
+                stored_hashes(markdown, dir, package, false)
+                    != stored_hashes(markdown, dir, package, true)
+            })
+            .map(|(_, dir)| dir.display().to_string())
+            .collect();
+        assert!(differ.is_empty(), "hashes differ:\n{}", differ.join("\n"));
+    }
+
+    /// The layout `rules`, as a profile writes them.
+    fn layout(rules: serde_json::Value) -> formwork_core::layout::Layout {
+        serde_json::from_value(rules).expect("layout")
+    }
+
+    #[test]
+    fn the_selective_read_back_stores_the_hashes_of_the_full_one() {
+        // The leading heading stays in the body, as in the round trip.
+        assert_selective_hashes_are_full_ones(&default_package("en", |profile| {
+            profile.options.first_h1 = Some(FirstH1::Keep);
+        }));
+    }
+
+    #[test]
+    fn the_selective_read_back_agrees_with_typography_and_layout_rules() {
+        // French typography, the leading heading taken as the title, and the layout rules
+        // that change the Word output (TYP-04, HDG-05, LAY-19 to LAY-21).
+        assert_selective_hashes_are_full_ones(&default_package("fr", |profile| {
+            profile.typography = Typography::default();
+            profile.layout = layout(serde_json::json!({
+                "tables": {
+                    "width": "content",
+                    "split_rows": false,
+                    "align_numbers": true,
+                    "cell_padding": { "horizontal": "0.4cm", "vertical": "0.1cm" },
+                    "borders": "horizontal"
+                },
+                "images": { "captions": true, "max_width": 40, "align": "center" },
+                "lists": { "keep_with_intro": true },
+                "headings": { "page_break_before": [1, 2], "keep_with_next": true }
+            }));
+        }));
+    }
+
+    #[test]
+    fn the_selective_read_back_agrees_with_other_options() {
+        assert_selective_hashes_are_full_ones(&default_package("en", |profile| {
+            profile.options.first_h1 = Some(FirstH1::Keep);
+            profile.options.thematic_break = Some(ThematicBreak::Hidden);
+            profile.options.mermaid = Some(false);
+            profile.options.page_break_after_toc = Some(false);
+            profile.layout = layout(serde_json::json!({
+                "tables": { "width": "page", "split_rows": true },
+                "headings": {
+                    "page_break_before": [],
+                    "page_break_after": [1, 2, 3, 4, 5, 6],
+                    "keep_with_next": false
+                },
+                "widow_control": false,
+                "toc_levels": 1
+            }));
+        }));
+    }
+
     /// The body emitted for the blocks `read` gives, against a source without block
     /// hashes, as a 1.0.0 file has.
     fn reused(source: &str, read: &str) -> Output<String> {
@@ -1024,10 +1435,9 @@ mod tests {
         assert_ne!(expected, source);
         let made = Typeset {
             typographer: &typographer,
-            written,
             typeset,
         };
-        assert_eq!(made.of(&source), expected);
+        assert_eq!(made.of(&written, &source), expected);
     }
 
     fn ids(out: &Output<String>) -> Vec<&str> {

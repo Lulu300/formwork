@@ -65,14 +65,66 @@ pub(crate) fn read_body_at(
     metadata: Option<&EmbeddedMetadata>,
     images: &mut ImagePlacer,
 ) -> Result<Output<Vec<Block>>, Error> {
-    let body_xml = &document[range.clone()];
-    let nodes = xml::parse(body_xml)?;
+    let pieces = vec![Piece::Xml(range.clone())];
+    read_pieces(package, document, range, pieces, profile, metadata, images)
+}
+
+/// A piece of the body to read: XML of the main document, or a block its XML is known to
+/// read back as, which is then not read (source reuse, SPEC §8).
+pub(crate) enum Piece {
+    /// The XML at this range of the main document.
+    Xml(Range<usize>),
+    /// The block the XML at this place reads back as.
+    Block(Block),
+}
+
+/// A [`Piece`] with its XML parsed.
+enum Parsed {
+    Nodes(Vec<Node>),
+    Block(Block),
+}
+
+/// [`read_body_at`] for the body at `range` given as `pieces`, in order: a piece of XML is
+/// read as part of the body around it, and a block stands for XML that reads back as it.
+/// The pieces cover `range`.
+pub(crate) fn read_pieces(
+    package: &Package,
+    document: &str,
+    range: Range<usize>,
+    pieces: Vec<Piece>,
+    profile: &Profile,
+    metadata: Option<&EmbeddedMetadata>,
+    images: &mut ImagePlacer,
+) -> Result<Output<Vec<Block>>, Error> {
+    let pieces = pieces
+        .into_iter()
+        .map(|piece| match piece {
+            Piece::Xml(at) => xml::parse(&document[at]).map(Parsed::Nodes),
+            Piece::Block(block) => Ok(Parsed::Block(block)),
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    let nodes = || {
+        pieces.iter().flat_map(|piece| match piece {
+            Parsed::Nodes(nodes) => nodes.as_slice(),
+            Parsed::Block(_) => &[],
+        })
+    };
     let mut reader = Reader::new(package, profile, metadata, images)?;
-    reader.collect_heading_targets(&nodes);
-    reader.code_bookmarks = has_code_bookmark(&nodes)
-        || (reader.notes.values()).any(|note| has_code_bookmark(note.elements()));
+    // The blocks given are top-level ones that read back as written. A code block among
+    // them was written with its bookmark, as every code block is (COD-02). Their headings
+    // are left out of the heading slugs, which serve only bookmarks the metadata lacks:
+    // the metadata holds every heading bookmark the writer wrote (LNK-01).
+    reader.collect_heading_targets(nodes());
+    reader.code_bookmarks = has_code_bookmark(nodes())
+        || (reader.notes.values()).any(|note| has_code_bookmark(note.elements()))
+        || (pieces.iter()).any(|piece| matches!(piece, Parsed::Block(Block::CodeBlock { .. })));
     let mut items = Vec::new();
-    reader.blocks_of(nodes.iter(), &mut items);
+    for piece in pieces {
+        match piece {
+            Parsed::Nodes(nodes) => reader.blocks_of(nodes.iter(), &mut items),
+            Parsed::Block(block) => items.push(Item::Block(block)),
+        }
+    }
     let mut blocks = reader.group(items, Scope::Body);
     reader.settle_equations(&mut blocks);
     reader.warn_unmatched_diagrams();
@@ -337,7 +389,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Maps the Word bookmark of every heading to the GitHub slug of its text (LNK-01).
-    fn collect_heading_targets(&mut self, nodes: &[Node]) {
+    fn collect_heading_targets<'n>(&mut self, nodes: impl IntoIterator<Item = &'n Node>) {
         let mut slugger = Slugger::default();
         for p in xml::descendants_of(nodes, "w:p", &["mc:Fallback"]) {
             let style = p.child("w:pPr").and_then(|n| n.child_val("w:pStyle"));
