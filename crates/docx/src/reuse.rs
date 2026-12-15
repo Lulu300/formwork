@@ -219,17 +219,11 @@ fn only_bookmarks(mut xml: &str) -> bool {
 /// which are read back: quotes and alerts (QUO-01, QUO-02), nested lists and items with
 /// more than one paragraph (LST-04), raw HTML (HTM-01, TBL-09), formulas and refused ones
 /// (MTH-02), footnotes (FTN-01), pictures and diagrams (IMG-08, MER-01, LAY-19), tables
-/// whose columns of numbers the layout aligns (LAY-20), empty paragraphs (TXT-11), those
-/// of comments only (HTM-02), list items that start with a task glyph (LST-06), and text
-/// Word cannot hold (TXT-12) or gives back otherwise, such as a tab in a paragraph.
+/// whose columns of numbers the layout aligns (LAY-20), empty paragraphs (TXT-11), inline
+/// comments (HTM-02), list items that start with a task glyph (LST-06), and text Word
+/// cannot hold (TXT-12) or gives back otherwise, such as a tab in a paragraph.
 fn reads_back_as_written(block: &Block, rules: &LayoutRules) -> bool {
-    // A paragraph or a heading of comments only reads back as comment blocks (HTM-02).
-    let text = |content: &[Inline]| {
-        !content
-            .iter()
-            .all(|inline| matches!(inline, Inline::Comment(_)))
-            && plain_inlines(content)
-    };
+    let text = |content: &[Inline]| !content.is_empty() && plain_inlines(content);
     match block {
         Block::Paragraph(content) | Block::Heading { content, .. } => text(content),
         Block::CodeBlock { code, .. } => crate::diagram::source(block).is_none() && xml_text(code),
@@ -255,14 +249,15 @@ fn reads_back_as_written(block: &Block, rules: &LayoutRules) -> bool {
 }
 
 /// Whether `inlines` read back as written: text, plain formatting, links to other
-/// documents, code and line breaks, with no picture, footnote or formula, no tab, which
-/// reads back as a space, and nothing Word cannot hold, in the form the reader gives them
-/// back, such as edge spaces outside formats (INL-02) and a link title on one line.
+/// documents, code and line breaks, with no picture, footnote, formula or comment (hidden
+/// runs merge and stand alone as blocks, HTM-02), no tab, which reads back as a space, and
+/// nothing Word cannot hold, in the form the reader gives them back, such as edge spaces
+/// outside formats (INL-02) and a link title on one line.
 fn plain_inlines(inlines: &[Inline]) -> bool {
     fn kinds(inlines: &[Inline]) -> bool {
         let text = |text: &str| xml_text(text) && !text.contains('\t');
         inlines.iter().all(|inline| match inline {
-            Inline::Text(t) | Inline::Code(t) | Inline::Comment(t) => text(t),
+            Inline::Text(t) | Inline::Code(t) => text(t),
             Inline::Emphasis(content)
             | Inline::Strong(content)
             | Inline::Strikethrough(content)
@@ -286,7 +281,9 @@ fn plain_inlines(inlines: &[Inline]) -> bool {
                     && kinds(content)
             }
             Inline::LineBreak => true,
-            Inline::Image { .. } | Inline::Footnote(_) | Inline::Math(_) => false,
+            Inline::Image { .. } | Inline::Footnote(_) | Inline::Math(_) | Inline::Comment(_) => {
+                false
+            }
         })
     }
     kinds(inlines) && canonical_inlines(inlines) == inlines
@@ -1213,6 +1210,12 @@ A note[^1] and a picture ![Pixel](pixel.png \"A pixel\").
 
 # <!-- only a comment -->
 
+A <!-- one --><!-- two --> b
+
+| Comments | Text |
+|---|---|
+| <!-- a --><!-- b --> | c |
+
 - first
 -
 
@@ -1357,26 +1360,250 @@ Text Word cannot hold: \u{1}.
             .collect()
     }
 
-    /// Converts every fixture and [`EVERY_KIND`] with `package`, reading the body back
-    /// selectively and whole, and panics with those whose stored hashes differ.
+    /// How many generated documents each option set converts.
+    const GENERATED: u64 = 150;
+
+    /// A small deterministic random source (xorshift64), so that a seed always gives the
+    /// same document.
+    struct Random(u64);
+
+    impl Random {
+        fn new(seed: u64) -> Self {
+            Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+        }
+
+        /// A number below `n`.
+        fn below(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            usize::try_from(self.0 % n as u64).expect("below usize")
+        }
+
+        fn one_in(&mut self, n: usize) -> bool {
+            self.below(n) == 0
+        }
+
+        fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+            items[self.below(items.len())]
+        }
+    }
+
+    /// Inline Markdown pieces: text, formatting (adjacent, nested, with edge spaces),
+    /// links, code, comments, formulas, pictures, task glyphs, tabs and characters Word
+    /// cannot hold or typography changes.
+    const INLINES: &[&str] = &[
+        "plain words",
+        "more text",
+        "**bold**",
+        "*em*",
+        "***both***",
+        "**a** **b**",
+        "**a****b**",
+        "*a*_b_",
+        "**bold *nested* end**",
+        "~~strike~~",
+        "<u>under</u>",
+        "<u> spaced </u>",
+        "H<sub>2</sub>O",
+        "x<sup>2</sup>",
+        "`code`",
+        "`` a `tick` ``",
+        "**`bold code`**",
+        "[link](https://example.com)",
+        "[titled](https://example.com \"A title\")",
+        "[odd title](https://example.com \"  two  spaces \")",
+        "[*em link*](https://example.com/a#b)",
+        "[to a heading](#section-1)",
+        "[to nothing](#missing)",
+        "<!-- note -->",
+        "<!-- a --><!-- b -->",
+        "$x^2$",
+        "$\\begin{bad}$",
+        "![pixel](pixel.png)",
+        "![titled pixel](pixel.png \"Pixel\")",
+        "☐ open",
+        "☑ done",
+        "☒",
+        "tab\there",
+        "bad\u{1}char",
+        "line\\\nbreak",
+        "&amp; &lt;tag&gt;",
+        "\"quoted\" it's",
+        "wait...",
+        "dash -- and --- more",
+        "1 234,50 €",
+        "12 %",
+        "a : b ; c ! d ?",
+        "«guillemets»",
+        "\u{a0}nbsp\u{202f}narrow",
+        "https://bare.example.org",
+        "*not em *",
+        "\\*escaped\\*",
+    ];
+
+    /// One line of inline Markdown: one to four pieces, joined by a space or not, and a
+    /// footnote now and then, whose definition goes to `notes`.
+    fn inline_line(random: &mut Random, notes: &mut Vec<String>) -> String {
+        let mut parts: Vec<String> = (0..1 + random.below(4))
+            .map(|_| random.pick(INLINES).to_owned())
+            .collect();
+        if random.one_in(8) {
+            notes.push(format!("Note {} with *text*.", notes.len() + 1));
+            parts.push(format!("[^{}]", notes.len()));
+        }
+        let glue = if random.one_in(5) { "" } else { " " };
+        parts.join(glue)
+    }
+
+    /// A list at `depth`: bullet, ordered or task items, some empty, some with a second
+    /// paragraph, code or a nested list.
+    fn list(random: &mut Random, depth: usize, notes: &mut Vec<String>) -> String {
+        let indent = "  ".repeat(depth);
+        let start = 1 + random.below(3);
+        let kind = random.below(3);
+        let mut out = String::new();
+        for n in 0..1 + random.below(4) {
+            let marker = match kind {
+                0 => "-".to_owned(),
+                1 => format!("{}.", start + n),
+                _ => if random.one_in(2) { "- [ ]" } else { "- [x]" }.to_owned(),
+            };
+            let pad = " ".repeat(marker.len() + 1);
+            if random.one_in(8) {
+                out += &format!("{indent}{marker}\n");
+                continue;
+            }
+            out += &format!("{indent}{marker} {}\n", inline_line(random, notes));
+            match random.below(10) {
+                0 => out += &format!("\n{indent}{pad}{}\n\n", inline_line(random, notes)),
+                1 => out += &format!("\n{indent}{pad}```\n{indent}{pad}code\n{indent}{pad}```\n\n"),
+                2 if depth < 2 => out += &list(random, depth + 1, notes),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// A table, with aligned columns or numbers now and then.
+    fn table(random: &mut Random, notes: &mut Vec<String>) -> String {
+        let columns = 2 + random.below(3);
+        let aligns = [":---", ":---:", "---:", "---"];
+        let row = |random: &mut Random, notes: &mut Vec<String>| -> String {
+            let cells: Vec<String> = (0..columns)
+                .map(|_| match random.below(4) {
+                    0 => random
+                        .pick(&["1 234,50", "12", "3,5 %", "-", ""])
+                        .to_owned(),
+                    _ => inline_line(random, notes)
+                        .replace('|', "\\|")
+                        .replace('\n', " "),
+                })
+                .collect();
+            format!("| {} |\n", cells.join(" | "))
+        };
+        let mut out = row(random, notes);
+        let rule: Vec<&str> = (0..columns)
+            .map(|_| {
+                if random.one_in(3) {
+                    random.pick(&aligns)
+                } else {
+                    "---"
+                }
+            })
+            .collect();
+        out += &format!("| {} |\n", rule.join(" | "));
+        for _ in 0..1 + random.below(3) {
+            out += &row(random, notes);
+        }
+        out
+    }
+
+    /// One block of any kind the writer supports.
+    fn block(random: &mut Random, notes: &mut Vec<String>) -> String {
+        match random.below(20) {
+            0 => format!(
+                "{} Section {}\n",
+                "#".repeat(1 + random.below(6)),
+                random.below(3)
+            ),
+            1 => format!("## {}\n", inline_line(random, notes)),
+            2..=5 => format!("{}\n", inline_line(random, notes)),
+            6 | 7 => list(random, 0, notes),
+            8 => table(random, notes),
+            9 => {
+                let language = random.pick(&["", "rust", "mermaid", "latex", "math"]);
+                format!("```{language}\nlet a = 1;\n\tindented\n\n  spaced\n```\n")
+            }
+            10 => format!(
+                "> {}\n>\n> - item\n>\n> > nested\n",
+                inline_line(random, notes)
+            ),
+            11 => {
+                let kind = random.pick(&["NOTE", "TIP", "WARNING"]);
+                format!("> [!{kind}]\n> {}\n", inline_line(random, notes))
+            }
+            12 => random
+                .pick(&[
+                    "<div>raw html</div>\n",
+                    "<table><tr><td colspan=\"2\">m</td></tr></table>\n",
+                ])
+                .to_owned(),
+            13 => random
+                .pick(&["***\n", "<!-- pagebreak -->\n", "<!-- toc -->\n"])
+                .to_owned(),
+            14 => "<!-- a comment block -->\n".to_owned(),
+            15 => random
+                .pick(&["$$\n\\frac{a}{b}\n$$\n", "$$\n\\begin{bad}x\n$$\n"])
+                .to_owned(),
+            16 => "![pixel](pixel.png \"A pixel\")\n".to_owned(),
+            _ => format!("{}\n", inline_line(random, notes)),
+        }
+    }
+
+    /// The generated document of `seed`: a run of random blocks, with the definitions of
+    /// its footnotes.
+    fn generated(seed: u64) -> String {
+        let mut random = Random::new(seed);
+        let mut notes = Vec::new();
+        let mut out = String::new();
+        for _ in 0..4 + random.below(12) {
+            out += &block(&mut random, &mut notes);
+            out.push('\n');
+        }
+        for (n, note) in notes.iter().enumerate() {
+            out += &format!("[^{}]: {note}\n\n", n + 1);
+        }
+        out
+    }
+
+    /// Converts every fixture, [`EVERY_KIND`] and the [`GENERATED`] documents with
+    /// `package`, reading the body back selectively and whole, and panics with those whose
+    /// stored hashes differ: the fixture, or the seed and the generated document.
     fn assert_selective_hashes_are_full_ones(package: &ProfilePackage) {
         let pixel = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/img/IMG-02-native-size");
-        let mut documents: Vec<(String, PathBuf)> = (fixture_documents().into_iter())
+        let mut documents: Vec<(String, String, PathBuf)> = (fixture_documents().into_iter())
             .map(|path| {
                 let markdown = std::fs::read_to_string(&path).expect("fixture");
-                (markdown, path)
+                let dir = path.parent().expect("folder").to_owned();
+                (path.display().to_string(), markdown, dir)
             })
             .collect();
         assert!(documents.len() > 100, "the fixtures are missing");
-        documents.push((EVERY_KIND.to_owned(), pixel.join("every-kind.md")));
+        documents.push(("EVERY_KIND".into(), EVERY_KIND.into(), pixel.clone()));
+        documents.extend(
+            (0..GENERATED).map(|seed| (format!("seed {seed}"), generated(seed), pixel.clone())),
+        );
         let differ: Vec<String> = (documents.iter())
-            .filter(|(markdown, path)| {
-                let dir = path.parent().expect("folder");
+            .filter(|(_, markdown, dir)| {
                 stored_hashes(markdown, dir, package, false)
                     != stored_hashes(markdown, dir, package, true)
             })
-            .map(|(_, path)| path.display().to_string())
+            .map(|(name, markdown, _)| match name.starts_with("seed") {
+                true => format!("{name}:\n{markdown}"),
+                false => name.clone(),
+            })
             .collect();
         assert!(differ.is_empty(), "hashes differ:\n{}", differ.join("\n"));
     }
