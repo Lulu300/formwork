@@ -15,7 +15,7 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [WP-185](WP-185.md) | Sonnet | 1 | done (PASS at `a38efbe9`, [report](WP-185-report.md)) |
 | [FIX-82](FIX-82.md) | Sonnet | 1 | done (PASS at `3fc6a9d0`, [report](FIX-82-report.md)) |
 | [FIX-80](FIX-80.md) | Opus | 1b | done (PASS at `e2d553c2`, Windows tests 3793, [report](FIX-80-report.md)) |
-| [FIX-81](FIX-81.md) | Sonnet | 1b | in progress (base `13fd5b37`) |
+| [FIX-81](FIX-81.md) | Sonnet | 1b | done (PASS at `c3c9ba0d` after one FIX round, [report](FIX-81-report.md)) |
 | [FIX-79](FIX-79.md) | Opus | 1b | ready |
 | [WP-184](WP-184.md) | Sonnet | 2 (app) | done (PASS at `9bcfb397`, [report](WP-184-report.md)) |
 | [WP-163b](WP-163b.md) | Sonnet | 2 | done (PASS at `e90f2819`, [report](WP-163b-report.md)) |
@@ -38,9 +38,7 @@ Every open point below is scheduled in this phase (see the schedule for which pa
 
 - Remaining file-safety limits after FIX-73 (ENC-06): an external editor that saves between the comparison and the rename can still race; a target with other hard links is written in place, which is not atomic; Windows cannot detect hard links and always replaces the file.
 - `join: comma` (TPL-41): a value newly typed in Word with ", " inside still reads as two values, but since FIX-78 a `WRD-11.split` warning quotes the text read. The 4.11 editor drops non-`choice:` field `options` when it saves a 4.12 profile, with no trace to repair (PRF-06).
-- Selective `block_hashes` after WP-178: a template whose Normal style is numbered, or whose list definitions disagree with the bullet or ordered kind, is not covered by the equality tests; a wrong hash only loses reuse of an unchanged block.
 - The 4.12 Appearance gap did not reproduce in CHECK-167: five visits vary by 23 MB between runs on the same build.
-- Previews do not name a damaged stored template (4.13 gate review).
 - The bake window was captured on screen only in its disabled state, and no Windows GUI check ran for 4.12.
 - Drive ejection on Windows (WP-143) is untested: no removable drive can be attached to the VM.
 - 4.9.0 and 4.10.0 reading 4.11 settings was checked with hand-written 4.11-format files (the 4.11 app migrates without rewriting until a save).
