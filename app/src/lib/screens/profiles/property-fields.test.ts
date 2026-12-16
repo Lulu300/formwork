@@ -5,6 +5,7 @@ import FieldsSection from "$lib/components/FieldsSection.svelte";
 import type { FormField, ProfileField, ProfilePlace } from "$lib/api";
 import { toRows } from "$lib/profiles";
 import FieldEditor from "./FieldEditor.svelte";
+import PlacePicker from "./PlacePicker.svelte";
 
 vi.stubGlobal("document", { documentElement: { lang: "en" } });
 
@@ -40,16 +41,29 @@ function section(properties: FormField[], missing: string[] = []): string {
   }).body;
 }
 
-/** The open editor of the row `key` of `fields`, in a template with `places`. */
-function editor(fields: Record<string, ProfileField>, key: string, places: ProfilePlace[] = []): string {
-  const row = toRows(fields).find((candidate) => candidate.key === key)!;
+/**
+ * The open editor of the row `key` of `fields`, in a template with `places`; `aliases`
+ * are the option aliases of the field.
+ */
+function editor(
+  fields: Record<string, ProfileField>,
+  key: string,
+  places: ProfilePlace[] = [],
+  aliases?: Record<string, string>,
+): string {
+  const rows = toRows(fields);
+  const row = rows.find((candidate) => candidate.key === key)!;
   const props = {
     row,
+    rows,
     places,
     taken: [],
-    labels: {},
+    labels: Object.fromEntries(rows.map((other) => [other.key, other.label || other.key])),
     lang: "en",
     word: true,
+    aliases,
+    onalias: () => {},
+    onunalias: () => {},
     onremove: () => {},
   };
   return render(FieldEditor, { props }).body;
@@ -137,5 +151,71 @@ describe("values of a field in the profile editor", () => {
     const comma = editor({ scope: { ...scope, multiple: true, join: "comma" } }, "scope");
     expect(comma).toContain("comes back as two values");
     expect(editor({ scope: { ...scope, multiple: true } }, "scope")).not.toContain("comes back as two values");
+  });
+});
+
+describe("every field attribute in the profile editor", () => {
+  const fields: Record<string, ProfileField> = {
+    title: { label: "Title", target: "cc:formwork:title" },
+    "title-2": { source: "title", target: "prop:Title" },
+    scope: { target: "text:SCOPE" },
+    access: { target: "choice:Access", options: ["Public", "Restricted"] },
+  };
+
+  it("shows the key a field reads as a choice, another field's by its name", () => {
+    expect(editor(fields, "title-2")).toContain("Same value as Title");
+    expect(editor(fields, "title-2")).toContain("This field shows the value of the Markdown key title");
+    expect(editor(fields, "scope")).toContain("Its own key");
+    // A free key shows its box; an empty one says what to do.
+    const free = editor({ ...fields, scope: { target: "text:SCOPE", source: "perimeter" } }, "scope");
+    expect(free).toContain("Another key…");
+    expect(free).toContain('value="perimeter"');
+    const loop = editor({ ...fields, title: { target: "cc:T", source: "scope" }, scope: { source: "title", target: "text:S" } }, "scope");
+    expect(loop).toContain("read each other’s key in a loop (title → scope → title)");
+  });
+
+  it("offers a kind of value for any key but date and version", () => {
+    expect(editor(fields, "scope")).toContain("Kind of value");
+    expect(editor({ scope: { target: "text:SCOPE", format: "x.yz" } }, "scope")).toContain(
+      "Only the field that reads the key version",
+    );
+    expect(editor({ date: { target: "text:DATE" } }, "date")).not.toContain("Kind of value");
+    expect(editor({ version: { target: "text:V" } }, "version")).not.toContain("Kind of value");
+  });
+
+  it("tpl_22 shows the other names of each value, and those of no value", () => {
+    const body = editor(fields, "access", [], { Libre: "Public", Limitée: "Restricted", Vieux: "Gone" });
+    expect(body).toContain("Other names of the values");
+    expect(body).toMatch(/Public<\/span>[\s\S]*Libre[\s\S]*Restricted<\/span>[\s\S]*Limitée/);
+    expect(body).toContain("Names of values no longer offered");
+    expect(body).toContain('aria-label="Remove “Vieux”"');
+    expect(editor(fields, "scope")).not.toContain("Other names of the values");
+  });
+});
+
+describe("the place of a field", () => {
+  /** The place picker of the field `target`, in a template with `places`. */
+  const picker = (target: string, places: ProfilePlace[] = []) =>
+    render(PlacePicker, { props: { places, target, self: "x", labels: {}, lang: "en", onchange: () => {} } }).body;
+  const text: ProfilePlace = {
+    target: "text:Name",
+    kind: "text",
+    part: "cover",
+    text: "Name",
+    occurrence: 1,
+    label: "",
+    proposed: false,
+    used_by: [],
+  };
+
+  it("takes a typed name even when the template lists places of that kind", () => {
+    expect(picker("text:Name", [text])).toContain("Or a name not in the list");
+    expect(picker("text:Name#2", [text])).toContain('value="Name#2"');
+    expect(picker("prop:Mood", [])).toContain('value="Mood"');
+  });
+
+  it("says why a typed target cannot be read", () => {
+    expect(picker("text:Name#x", [text])).toContain("give the occurrence as a number from 1");
+    expect(picker("text:Name#2", [text])).not.toContain('role="alert"');
   });
 });

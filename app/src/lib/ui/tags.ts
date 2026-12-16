@@ -12,8 +12,8 @@ export function removeTag(values: string[], index: number): string[] {
   return values.filter((_, at) => at !== index);
 }
 
-/** The tags with the one at `from` moved to `to`; unchanged when `to` is out of range. */
-export function moveTag(values: string[], from: number, to: number): string[] {
+/** The tags (or any list, such as field rows) with the one at `from` moved to `to`; unchanged when `to` is out of range. */
+export function moveTag<T>(values: T[], from: number, to: number): T[] {
   if (from === to || to < 0 || to >= values.length) return values;
   const next = [...values];
   const [value] = next.splice(from, 1);

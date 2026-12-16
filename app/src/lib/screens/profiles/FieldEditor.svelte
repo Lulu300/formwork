@@ -1,5 +1,7 @@
-<!-- An open field row (05-06, 05-08): label and Markdown key, place, state, format, default
-     value (D8), the values it offers and whether it holds several (TPL-41). -->
+<!-- An open field row (05-06, 05-08): label and Markdown key, the key it reads (its own or
+     another field's, `source`), place, state, kind of value and format, default value (D8),
+     the values it offers with their other names (TPL-22) and whether it holds several
+     (TPL-41). -->
 <script lang="ts">
   import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
@@ -15,12 +17,20 @@
     type FieldRow,
     type FieldState,
     VERSION_FORMATS,
+    type ValueKind,
+    aliasError,
+    choosesKind,
+    fieldAliases,
     fieldSource,
     formatKind,
     fromLdml,
+    kindChange,
     multipleSwitch,
+    sourceChoices,
+    sourceCycle,
     standardProperty,
     uniqueKey,
+    valueKind,
     yamlExample,
   } from "$lib/profiles";
   import { debounced } from "$lib/ui/debounce";
@@ -28,12 +38,15 @@
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { languageInText } from "$lib/profiles.svelte";
+  import IconButton from "$lib/ui/IconButton.svelte";
   import OptionList from "./OptionList.svelte";
   import PlacePicker from "./PlacePicker.svelte";
   import { dateExamples, SLUG_DELAY, today } from "./shared";
 
   interface Props {
     row: FieldRow;
+    /** Every row of the variant, this one included: the keys it can read. */
+    rows: FieldRow[];
     places: api.ProfilePlace[];
     /** The other keys of the variant: a key generated from the label avoids them. */
     taken: string[];
@@ -41,10 +54,14 @@
     lang: string;
     /** The language has a Word template: without one, a field has no place to pick. */
     word: boolean;
+    /** The option aliases of the field (alias → option), as the draft holds them. */
+    aliases: Record<string, string> | undefined;
+    onalias: (alias: string, option: string) => void;
+    onunalias: (alias: string) => void;
     onremove: () => void;
   }
 
-  let { row, word, places, taken, labels, lang, onremove }: Props = $props();
+  let { row, rows, word, places, taken, labels, lang, aliases, onalias, onunalias, onremove }: Props = $props();
 
   const id = $props.id();
   /** A new field's key follows its label until the key is typed (D7). */
@@ -54,6 +71,14 @@
   const CUSTOM = "custom";
 
   const kind = $derived(formatKind(row));
+  /** A field reading `date` or `version` keeps its kind; any other may hold text, a date or a version. */
+  const kindChosen = $derived(choosesKind(row));
+  const shownKind = $derived<ValueKind>(valueKind(row));
+  const KINDS = $derived<{ value: ValueKind; label: string }[]>([
+    { value: "text", label: t("fields.kindText") },
+    { value: "date", label: t("fields.kindDate") },
+    { value: "version", label: t("fields.kindVersion") },
+  ]);
   const dateFormats = $derived(
     DATE_FORMATS.includes(row.format) || !row.format || row.format === FREE_TEXT
       ? DATE_FORMATS
@@ -68,7 +93,8 @@
             label: examples[format] ?? format,
             hint: fromLdml(format),
           })),
-          { value: FREE_TEXT, label: t("fields.freeText"), hint: t("fields.freeTextOption") },
+          // Text is a kind of its own for a field that does not read `date`.
+          ...(kindChosen ? [] : [{ value: FREE_TEXT, label: t("fields.freeText"), hint: t("fields.freeTextOption") }]),
           { value: CUSTOM, label: t("fields.customFormat") },
         ],
   );
@@ -85,8 +111,63 @@
   ]);
   const property = $derived(standardProperty(row));
   const source = $derived(fieldSource(row));
-  /** Another field reads the same Markdown key: the form shows it once (SPEC §6.1, property fields). */
-  const twin = $derived(source !== row.key.trim() ? source : null);
+
+  // The Markdown key the field reads (`source`): its own, the key another field reads, or one typed.
+  const OWN = "own";
+  const OTHER = "other";
+  const choices = $derived(sourceChoices(row, rows, (other) => labels[other.key] ?? other.key));
+  /** "Another key…" stays chosen while its key is typed, even when it matches a field's. */
+  let typing = $state(false);
+  const sourceChoice = $derived.by(() => {
+    if (typing || (row.source !== null && !row.source.trim())) return OTHER;
+    if (row.source === null || source === row.key.trim()) return OWN;
+    return choices.some((choice) => choice.key === source) ? `key:${source}` : OTHER;
+  });
+  const sourceOptions = $derived<SelectOption[]>([
+    { value: OWN, label: t("fields.sourceOwn"), hint: row.key.trim() },
+    ...choices.map((choice) => ({
+      value: `key:${choice.key}`,
+      label: t("fields.sourceSame", { names: choice.names.join(", ") }),
+      hint: choice.key,
+    })),
+    { value: OTHER, label: t("fields.sourceOther") },
+  ]);
+  /** Why the key read cannot be saved: none typed, or fields reading each other's key. */
+  const sourceProblem = $derived.by(() => {
+    if (row.source !== null && !row.source.trim()) return t("fields.errorEmptySource", { key: row.key.trim() });
+    const cycle = sourceCycle(rows);
+    return cycle?.includes(row.key.trim()) ? t("fields.errorSourceCycle", { keys: cycle.join(" → ") }) : null;
+  });
+
+  function chooseSource(value: string) {
+    const before = sourceChoice;
+    typing = value === OTHER;
+    if (value === OWN) row.source = null;
+    // A key read from another field is a start for the one typed.
+    else if (value === OTHER) row.source = before === OWN ? "" : source;
+    else row.source = value.slice("key:".length);
+  }
+
+  function chooseKind(next: ValueKind) {
+    Object.assign(row, kindChange(row, next));
+  }
+
+  // The other names of the values (`option_aliases`, TPL-22), each added from its own line.
+  const named = $derived(fieldAliases(aliases, row));
+  let aliasDrafts = $state<Record<number, string>>({});
+  const aliasProblem = (at: number) => {
+    const draft = aliasDrafts[at]?.trim();
+    const error = draft ? aliasError(aliases, row, draft) : null;
+    return error ? t(error, { alias: draft! }) : null;
+  };
+
+  function addAlias(at: number) {
+    const draft = aliasDrafts[at]?.trim();
+    if (!draft || aliasProblem(at)) return;
+    onalias(draft, row.options[at]);
+    aliasDrafts[at] = "";
+  }
+
   const freeText = $derived(kind === "date" && row.format === FREE_TEXT);
   /** A free-text `date` shows empty in Formwork 4.0.3 and earlier (SPEC §6.2). */
   const readsDate = $derived(source === "date");
@@ -141,8 +222,25 @@
         <input id="{id}-key" class="mono" type="text" bind:value={row.key} oninput={() => (keyTyped = true)} />
       </div>
     </div>
+    <label class="caption" for="{id}-source">{t("fields.source")}</label>
+    <div class="select">
+      <Select id="{id}-source" options={sourceOptions} value={sourceChoice} onchange={chooseSource} />
+    </div>
+    {#if sourceChoice === OTHER}
+      <input
+        class="mono"
+        type="text"
+        aria-label={t("fields.sourceKey")}
+        value={row.source ?? ""}
+        oninput={(event) => (row.source = event.currentTarget.value)}
+      />
+    {/if}
+    {#if sourceProblem}
+      <p class="hint error" role="alert">{sourceProblem}</p>
+    {:else if source !== row.key.trim()}
+      <p class="hint">{t("fields.sourceHint", { key: source })}</p>
+    {/if}
     <p class="hint">{t("fields.yamlHint")} <code>{yaml}</code></p>
-    {#if twin}<p class="hint">{t("fields.twinHint", { key: twin })}</p>{/if}
 
     {#if word}
       <span class="caption" id="{id}-place">{t("fields.place")}</span>
@@ -156,16 +254,20 @@
     <span class="caption" id="{id}-state">{t("fields.state")}</span>
     <SegmentedControl options={STATES} bind:value={row.state} labelledby="{id}-state" />
 
-    {#if kind}
+    {#if kindChosen}
+      <span class="caption" id="{id}-kind">{t("fields.kind")}</span>
+      <SegmentedControl options={KINDS} value={shownKind} onchange={chooseKind} labelledby="{id}-kind" />
+    {/if}
+    {#if kind && shownKind !== "text"}
       <label class="caption" for="{id}-format">
-        {t(kind === "version" ? "fields.versionFormat" : "fields.format")}
+        {t(kind === "version" && !kindChosen ? "fields.versionFormat" : "fields.format")}
       </label>
       <div class="select">
         <Select id="{id}-format" options={formatOptions} value={row.format} onchange={chooseFormat} />
       </div>
       <p class="hint">
         {kind === "version"
-          ? t("fields.versionHint")
+          ? t(kindChosen ? "fields.kindVersionHint" : "fields.versionHint")
           : freeText
             ? t("fields.freeTextHint")
             : t("fields.monthsHint", { language: languageInText(lang) })}
@@ -202,6 +304,58 @@
     <label class="caption" for="{id}-options">{t("fields.options")}</label>
     <p class="hint">{t("fields.optionsHint")}</p>
     <OptionList id="{id}-options" bind:values={row.options} />
+
+    {#if word && row.options.length > 0}
+      <span class="caption" id="{id}-aliases">{t("fields.aliases")}</span>
+      <p class="hint">{t("fields.aliasesHint")}</p>
+      <ul class="aliases" aria-labelledby="{id}-aliases">
+        {#each row.options as option, at (at)}
+          {@const problem = aliasProblem(at)}
+          <li>
+            <span class="option">{option}</span>
+            {#each named.byOption[at] ?? [] as alias (alias)}
+              <span class="alias">
+                {alias}
+                <IconButton icon="close" size="small" label={t("tags.remove", { value: alias })} onclick={() => onunalias(alias)} />
+              </span>
+            {/each}
+            <span class="add">
+              <input
+                type="text"
+                aria-label={t("fields.aliasFor", { value: option })}
+                aria-invalid={problem !== null}
+                placeholder={t("fields.aliasPlaceholder")}
+                bind:value={aliasDrafts[at]}
+                onkeydown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  addAlias(at);
+                }}
+              />
+              <IconButton
+                icon="plus"
+                size="small"
+                label={t("fields.aliasAdd", { value: option })}
+                disabled={!aliasDrafts[at]?.trim() || problem !== null}
+                onclick={() => addAlias(at)}
+              />
+            </span>
+            {#if problem}<p class="hint error" role="alert">{problem}</p>{/if}
+          </li>
+        {/each}
+        {#if named.strays.length > 0}
+          <li>
+            <span class="option muted">{t("fields.aliasStrays")}</span>
+            {#each named.strays as alias (alias)}
+              <span class="alias">
+                {alias}
+                <IconButton icon="close" size="small" label={t("tags.remove", { value: alias })} onclick={() => onunalias(alias)} />
+              </span>
+            {/each}
+          </li>
+        {/if}
+      </ul>
+    {/if}
 
     <Switch bind:checked={row.multiple} disabled={multiple.disabled} hint={t(multiple.hint, { key: source })}>
       {t("fields.multiple")}
@@ -283,6 +437,74 @@
 
   .hint code {
     color: var(--head);
+  }
+
+  .hint.error {
+    color: var(--warn);
+  }
+
+  /* Each value with its other names as chips, then a line to add one. */
+  .aliases {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .aliases li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+
+  .aliases .option {
+    min-width: 0;
+    color: var(--head);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .aliases .option.muted {
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .alias {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 0 0 8px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px var(--line-in);
+    color: var(--head);
+    font-size: 12px;
+  }
+
+  .alias :global(.icon-button) {
+    width: 22px;
+    height: 22px;
+    border: 0;
+    background: none;
+  }
+
+  .aliases .add {
+    display: flex;
+    flex: 1 1 140px;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .aliases .add input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .aliases .hint {
+    flex-basis: 100%;
   }
 
   .place {

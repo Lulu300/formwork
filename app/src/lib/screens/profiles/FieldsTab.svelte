@@ -1,5 +1,7 @@
 <!-- The Fields tab of the editor (05-02, 05-06 to 05-08): the fields of the chosen variant
-     with their label and key, place, format and state; one row opens to edit it. Below,
+     with their label and key, place, format and state, in the order of the conversion form
+     and the starter, each moved up or down by its arrows (Alt+↑ and Alt+↓ on a row too);
+     one row opens to edit it. Below,
      the fields the template suggests, to add or to give to a field already there
      ("Associer à…", TPL-22); "Add a field" opens a window (08-12). A link under the intro
      opens the help on how Formwork finds and marks fields (Settings › Profiles and fields).
@@ -17,6 +19,7 @@
     type FieldRow,
     type FieldState,
     VERSION_FORMATS,
+    aliasKey,
     fromLdml,
     linkSwitch,
     listedProperties,
@@ -32,6 +35,7 @@
   import Badge from "$lib/ui/Badge.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import IconButton from "$lib/ui/IconButton.svelte";
   import Menu from "$lib/ui/Menu.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
@@ -209,7 +213,7 @@
   const properties = $derived(listedProperties(rows, linked));
   /** What decides whether a property can be linked: the fields' keys, sources, targets and states. */
   const linkUsage = $derived(
-    JSON.stringify([rows.map((row) => [row.key, row.base.source, row.target.trim(), row.state]), properties]),
+    JSON.stringify([rows.map((row) => [row.key, row.source, row.target.trim(), row.state]), properties]),
   );
 
   // Whether each listed property can be linked in the variant's template, with the rows being edited.
@@ -253,6 +257,23 @@
   }
 
   const taken = (except?: number) => rows.filter((row) => row.uid !== except).map((row) => row.key);
+
+  /** Moves a row one place up or down, keeping the focus on what moved it, else on the row once at an end. */
+  async function move(uid: number, step: -1 | 1, focus: "row" | "up" | "down") {
+    if (!editor.moveRow(uid, step)) return;
+    await tick();
+    const find = (name: string) => list?.querySelector<HTMLButtonElement>(`[data-row="${uid}"] [data-move="${name}"]`);
+    const control = find(focus);
+    (control && !control.disabled ? control : find("row"))?.focus();
+  }
+
+  /** Alt+↑ and Alt+↓ on a row move it. */
+  function rowKey(event: KeyboardEvent, uid: number) {
+    const step = event.altKey ? { ArrowUp: -1 as const, ArrowDown: 1 as const }[event.key] : undefined;
+    if (!step) return;
+    event.preventDefault();
+    void move(uid, step, "row");
+  }
 </script>
 
 <div class="head">
@@ -280,43 +301,71 @@
       {#if word}<span>{t("fields.columnPlace")}</span>{/if}
       <span>{t("fields.columnState")}</span>
     </div>
-    {#each rows as row (row.uid)}
+    {#each rows as row, at (row.uid)}
       {@const kind = targetKind(row.target)}
       {@const open = opened === row.uid}
       <div class="item" class:open class:highlighted={highlighted === row.uid} data-row={row.uid}>
-        <button
-          type="button"
-          class="row"
-          class:disabled={row.state === "disabled"}
-          aria-expanded={open}
-          onclick={() => (opened = open ? null : row.uid)}
-        >
-          <span class="name">
-            <span>{label(row)}</span>
-            <code>{row.key}</code>
-          </span>
-          {#if word}
-            <span class="place">
-              <span class="icon"><Icon name={kind ? PLACE_KINDS[kind].icon : "warn"} size={14} /></span>
-              <span class="text">
-                <span>{placeText(row)}</span>
-                <small>{placeLine(row)}</small>
-              </span>
+        <div class="line">
+          <button
+            type="button"
+            class="row"
+            class:disabled={row.state === "disabled"}
+            aria-expanded={open}
+            data-move="row"
+            onclick={() => (opened = open ? null : row.uid)}
+            onkeydown={(event) => rowKey(event, row.uid)}
+          >
+            <span class="name">
+              <span>{label(row)}</span>
+              <code>{row.key}</code>
             </span>
-          {/if}
-          <span class="state">
-            <Badge tone={STATES[row.state].tone}>{t(STATES[row.state].label)}</Badge>
-            <span class="chevron" class:turned={open}><Icon name="chevron-right" size={14} /></span>
+            {#if word}
+              <span class="place">
+                <span class="icon"><Icon name={kind ? PLACE_KINDS[kind].icon : "warn"} size={14} /></span>
+                <span class="text">
+                  <span>{placeText(row)}</span>
+                  <small>{placeLine(row)}</small>
+                </span>
+              </span>
+            {/if}
+            <span class="state">
+              <Badge tone={STATES[row.state].tone}>{t(STATES[row.state].label)}</Badge>
+              <span class="chevron" class:turned={open}><Icon name="chevron-right" size={14} /></span>
+            </span>
+          </button>
+          <span class="moves">
+            <span class="up">
+              <IconButton
+                icon="chevron"
+                size="small"
+                label={t("fields.moveUp", { name: label(row) })}
+                disabled={at === 0}
+                data-move="up"
+                onclick={() => move(row.uid, -1, "up")}
+              />
+            </span>
+            <IconButton
+              icon="chevron"
+              size="small"
+              label={t("fields.moveDown", { name: label(row) })}
+              disabled={at === rows.length - 1}
+              data-move="down"
+              onclick={() => move(row.uid, 1, "down")}
+            />
           </span>
-        </button>
+        </div>
         {#if open}
           <FieldEditor
             {row}
+            {rows}
             {word}
             {places}
             taken={taken(row.uid)}
             {labels}
             {lang}
+            aliases={editor.family.variants[lang]?.option_aliases?.[aliasKey(row)]}
+            onalias={(alias, option) => editor.addAlias(row, alias, option)}
+            onunalias={(alias) => editor.removeAlias(row, alias)}
             onremove={() => removeRow(row.uid)}
           />
           {@const parts = splitPlaces(row, places)}
@@ -414,7 +463,8 @@
       {labels}
       {lang}
       profile={editor.family.name}
-      onadd={(field) => addRow(newRow(field.key, { label: field.label, target: field.target }))}
+      onadd={(field) =>
+        addRow(newRow(field.key, { label: field.label, target: field.target, ...(field.format ? { format: field.format } : {}) }))}
       onclose={() => (adding = false)}
     />
   {:catch}
@@ -493,6 +543,52 @@
 
   .header span:last-child {
     padding-right: 26px;
+  }
+
+  /* The header lines up with the rows, whose arrows sit outside the row button. */
+  .table {
+    --moves-width: 56px;
+  }
+
+  .header {
+    width: calc(100% - var(--moves-width));
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .line .row {
+    flex: 1;
+    min-width: 0;
+    border-bottom: 0;
+  }
+
+  /* The arrows that move a field: quiet until the row is hovered or one has the focus. */
+  .moves {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    width: var(--moves-width);
+    justify-content: center;
+    opacity: 0.45;
+    transition: opacity 0.12s;
+  }
+
+  .line:hover .moves,
+  .moves:focus-within {
+    opacity: 1;
+  }
+
+  .moves :global(.icon-button) {
+    width: 24px;
+    height: 24px;
+  }
+
+  .moves .up :global(svg) {
+    transform: rotate(180deg);
   }
 
   .item.open {

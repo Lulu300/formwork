@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type * as api from "./api";
 import {
+  aliasError,
   aliasOptions,
   associateRow,
+  choosesKind,
   FREE_TEXT,
   changes,
+  fieldAliases,
   filterProfiles,
   formatKind,
   fromLdml,
@@ -13,6 +16,7 @@ import {
   importChoices,
   importCount,
   isDropDown,
+  kindChange,
   isOn,
   keptLinks,
   linkSwitch,
@@ -25,12 +29,16 @@ import {
   propertyRow,
   profileDetails,
   profileTitle,
+  rekeyedAliases,
   remarkedLanguages,
   renamedAliases,
   renderFailure,
   setOn,
+  sourceChoices,
+  sourceCycle,
   splitPlaces,
   splitRow,
+  targetError,
   targetName,
   toField,
   toFields,
@@ -38,6 +46,7 @@ import {
   toRows,
   uniqueKey,
   usedValues,
+  valueKind,
   yamlExample,
 } from "./profiles";
 
@@ -287,7 +296,7 @@ describe("field rows", () => {
   it("name what a target points at and tell dates from versions", () => {
     expect(targetName("text:JJ/MM/AAAA#2")).toBe("JJ/MM/AAAA");
     expect(targetName("cc:Titre#2")).toBe("Titre#2");
-    const kind = (key: string, format = "") => formatKind({ key, format, base: {} });
+    const kind = (key: string, format = "") => formatKind({ key, format, source: null });
     expect([kind("x", "x.yz"), kind("x", "MM/yy"), kind("version"), kind("date"), kind("x")]).toEqual(
       ["version", "date", "version", "date", null],
     );
@@ -676,5 +685,166 @@ describe("linking a property field (TPL-40)", () => {
     const edited = structuredClone(saved);
     edited.variants.fr.linked_properties = ["Title"];
     expect(changes(saved, edited)).toEqual([{ kind: "links", lang: "fr" }]);
+  });
+});
+
+describe("every field attribute in the editor", () => {
+  const FIELDS: Record<string, api.ProfileField> = {
+    title: { label: "Titre", target: "cc:formwork:title" },
+    "title-2": { source: "title", target: "prop:Title" },
+    issued: { source: "date", target: "text:XX juin 2026", format: "d MMMM yyyy" },
+    scope: { label: "Périmètre", target: "text:Groupe XXX" },
+  };
+  const nameOf = (row: { key: string; label: string }) => row.label || row.key;
+
+  it("reads another field's key, picked by name, once per key and never its own", () => {
+    const rows = toRows(FIELDS);
+    const [title, twin, issued, scope] = rows;
+    expect(sourceChoices(scope, rows, nameOf)).toEqual([
+      { key: "title", names: ["Titre", "title-2"] },
+      { key: "date", names: ["issued"] },
+    ]);
+    // The key the field reads already is its own choice, not another field's.
+    expect(sourceChoices(title, rows, nameOf)).toEqual([
+      { key: "date", names: ["issued"] },
+      { key: "scope", names: ["Périmètre"] },
+    ]);
+    // The twin reads the title: that choice is the one the picker shows chosen.
+    expect(sourceChoices(twin, rows, nameOf)).toContainEqual({ key: "title", names: ["Titre"] });
+    expect(sourceChoices(issued, rows, nameOf).map((choice) => choice.key)).toEqual(["title", "scope"]);
+  });
+
+  it("writes source when it is another key and removes it when it is the key", () => {
+    const [, twin, , scope] = toRows(FIELDS);
+    expect(toField({ ...scope, source: "title" }).source).toBe("title");
+    expect(toField({ ...scope, source: " scope " })).not.toHaveProperty("source");
+    expect(toField({ ...scope, source: null })).not.toHaveProperty("source");
+    expect(toField({ ...twin, source: null })).toEqual({ target: "prop:Title" });
+  });
+
+  it("tpl_40 gives a property field the same profile as the YAML route", () => {
+    // A property field reading its own key, then pointed at the cover title from the picker.
+    const rows = toRows({ title: FIELDS.title, "title-2": { target: "prop:Title" } });
+    const [{ key }] = sourceChoices(rows[1], rows, nameOf);
+    rows[1].source = key;
+    expect(toFields(rows)).toEqual({ fields: { title: FIELDS.title, "title-2": FIELDS["title-2"] } });
+    expect(toField(propertyRow("Title", ["title"], () => "Titre"))).toMatchObject({ source: "title" });
+    const saved = { variants: { fr: { options: {}, fields: { "title-2": { target: "prop:Title" } } } } };
+    const edited = { variants: { fr: { options: {}, fields: { "title-2": FIELDS["title-2"] } } } };
+    expect(changes(saved as never, edited as never)).toEqual([
+      { kind: "field", name: "title-2", lang: null, parts: ["source"] },
+    ]);
+    // A source equal to the key reads the same key: no change.
+    const same = { variants: { fr: { options: {}, fields: { "title-2": { source: "title-2", target: "prop:Title" } } } } };
+    expect(changes(saved as never, same as never)).toEqual([]);
+  });
+
+  it("refuses a key still to type and fields that read each other's key", () => {
+    const rows = toRows(FIELDS);
+    expect(toFields([{ ...rows[3], source: " " }])).toEqual({ key: "fields.errorEmptySource", params: { key: "scope" } });
+    const loop = [
+      { ...rows[0], source: "scope" },
+      { ...rows[3], source: "title" },
+    ];
+    expect(sourceCycle(loop)).toEqual(["title", "scope", "title"]);
+    expect(toFields(loop)).toEqual({ key: "fields.errorSourceCycle", params: { keys: "title → scope → title" } });
+    // A chain that ends at a key no field renames is no loop.
+    expect(sourceCycle([{ key: "a", source: "b" }, { key: "b", source: "c" }, { key: "c", source: "c" }])).toBeNull();
+    expect(sourceCycle([{ key: "a", source: "b" }, { key: "b", source: "c" }, { key: "c", source: "b" }])).toEqual([
+      "b",
+      "c",
+      "b",
+    ]);
+  });
+
+  it("gives any field a date, a version or text, a field reading date or version keeping its kind", () => {
+    const [, , issued, scope] = toRows(FIELDS);
+    expect([choosesKind(scope), choosesKind(issued), choosesKind(newRow("version", {}))]).toEqual([true, false, false]);
+    expect(valueKind(scope)).toBe("text");
+    const date = { ...scope, ...kindChange(scope, "date") };
+    expect(toField(date).format).toBe("dd/MM/yyyy");
+    expect(valueKind(date)).toBe("date");
+    const version = { ...date, ...kindChange(date, "version") };
+    expect(toField(version).format).toBe("x.yz");
+    // Back to text: no format, and a date default, which would show as ISO, goes.
+    const dated = { ...date, defaultKind: "conversion" as const };
+    const text = { ...dated, ...kindChange(dated, "text") };
+    expect(toField(text)).toEqual({ label: "Périmètre", target: "text:Groupe XXX" });
+    // The same kind keeps a custom format; a free-text format on a custom key is text, kept as loaded.
+    expect(kindChange({ ...date, format: "MMMM yyyy" }, "date").format).toBe("MMMM yyyy");
+    const [free] = toRows({ ref: { target: "text:REF", format: "" } });
+    expect([free.format, valueKind(free)]).toEqual([FREE_TEXT, "text"]);
+    expect(toField(free).format).toBe("");
+  });
+
+  it("checks a typed target as the profile reader does", () => {
+    for (const target of ["cc:doc-title", "prop:Mood", "text:x.yz", "text:Name#2", "text:Name#+2", "choice:Accès"]) {
+      expect(targetError(target), target).toBeNull();
+    }
+    const bad: [string, string][] = [
+      ["", "place.errorKind"],
+      ["title", "place.errorKind"],
+      ["foo:bar", "place.errorKind"],
+      ["cc:", "place.errorEmpty"],
+      ["text:", "place.errorEmpty"],
+      ["text:#1", "place.errorEmpty"],
+      ["text:a#", "place.errorOccurrence"],
+      ["text:a#0", "place.errorOccurrence"],
+      ["text:a#x", "place.errorOccurrence"],
+      ["text:a#-1", "place.errorOccurrence"],
+    ];
+    for (const [target, error] of bad) expect(targetError(target), target).toBe(error);
+    // A `#` names an occurrence only in a text; a control's tag may hold one.
+    expect(targetError("cc:formwork:signature#2")).toBeNull();
+    const [scope] = toRows({ scope: FIELDS.scope });
+    expect(toFields([{ ...scope, target: "text:Groupe#x" }])).toEqual({
+      key: "fields.errorBadTarget",
+      params: { key: "scope", target: "text:Groupe#x" },
+    });
+  });
+
+  it("saves the fields in the order of the rows and names a new order as a change", () => {
+    const rows = toRows(FIELDS);
+    const result = toFields([rows[3], rows[0], rows[1], rows[2]]);
+    expect("fields" in result && Object.keys(result.fields)).toEqual(["scope", "title", "title-2", "issued"]);
+    const saved = { variants: { fr: { options: {}, fields: FIELDS } } };
+    const moved = { variants: { fr: { options: {}, fields: "fields" in result ? result.fields : {} } } };
+    expect(changes(saved as never, moved as never)).toEqual([{ kind: "order", lang: "fr" }]);
+  });
+
+  it("tpl_22 shows the aliases of each option, an option renamed in place keeping those of its old text", () => {
+    const [row] = toRows({ access: { target: "choice:Accès", options: ["Libre", "Limitée"] } });
+    const aliases = { Public: "Libre", Restricted: "Limitée", Limited: "Limitée", Old: "Gone" };
+    expect(fieldAliases(aliases, row)).toEqual({ byOption: [["Public"], ["Restricted", "Limited"]], strays: ["Old"] });
+    const renamed = { ...row, options: ["Libre", "Restreinte"] };
+    expect(fieldAliases(aliases, renamed).byOption).toEqual([["Public"], ["Restricted", "Limited"]]);
+    // Without the same count, an option is no rename: its aliases name no option.
+    expect(fieldAliases(aliases, { ...row, options: ["Libre"] })).toEqual({
+      byOption: [["Public"]],
+      strays: ["Restricted", "Limited", "Old"],
+    });
+    expect(aliasError(aliases, row, " libre ")).toBe("fields.aliasIsOption");
+    expect(aliasError(aliases, row, "public")).toBe("fields.aliasTaken");
+    expect(aliasError(aliases, row, "Groupe")).toBeNull();
+  });
+
+  it("tpl_22 keeps the aliases of a field whose key is renamed", () => {
+    const rows = toRows({ access: { target: "choice:Accès" }, scope: { target: "text:S" } });
+    const aliases = { access: { Public: "Libre" }, scope: { Wide: "Large" } };
+    expect(rekeyedAliases(aliases, rows)).toEqual(aliases);
+    rows[0].key = "level";
+    expect(rekeyedAliases(aliases, rows)).toEqual({ level: { Public: "Libre" }, scope: { Wide: "Large" } });
+    // Two keys swapped keep their own aliases.
+    rows[1].key = "access";
+    expect(rekeyedAliases(aliases, rows)).toEqual({ level: { Public: "Libre" }, access: { Wide: "Large" } });
+  });
+
+  it("tpl_22 names an alias edit as a change of its field", () => {
+    const fields = { access: { target: "choice:Accès", options: ["Libre"] } };
+    const saved = { variants: { fr: { options: {}, fields, option_aliases: { access: { Public: "Libre" } } } } };
+    const edited = { variants: { fr: { options: {}, fields, option_aliases: { access: { Public: "Libre", Free: "Libre" } } } } };
+    expect(changes(saved as never, edited as never)).toEqual([
+      { kind: "field", name: "access", lang: null, parts: ["aliases"] },
+    ]);
   });
 });

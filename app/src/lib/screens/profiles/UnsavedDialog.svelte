@@ -22,11 +22,13 @@
 
   const PARTS: Record<FieldPart, MessageKey> = {
     label: "changes.partLabel",
+    source: "changes.partSource",
     place: "changes.partPlace",
     state: "changes.partState",
     format: "changes.partFormat",
     default: "changes.partDefault",
     options: "changes.partOptions",
+    aliases: "changes.partAliases",
   };
 
   /** One change as a line of the list, before its punctuation. */
@@ -47,6 +49,7 @@
       case "typography":
       case "proofing":
       case "links":
+      case "order":
       case "math":
       case "mermaid":
       case "layout":
