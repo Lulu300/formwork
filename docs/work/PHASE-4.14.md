@@ -32,9 +32,9 @@ The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app
 | [WP-188](WP-188.md) | App profile settings with no UI: variant options, `pdf: default`, version table, styles, `typography.enabled` (gap 6) | Sonnet | 3 (app) | WP-184 |
 | WP-189 | CLI and MCP gaps: `profile set`, MCP theme export, catalogue and words, default language, CLI import dry run, remove all, previews folder (gap 9) | Sonnet | 3 | WP-186 |
 | WP-164b | Reserved: one corpus in the Linux job | Opus | 3 | WP-164a |
-| WP-187a | Work screen: PDF engine, layout, typography, math, Mermaid, output name per conversion (gap 5) | Sonnet | 4 (app) | WP-188, WP-186 |
+| WP-187a | Work screen: PDF engine, layout, typography, math, Mermaid, output name per conversion (gap 5) | Sonnet | 5 (app) | WP-187b, WP-186 |
 | WP-163a | Reserved: published capabilities checked against the MCP registry, the parity guard | Sonnet | 4 | WP-189 |
-| WP-187b | Document tools in the app: "New version" with note and author, full history table editor, check, document info, `author`/`toc`/`lang` in the form (gaps 4, 8) | Opus | 5 (app) | WP-187a |
+| [WP-187b](WP-187b.md) | Document tools in the app: "New version" with note and author, full history table editor, check, document info, `author`/`toc`/`lang` in the form (gaps 4, 8) | Opus | 4 (app) | WP-188 |
 | WP-177 | App convert and preview through the bundled CLI (V4.13 point 6), measured | Opus | 6 (app) | WP-187b |
 | CHECK-191 | Platform checks: Windows GUI (bake window and app walk), drive ejection on Windows, 4.9/4.10 reading settings saved by a real 4.11 app, five-visit Appearance measure | Sonnet | 7 | all code |
 | — | Integration review at the gate | Opus | 7 | all |
@@ -57,3 +57,4 @@ Briefs without links are written when their wave starts, from the merged result 
 - WP-184 review note for WP-188: a copy of a multi-value field whose own `multiple` flag is off renders as a one-line input and glues the values; pick the textarea from the source field's flag.
 - WP-188 item 4 (2026-12-16, coordinator): no command lists a template's styles, so the styles mapping takes typed names. WP-189 adds a styles list to ops, CLI, MCP and a Tauri command; WP-187a turns the field into a list.
 - WP-188 review notes for WP-187a: a whitespace-only `author_separator` (one space) cannot be written from the Advanced tab; dead `setThemePdf` call in `advanced.test.ts`.
+- 2026-12-16, order: WP-187b runs before WP-187a, because WP-187a needs WP-186, which follows FIX-81 (both own `crates/ops/src/convert.rs`). WP-186 leaves `app/src-tauri` to WP-187a.
