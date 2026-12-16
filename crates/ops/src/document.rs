@@ -9,6 +9,7 @@ use formwork_core::profile::{ProfilePackage, ProfileStore};
 use formwork_core::version::{self, Bump};
 use formwork_core::{Error, Output, Profile, Warning};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::files::{Source, attributes_warning, format_of, read_text};
 use crate::{Format, chosen_profile, chosen_variant};
@@ -31,6 +32,9 @@ pub struct Form {
     /// The `history` entries, in the order written. The version table shows the highest
     /// version when it is above `version` (FMT-10).
     pub history: Vec<HistoryEntry>,
+    /// The SHA-256 of the file's text as read here, hex: [`DocumentEdit::expected`] takes
+    /// it, so that an edit made from this form never undoes a later save (ENC-06).
+    pub hash: String,
 }
 
 /// One field of the metadata form.
@@ -87,6 +91,10 @@ pub struct DocumentEdit {
     pub author: Option<Vec<String>>,
     /// Whether a table of contents is inserted (`toc`).
     pub toc: Option<bool>,
+    /// The [`Form::hash`] of the text the edit was made from: when the file no longer
+    /// holds that text, nothing is written and the edit fails with ENC-06. `None` edits
+    /// the file as it is.
+    pub expected: Option<String>,
 }
 
 /// Version format used when the profile has no `version` field format.
@@ -114,6 +122,7 @@ pub fn form(
         )));
     }
     let markdown = read_text(input)?;
+    let hash = text_hash(&markdown);
     let (mut front_matter, _) = front_matter::parse(&markdown)?.value;
     let package = document_package(store, profile, lang, &front_matter)?;
     let themed = package.theme.is_some();
@@ -128,6 +137,7 @@ pub fn form(
         toc: front_matter.toc,
         lang: front_matter.lang,
         history: front_matter.history,
+        hash,
     })
 }
 
@@ -226,7 +236,7 @@ pub fn bump_version(
     path: &Path,
     request: &BumpRequest,
 ) -> Result<Output<String>, Error> {
-    let written = rewrite_front_matter(path, |front_matter| {
+    let written = rewrite_front_matter(path, None, |front_matter| {
         // The format only shapes the first version: a document that has one needs no
         // profile.
         let format = match front_matter.version.as_deref() {
@@ -258,16 +268,18 @@ pub fn bump_version(
 /// version history editor), written as [`bump_version`] writes: only the lines of the keys
 /// that change are rewritten, an unchanged `history` entry keeps its lines and an edited
 /// one its other keys (FMT-09), and the file is replaced atomically, again from its new
-/// content when it changes meanwhile (ENC-06). The version the document shows stays the
-/// higher of `version` and the history (FMT-10). A non-Markdown file is
-/// [`Error::Unsupported`].
+/// content when it changes meanwhile (ENC-06). With [`DocumentEdit::expected`], a file
+/// that no longer holds the text the edit was made from is left as it is and the edit
+/// fails with ENC-06, so that a history edited from an older reading never drops an entry
+/// saved since. The version the document shows stays the higher of `version` and the
+/// history (FMT-10). A non-Markdown file is [`Error::Unsupported`].
 pub fn edit_document(path: &Path, edit: &DocumentEdit) -> Result<Output<()>, Error> {
     if format_of(path)? != Format::Md {
         return Err(Error::Unsupported(message::unsupported_form(
             path.display(),
         )));
     }
-    let written = rewrite_front_matter(path, |front_matter| {
+    let written = rewrite_front_matter(path, edit.expected.as_deref(), |front_matter| {
         if let Some(history) = &edit.history {
             front_matter.history = history.clone();
         }
@@ -293,13 +305,18 @@ pub fn edit_document(path: &Path, edit: &DocumentEdit) -> Result<Output<()>, Err
 /// Reads the front matter of the Markdown file `path`, lets `change` edit it and writes it
 /// back with only the changed lines rewritten ([`front_matter::update`]), replacing the
 /// file only when it still holds what was read; when it changed meanwhile, starts again
-/// from its new content (ENC-06). Returns the front matter written.
+/// from its new content (ENC-06). With `expected`, a text whose [`text_hash`] differs fails
+/// with ENC-06 instead, nothing written. Returns the front matter written.
 fn rewrite_front_matter(
     path: &Path,
+    expected: Option<&str>,
     mut change: impl FnMut(&mut FrontMatter) -> Result<(), Error>,
 ) -> Result<Output<FrontMatter>, Error> {
     loop {
         let source = Source::read(path)?;
+        if expected.is_some_and(|hash| hash != text_hash(&source.text)) {
+            return Err(Error::Usage(message::enc_06_source_changed(path.display())));
+        }
         let (mut front_matter, _) = front_matter::parse(&source.text)?.value;
         change(&mut front_matter)?;
         let updated = front_matter::update(&source.text, &front_matter)?;
@@ -312,6 +329,11 @@ fn rewrite_front_matter(
             });
         }
     }
+}
+
+/// The SHA-256 of a Markdown text as read ([`read_text`]), hex ([`Form::hash`]).
+fn text_hash(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 
 /// Today's local date, ISO `YYYY-MM-DD`.

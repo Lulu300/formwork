@@ -1039,8 +1039,11 @@ impl FrontMatter {
     /// So does a value of several lines for `author`, with or without a field: one author
     /// per line becomes a list (FMT-06).
     ///
-    /// Empty values and values equal to the current text are skipped, so an unchanged
-    /// author list stays a list. Returns whether anything changed.
+    /// An empty value of a profile field is skipped: the field falls back to its default.
+    /// An empty value of any other key removes the key (an author cleared in the app), as
+    /// nothing else would stand in for it; `history` and `formwork` take no value. Values
+    /// equal to the current text are skipped, so an unchanged author list stays a list.
+    /// Returns whether anything changed.
     pub fn apply_values(
         &mut self,
         profile: &Profile,
@@ -1050,6 +1053,15 @@ impl FrontMatter {
         for (field, value) in values {
             let key = profile.source_of(field);
             if value.trim().is_empty() {
+                if profile.fields.contains_key(field) {
+                    continue;
+                }
+                if matches!(key, "history" | "formwork") {
+                    return Err(bad(format!("`{key}` cannot be set to a value")));
+                }
+                let before = self.clone();
+                self.remove(key);
+                changed |= *self != before;
                 continue;
             }
             let authors = key == "author" && value_lines(value).len() > 1;
@@ -2861,6 +2873,27 @@ mod tests {
             &[("author", "Ann\nBob")],
         );
         assert_eq!(texts(&out.unwrap()), ["Ann, Bob"]);
+    }
+
+    #[test]
+    fn fmt_06_an_empty_author_removes_the_key_unless_a_field_reads_it() {
+        let empty = vec![("author".to_string(), " ".to_string())];
+        // No field: the authors cleared in the app go.
+        let mut fm = parsed("---\nauthor: [Ann, Bob]\ntoc: true\n---\n").value.0;
+        assert!(fm.apply_values(&profile(vec![]), &empty).unwrap());
+        assert_eq!(fm.render(), "---\ntoc: true\n---\n");
+        assert!(!fm.apply_values(&profile(vec![]), &empty).unwrap());
+        // A field falls back to its default: the document keeps its value.
+        let with_field = profile(vec![("author", field("Author", |_| {}))]);
+        let mut fm = parsed("---\nauthor: Ann\n---\n").value.0;
+        assert!(!fm.apply_values(&with_field, &empty).unwrap());
+        assert_eq!(fm.author, ["Ann"]);
+        // `toc: false` is written, never dropped; `history` takes no value.
+        let toc = vec![("toc".to_string(), "false".to_string())];
+        assert!(fm.apply_values(&with_field, &toc).unwrap());
+        assert_eq!(fm.toc, Some(false));
+        let history = vec![("history".to_string(), String::new())];
+        assert!(fm.apply_values(&with_field, &history).is_err());
     }
 
     #[test]

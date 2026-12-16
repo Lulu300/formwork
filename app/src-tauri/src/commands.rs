@@ -1149,6 +1149,11 @@ mod tests {
         }
 
         fn invoke(&self, cmd: &str, args: Value) -> Value {
+            self.call(cmd, args).expect(cmd)
+        }
+
+        /// The command's answer, or the error the window receives.
+        fn call(&self, cmd: &str, args: Value) -> Result<Value, Value> {
             let origin = if cfg!(windows) {
                 "http://tauri.localhost"
             } else {
@@ -1163,8 +1168,8 @@ mod tests {
                 headers: Default::default(),
                 invoke_key: INVOKE_KEY.into(),
             };
-            let body = get_ipc_response(&self.window, request).expect(cmd);
-            body.deserialize().expect("JSON response")
+            get_ipc_response(&self.window, request)
+                .map(|body| body.deserialize().expect("JSON response"))
         }
     }
 
@@ -1200,11 +1205,25 @@ mod tests {
         );
         assert_eq!(bumped["value"], "2.00");
 
-        let mut history = app.invoke("form", json!({ "input": input }))["history"].clone();
+        let opened = app.invoke("form", json!({ "input": input }));
+        let mut history = opened["history"].clone();
         assert_eq!(history[1]["changes"], "Review");
         history[0]["changes"] = json!("First draft");
-        let edit = json!({ "history": history });
+        let edit = json!({ "history": history, "expected": opened["hash"] });
         app.invoke("edit_document", json!({ "input": input, "edit": edit }));
+        // The same edit again: the file no longer holds what the editor read (ENC-06).
+        let before = std::fs::read_to_string(&input).expect("input");
+        let refused = app
+            .call("edit_document", json!({ "input": input, "edit": edit }))
+            .expect_err("stale edit");
+        assert!(
+            refused["message"]
+                .as_str()
+                .unwrap()
+                .contains("doc.md changed"),
+            "{refused}"
+        );
+        assert_eq!(std::fs::read_to_string(&input).expect("input"), before);
         let text = std::fs::read_to_string(&input).expect("input");
         assert!(text.contains("changes: First draft }"), "{text}");
         assert!(text.contains("version: \"2.00\""), "{text}");
@@ -1220,6 +1239,32 @@ mod tests {
         let text = std::fs::read_to_string(&input).expect("input");
         assert!(text.contains("author:\n  - Ann\n  - Eve\n"), "{text}");
         assert!(text.contains("toc: true\n"), "{text}");
+
+        // A profile without an author field: the authors cleared in the Document group go,
+        // and "No" table of contents writes `toc: false`.
+        let mut plain = formwork_core::family::built_in_default().expect("default");
+        plain.family.id = "plain".into();
+        for variant in plain.family.variants.values_mut() {
+            variant.fields.shift_remove("author");
+        }
+        ProfileStore::in_home(home.path())
+            .save(&plain)
+            .expect("profile");
+        let input = home.path().join("plain.md");
+        std::fs::write(
+            &input,
+            "---\nprofile: plain\nauthor: [Ann, Bob]\ntoc: true\n---\nBody\n",
+        )
+        .expect("input");
+        let request = json!({
+            "input": input,
+            "values": { "author": "", "toc": "false" },
+            "write_back": true,
+            "allow_missing": true,
+        });
+        app.invoke("convert", json!({ "request": request }));
+        let text = std::fs::read_to_string(&input).expect("input");
+        assert_eq!(text, "---\nprofile: plain\ntoc: false\n---\nBody\n");
     }
 
     #[test]

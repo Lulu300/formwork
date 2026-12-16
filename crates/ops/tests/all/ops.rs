@@ -620,6 +620,7 @@ fn edit_document_sets_history_author_and_toc_and_the_form_reads_them() {
         history: Some(history.clone()),
         author: Some(vec!["Ann".into(), " ".into(), "Bob".into()]),
         toc: Some(true),
+        expected: Some(read.hash.clone()),
     };
     let written = edit_document(&input, &edit).unwrap();
     assert!(written.warnings.is_empty(), "{:?}", written.warnings);
@@ -637,7 +638,7 @@ fn edit_document_sets_history_author_and_toc_and_the_form_reads_them() {
     let edit = DocumentEdit {
         history: Some(Vec::new()),
         author: Some(vec!["Eve".into()]),
-        toc: None,
+        ..DocumentEdit::default()
     };
     edit_document(&input, &edit).unwrap();
     assert_eq!(
@@ -650,6 +651,43 @@ fn edit_document_sets_history_author_and_toc_and_the_form_reads_them() {
         edit_document(&docx, &DocumentEdit::default()),
         Err(Error::Unsupported(_))
     ));
+}
+
+/// A history edited from a reading the file no longer matches is refused, nothing written,
+/// so that an entry saved meanwhile by another program is never dropped (ENC-06).
+#[test]
+fn enc_06_an_edit_from_an_older_reading_is_refused() {
+    let home = Home::new();
+    let input = home.write("doc.md", "---\nversion: \"1.0\"\n---\nBody\n");
+    let opened = form(&home.store(), &input, None, None).unwrap();
+    // Another program adds an entry while the editor is open.
+    let saved =
+        "---\nversion: \"1.0\"\nhistory:\n  - { version: \"1.0\", date: 2026-01-02 }\n---\nBody\n";
+    fs::write(&input, saved).unwrap();
+    let edit = DocumentEdit {
+        history: Some(Vec::new()),
+        expected: Some(opened.hash.clone()),
+        ..DocumentEdit::default()
+    };
+    let error = edit_document(&input, &edit).unwrap_err();
+    let Error::Usage(text) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(text.key(), "ENC-06.source-changed");
+    assert_eq!(fs::read_to_string(&input).unwrap(), saved);
+
+    // Read again, the edit goes through.
+    let reread = form(&home.store(), &input, None, None).unwrap();
+    assert_ne!(reread.hash, opened.hash);
+    let edit = DocumentEdit {
+        expected: Some(reread.hash),
+        ..edit
+    };
+    edit_document(&input, &edit).unwrap();
+    assert_eq!(
+        fs::read_to_string(&input).unwrap(),
+        "---\nversion: \"1.0\"\n---\nBody\n"
+    );
 }
 
 /// Writers that read the same version take turns: each one that finds the file changed

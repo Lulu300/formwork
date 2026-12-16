@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { FormField, HistoryEntry, VersionTable } from "./api";
 import {
+  afterRefusal,
   compareVersions,
   documentKeys,
   historyColumns,
@@ -65,6 +66,15 @@ describe("history editor (WP-187b, TPL-37)", () => {
     ]);
   });
 
+  it("shows the file's new history after a save refused because the file changed (ENC-06)", () => {
+    const edited = historyRows([entry("1.0", "Ann", "Edited")]);
+    const fresh = { history: [entry("1.0"), entry("1.1", "Bob")], hash: "new" };
+    expect(afterRefusal(edited, "old", fresh)).toEqual({ rows: historyRows(fresh.history), from: "new" });
+    // Unchanged (a read-only file) or unreadable: the edits stay.
+    expect(afterRefusal(edited, "new", fresh)).toEqual({ rows: edited, from: "new" });
+    expect(afterRefusal(edited, "old", null)).toEqual({ rows: edited, from: "old" });
+  });
+
   it("names the rows without a version", () => {
     expect(rowsWithoutVersion([...historyRows([entry("1.0")]), { version: " ", date: "", author: "", changes: "" }])).toEqual([1]);
   });
@@ -76,9 +86,11 @@ describe("keys outside the profile fields (WP-187b, FMT-06)", () => {
   it("sends only the keys changed from the document, several authors one per line", () => {
     expect(keyValues(loaded, loaded, true)).toEqual({});
     expect(keyValues(loaded, { author: "Ann\n Bob \n\n", toc: "true" }, true)).toEqual({ author: "Ann\nBob", toc: "true" });
-    // A field fills the author already; an emptied author keeps the document's.
+    // A field fills the author already.
     expect(keyValues(loaded, { author: "Bob", toc: "" }, false)).toEqual({});
-    expect(keyValues(loaded, { author: "", toc: "" }, true)).toEqual({});
+    // Cleared authors go as an empty value, which removes the key; "No" sends false.
+    expect(keyValues(loaded, { author: " \n", toc: "false" }, true)).toEqual({ author: "", toc: "false" });
+    expect(keyValues(documentKeys({ author: [], toc: null }), { author: "", toc: "" }, true)).toEqual({});
   });
 
   it("reads toc as a choice and keeps what the user changed when the file changes", () => {

@@ -3,12 +3,21 @@
      shows (every key without a version table), a calendar beside each date. Rows can be
      added, edited, moved and removed; the keys the table does not show stay as they are
      (TPL-37). Saving writes the history alone, the other lines of the front matter as
-     written (FMT-09, ENC-06); the document's version stays the higher of `version` and the
-     history (FMT-10). -->
+     written (FMT-09), and only while the file still holds the text the window was opened
+     from: a file saved meanwhile is left as it is, the window says so (ENC-06) and shows
+     its new history. The document's version stays the higher of `version` and the history
+     (FMT-10). -->
 <script lang="ts">
   import * as api from "$lib/api";
   import { fileName } from "$lib/convert";
-  import { historyColumns, historyEntries, historyRows, newRow, rowsWithoutVersion } from "$lib/document-tools";
+  import {
+    afterRefusal,
+    historyColumns,
+    historyEntries,
+    historyRows,
+    newRow,
+    rowsWithoutVersion,
+  } from "$lib/document-tools";
   import { type MessageKey } from "$lib/i18n/format";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -24,6 +33,8 @@
     input: string;
     /** Its history, in the order written. */
     history: api.HistoryEntry[];
+    /** The `hash` of the form `history` comes from. */
+    hash: string;
     /** The version table of the profile variant; absent when it has none. */
     table?: api.VersionTable;
     /** The author of a new row. */
@@ -32,10 +43,12 @@
     lang: string;
     /** Runs with the save's warnings once the history is written. */
     ondone: (saved: api.Output<null>) => void;
+    /** Reads the file again after a refused save: its new form, `null` when it cannot be read. */
+    onrefresh: () => Promise<api.Form | null>;
     onclose: () => void;
   }
 
-  let { input, history, table, author, lang, ondone, onclose }: Props = $props();
+  let { input, history, hash, table, author, lang, ondone, onrefresh, onclose }: Props = $props();
 
   /** The usual name of each key, for a table without its own header text. */
   const COLUMN_LABELS: Record<api.HistoryColumn, MessageKey> = {
@@ -48,6 +61,9 @@
   let open = $state(true);
   // svelte-ignore state_referenced_locally
   let rows = $state(historyRows(history));
+  /** The text the rows were read from. */
+  // svelte-ignore state_referenced_locally
+  let from = $state(hash);
   let busy = $state(false);
   let failure = $state<string | null>(null);
 
@@ -69,11 +85,13 @@
     busy = true;
     failure = null;
     try {
-      const saved = await api.editDocument(input, { history: historyEntries(rows, columns) });
+      const saved = await api.editDocument(input, { history: historyEntries(rows, columns), expected: from });
       open = false;
       ondone(saved);
     } catch (e) {
       failure = t("error.prefix", { message: api.commandError(e).message });
+      // A file changed since the window opened: its history replaces the rows (ENC-06).
+      ({ rows, from } = afterRefusal(rows, from, await onrefresh()));
     } finally {
       busy = false;
     }

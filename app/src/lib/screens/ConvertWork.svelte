@@ -188,8 +188,12 @@
   const copies = $derived(copiesOf(fields, profileFields));
   const typed = $derived(fields.filter((field) => !(field.key in copies)));
   const missing = $derived(missingFields(typed, values));
-  /** No field of the form fills the authors: the Document group does (FMT-06). */
-  const withAuthor = $derived(!readsKey(fields, profileFields, "author"));
+  /**
+   * No field of the form fills the authors: the Document group does (FMT-06). A field keyed
+   * `author`, even one the form does not show, keeps the key: an empty value of a field means
+   * its default, so the group could not clear it.
+   */
+  const withAuthor = $derived(!readsKey(fields, profileFields, "author") && !(profileFields && "author" in profileFields));
   /** The form's main fields and its document properties group (4.10). */
   const shown = $derived(splitProperties(fields, profileFields));
   const labels = $derived(
@@ -428,6 +432,12 @@
   function reload(path: string, profile: WorkProfile) {
     void loadSummary(path);
     return loadForm(path, profile, true);
+  }
+
+  /** The form read again from the file, e.g. for the history editor after a refused save. */
+  async function freshForm(): Promise<api.Form | null> {
+    if (session && input) await reload(input, session.profile);
+    return form;
   }
 
   /** After a new version or a saved history: the form and summary again, and a message with any warning. */
@@ -817,10 +827,12 @@
     <HistoryDialog
       {input}
       history={form.history}
+      hash={form.hash}
       table={variant?.version_table}
       author={nextAuthor(form.history, form.author)}
       lang={session.profile.lang || uiLanguage()}
       ondone={(saved) => toolDone(t("history.saved"), saved.warnings)}
+      onrefresh={freshForm}
       onclose={() => (tool = null)}
     />
   {:catch}

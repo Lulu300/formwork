@@ -91,6 +91,19 @@ export function historyEntries(rows: HistoryRow[], columns: HistoryColumn[]): Hi
   }));
 }
 
+/**
+ * The history editor after a refused save: the file's new history when the file changed
+ * since the rows were read from `from` (ENC-06), else the rows as the user edited them,
+ * e.g. for a read-only file.
+ */
+export function afterRefusal(
+  rows: HistoryRow[],
+  from: string,
+  fresh: { history: HistoryEntry[]; hash: string } | null,
+): { rows: HistoryRow[]; from: string } {
+  return fresh && fresh.hash !== from ? { rows: historyRows(fresh.history), from: fresh.hash } : { rows, from };
+}
+
 /** The rows with no version, which the engine cannot read back: the editor saves none until they have one. */
 export function rowsWithoutVersion(rows: HistoryRow[]): number[] {
   return rows.flatMap((row, index) => (row.version.trim() ? [] : [index]));
@@ -134,15 +147,16 @@ export function readsKey(fields: FormField[], profileFields: Record<string, Prof
 /**
  * The explicit values a conversion sends for the keys outside the profile fields: those
  * changed from what the document holds. Several authors go one per line and are written
- * back as a list (FMT-06); `withAuthor` is false when a field fills the author already.
- * Emptied keys send nothing: the document keeps its value.
+ * back as a list (FMT-06); cleared, they go as an empty value, which removes `author`.
+ * `withAuthor` is false when a field fills the author already. The table of contents is
+ * `true` or `false`, written as chosen.
  */
 export function keyValues(loaded: DocumentKeys, keys: DocumentKeys, withAuthor: boolean): Record<string, string> {
   const values: Record<string, string> = {};
-  const authors = valueLines(keys.author).map((line) => line.trim());
-  if (withAuthor && authors.length > 0 && authors.join("\n") !== valueLines(loaded.author).join("\n")) {
-    values.author = authors.join("\n");
-  }
+  const authors = valueLines(keys.author)
+    .map((line) => line.trim())
+    .join("\n");
+  if (withAuthor && authors !== valueLines(loaded.author).join("\n")) values.author = authors;
   if (keys.toc && keys.toc !== loaded.toc) values.toc = keys.toc;
   return values;
 }

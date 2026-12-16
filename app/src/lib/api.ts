@@ -700,6 +700,8 @@ export interface Form {
   lang: string | null;
   /** The `history` entries, in the order written. */
   history: HistoryEntry[];
+  /** The SHA-256 of the file's text as read for this form: an edit made from it passes it as `expected` (ENC-06). */
+  hash: string;
 }
 
 /** What a new version records (`formwork_ops::BumpRequest`, `formwork version bump`). */
@@ -719,6 +721,8 @@ export interface DocumentEdit {
   /** The authors, one per item. */
   author?: string[];
   toc?: boolean;
+  /** The `hash` of the form the edit was made from: a file changed since is left as it is, and the edit fails (ENC-06). */
+  expected?: string;
 }
 
 /** A non-fatal problem, identified by its pitfall ID. */
