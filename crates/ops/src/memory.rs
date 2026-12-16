@@ -23,7 +23,8 @@ static IDLE_HOOK: Mutex<Option<IdleHook>> = Mutex::new(None);
 
 /// RAII guard counting an active conversion or preview render ([`track_job`]). When the
 /// last active job finishes, any pending cache release drops the heavy engine tables
-/// (`syntect`, system fonts), the OS heap is trimmed and the [`on_idle`] hook runs.
+/// (`syntect`, system fonts), the OS heap is trimmed ([`trim_heap`]) and the [`on_idle`]
+/// hook runs.
 #[must_use = "the job counts as active only while the guard lives"]
 pub struct ActiveJob;
 
@@ -68,22 +69,14 @@ pub fn on_idle(hook: impl Fn() + Send + 'static) {
 }
 
 /// Asks the platform C allocator to return unused pages to the OS after a large transient
-/// allocation (profile scan, conversion, preview render, ZIP rewrite): every malloc zone
-/// on macOS, the glibc arenas on Linux, the process heap on Windows (`HeapCompact`, which
-/// also coalesces its free blocks). Live allocations are never touched.
+/// allocation (profile scan, conversion, preview render, ZIP rewrite): the glibc arenas on
+/// Linux, the process heap on Windows (`HeapCompact`, which also coalesces its free
+/// blocks). Live allocations are never touched.
+///
+/// Does nothing on macOS: there `malloc_zone_pressure_relief`, for all zones or zone by
+/// zone, and the allocator's memory-pressure handler return no page on macOS 27 (FIX-80:
+/// 0 bytes of 77 MB or 356 MB of freed blocks, which stay in the physical footprint).
 pub fn trim_heap() {
-    #[cfg(target_os = "macos")]
-    {
-        use std::ffi::c_void;
-        unsafe extern "C" {
-            fn malloc_zone_pressure_relief(zone: *mut c_void, goal: usize) -> usize;
-        }
-        // SAFETY: Passing NULL relieves all malloc zones; goal 0 releases as much as
-        // possible without touching live allocations (macOS <malloc/malloc.h>).
-        unsafe {
-            malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
-        }
-    }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
         use std::ffi::c_int;

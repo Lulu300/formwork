@@ -29,15 +29,15 @@ fn scan() -> bool {
     return false;
 }
 
-/// Exports `docx` to `pdf` with Word.
-pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
+/// Exports `docx` to `pdf` with Word, until `cancelled` says to stop.
+pub(crate) fn export(docx: &Path, pdf: &Path, cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
     #[cfg(target_os = "macos")]
-    return crate::word_macos::export(docx, pdf);
+    return crate::word_macos::export(docx, pdf, cancelled);
     #[cfg(windows)]
-    return crate::word_windows::export(docx, pdf);
+    return crate::word_windows::export(docx, pdf, cancelled);
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        let _ = (docx, pdf);
+        let _ = (docx, pdf, cancelled);
         Err(Error::Pdf(formwork_core::message::pdf_not_found(
             crate::Engine::Word,
         )))

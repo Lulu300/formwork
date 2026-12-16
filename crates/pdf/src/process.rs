@@ -1,8 +1,8 @@
 //! Running an engine: one export at a time per engine (PDF-04), each within a time limit
-//! (PDF-05).
+//! (PDF-05), and stopped at once when its caller cancels the export.
 
 use std::env;
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -16,20 +16,31 @@ use crate::Engine;
 /// The time limit of one engine run (SPEC §11).
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Waits until no other export uses `engine`, in this process or another one. The lock
-/// holds until the returned file is dropped.
+/// How often a running export looks at its cancel.
+pub(crate) const POLL: Duration = Duration::from_millis(50);
+
+/// Waits until no other export uses `engine`, in this process or another one, unless
+/// `cancelled` says to give up first. The lock holds until the returned file is dropped.
 ///
 /// The lock file stays in the temp folder: removing it would let two processes lock two
 /// different files of the same name.
-pub(crate) fn lock(engine: Engine) -> Result<File, Error> {
+pub(crate) fn lock(engine: Engine, cancelled: &dyn Fn() -> bool) -> Result<File, Error> {
     let name = format!("formwork-pdf-{}.lock", engine.id());
     let file = File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(env::temp_dir().join(name))?;
-    file.lock()?;
-    Ok(file)
+    loop {
+        if cancelled() {
+            return Err(crate::cancelled_error());
+        }
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => thread::sleep(POLL),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
 }
 
 /// How an engine run ended.
@@ -39,11 +50,21 @@ pub(crate) enum Run {
     Exited { success: bool, output: String },
     /// The engine ran past the limit and was killed.
     TimedOut,
+    /// The caller cancelled the export: the engine was killed, or never started.
+    Cancelled,
 }
 
-/// Runs `command` within `limit`, with its console output in `log`. On timeout, the
-/// command and every process it started are killed.
-pub(crate) fn run(mut command: Command, log: &Path, limit: Duration) -> io::Result<Run> {
+/// Runs `command` within `limit`, with its console output in `log`. On timeout, or as soon
+/// as `cancelled` says so, the command and every process it started are killed.
+pub(crate) fn run(
+    mut command: Command,
+    log: &Path,
+    limit: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<Run> {
+    if cancelled() {
+        return Ok(Run::Cancelled);
+    }
     let file = File::create(log)?;
     command
         .stdin(Stdio::null())
@@ -59,19 +80,24 @@ pub(crate) fn run(mut command: Command, log: &Path, limit: Duration) -> io::Resu
                 output,
             });
         }
+        if cancelled() {
+            kill_tree(&mut child);
+            return Ok(Run::Cancelled);
+        }
         if Instant::now() >= deadline {
             kill_tree(&mut child);
             return Ok(Run::TimedOut);
         }
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(POLL);
     }
 }
 
 /// Kills `child` and the processes it started. Failures are ignored: the process may
 /// have ended in the meantime.
 ///
-/// The engine stays in Formwork's process group, so that Ctrl-C in a terminal stops it
-/// too. Its descendants (soffice.bin) are found from the process tree instead.
+/// The engine stays in Formwork's process group, so that Ctrl-C in a terminal, or an MCP
+/// client that stops the server's group, stops it too. Its descendants (soffice.bin) are
+/// found from the process tree instead: the whole tree is killed, on Windows too.
 pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     {
@@ -138,11 +164,16 @@ mod tests {
         command
     }
 
+    /// A cancel that is never given.
+    fn never() -> bool {
+        false
+    }
+
     #[test]
     fn run_returns_the_status_and_the_console_output() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("log.txt");
-        let run = run(shell("echo engine said no&& exit 3"), &log, TIMEOUT).unwrap();
+        let run = run(shell("echo engine said no&& exit 3"), &log, TIMEOUT, &never).unwrap();
         assert_eq!(
             run,
             Run::Exited {
@@ -162,24 +193,19 @@ mod tests {
             "sleep 30"
         };
         let start = Instant::now();
-        let run = run(shell(hang), &log, Duration::from_millis(300)).unwrap();
+        let run = run(shell(hang), &log, Duration::from_millis(300), &never).unwrap();
         assert_eq!(run, Run::TimedOut);
         assert!(start.elapsed() < Duration::from_secs(10));
     }
 
+    /// An engine that starts a process of its own and prints its id, then waits for it.
     #[cfg(unix)]
-    #[test]
-    fn a_timeout_also_kills_the_processes_the_engine_started() {
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("log.txt");
-        let run = run(
-            shell("sleep 31 & echo $!; wait"),
-            &log,
-            Duration::from_millis(500),
-        )
-        .unwrap();
-        assert_eq!(run, Run::TimedOut);
-        let grandchild = fs::read_to_string(&log).unwrap().trim().to_string();
+    const PARENT: &str = "sleep 31 & echo $!; wait";
+
+    /// Asserts that the process whose id the engine printed in `log` stops within 5 s.
+    #[cfg(unix)]
+    fn assert_stopped(log: &Path) {
+        let grandchild = fs::read_to_string(log).unwrap().trim().to_string();
         // A killed process stays a zombie (`Z`) until init reaps it, which a container's
         // first process may never do: a zombie counts as stopped.
         let alive = || {
@@ -197,9 +223,57 @@ mod tests {
         assert!(!alive(), "process {grandchild} still runs");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_timeout_also_kills_the_processes_the_engine_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log.txt");
+        let run = run(shell(PARENT), &log, Duration::from_millis(500), &never).unwrap();
+        assert_eq!(run, Run::TimedOut);
+        assert_stopped(&log);
+    }
+
+    /// A cancel stops the engine and the processes it started at once, long before the
+    /// time limit; an export cancelled before its start starts nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_cancel_kills_the_engine_and_the_processes_it_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log.txt");
+        // Cancelled once the engine has printed the id of its process.
+        let printed = || fs::metadata(&log).is_ok_and(|m| m.len() > 0);
+        let start = Instant::now();
+        let cancelled = run(shell(PARENT), &log, TIMEOUT, &printed).unwrap();
+        assert_eq!(cancelled, Run::Cancelled);
+        assert!(start.elapsed() < Duration::from_secs(10));
+        assert_stopped(&log);
+
+        let unused = dir.path().join("unused.txt");
+        let never_started = run(shell("echo started"), &unused, TIMEOUT, &|| true).unwrap();
+        assert_eq!(never_started, Run::Cancelled);
+        assert!(!unused.exists());
+    }
+
+    /// An export waiting for another one of its engine gives up when cancelled.
+    #[test]
+    fn a_cancel_stops_the_wait_for_the_lock() {
+        let held = lock(Engine::Word, &never).unwrap();
+        let polls = std::cell::Cell::new(0);
+        let third_poll = || {
+            polls.set(polls.get() + 1);
+            polls.get() >= 3
+        };
+        let Err(Error::Io(error)) = lock(Engine::Word, &third_poll) else {
+            panic!("the wait was not cancelled");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert_eq!(polls.get(), 3);
+        drop(held);
+    }
+
     #[test]
     fn the_lock_is_held_until_dropped() {
-        let held = lock(Engine::LibreOffice).unwrap();
+        let held = lock(Engine::LibreOffice, &never).unwrap();
         let other = File::open(env::temp_dir().join("formwork-pdf-libreoffice.lock")).unwrap();
         assert!(other.try_lock().is_err());
         drop(held);

@@ -84,8 +84,9 @@ pub struct ConvertRequest {
     /// that a front end cannot name a program to run. Markdown input only.
     #[serde(skip)]
     pub diagram_cli: Option<PathBuf>,
-    /// Gives up the helper runs of the theme PDF and the web page when cancelled, e.g. a
-    /// preview that a newer edit supersedes: the conversion then ends with the failure
+    /// Gives up the helper runs of the theme PDF and the web page, and a Word, LibreOffice
+    /// or ONLYOFFICE PDF export, when cancelled, e.g. a preview that a newer edit
+    /// supersedes or a cancelled MCP call: the conversion then ends with the failure
     /// [`Cancel::caused`](crate::Cancel::caused) tells apart. Never read from JSON.
     #[serde(skip)]
     pub cancel: crate::Cancel,
@@ -711,13 +712,16 @@ enum ExportSource<'a> {
 /// is opened, changed and saved once. The repair warnings go to `warnings`, those already
 /// there left out; the engine's are in the result, with the engine used. The engine writes
 /// into a temporary folder, so `pdf` is only written once the export succeeded, through
-/// the held file when the name was reserved. The source file is never changed.
+/// the held file when the name was reserved. The source file is never changed. Once
+/// `cancel` is cancelled, the engine is stopped and nothing is written
+/// ([`formwork_pdf::export_cancellable`]).
 fn export_claimed(
     source: ExportSource,
     pdf: &Path,
     choice: PdfEngine,
     warnings: &mut Vec<Warning>,
     claim: &mut Claim,
+    cancel: &crate::Cancel,
 ) -> Result<Output<Engine>, Error> {
     let (file, bytes) = match source {
         ExportSource::File(file) => (Some(file), std::borrow::Cow::Owned(read(file)?)),
@@ -749,7 +753,8 @@ fn export_claimed(
     };
     drop(bytes);
     let exported = work.path().join("export.pdf");
-    let engine = formwork_pdf::export_with(&exported_from, &exported, engine)?;
+    let cancelled = || cancel.is_cancelled();
+    let engine = formwork_pdf::export_cancellable(&exported_from, &exported, engine, &cancelled)?;
     claim.deliver(pdf, &exported)?;
     engine_warnings.extend(engine.warnings);
     Ok(Output {
@@ -769,7 +774,8 @@ pub(crate) fn export_docx(
 ) -> Result<Output<Engine>, Error> {
     let mut claim = Claim::new(false);
     let source = ExportSource::File(input);
-    let mut exported = export_claimed(source, pdf, choice, warnings, &mut claim)?;
+    let never = crate::Cancel::default();
+    let mut exported = export_claimed(source, pdf, choice, warnings, &mut claim, &never)?;
     exported.warnings.extend(claim.take_warnings());
     Ok(exported)
 }
@@ -1225,6 +1231,7 @@ fn from_markdown(
                     choice,
                     &mut warnings,
                     &mut claim,
+                    &request.cancel,
                 ));
                 record_pdf(
                     export,
@@ -1413,6 +1420,7 @@ fn docx_to_markdown(
                 choice,
                 &mut warnings,
                 &mut claim,
+                &request.cancel,
             )),
         };
         let document_written = paths.document.is_some();

@@ -151,16 +151,40 @@ pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engin
 /// [`export`] with the engine already chosen by [`engine_for`], for a caller that needs to
 /// know it before the export, so that the engines are searched once.
 pub fn export_with(docx: &Path, pdf: &Path, engine: Engine) -> Result<Output<Engine>, Error> {
-    let _lock = process::lock(engine)?;
+    export_cancellable(docx, pdf, engine, &|| false)
+}
+
+/// [`export_with`] that gives up as soon as `cancelled` returns true, which it asks every
+/// 50 ms or so, e.g. when the client of an MCP call cancels it (SPEC §13). LibreOffice and
+/// ONLYOFFICE are stopped with every process they started; Word is asked to close the
+/// document, and a Word that Formwork started and that does not answer is stopped. `pdf`
+/// is not written then, and the error is an interrupted I/O error
+/// (`std::io::ErrorKind::Interrupted`), no message for the user, unless Word kept the
+/// document open: that error says so.
+pub fn export_cancellable(
+    docx: &Path,
+    pdf: &Path,
+    engine: Engine,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Output<Engine>, Error> {
+    let _lock = process::lock(engine, cancelled)?;
     let warnings = match engine {
-        Engine::Word => word::export(docx, pdf).map(|()| Vec::new())?,
-        Engine::LibreOffice => libreoffice::export(docx, pdf).map(|()| Vec::new())?,
-        Engine::OnlyOffice => onlyoffice::export(docx, pdf)?,
+        Engine::Word => word::export(docx, pdf, cancelled).map(|()| Vec::new())?,
+        Engine::LibreOffice => libreoffice::export(docx, pdf, cancelled).map(|()| Vec::new())?,
+        Engine::OnlyOffice => onlyoffice::export(docx, pdf, cancelled)?,
     };
     Ok(Output {
         value: engine,
         warnings,
     })
+}
+
+/// The error of an export its caller cancelled ([`export_cancellable`]).
+fn cancelled_error() -> Error {
+    Error::Io(std::io::Error::new(
+        std::io::ErrorKind::Interrupted,
+        "cancelled",
+    ))
 }
 
 /// The engine [`export`] uses for `choice` on this computer, e.g. to prepare the DOCX for
