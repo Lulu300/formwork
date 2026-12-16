@@ -1034,6 +1034,35 @@ fn mth_01_mer_01_math_and_mermaid_switch_for_one_conversion() {
     assert!(wrong.stderr.contains("--math"), "{}", wrong.stderr);
 }
 
+/// With a profile that turns math and Mermaid off, the request turns them on, and so does
+/// the front matter when the request leaves them unset (MTH-01, MER-01).
+#[test]
+fn mth_01_mer_01_the_request_and_the_front_matter_win_over_the_profile() {
+    let home = Home::new();
+    let mut corp = common::corp_profile();
+    corp.options.math = Some(false);
+    corp.options.mermaid = Some(false);
+    home.store().save(&common::package(corp)).unwrap();
+    let head = "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n";
+    let body = "---\n\nArea $a^2$.\n\n```mermaid\ngraph TD\n  A-->B\n```\n";
+    let convert = |name: &str, source: String, args: &[&str]| {
+        home.write(name, source);
+        let output = name.replace(".md", ".docx");
+        let run = formwork(&home, &[&["convert", name, "-o", &output], args].concat());
+        assert_ne!(run.code, 1, "{}", run.stderr);
+        document_xml(&home.work().join(output))
+    };
+
+    let profile = convert("profile.md", format!("{head}{body}"), &[]);
+    assert!(!profile.contains("<m:oMath") && !profile.contains("<pic:pic"));
+    let on = ["--math", "on", "--mermaid", "on"];
+    let request = convert("request.md", format!("{head}{body}"), &on);
+    assert!(request.contains("<m:oMath") && request.contains("<pic:pic"));
+    let document = format!("{head}formwork:\n  math: true\n  mermaid: true\n{body}");
+    let document = convert("document.md", document, &[]);
+    assert!(document.contains("<m:oMath") && document.contains("<pic:pic"));
+}
+
 #[test]
 fn profile_preview_renders_stores_and_copies_the_images() {
     let home = Home::new();
