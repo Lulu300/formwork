@@ -31,9 +31,10 @@ The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app
 | [WP-190](WP-190.md) | Plain mode reads fields through template marks (gap 11) | Opus | 2 | WP-186 (message catalog) |
 | WP-163b, WP-164a, WP-165 | Reserved engineering extensions (existing briefs) | per brief | 2 | FIX-82 |
 | [WP-188](WP-188.md) | App profile settings with no UI: variant options, `pdf: default`, version table, styles, `typography.enabled` (gap 6) | Sonnet | 3 (app) | WP-184 |
-| WP-189 | CLI and MCP gaps: `profile set`, MCP theme export, catalogue and words, default language, CLI import dry run, remove all, previews folder (gap 9) | Sonnet | 3 | WP-186 |
+| [WP-189](WP-189.md) | CLI and MCP gaps: `profile set`, template styles list, MCP theme export, catalogue and words, default language, CLI import dry run, remove all, profile and previews folders (gap 9) | Sonnet | 3 | WP-186 |
 | WP-164b | Reserved: one corpus in the Linux job | Opus | 3 | WP-164a |
-| WP-187a | Work screen: PDF engine, layout, typography, math, Mermaid, output name per conversion (gap 5) | Sonnet | 5 (app) | WP-187b, WP-186 |
+| WP-187a | Work screen: PDF engine, layout, typography, math, Mermaid, output name per conversion (gap 5) | Sonnet | 5 (app) | WP-187b, WP-186, WP-189 |
+| WP-194 | App template tools: check, accept and restore on demand, inspect a template without creating a profile (audit table B) | Sonnet | 5b (app) | WP-187a |
 | WP-163a | Reserved: published capabilities checked against the MCP registry, the parity guard | Sonnet | 4 | WP-189 |
 | [WP-187b](WP-187b.md) | Document tools in the app: "New version" with note and author, full history table editor, check, document info, `author`/`toc`/`lang` in the form (gaps 4, 8) | Opus | 4 (app) | WP-188 |
 | WP-177 | App convert and preview through the bundled CLI (V4.13 point 6), measured | Opus | 6 (app) | WP-187b |
@@ -56,7 +57,7 @@ Briefs without links are written when their wave starts, from the merged result 
 - WP-183 review notes (2026-12-16): the `source` picker lists the key each other field reads, so a key that differs from its field's source must be typed; no test pins a byte-identical untouched save; `typography.enabled` moves to WP-188.
 - FIX-81 (2026-12-16): item 1 needs `crates/ops/src/convert.rs` (owned by FIX-80) and `crates/ops/tests/all/outputs.rs` to share the damaged-template error; Owns widen after FIX-80 merges, with a new PRF-13 row and key `PRF-13.template-damaged`. Item 2 proceeds first.
 - WP-184 review note for WP-188: a copy of a multi-value field whose own `multiple` flag is off renders as a one-line input and glues the values; pick the textarea from the source field's flag.
-- WP-188 item 4 (2026-12-16, coordinator): no command lists a template's styles, so the styles mapping takes typed names. WP-189 adds a styles list to ops, CLI, MCP and a Tauri command; WP-187a turns the field into a list.
+- WP-188 item 4 (2026-12-16, coordinator): no command lists a template's styles, so the styles mapping takes typed names. WP-189 adds a styles list to ops, CLI and MCP; WP-187a adds the Tauri command and turns the field into a list.
 - WP-188 review notes for WP-187a: a whitespace-only `author_separator` (one space) cannot be written from the Advanced tab; dead `setThemePdf` call in `advanced.test.ts`.
 - 2026-12-16, order: WP-187b runs before WP-187a, because WP-187a needs WP-186, which follows FIX-81 (both own `crates/ops/src/convert.rs`). WP-186 leaves `app/src-tauri` to WP-187a.
 - WP-187b Owns widened (2026-12-16) with `crates/ops/src/document.rs`, `crates/ops/src/lib.rs`, `crates/ops/tests/all/ops.rs`, `crates/core/src/front_matter.rs` and `docs/spec/front-matter.md`: no ops function returned or saved `history`, `toc` or an `author` list.
@@ -67,3 +68,4 @@ Briefs without links are written when their wave starts, from the merged result 
 - For CHECK-191 (FIX-79 review note): try write-back and `version bump` on a network share (SMB, and NFS if available) to confirm the second comparison gives no false "changed" there; a false positive is safe but would refuse every write-back on that share.
 - WP-187b follow-ups for the gate cleanup: the ENC-06 message reused by a refused history edit says "during the conversion" (needs an edit wording in `message.rs`); an empty value for a key that only another variant's field reads would remove it. The CHANGELOG notes the empty-value rule for CLI `--set key=` and MCP.
 - WP-186 review FIX (2026-12-16): options given for a DOCX input are ignored silently; WP-186 warns with a new key `PDF-10.options-unused` (PDF-10 row widened) after FIX-79 merges, so WP-186 takes the message catalog before WP-190.
+- 2026-12-16, coordinator: WP-189 adds the styles list to ops, CLI and MCP; WP-187a adds the Tauri command and the picker, so the two never share `app/src-tauri`. Audit table B rows not in the ranked gaps (app template check/accept/restore on demand, app inspect without a profile) become WP-194, so no audit row stays open.

@@ -16,18 +16,19 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [FIX-82](FIX-82.md) | Sonnet | 1 | done (PASS at `3fc6a9d0`, [report](FIX-82-report.md)) |
 | [FIX-80](FIX-80.md) | Opus | 1b | done (PASS at `e2d553c2`, Windows tests 3793, [report](FIX-80-report.md)) |
 | [FIX-81](FIX-81.md) | Sonnet | 1b | done (PASS at `c3c9ba0d` after one FIX round, [report](FIX-81-report.md)) |
-| [FIX-79](FIX-79.md) | Opus | 1b | Mac PASS at `5a54ee9f`; Windows tests pending |
+| [FIX-79](FIX-79.md) | Opus | 1b | done (PASS at `e12eee17` after one FIX round, Windows tests 3815 and lint 3816, [report](FIX-79-report.md)) |
 | [WP-184](WP-184.md) | Sonnet | 2 (app) | done (PASS at `9bcfb397`, [report](WP-184-report.md)) |
 | [WP-163b](WP-163b.md) | Sonnet | 2 | done (PASS at `e90f2819`, [report](WP-163b-report.md)) |
 | [WP-164a](WP-164a.md) | Sonnet | 2 | done (PASS at `9383f4e5`, Linux manifest equal in run 3797, [report](WP-164a-report.md)) |
 | [WP-165](WP-165.md) | Opus | 2 | done (PASS at `193af372`, [report](WP-165-report.md)) |
-| [WP-190](WP-190.md) | Opus | 2 | ready (after FIX-79) |
-| [WP-186](WP-186.md) | Opus | 2 | in progress |
+| [WP-190](WP-190.md) | Opus | 2 | ready (after WP-186, message catalog) |
+| [WP-186](WP-186.md) | Opus | 2 | in progress (review FIX: `PDF-10.options-unused`, rebased on FIX-79) |
 | [WP-188](WP-188.md) | Sonnet | 3 (app) | done (PASS at `390d71cf`, [report](WP-188-report.md)) |
-| [WP-164b](WP-164b.md) | Opus | 3 | in progress |
-| WP-189 | — | 3 | todo |
+| [WP-164b](WP-164b.md) | Opus | 3 | done (PASS at `ca2a62bc`, shared corpus default, CI 3814, [report](WP-164b-report.md)) |
+| [WP-189](WP-189.md) | Sonnet | 3 | ready (after WP-186) |
 | [WP-187b](WP-187b.md) | Opus | 4 (app) | done (PASS at `7d539cfe`, [report](WP-187b-report.md)) |
 | WP-187a, WP-163a | — | 5 | todo |
+| WP-194 | — | 5b (app) | todo |
 | WP-177 | — | 6 | todo |
 | CHECK-191, gate review | — | 7 | todo |
 | WP-192, CHECK-193 | — | 8 | todo |
