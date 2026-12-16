@@ -151,13 +151,16 @@ convert_ok() {
 # The seal of a shared corpus, written last in its folder.
 corpus_seal="formwork-corpus.seal"
 
-# SHA-256 of the files named, or of stdin, as `<digest>  <name>`.
-sha256() {
-    if command -v sha256sum >/dev/null; then
-        sha256sum "$@"
-    else
-        shasum -a 256 "$@"
-    fi
+# The SHA-256 command, printing `<digest>  <name>` for each file named, or for stdin.
+if command -v sha256sum >/dev/null; then
+    sha256_command=(sha256sum)
+else
+    sha256_command=(shasum -a 256)
+fi
+
+# The SHA-256 digests of the files named (schema-check.sh).
+sha256_digest() {
+    "${sha256_command[@]}" "$@"
 }
 
 # The source revision a corpus is made from: the commit, plus a digest of the changes to
@@ -167,41 +170,44 @@ corpus_revision() {
     revision=$(git -C "$root" rev-parse HEAD)
     changes=$(git -C "$root" diff --binary HEAD)
     if [[ -n $changes ]]; then
-        revision+="+changes-$(sha256 <<<"$changes" | cut -d ' ' -f 1)"
+        revision+="+changes-$("${sha256_command[@]}" <<<"$changes" | cut -d ' ' -f 1)"
     fi
     echo "$revision"
 }
 
-# The documents of <folder>, one `<name>.docx<TAB><digest>` per line, sorted.
+# Every file of <folder> and its subfolders but the seal: the documents and what the
+# producers write beside them. One `<path><TAB><digest>` per line, sorted.
 corpus_digests() (
-    shopt -s nullglob
     cd "$1"
-    local files=(*.docx)
-    if [[ ${#files[@]} -gt 0 ]]; then
-        sha256 "${files[@]}" | awk '{ print substr($0, 67) "\t" $1 }' | LC_ALL=C sort
-    fi
+    find . -type f ! -name "$corpus_seal" ! -name "$corpus_seal.partial" -print0 \
+        | xargs -0 -r "${sha256_command[@]}" | awk '{ print substr($0, 69) "\t" $1 }' | LC_ALL=C sort
 )
 
+# The number of documents (`*.docx` at the top) a seal lists.
+sealed_documents() {
+    grep -cE $'^file [^/\t]+\\.docx\t' "$1/$corpus_seal" || true
+}
+
 # Seals <folder> as a corpus made at <revision>: the seal holds the revision, the cargo
-# profile and a `document <name>.docx<TAB><digest>` line per document. It is written
-# last, under another name first, so a folder without it is a partial generation. The
-# documents, the seal and the folder are then read-only.
+# profile and a `file <path><TAB><digest>` line per file. It is written last, under
+# another name first, so a folder without it is a partial generation. The folder is then
+# read-only.
 seal_corpus() {
     local folder=$1 revision=$2
     {
         echo "revision $revision"
         echo "profile ${FORMWORK_CARGO_PROFILE:-release}"
-        corpus_digests "$folder" | sed 's/^/document /'
+        corpus_digests "$folder" | sed 's/^/file /'
     } >"$folder/$corpus_seal.partial"
     mv "$folder/$corpus_seal.partial" "$folder/$corpus_seal"
-    chmod a-w "$folder"/*.docx "$folder/$corpus_seal" "$folder"
+    chmod -R a-w "$folder"
 }
 
 # Checks the corpus <folder> against its seal: present, made at the current revision and
-# cargo profile, and every document unchanged, none missing and nothing added. Each
-# difference is named; the check reads the files, as root can write a read-only folder.
+# cargo profile, with every file unchanged, none missing and none added. Each difference
+# is named; the check reads the files, as root can write a read-only folder.
 verify_corpus() {
-    local folder=$1 seal=$1/$corpus_seal status=0 expected actual name sealed found entry
+    local folder=$1 seal=$1/$corpus_seal status=0 expected actual path sealed found
     if [[ ! -f $seal ]]; then
         fail_output "corpus" "$folder has no seal: a partial generation, or not a corpus"
         return 1
@@ -215,23 +221,23 @@ verify_corpus() {
     if [[ $actual != "${FORMWORK_CARGO_PROFILE:-release}" ]]; then
         fail_output "corpus" "made with the cargo profile ${actual:-none}, not ${FORMWORK_CARGO_PROFILE:-release}" || status=1
     fi
-    while IFS=$'\t' read -r name sealed found; do
-        if [[ $sealed == - ]]; then
-            fail_output "${name%.docx}" "not in the sealed corpus" || status=1
-        elif [[ $found == - ]]; then
-            fail_output "${name%.docx}" "missing from the sealed corpus" || status=1
-        elif [[ $sealed != "$found" ]]; then
-            fail_output "${name%.docx}" "changed since the corpus was sealed" || status=1
-        fi
-    done < <(LC_ALL=C join -t $'\t' -a 1 -a 2 -e - -o 0,1.2,2.2 \
-        <(sed -n 's/^document //p' "$seal" | LC_ALL=C sort) <(corpus_digests "$folder"))
-    # Anything else than the documents and the seal.
-    while IFS= read -r entry; do
-        fail_output "${entry#./}" "not in the sealed corpus" || status=1
-    done < <(cd "$folder" && find . -mindepth 1 -maxdepth 1 ! -name "$corpus_seal" ! \( -type f -name '*.docx' \))
-    if ! grep -q '^document ' "$seal"; then
+    if [[ $(sealed_documents "$folder") -eq 0 ]]; then
         fail_output "corpus" "the seal lists no document" || status=1
     fi
+    while IFS=$'\t' read -r path sealed found; do
+        if [[ $sealed == - ]]; then
+            fail_output "${path%.docx}" "not in the sealed corpus" || status=1
+        elif [[ $found == - ]]; then
+            fail_output "${path%.docx}" "missing from the sealed corpus" || status=1
+        elif [[ $sealed != "$found" ]]; then
+            fail_output "${path%.docx}" "changed since the corpus was sealed" || status=1
+        fi
+    done < <(LC_ALL=C join -t $'\t' -a 1 -a 2 -e - -o 0,1.2,2.2 \
+        <(sed -n 's/^file //p' "$seal" | LC_ALL=C sort) <(corpus_digests "$folder"))
+    # A link or another special file has no digest.
+    while IFS= read -r path; do
+        fail_output "${path#./}" "not in the sealed corpus" || status=1
+    done < <(cd "$folder" && find . -mindepth 1 ! -type f ! -type d)
     return "$status"
 }
 
@@ -243,7 +249,7 @@ open_corpus() {
         exit 1
     fi
     corpus_opened=1
-    echo "Shared corpus: $(grep -c '^document ' "$FORMWORK_CORPUS/$corpus_seal") sealed documents in $FORMWORK_CORPUS."
+    echo "Shared corpus: $(sealed_documents "$FORMWORK_CORPUS") sealed documents in $FORMWORK_CORPUS."
 }
 
 # The exit trap of a check (`trap 'finish_check $? <label> <work>' EXIT`): checks the
@@ -279,7 +285,7 @@ prepare_corpus() {
         return 1
     fi
     seal_corpus "$folder" "$revision"
-    echo "Shared corpus: $(grep -c '^document ' "$folder/$corpus_seal") documents sealed at $revision; $SECONDS s, $(du -sk "$folder" | cut -f 1) KiB."
+    echo "Shared corpus: $(sealed_documents "$folder") documents sealed at $revision; $SECONDS s, $(du -sk "$folder" | cut -f 1) KiB."
 }
 
 main() {

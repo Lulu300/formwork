@@ -62,7 +62,7 @@ fi
 if [[ ! -f "$schemas/wml.xsd" ]]; then
     echo "Downloading the ECMA-376 Transitional schemas..."
     curl -fsSL --retry 3 -o "$work/ecma-376-4.zip" "$url"
-    actual=$(sha256 "$work/ecma-376-4.zip" | cut -d ' ' -f 1)
+    actual=$(sha256_digest "$work/ecma-376-4.zip" | cut -d ' ' -f 1)
     if [[ $actual != "$sha256" ]]; then
         echo "error: $url has SHA-256 $actual, expected $sha256" >&2
         exit 1

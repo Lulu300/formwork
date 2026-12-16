@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync,
-  writeFileSync } from "node:fs";
+  symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -80,11 +80,18 @@ function bash(body, env = process.env) {
   return spawnSync("bash", ["-c", `set -euo pipefail\nsource "$1"\n${body}`, "bash", convert], { encoding: "utf8", env });
 }
 
-/** A corpus of synthetic documents sealed at the current revision, as `--corpus` leaves it. */
-function sealedCorpus(t, documents) {
+/**
+ * A corpus of synthetic documents sealed at the current revision, as `--corpus` leaves it,
+ * with the other files a producer writes beside them (`others`, by relative path).
+ */
+function sealedCorpus(t, documents, others = {}) {
   const folder = join(scratch(t), "corpus");
   mkdirSync(folder);
   for (const [name, bytes] of Object.entries(documents)) writeFileSync(join(folder, `${name}.docx`), bytes);
+  for (const [path, text] of Object.entries(others)) {
+    mkdirSync(join(folder, path, ".."), { recursive: true });
+    writeFileSync(join(folder, path), text);
+  }
   const sealed = bash(`seal_corpus ${JSON.stringify(folder)} "$(corpus_revision)"`);
   assert.equal(sealed.status, 0, sealed.stderr);
   return folder;
@@ -228,7 +235,7 @@ test("the schema check stops on an incomplete corpus before reading any schema",
 });
 
 test("a sealed corpus is read-only and rejects another revision or profile and changed, missing or added files", unix, t => {
-  const folder = sealedCorpus(t, { first: valid, second: valid, third: valid });
+  const folder = sealedCorpus(t, { first: valid, second: valid, third: valid }, { "profiles/p/profile.yaml": "id: p" });
   const verify = env => bash(`verify_corpus ${JSON.stringify(folder)}`, { ...process.env, ...env });
   assert.equal(verify().status, 0, verify().stderr);
   // Root writes a read-only file anyway: the digests are what the checks rely on.
@@ -252,12 +259,16 @@ test("a sealed corpus is read-only and rejects another revision or profile and c
   rmSync(join(folder, "second.docx"));
   writeFileSync(join(folder, "added.docx"), valid);
   writeFileSync(join(folder, "notes.txt"), "x");
+  writeFileSync(writable(join(folder, "profiles/p/profile.yaml")), "id: changed");
+  symlinkSync("first.docx", join(folder, "link.docx"));
   const changed = verify();
   assert.notEqual(changed.status, 0);
   assert.match(changed.stderr, /^FAIL first: changed since the corpus was sealed$/m);
   assert.match(changed.stderr, /^FAIL second: missing from the sealed corpus$/m);
   assert.match(changed.stderr, /^FAIL added: not in the sealed corpus$/m);
   assert.match(changed.stderr, /^FAIL notes\.txt: not in the sealed corpus$/m);
+  assert.match(changed.stderr, /^FAIL profiles\/p\/profile\.yaml: changed since the corpus was sealed$/m);
+  assert.match(changed.stderr, /^FAIL link\.docx: not in the sealed corpus$/m);
   assert.doesNotMatch(changed.stderr, /third/);
 
   rmSync(seal);
