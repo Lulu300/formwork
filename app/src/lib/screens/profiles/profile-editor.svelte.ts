@@ -14,6 +14,7 @@ import { installOrAsk } from "$lib/dialogs";
 import { confirm } from "$lib/ui/alerts.svelte";
 import type { MessageKey } from "$lib/i18n";
 import {
+  aliasKey,
   aliasOptions,
   associateRow,
   changes,
@@ -22,6 +23,7 @@ import {
   fileStem,
   keptLinks,
   type OptionsMapping,
+  rekeyedAliases,
   remarkedLanguages,
   renamedAliases,
   sameProperty,
@@ -39,6 +41,7 @@ import {
   renderMissingPreviews,
 } from "$lib/profiles.svelte";
 import { fieldLabel, t } from "$lib/i18n/current.svelte";
+import { moveTag } from "$lib/ui/tags";
 import { showToast } from "$lib/ui/toasts.svelte";
 import { familyParts, type Parts } from "$lib/parts";
 import { type Rules, windowDraft } from "./bake";
@@ -193,8 +196,9 @@ export class ProfileEditor {
       const variant = family.variants[lang];
       if (!variant) continue;
       variant.fields = fieldsOf(rows);
-      const aliases = renamedAliases(variant.option_aliases ?? {}, rows);
+      const aliases = renamedAliases(rekeyedAliases(variant.option_aliases ?? {}, rows), rows);
       if (Object.keys(aliases).length > 0) variant.option_aliases = aliases;
+      else delete variant.option_aliases;
       // A link whose property field was disabled or retargeted no longer applies.
       const kept = keptLinks(variant.linked_properties ?? [], rows);
       if (kept.length > 0) variant.linked_properties = kept;
@@ -988,8 +992,46 @@ export class ProfileEditor {
     this.rows[this.lang] = rows.map((candidate) => (candidate.uid === uid ? moved.row : candidate));
     const variant = this.family.variants[this.lang];
     if (variant && moved.options === "mapped") {
-      variant.option_aliases = aliasOptions(variant.option_aliases ?? {}, row.key, row.options, moved.row.options);
+      variant.option_aliases = aliasOptions(variant.option_aliases ?? {}, aliasKey(row), row.options, moved.row.options);
     }
     return moved.options;
+  }
+
+  /**
+   * Moves the row `uid` of the shown variant one place up (`step` −1) or down (1). The
+   * saved order is the order of the conversion form and of the Markdown starter. Returns
+   * whether it moved.
+   */
+  moveRow(uid: number, step: -1 | 1): boolean {
+    const rows = this.rows[this.lang] ?? [];
+    const at = rows.findIndex((row) => row.uid === uid);
+    const moved = at < 0 ? rows : moveTag(rows, at, at + step);
+    if (moved === rows) return false;
+    this.rows[this.lang] = moved;
+    return true;
+  }
+
+  /**
+   * Adds `alias` to the `option` of `row` in the shown variant (`option_aliases`, TPL-22):
+   * a Markdown value that names it checks the box or picks the item of that option. Save
+   * keeps it.
+   */
+  addAlias(row: FieldRow, alias: string, option: string): void {
+    const variant = this.family.variants[this.lang];
+    if (!variant || !alias.trim()) return;
+    const key = aliasKey(row);
+    const aliases = variant.option_aliases ?? {};
+    variant.option_aliases = { ...aliases, [key]: { ...aliases[key], [alias.trim()]: option } };
+  }
+
+  /** Removes `alias` from the option aliases of `row` in the shown variant. */
+  removeAlias(row: FieldRow, alias: string): void {
+    const variant = this.family.variants[this.lang];
+    const key = aliasKey(row);
+    const own = variant?.option_aliases?.[key];
+    if (!variant || !own) return;
+    const { [alias]: _removed, ...kept } = own;
+    const { [key]: _old, ...others } = variant.option_aliases ?? {};
+    variant.option_aliases = Object.keys(kept).length > 0 ? { ...others, [key]: kept } : others;
   }
 }

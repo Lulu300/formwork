@@ -1,12 +1,20 @@
 <!-- Where a field writes in the template (D10): the kind of place, then a click in the list
      of the places of that kind the template has, each with its part and the fields that
-     already use it. The raw target stays visible, small. A kind the template has no place
-     of takes a typed name. Links lead to the help on marking a place in Word or LibreOffice. -->
+     already use it, or a typed name (a new custom property, a text, `#n` for its n-th
+     occurrence), checked as the profile reader checks it. The raw target stays visible,
+     small. Links lead to the help on marking a place in Word or LibreOffice. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
-  import { placeTargetKind, TARGET_KINDS, type TargetKind, targetKind, targetName } from "$lib/profiles";
+  import {
+    placeTargetKind,
+    TARGET_KINDS,
+    type TargetKind,
+    targetError,
+    targetKind,
+    targetName,
+  } from "$lib/profiles";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import { PLACE_KINDS } from "./shared";
@@ -31,9 +39,27 @@
     footer: "place.footer",
   };
 
+  const id = $props.id();
   // svelte-ignore state_referenced_locally
   let kind = $state<TargetKind>(targetKind(target) ?? "text");
   const shown = $derived(places.filter((place) => placeTargetKind(place.kind) === kind));
+  /** The target is a name typed for this kind, not a place of the list. */
+  const typedTarget = $derived(targetKind(target) === kind && !shown.some((place) => place.target === target));
+  /** The target the box last sent and its text: the box keeps it while typing, even when it names a listed place. */
+  let sent = $state<{ target: string; text: string } | null>(null);
+  const typed = $derived(
+    sent?.target === target && targetKind(target) === kind
+      ? sent.text
+      : typedTarget
+        ? target.trim().slice(kind.length + 1)
+        : "",
+  );
+  const error = $derived(typedTarget ? targetError(target.trim()) : null);
+
+  function type(text: string) {
+    sent = { target: text ? `${kind}:${text}` : "", text };
+    onchange(sent.target);
+  }
 
   /** Where a place is: its part, the label next to it, and its rank among identical texts. */
   function where(place: api.ProfilePlace): string {
@@ -85,16 +111,23 @@
       {/each}
     </ul>
   </div>
-{:else}
-  <label class="typed">
-    <span>{t("place.name")}</span>
-    <input
-      type="text"
-      value={targetKind(target) === kind ? targetName(target) : ""}
-      oninput={(event) => onchange(`${kind}:${event.currentTarget.value}`)}
-    />
-  </label>
 {/if}
+<div class="typed">
+  <label for="{id}-name">{t(shown.length > 0 ? "place.nameOther" : "place.name")}</label>
+  <input
+    id="{id}-name"
+    type="text"
+    value={typed}
+    aria-invalid={error !== null}
+    aria-describedby={error ? `${id}-error` : kind === "text" ? `${id}-hint` : undefined}
+    oninput={(event) => type(event.currentTarget.value)}
+  />
+  {#if error}
+    <p class="error" id="{id}-error" role="alert">{t(error)}</p>
+  {:else if kind === "text"}
+    <p id="{id}-hint">{t("place.occurrenceHint")}</p>
+  {/if}
+</div>
 <FieldsHelp
   lead={t("place.help")}
   links={[
@@ -208,6 +241,14 @@
     gap: 4px;
     color: var(--muted);
     font-size: 12px;
+  }
+
+  .typed p {
+    margin: 0;
+  }
+
+  .typed .error {
+    color: var(--warn);
   }
 
   .raw {

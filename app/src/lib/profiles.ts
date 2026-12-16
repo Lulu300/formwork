@@ -164,7 +164,12 @@ export interface FieldRow {
   multiple: boolean;
   /** How the values of a `multiple` field show in a text place. */
   join: api.Join;
-  /** The field as loaded: the part the row does not show (`source`) is kept from it. */
+  /**
+   * The Markdown key the field reads when it is not its own (`source`, SPEC §6.1): `null`
+   * reads its own key; an empty text is a key still to type, which saving refuses.
+   */
+  source: string | null;
+  /** The field as loaded, for what changed since: its options and format. */
   base: api.ProfileField;
 }
 
@@ -188,6 +193,7 @@ function row(key: string, field: api.ProfileField, added: boolean): FieldRow {
     options: field.options ?? [],
     multiple: field.multiple === true,
     join: field.join ?? "line",
+    source: field.source ?? null,
     base: field,
   };
 }
@@ -208,10 +214,11 @@ export function copyRow(source: FieldRow): FieldRow {
   return { ...structuredClone(source), uid: nextUid };
 }
 
-/** The field a row stands for. Empty texts leave the part unset; `source` is kept. */
+/** The field a row stands for. Empty texts leave the part unset, and so does a `source` equal to the key. */
 export function toField(row: FieldRow): api.ProfileField {
   const field: api.ProfileField = {};
-  if (row.base.source !== undefined) field.source = row.base.source;
+  const source = row.source?.trim();
+  if (source && source !== row.key.trim()) field.source = source;
   if (row.label.trim()) field.label = row.label.trim();
   if (row.target.trim()) field.target = row.target.trim();
   if (row.state === "required") field.required = true;
@@ -250,12 +257,61 @@ export function toFields(
     const key = row.key.trim();
     if (key === "") return { key: "fields.errorEmptyKey", params: {} };
     if (Object.hasOwn(fields, key)) return { key: "fields.errorDuplicateKey", params: { key } };
-    if (needsPlace && row.state !== "disabled" && !row.target.trim()) {
+    if (row.source !== null && !row.source.trim()) return { key: "fields.errorEmptySource", params: { key } };
+    const target = row.target.trim();
+    if (needsPlace && row.state !== "disabled" && !target) {
       return { key: "fields.errorNoPlace", params: { key } };
     }
+    if (target && targetError(target)) return { key: "fields.errorBadTarget", params: { key, target } };
     fields[key] = toField(row);
   }
+  const cycle = sourceCycle(rows);
+  if (cycle) return { key: "fields.errorSourceCycle", params: { keys: cycle.join(" → ") } };
   return { fields };
+}
+
+/**
+ * The first loop of fields that read each other's key (`a` reads `b`, `b` reads `a`), as
+ * the keys met from its first field back to it; `null` when none does. A field that reads
+ * its own key, or a key no field has, ends a chain.
+ */
+export function sourceCycle(rows: Pick<FieldRow, "key" | "source">[]): string[] | null {
+  const reads = new Map<string, string>();
+  for (const row of rows) {
+    const key = row.key.trim();
+    const source = row.source?.trim();
+    if (source && source !== key) reads.set(key, source);
+  }
+  for (const start of reads.keys()) {
+    const met = [start];
+    for (let next = reads.get(start); next !== undefined; next = reads.get(next)) {
+      if (next === start) return [...met, start];
+      if (met.includes(next)) break;
+      met.push(next);
+    }
+  }
+  return null;
+}
+
+/** A Markdown key a field can read instead of its own: one another field reads, with the names of the fields that read it. */
+export interface SourceChoice {
+  key: string;
+  names: string[];
+}
+
+/**
+ * The keys `row` can read from the other `rows` of its variant (SPEC §6.1, `source`): the
+ * key each other field reads, once, named by those fields (`nameOf`), its own key left out.
+ */
+export function sourceChoices(row: FieldRow, rows: FieldRow[], nameOf: (row: FieldRow) => string): SourceChoice[] {
+  const own = row.key.trim();
+  const choices = new Map<string, string[]>();
+  for (const other of rows) {
+    const key = fieldSource(other);
+    if (other.uid === row.uid || !key || key === own) continue;
+    choices.set(key, [...(choices.get(key) ?? []), nameOf(other)]);
+  }
+  return [...choices].map(([key, names]) => ({ key, names }));
 }
 
 /** `base`, or `base-2`, `base-3`… when `taken` has it: the key rule of SPEC §10. */
@@ -341,6 +397,61 @@ export function renamedAliases(aliases: api.OptionAliases, rows: FieldRow[]): ap
   }, aliases);
 }
 
+/** The key a row's option aliases are stored under until saved: the key it was loaded with. */
+export function aliasKey(row: Pick<FieldRow, "key" | "origKey">): string {
+  return row.origKey ?? row.key.trim();
+}
+
+/** `aliases` with those of each renamed row (`aliasKey`) under its new key, as saved. */
+export function rekeyedAliases(aliases: api.OptionAliases, rows: FieldRow[]): api.OptionAliases {
+  const renamed = rows.filter((row) => row.origKey !== null && row.origKey !== row.key.trim());
+  const kept = { ...aliases };
+  for (const row of renamed) delete kept[row.origKey!];
+  for (const row of renamed) {
+    const own = aliases[row.origKey!];
+    if (own) kept[row.key.trim()] = { ...kept[row.key.trim()], ...own };
+  }
+  return kept;
+}
+
+/** The option aliases of a field as the editor shows them (TPL-22). */
+export interface FieldAliases {
+  /** The aliases of each option of the row, in option order. */
+  byOption: string[][];
+  /** The aliases that name no option of the row any more. */
+  strays: string[];
+}
+
+/**
+ * The aliases of the row's options, from `aliases` (alias → option) of its key: an option
+ * renamed in place takes the aliases of its old text, as saving will write them
+ * ([`renamedAliases`]).
+ */
+export function fieldAliases(aliases: Record<string, string> | undefined, row: FieldRow): FieldAliases {
+  const from = row.base.options ?? [];
+  const renamed = from.length === row.options.length && from.some((option) => !row.options.includes(option));
+  const byOption = row.options.map((): string[] => []);
+  const strays: string[] = [];
+  for (const [alias, named] of Object.entries(aliases ?? {})) {
+    const old = renamed && !row.options.includes(named) ? from.indexOf(named) : -1;
+    const at = old >= 0 ? old : row.options.indexOf(named);
+    if (at >= 0) byOption[at].push(alias);
+    else strays.push(alias);
+  }
+  return { byOption, strays };
+}
+
+/** Why `alias` cannot be added to the row: one of its options (which wins), or an alias already. */
+export function aliasError(
+  aliases: Record<string, string> | undefined,
+  row: Pick<FieldRow, "options">,
+  alias: string,
+): MessageKey | null {
+  const same = (other: string) => other.trim().toLowerCase() === alias.trim().toLowerCase();
+  if (row.options.some(same)) return "fields.aliasIsOption";
+  return Object.keys(aliases ?? {}).some(same) ? "fields.aliasTaken" : null;
+}
+
 /**
  * A Word drop-down list holds the field, which then cannot hold several values (TPL-41):
  * another tool's control that is one in the template. A `cc:formwork:` mark is left out:
@@ -385,6 +496,27 @@ export const TARGET_KINDS: TargetKind[] = ["cc", "prop", "text", "choice"];
 export function targetKind(target: string): TargetKind | null {
   const prefix = target.trim().split(":", 1)[0];
   return (TARGET_KINDS as string[]).includes(prefix) ? (prefix as TargetKind) : null;
+}
+
+/** Why the profile reader refuses a target: no known kind, an empty name, or a bad `#n`. */
+export type TargetError = "place.errorKind" | "place.errorEmpty" | "place.errorOccurrence";
+
+/**
+ * Why `target` is no target the profile reader takes (`Target::from_str` in
+ * formwork-core), `null` when it is one: `<kind>:<name>` with a known kind and a name, and
+ * for `text:` an optional occurrence `#n` from 1 after a non-empty placeholder.
+ */
+export function targetError(target: string): TargetError | null {
+  const colon = target.indexOf(":");
+  if (colon < 0) return "place.errorKind";
+  const value = target.slice(colon + 1);
+  if (value === "") return "place.errorEmpty";
+  if (!(TARGET_KINDS as string[]).includes(target.slice(0, colon))) return "place.errorKind";
+  if (target.slice(0, colon) !== "text" || !value.includes("#")) return null;
+  const hash = value.lastIndexOf("#");
+  const occurrence = value.slice(hash + 1);
+  if (!/^\+?\d+$/.test(occurrence) || Number(occurrence) < 1) return "place.errorOccurrence";
+  return hash === 0 ? "place.errorEmpty" : null;
 }
 
 /** The kind of target that writes to a place of this kind. */
@@ -491,8 +623,8 @@ export function propertyRow(name: string, taken: string[], labelOf: (key: string
 }
 
 /** The Markdown key read by the field, after the editor trims the key on save. */
-export function fieldSource(row: Pick<FieldRow, "key" | "base">): string {
-  return row.base.source ?? row.key.trim();
+export function fieldSource(row: Pick<FieldRow, "key" | "source">): string {
+  return row.source?.trim() || row.key.trim();
 }
 
 /** How the key stores several values, matching front_matter::holds_several (TPL-41). */
@@ -611,11 +743,48 @@ export const FREE_TEXT = "free-text";
 export const DATE_FORMATS = ["dd/MM/yyyy", "d MMMM yyyy", "d MMM yyyy", "MM/yy", "yyyy-MM-dd"];
 
 /** Whether a row shows a date, a version, or neither: its format, else its key. */
-export function formatKind(row: Pick<FieldRow, "key" | "format" | "base">): "date" | "version" | null {
+export function formatKind(row: Pick<FieldRow, "key" | "format" | "source">): "date" | "version" | null {
   if (VERSION_FORMATS.some((version) => version.format === row.format)) return "version";
   if (row.format) return "date";
   const key = fieldSource(row);
   return key === "version" ? "version" : key === "date" ? "date" : null;
+}
+
+/** What a field holds: plain text, a date or a version. */
+export type ValueKind = "text" | "date" | "version";
+
+/** The version format a field takes when it becomes a version: the engine's default. */
+const DEFAULT_VERSION_FORMAT = "x.yz";
+
+/**
+ * Whether the editor offers the kind of value of `row`: for any field but one reading
+ * `date` or `version`, which keeps its own kind and offers its formats only.
+ */
+export function choosesKind(row: Pick<FieldRow, "key" | "source">): boolean {
+  return !["date", "version"].includes(fieldSource(row));
+}
+
+/** What `row` holds, as the editor offers it: a free-text format is plain text, except for a field reading `date`. */
+export function valueKind(row: Pick<FieldRow, "key" | "format" | "source">): ValueKind {
+  if (row.format === FREE_TEXT && choosesKind(row)) return "text";
+  return formatKind(row) ?? "text";
+}
+
+/** The format a field takes when it starts holding `kind`: the first date preset, the engine's version format, or none. */
+export function kindFormat(kind: ValueKind): string {
+  return kind === "date" ? DATE_FORMATS[0] : kind === "version" ? DEFAULT_VERSION_FORMAT : "";
+}
+
+/**
+ * The format and default of `row` once it holds `kind` (SPEC §6.1, `format`): its
+ * [`kindFormat`], and a date default, which would show as ISO text, dropped when the row
+ * is no date.
+ */
+export function kindChange(row: FieldRow, kind: ValueKind): Pick<FieldRow, "format" | "defaultKind"> {
+  if (valueKind(row) === kind) return { format: row.format, defaultKind: row.defaultKind };
+  const format = kindFormat(kind);
+  const dated = row.defaultKind === "conversion" || row.defaultKind === "file";
+  return { format, defaultKind: kind !== "date" && dated ? "none" : row.defaultKind };
 }
 
 /** How many fields a variant has, and how many of them are disabled. */
@@ -682,14 +851,14 @@ export function setOn(variant: api.Variant, option: Switchable, on: boolean) {
 // Unsaved changes
 
 /** What changed in a field. */
-export type FieldPart = "label" | "place" | "state" | "format" | "default" | "options";
+export type FieldPart = "label" | "source" | "place" | "state" | "format" | "default" | "options" | "aliases";
 
 /** One line of the summary of unsaved changes (08-08). */
 export type Change =
   | { kind: "name" | "organization" | "kind" | "outputName" | "defaultLang" }
   | { kind: "field"; name: string; lang: string | null; parts: FieldPart[] }
   | { kind: "fieldAdded" | "fieldRemoved"; name: string; lang: string | null }
-  | { kind: "typography" | "proofing" | "links" | Switchable; lang: string };
+  | { kind: "typography" | "proofing" | "links" | "order" | Switchable; lang: string };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const text = (value: string | undefined) => value?.trim() ?? "";
@@ -700,10 +869,11 @@ const valuesOf = (field: api.ProfileField) => [
   field.multiple === true && field.join === "comma",
 ];
 
-/** The parts of a field that differ between `a` and `b`. */
-function fieldParts(a: api.ProfileField, b: api.ProfileField): FieldPart[] {
+/** The parts of the field `key` that differ between `a` and `b`. */
+function fieldParts(key: string, a: api.ProfileField, b: api.ProfileField): FieldPart[] {
   const parts: [FieldPart, boolean][] = [
     ["label", text(a.label) !== text(b.label)],
+    ["source", (text(a.source) || key) !== (text(b.source) || key)],
     ["place", text(a.target) !== text(b.target)],
     ["state", !!a.required !== !!b.required || !!a.disabled !== !!b.disabled],
     ["format", text(a.format) !== text(b.format)],
@@ -741,11 +911,17 @@ export function changes(saved: api.ProfileFamily, edited: api.ProfileFamily): Ch
         out.push({ kind: "fieldAdded", name: name(key, field), lang: variant });
         continue;
       }
-      const parts = fieldParts(old, field);
+      const parts = fieldParts(key, old, field);
+      if (!same(before.option_aliases?.[key], after.option_aliases?.[key])) parts.push("aliases");
       if (parts.length > 0) out.push({ kind: "field", name: name(key, field), lang: variant, parts });
     }
     for (const [key, field] of Object.entries(before.fields)) {
       if (!(key in after.fields)) out.push({ kind: "fieldRemoved", name: name(key, field), lang: variant });
+    }
+    // The order of the fields kept, which the conversion form and the starter follow.
+    const kept = (from: string[], within: Record<string, api.ProfileField>) => from.filter((key) => key in within);
+    if (!same(kept(Object.keys(before.fields), after.fields), kept(Object.keys(after.fields), before.fields))) {
+      out.push({ kind: "order", lang });
     }
     if (!same(before.typography ?? {}, after.typography ?? {})) out.push({ kind: "typography", lang });
     for (const option of SWITCHES) {
@@ -760,7 +936,7 @@ export function changes(saved: api.ProfileFamily, edited: api.ProfileFamily): Ch
 /** Whether the fields of a variant differ between `before` and `after`: one added, removed or changed. */
 function fieldsChanged(before: Record<string, api.ProfileField>, after: Record<string, api.ProfileField>): boolean {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-  return [...keys].some((key) => !before[key] || !after[key] || fieldParts(before[key], after[key]).length > 0);
+  return [...keys].some((key) => !before[key] || !after[key] || fieldParts(key, before[key], after[key]).length > 0);
 }
 
 /** Whether a variant is marked (TPL-28): it keeps the user's original, or a field targets a mark. */

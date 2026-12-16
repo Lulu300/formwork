@@ -619,3 +619,56 @@ describe("a profile changed outside the app", () => {
     expect(edited.family.name).toBe("Mine");
   });
 });
+
+describe("field order and option aliases", () => {
+  beforeEach(() => {
+    installed = acme();
+    installed.variants.fr.fields = {
+      title: { target: "cc:formwork:title" },
+      access: { target: "choice:Accès", options: ["Libre", "Limitée"] },
+      scope: { target: "text:Groupe XXX" },
+    };
+    installed.variants.fr.option_aliases = { access: { Public: "Libre" } };
+    vi.clearAllMocks();
+    vi.mocked(api.listProfiles).mockResolvedValue({ value: [], warnings: [] });
+    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+  });
+
+  it("saves the fields in the order the rows were moved to, which the form and the starter follow", async () => {
+    const editor = new ProfileEditor("acme");
+    const [title, , scope] = editor.rows.fr;
+    expect(editor.moveRow(title.uid, -1)).toBe(false);
+    expect(editor.moveRow(scope.uid, -1)).toBe(true);
+    expect(editor.moveRow(scope.uid, -1)).toBe(true);
+    expect(editor.moveRow(scope.uid, -1)).toBe(false);
+    expect(editor.changes).toEqual([{ kind: "order", lang: "fr" }]);
+    await editor.save();
+    const saved = vi.mocked(api.saveProfile).mock.calls[0][0];
+    expect(Object.keys(saved.variants.fr.fields)).toEqual(["scope", "title", "access"]);
+  });
+
+  it("tpl_22 adds and removes the aliases of an option, under the key the field is saved with", async () => {
+    const editor = new ProfileEditor("acme");
+    const access = editor.rows.fr[1];
+    editor.addAlias(access, " Restricted ", "Limitée");
+    expect(editor.changes).toEqual([{ kind: "field", name: "access", lang: null, parts: ["aliases"] }]);
+    editor.removeAlias(access, "Public");
+    access.key = "level";
+    await editor.save();
+    const saved = vi.mocked(api.saveProfile).mock.calls[0][0];
+    expect(saved.variants.fr.option_aliases).toEqual({ level: { Restricted: "Limitée" } });
+    editor.removeAlias(editor.rows.fr[1], "Restricted");
+    expect(editor.edited.variants.fr).not.toHaveProperty("option_aliases");
+  });
+
+  it("tpl_40 saves a property field that reads the cover field's key as the YAML route writes it", async () => {
+    installed.variants.fr.fields = { title: { target: "cc:formwork:title" }, "title-2": { target: "prop:Title" } };
+    const editor = new ProfileEditor("acme");
+    editor.rows.fr[1].source = "title";
+    editor.setLinked("fr", "Title", true);
+    await editor.save();
+    const saved = vi.mocked(api.saveProfile).mock.calls[0][0];
+    expect(saved.variants.fr.fields["title-2"]).toEqual({ source: "title", target: "prop:Title" });
+    expect(saved.variants.fr.linked_properties).toEqual(["Title"]);
+  });
+});
