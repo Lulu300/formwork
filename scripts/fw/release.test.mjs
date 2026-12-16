@@ -16,8 +16,9 @@ import { test } from "node:test";
 const version = "9.8.7";
 const sha = data => createHash("sha256").update(data).digest("hex");
 // The release files, written out here rather than read from package-paths.sh.
-const packages = [`Formwork-${version}-macos-universal.pkg`, `Formwork-${version}-windows-x64-setup.exe`,
-  `formwork_${version}_amd64.deb`, `Formwork-${version}-linux-x86_64.AppImage`, `formwork-${version}-linux-x64.tar.gz`];
+const packageNames = named => [`Formwork-${named}-macos-universal.pkg`, `Formwork-${named}-windows-x64-setup.exe`,
+  `formwork_${named}_amd64.deb`, `Formwork-${named}-linux-x86_64.AppImage`, `formwork-${named}-linux-x64.tar.gz`];
+const packages = packageNames(version);
 const [, setup, deb, appimage, cli] = packages;
 const macUpdate = `Formwork-${version}-macos-universal.app.tar.gz`;
 const updates = [macUpdate, setup, deb, appimage];
@@ -31,15 +32,8 @@ const download = `https://github.com/Lulu300/formwork/releases/download/v${versi
 const scripts = ["release-preflight.sh", "publish-github-release.sh", "write-latest-json.sh", "package-paths.sh",
   "changelog-entry.awk"];
 
-function unavailable() {
-  if (process.platform === "win32") return "Requires a POSIX host";
-  for (const tool of ["bash", "git", "jq"]) {
-    if (spawnSync(tool, ["--version"]).status !== 0) return tool + " is not installed";
-  }
-  const openssl = spawnSync(process.env.OPENSSL || "openssl", ["version"], { encoding: "utf8" });
-  return /^OpenSSL ([3-9]|[1-9]\d)\./.test(openssl.stdout ?? "") ? false : "OpenSSL 3 or later is not installed";
-}
-const options = { skip: unavailable() };
+// The scripts need bash, git and Node, as every runner has them.
+const options = { skip: process.platform === "win32" && "Requires a POSIX host" };
 
 /** A disposable minisign key pair, with its public key as tauri.conf.json holds it. */
 function keyPair(id = randomBytes(8)) {
@@ -82,6 +76,10 @@ function release(t) {
   // A mock publisher: it records each call and answers as GitHub would for a new release.
   writeFileSync(join(bin, "gh"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FORMWORK_GH_LOG\"\n" +
     "[ \"$1 $2\" != 'release view' ]\n", { mode: 0o755 });
+  // jq and openssl fail and leave a line in the same log: the scripts must not need them.
+  for (const tool of ["jq", "openssl"]) {
+    writeFileSync(join(bin, tool), `#!/bin/sh\necho ${tool} >> "$FORMWORK_GH_LOG"\nexit 127\n`, { mode: 0o755 });
+  }
   const env = {
     ...process.env, PATH: bin + ":" + process.env.PATH, FORMWORK_GH_LOG: log, GH_CONFIG_DIR: join(dir, "gh"),
     GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Formwork test",
@@ -185,6 +183,15 @@ test("a complete release folder of the 16 files the package rules name passes wi
   const full = fixture.preflight(fixture.folder, fixture.evidencePath);
   assert.equal(full.status, 0, full.stderr);
   assert.match(full.stdout, /Ready to publish\./);
+
+  // The example of RELEASE.md names every record the preflight requires.
+  const section = readFileSync("docs/RELEASE.md", "utf8").split("### Release evidence\n")[1];
+  const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(section)[1]);
+  assert.deepEqual(Object.keys(example.tests), runs);
+  assert.deepEqual(Object.keys(example.installs), packageNames(example.version));
+  for (const entry of [...Object.values(example.tests), ...Object.values(example.installs)]) {
+    assert.deepEqual(Object.keys(entry).filter(key => key !== "sha256"), ["status", "source", "report"]);
+  }
 });
 
 test("missing, extra, mixed-version, altered, wrongly signed and wrongly routed files fail", options, async t => {

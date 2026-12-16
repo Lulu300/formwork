@@ -23,7 +23,7 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 download="https://github.com/Lulu300/formwork/releases/download/v$version"
 
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "version must look like 4.6.0, got '$version'"
-command -v jq > /dev/null || fail "jq is not installed"
+command -v node > /dev/null || fail "node is not installed"
 
 # shellcheck source=scripts/package-paths.sh
 source "$root/scripts/package-paths.sh"
@@ -37,14 +37,17 @@ notes=$(awk -v v="$version" -f "$root/scripts/changelog-entry.awk" "$root/CHANGE
 [ -n "$notes" ] || fail "no CHANGELOG entry for $version"
 
 # Each platform: the download URL of its file and the signature, the whole .sig file.
-platforms='{}'
-while read -r platform file; do
-    platforms=$(jq --arg platform "$platform" --arg url "$download/$file" \
-        --rawfile signature "$folder/$file.sig" \
-        '.[$platform] = {signature: ($signature | rtrimstr("\n")), url: $url}' <<<"$platforms")
-done <<<"$update_platforms"
-jq -n --arg version "$version" --arg notes "$notes" \
-    --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson platforms "$platforms" \
-    '{version: $version, notes: $notes, pub_date: $date, platforms: $platforms}' \
-    > "$folder/latest.json"
+# shellcheck disable=SC2016 # The program is Node's.
+node -e '
+const { readFileSync, writeFileSync } = require("node:fs");
+const [version, notes, download, folder, routes] = process.argv.slice(1);
+const platforms = {};
+for (const [platform, file] of routes.split("\n").map(line => line.split(" "))) {
+  const signature = readFileSync(`${folder}/${file}.sig`, "utf8").replace(/\n$/, "");
+  platforms[platform] = { signature, url: `${download}/${file}` };
+}
+const date = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+const latest = { version, notes, pub_date: date, platforms };
+writeFileSync(`${folder}/latest.json`, JSON.stringify(latest, null, 2) + "\n");
+' "$version" "$notes" "$download" "$folder" "$update_platforms"
 echo "Wrote $folder/latest.json for Formwork $version."
