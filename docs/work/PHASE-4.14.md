@@ -26,7 +26,7 @@ The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app
 | [FIX-80](FIX-80.md) | MCP cancel stops a PDF export; macOS heap trim (open point) | Opus | 1b | — |
 | [FIX-81](FIX-81.md) | Previews name a damaged template; `block_hashes` test gaps (open points) | Sonnet | 1b | FIX-78 |
 | [WP-184](WP-184.md) | Conversion form shows copied properties, read-only and live (gap 2) | Sonnet | 2 (app) | WP-183 |
-| WP-186 | Per-conversion options everywhere: math and Mermaid flags, MCP write-back, the same request for the app (gap 5, part of 9) | Opus | 2 | FIX-80 |
+| [WP-186](WP-186.md) | Per-conversion options everywhere: math and Mermaid flags, MCP write-back, the same request for the app (gap 5, part of 9) | Opus | 2 | FIX-81 |
 | [WP-190](WP-190.md) | Plain mode reads fields through template marks (gap 11) | Opus | 2 | FIX-79 (message catalog) |
 | WP-163b, WP-164a, WP-165 | Reserved engineering extensions (existing briefs) | per brief | 2 | FIX-82 |
 | [WP-188](WP-188.md) | App profile settings with no UI: variant options, `pdf: default`, version table, styles, `typography.enabled` (gap 6) | Sonnet | 3 (app) | WP-184 |
