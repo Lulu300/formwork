@@ -1,6 +1,6 @@
 # WP-187a report
 
-Branch `wp/187a-conversion-options-app`, base `23db5761ddfc8750db9986fcd9f53b4691fd7598`, work tip `89050af2e44e7fb600ac45de33b2670fecaf3e75`.
+Branch `wp/187a-conversion-options-app`, base `23db5761ddfc8750db9986fcd9f53b4691fd7598`, work tips `89050af2` (first review) and `286e9bf6` (FIX round 1).
 
 ## Result
 
@@ -9,6 +9,15 @@ Branch `wp/187a-conversion-options-app`, base `23db5761ddfc8750db9986fcd9f53b469
 3. **Styles list.** Tauri command `template_styles` (`commands.rs`, `lib.rs`) wraps `formwork_ops::template_styles`; `api.templateStyles`; the Advanced tab's styles fields are `SuggestInput`s listing the template styles of the role's kind (`RoleRow.kind`, `styleNames`), a typed name stays possible and a name the template lacks says so (TPL-15). A profile not installed yet has no list.
 4. **WP-188 notes.** `setOption` keeps a whitespace-only `author_separator` (only `""` unsets it); the stray `setThemePdf` call in `advanced.test.ts` is gone.
 5. **Texts and spec.** `options.*` and `advanced.styleAbsent` in `en.json` and `fr.json`; `docs/spec/app.md` (Work screen, new "Options of one conversion" paragraph, Avancé).
+
+## FIX round 1
+
+1. Bare output name: `placedOutput` joins it to the output folder shown (`/` or `\\` as the folder uses); a path stays as typed. Tested both.
+2. Wrong extension: `outputExtensions` and `wrongExtension` mirror ops `ensure_extension`; the options area shows an inline alert with the extensions that fit, at once. Tested.
+3. Defaults test asserts per row (engine, layout, typography, formulas, Mermaid, output).
+4. `freshChoices()` replaces `NO_CHOICES` (no longer exported) and is what a new file calls; tested.
+5. The engine default reads Settings, then the document's `pdf_engine`, then the profile's. "Profil : non" became "Selon le profil (non)" / "Profile default (off)". Front matter `math` and `mermaid` are not read: `DocumentChoice` does not carry them (ops is outside Owns), so those defaults show the profile's value (open point for a later WP).
+6. `fw check` OK (17 paths); `fw verify` at `286e9bf6`, tree `cb52489b`: cargo 1960, node 74, npm 566, app 136; clippy clean. Screenshot retried once: the screen was still locked.
 
 ## Tests
 
@@ -21,8 +30,8 @@ Vitest: `convert.test.ts` (defaults send nothing, Markdown options only for Mark
 
 ## Open points
 
-- No screenshot: the app started with a temporary `FORMWORK_HOME` and the Vite dev server, but the Mac screen was locked, so Orca could not see or click the window. The reviewer can open the area by hand; the SSR test shows its markup.
-- "Reset on a new file" is the one line `choices = { ...NO_CHOICES }` in the new-session block of `ConvertWork.svelte`, not covered by a Vitest (the screen has no test harness).
+- No screenshot: the app started with a temporary `FORMWORK_HOME` and the Vite dev server, but the Mac screen was locked (twice), so Orca could not see or click the window. The reviewer can open the area by hand; the SSR test shows its markup.
+- "Reset on a new file" calls `freshChoices()` in the new-session block of `ConvertWork.svelte`; the function is tested, the call site is not (no screen harness).
 - The output name is sent as typed (trimmed); a wrong extension fails in ops with its message, shown in the banner.
 
 ## Cleanup
