@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use formwork_core::front_matter::{self, FrontMatter};
+use formwork_core::front_matter::{self, FrontMatter, HistoryEntry};
 use formwork_core::message;
 use formwork_core::profile::{DefaultDates, Field, Join};
 use formwork_core::profile::{ProfilePackage, ProfileStore};
@@ -21,6 +21,16 @@ pub struct Form {
     /// The enabled fields of the profile, in profile order: those with a `target`, and
     /// with a theme the others too, which only theme outputs use (WP-56 §1).
     pub fields: Vec<FormField>,
+    /// The authors the front matter names, one per item, whether it writes one name or a
+    /// list (FMT-06).
+    pub author: Vec<String>,
+    /// The front matter `toc`; `None` when the key is absent.
+    pub toc: Option<bool>,
+    /// The front matter `lang`, as written; `None` when the key is absent.
+    pub lang: Option<String>,
+    /// The `history` entries, in the order written. The version table shows the highest
+    /// version when it is above `version` (FMT-10).
+    pub history: Vec<HistoryEntry>,
 }
 
 /// One field of the metadata form.
@@ -65,6 +75,20 @@ pub struct BumpRequest {
     pub author: Option<String>,
 }
 
+/// What [`edit_document`] sets in the front matter of a Markdown file; `None` leaves a key
+/// as it is.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DocumentEdit {
+    /// The whole `history`, in the order to write it; an empty one removes the key.
+    pub history: Option<Vec<HistoryEntry>>,
+    /// The authors, one per item: one is written as a text, several as a list (FMT-06).
+    /// Empty items are left out, and no author removes the key.
+    pub author: Option<Vec<String>>,
+    /// Whether a table of contents is inserted (`toc`).
+    pub toc: Option<bool>,
+}
+
 /// Version format used when the profile has no `version` field format.
 const DEFAULT_VERSION_FORMAT: &str = "x.yz";
 
@@ -100,6 +124,10 @@ pub fn form(
     Ok(Form {
         fields: form_fields(&profile, &front_matter, &default_dates(input), themed),
         profile: profile.id,
+        author: front_matter.author,
+        toc: front_matter.toc,
+        lang: front_matter.lang,
+        history: front_matter.history,
     })
 }
 
@@ -198,21 +226,19 @@ pub fn bump_version(
     path: &Path,
     request: &BumpRequest,
 ) -> Result<Output<String>, Error> {
-    loop {
-        let source = Source::read(path)?;
-        let (mut front_matter, _) = front_matter::parse(&source.text)?.value;
+    let written = rewrite_front_matter(path, |front_matter| {
         // The format only shapes the first version: a document that has one needs no
         // profile.
         let format = match front_matter.version.as_deref() {
             Some(version) if !version.is_empty() => String::new(),
-            _ => version_format(store, &front_matter)?,
+            _ => version_format(store, front_matter)?,
         };
         let author = request
             .author
             .clone()
             .or_else(|| front_matter.author.first().cloned());
         version::bump(
-            &mut front_matter,
+            front_matter,
             &Bump {
                 format,
                 major: request.major,
@@ -220,13 +246,68 @@ pub fn bump_version(
                 author,
                 date: today(),
             },
-        )?;
+        )
+    })?;
+    Ok(Output {
+        value: written.value.version.unwrap_or_default(),
+        warnings: written.warnings,
+    })
+}
+
+/// Sets the `history`, the authors and `toc` of a Markdown file as `edit` says (the app's
+/// version history editor), written as [`bump_version`] writes: only the lines of the keys
+/// that change are rewritten, an unchanged `history` entry keeps its lines and an edited
+/// one its other keys (FMT-09), and the file is replaced atomically, again from its new
+/// content when it changes meanwhile (ENC-06). The version the document shows stays the
+/// higher of `version` and the history (FMT-10). A non-Markdown file is
+/// [`Error::Unsupported`].
+pub fn edit_document(path: &Path, edit: &DocumentEdit) -> Result<Output<()>, Error> {
+    if format_of(path)? != Format::Md {
+        return Err(Error::Unsupported(message::unsupported_form(
+            path.display(),
+        )));
+    }
+    let written = rewrite_front_matter(path, |front_matter| {
+        if let Some(history) = &edit.history {
+            front_matter.history = history.clone();
+        }
+        if let Some(author) = &edit.author {
+            front_matter.author = author
+                .iter()
+                .map(|name| name.trim())
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .collect();
+        }
+        if let Some(toc) = edit.toc {
+            front_matter.toc = Some(toc);
+        }
+        Ok(())
+    })?;
+    Ok(Output {
+        value: (),
+        warnings: written.warnings,
+    })
+}
+
+/// Reads the front matter of the Markdown file `path`, lets `change` edit it and writes it
+/// back with only the changed lines rewritten ([`front_matter::update`]), replacing the
+/// file only when it still holds what was read; when it changed meanwhile, starts again
+/// from its new content (ENC-06). Returns the front matter written.
+fn rewrite_front_matter(
+    path: &Path,
+    mut change: impl FnMut(&mut FrontMatter) -> Result<(), Error>,
+) -> Result<Output<FrontMatter>, Error> {
+    loop {
+        let source = Source::read(path)?;
+        let (mut front_matter, _) = front_matter::parse(&source.text)?.value;
+        change(&mut front_matter)?;
         let updated = front_matter::update(&source.text, &front_matter)?;
         if let Some(lost) = source.replace(updated.value.as_bytes())? {
             let mut warnings = updated.warnings;
             warnings.extend(attributes_warning(path.display(), &lost));
             return Ok(Output {
-                value: front_matter.version.unwrap_or_default(),
+                value: front_matter,
                 warnings,
             });
         }

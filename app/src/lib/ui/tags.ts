@@ -7,8 +7,8 @@ export function addTag(values: string[], draft: string): string[] {
   return value && !values.includes(value) ? [...values, value] : values;
 }
 
-/** The tags without the one at `index`. */
-export function removeTag(values: string[], index: number): string[] {
+/** The tags (or any list, such as history rows) without the one at `index`. */
+export function removeTag<T>(values: T[], index: number): T[] {
   return values.filter((_, at) => at !== index);
 }
 

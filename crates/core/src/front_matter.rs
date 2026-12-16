@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde::{Deserialize, Serialize};
 use serde_saphyr::granit_parser::{Event, Options as ParserOptions, Parser, ScalarStyle, StrInput};
 
 use crate::message;
@@ -52,7 +53,8 @@ pub struct FrontMatter {
 }
 
 /// One entry of the `history` list, i.e. one row of the version table.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct HistoryEntry {
     /// Version string, e.g. `1.0`.
     pub version: String,
@@ -1034,6 +1036,8 @@ impl FrontMatter {
     /// (its `source`); any other key is set as written, e.g. a custom key. The value of a
     /// `multiple` field holds one value per line and sets them as
     /// [`set_list`](Self::set_list) does, which fails for a key that holds one value (TPL-41).
+    /// So does a value of several lines for `author`, with or without a field: one author
+    /// per line becomes a list (FMT-06).
     ///
     /// Empty values and values equal to the current text are skipped, so an unchanged
     /// author list stays a list. Returns whether anything changed.
@@ -1048,7 +1052,8 @@ impl FrontMatter {
             if value.trim().is_empty() {
                 continue;
             }
-            if profile.fields.get(field).is_some_and(|f| f.multiple) {
+            let authors = key == "author" && value_lines(value).len() > 1;
+            if authors || profile.fields.get(field).is_some_and(|f| f.multiple) {
                 let items = value_lines(value);
                 if self.items(key) == items {
                     continue;
@@ -1347,6 +1352,11 @@ pub fn resolve_fields(
             let values: Vec<String> = values.into_iter().map(&mut format).collect();
             (values.join(field.separator()), values)
         } else {
+            // Several authors, one per line, show joined as a list of them is (FMT-06).
+            let explicit = match explicit {
+                Some(value) if source == "author" => Some(value_lines(&value).join(separator)),
+                other => other,
+            };
             let value = explicit
                 .or_else(|| text_of(front_matter, source, separator))
                 .or_else(default)
@@ -2830,6 +2840,27 @@ mod tests {
         assert_eq!(fm.author, ["A", "B"]);
         assert_eq!(fm.subtitle, None);
         assert!(!fm.apply_values(&profile, &values).unwrap());
+    }
+
+    #[test]
+    fn fmt_06_an_explicit_author_of_several_lines_sets_a_list() {
+        // With a field that holds one value, and without any field.
+        let with_field = profile(vec![("author", field("Author", |_| {}))]);
+        for profile in [&with_field, &profile(vec![])] {
+            let mut fm = parsed("---\nauthor: Ann\n---\n").value.0;
+            let values = vec![("author".to_string(), "Ann\n Bob \n".to_string())];
+            assert!(fm.apply_values(profile, &values).unwrap());
+            assert_eq!(fm.author, ["Ann", "Bob"]);
+            assert_eq!(fm.render(), "---\nauthor:\n  - Ann\n  - Bob\n---\n");
+            assert!(!fm.apply_values(profile, &values).unwrap());
+        }
+        // The field shows them joined, as it shows a list in the front matter.
+        let out = resolved(
+            &with_field,
+            &FrontMatter::default(),
+            &[("author", "Ann\nBob")],
+        );
+        assert_eq!(texts(&out.unwrap()), ["Ann, Bob"]);
     }
 
     #[test]

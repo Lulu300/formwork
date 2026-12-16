@@ -83,3 +83,45 @@ describe("a copy of a multi-value field (WP-188)", () => {
     expect(single).not.toMatch(/<textarea[^>]*id="field-title-2"/);
   });
 });
+
+describe("the Document group (WP-187b)", () => {
+  const group = (props: Record<string, unknown>) =>
+    render(FieldsSection, {
+      props: {
+        input: "/tmp/a.md",
+        fields: [form("title")],
+        labels: { title: "Title" },
+        values: { title: "T" },
+        missing: [],
+        writeBack: true,
+        lang: "fr",
+        keys: { author: "Ann\nBob", toc: "" },
+        history: [
+          { version: "1.10", date: "2026-12-02", author: "Ann", changes: null },
+          { version: "1.9", date: "2026-12-01", author: null, changes: null },
+        ],
+        ...props,
+      },
+    }).body;
+
+  it("shows the newest version, New version and the history editor button", () => {
+    const body = group({ withAuthor: true });
+    expect(body).toContain("Latest 1.10 · 2 entries");
+    expect(body).toContain("New version…");
+    expect(body).toContain('aria-label="Edit the whole history"');
+  });
+
+  it("lets the authors be set one per line when no field fills them (FMT-06)", () => {
+    expect(group({ withAuthor: true })).toMatch(/<textarea[^>]*id="document-author"[^>]*>Ann\nBob<\/textarea>/);
+    expect(group({ withAuthor: false })).not.toContain('id="document-author"');
+  });
+
+  it("shows the language read-only, the profile's when the document has none", () => {
+    expect(group({ documentLang: "fr-FR" })).toMatch(/<input[^>]*id="document-lang"[^>]*readonly[^>]*value="fr-FR"/);
+    expect(group({})).toContain("Not set: the profile language (FR)");
+  });
+
+  it("has no Document group without keys", () => {
+    expect(group({ keys: undefined })).not.toContain("New version…");
+  });
+});

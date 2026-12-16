@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use formwork_core::home::{Config, default_profiles_dir};
 use formwork_ops::{
-    BUILT_IN_THEMES, ConvertRequest, Converted, DetectedLanguage, DocumentChoice, Error,
-    FolderChange, FolderMode, Form, Format, ImportChoice, Language, OnConflict, OnExisting, Output,
-    PdfEngine, ProfileStore, Warning, message,
+    BUILT_IN_THEMES, BumpRequest, ConvertRequest, Converted, DetectedLanguage, DocumentChoice,
+    DocumentEdit, Error, FolderChange, FolderMode, Form, Format, ImportChoice, Language,
+    OnConflict, OnExisting, Output, PdfEngine, ProfileStore, Warning, message,
 };
 use serde::Serialize;
 use tauri::State;
@@ -315,6 +315,63 @@ pub async fn form(
             profile.as_deref(),
             lang.as_deref(),
         ))
+    })
+    .await
+}
+
+/// Lints a Markdown file as `formwork check` does: the warnings, each with its line when
+/// it has one, in the UI language. The app's CLI draws the Mermaid diagrams, as for a
+/// conversion (MER-02); nothing is written.
+#[tauri::command]
+pub async fn check_file(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    cli: State<'_, DiagramCli>,
+    input: PathBuf,
+) -> Result<Vec<Warning>, CommandError> {
+    let (ui, store, cli) = (ui.inner().clone(), store.inner().clone(), cli.0.clone());
+    blocking(move || {
+        let warnings = formwork_ops::check_file(&store, &input, cli.as_deref());
+        let checked = warnings.map(|warnings| Output {
+            value: (),
+            warnings,
+        });
+        Ok(ui.output(checked)?.warnings)
+    })
+    .await
+}
+
+/// Gives a Markdown file its next version with a history entry, as `formwork version bump`
+/// does (SPEC §10, ENC-06): the new version. The open file's watcher does not report this
+/// write: the window reads the form again itself.
+#[tauri::command]
+pub async fn bump_version(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    input: PathBuf,
+    request: BumpRequest,
+) -> Result<Output<String>, CommandError> {
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    blocking(move || {
+        let _own = crate::watch::own_write(crate::watch::Writes::files([input.clone()]));
+        ui.output(formwork_ops::bump_version(&store, &input, &request))
+    })
+    .await
+}
+
+/// Sets the `history`, the authors or `toc` of a Markdown file (the version history
+/// editor), keeping the rest of its front matter as written (FMT-09, ENC-06). As for
+/// [`bump_version`], the window reads the form again itself.
+#[tauri::command]
+pub async fn edit_document(
+    ui: State<'_, UiLanguage>,
+    input: PathBuf,
+    edit: DocumentEdit,
+) -> Result<Output<()>, CommandError> {
+    let ui = ui.inner().clone();
+    blocking(move || {
+        let _own = crate::watch::own_write(crate::watch::Writes::files([input.clone()]));
+        ui.output(formwork_ops::edit_document(&input, &edit))
     })
     .await
 }
@@ -1060,6 +1117,110 @@ fn replace_profiles(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use serde_json::{Value, json};
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context};
+    use tauri::webview::InvokeRequest;
+    use tauri::{App, WebviewWindow, WebviewWindowBuilder};
+
+    /// The app on the temporary Formwork home `home`, with its window, and a way to call
+    /// its commands as the window does.
+    struct MockApp {
+        _app: App<MockRuntime>,
+        window: WebviewWindow<MockRuntime>,
+    }
+
+    impl MockApp {
+        fn new(home: &Path) -> Self {
+            let app = mock_builder()
+                .manage(ProfileStore::in_home(home))
+                .manage(OpenablePaths::default())
+                .manage(UiLanguage::default())
+                .manage(DiagramCli(None))
+                .manage(SettingsFile::in_folder(home))
+                .invoke_handler(crate::handler())
+                .build(mock_context(tauri::test::noop_assets()))
+                .expect("mock app");
+            let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+                .build()
+                .expect("window");
+            Self { _app: app, window }
+        }
+
+        fn invoke(&self, cmd: &str, args: Value) -> Value {
+            let origin = if cfg!(windows) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            };
+            let request = InvokeRequest {
+                cmd: cmd.into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: origin.parse().expect("url"),
+                body: InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.into(),
+            };
+            let body = get_ipc_response(&self.window, request).expect(cmd);
+            body.deserialize().expect("JSON response")
+        }
+    }
+
+    /// The document tools of the work screen: check, new version, the history editor, and
+    /// the keys outside the profile fields written back with the other values (FMT-06).
+    #[test]
+    fn a_markdown_file_is_checked_bumped_and_its_history_and_keys_edited() {
+        let home = tempfile::tempdir().expect("home");
+        let app = MockApp::new(home.path());
+        let input = home.path().join("doc.md");
+        std::fs::write(
+            &input,
+            "\n---\nlang: fr-FR\nauthor: Ann\nversion: \"1.00\"\nhistory:\n  - { version: \"1.00\", date: 2026-01-02, author: Bob, changes: Draft }\n---\nBody\n",
+        )
+        .expect("input");
+
+        let warnings = app.invoke("check_file", json!({ "input": input }));
+        assert_eq!(warnings[0]["id"], "FMT-03");
+        assert_eq!(warnings[0]["location"], json!({ "line": 1 }));
+
+        let form = app.invoke("form", json!({ "input": input }));
+        assert_eq!(form["author"], json!(["Ann"]));
+        assert_eq!(
+            (&form["toc"], &form["lang"]),
+            (&Value::Null, &json!("fr-FR"))
+        );
+        assert_eq!(form["history"][0]["author"], "Bob");
+
+        let request = json!({ "changes": "Review", "author": "Bob", "major": true });
+        let bumped = app.invoke(
+            "bump_version",
+            json!({ "input": input, "request": request }),
+        );
+        assert_eq!(bumped["value"], "2.00");
+
+        let mut history = app.invoke("form", json!({ "input": input }))["history"].clone();
+        assert_eq!(history[1]["changes"], "Review");
+        history[0]["changes"] = json!("First draft");
+        let edit = json!({ "history": history });
+        app.invoke("edit_document", json!({ "input": input, "edit": edit }));
+        let text = std::fs::read_to_string(&input).expect("input");
+        assert!(text.contains("changes: First draft }"), "{text}");
+        assert!(text.contains("version: \"2.00\""), "{text}");
+
+        let request = json!({
+            "input": input,
+            "values": { "author": "Ann\nEve", "toc": "true" },
+            "write_back": true,
+            "allow_missing": true,
+        });
+        let done = app.invoke("convert", json!({ "request": request }));
+        assert_eq!(done["value"]["input_updated"], true);
+        let text = std::fs::read_to_string(&input).expect("input");
+        assert!(text.contains("author:\n  - Ann\n  - Eve\n"), "{text}");
+        assert!(text.contains("toc: true\n"), "{text}");
+    }
 
     #[test]
     fn a_screenshot_window_size_is_width_by_height() {

@@ -679,10 +679,46 @@ export interface FormField {
   word: boolean;
 }
 
+/** One entry of the front matter `history`, a row of the version table (`formwork_core::front_matter::HistoryEntry`). */
+export interface HistoryEntry {
+  version: string;
+  /** As written: ISO, or a form the engine reads (FMT-07). */
+  date: string;
+  author: string | null;
+  changes: string | null;
+}
+
 /** The metadata form of a Markdown file (`formwork_ops::Form`). */
 export interface Form {
   profile: string;
   fields: FormField[];
+  /** The authors of the front matter, one per item, written as one name or a list (FMT-06). */
+  author: string[];
+  /** The front matter `toc`; `null` when the key is absent. */
+  toc: boolean | null;
+  /** The front matter `lang`, as written; `null` when absent. */
+  lang: string | null;
+  /** The `history` entries, in the order written. */
+  history: HistoryEntry[];
+}
+
+/** What a new version records (`formwork_ops::BumpRequest`, `formwork version bump`). */
+export interface BumpRequest {
+  /** The change note of the history entry. */
+  changes: string;
+  /** Increment the major part: `1.04` → `2.00`. */
+  major: boolean;
+  /** The author of the change; the first front matter author when absent. */
+  author?: string;
+}
+
+/** What the version history editor saves (`formwork_ops::DocumentEdit`); a key left out stays as it is. */
+export interface DocumentEdit {
+  /** The whole history; an empty one removes the key. */
+  history?: HistoryEntry[];
+  /** The authors, one per item. */
+  author?: string[];
+  toc?: boolean;
 }
 
 /** A non-fatal problem, identified by its pitfall ID. */
@@ -1246,6 +1282,17 @@ export const themeLogo = (id: string) => invoke<string | null>("theme_logo", { i
 export const form = (input: string, profile?: string, lang?: string) =>
   invoke<Form>("form", { input, profile, lang });
 
+/** The warnings `formwork check` gives a Markdown file, each with its line when it has one. */
+export const checkFile = (input: string) => invoke<Warning[]>("check_file", { input });
+
+/** Gives a Markdown file its next version with a history entry (`formwork version bump`): the new version. */
+export const bumpVersion = (input: string, request: BumpRequest) =>
+  invoke<Output<string>>("bump_version", { input, request });
+
+/** Sets the history, the authors or `toc` of a Markdown file, keeping the rest as written (FMT-09). */
+export const editDocument = (input: string, edit: DocumentEdit) =>
+  invoke<Output<null>>("edit_document", { input, edit });
+
 /** What a document asks of its conversion (`formwork_ops::DocumentChoice`). */
 export interface DocumentChoice {
   /** The profile it names, installed or not. */
@@ -1539,7 +1586,9 @@ export interface DocumentSummary {
   date: string | null;
   version: string | null;
   profile: string | null;
-  lang: { lang: string; source: "front_matter" | "variant" | "proofing" | "guess" } | null;
+  lang: { lang: string; source: LanguageSource } | null;
+  /** Every front matter key that holds a text, with its text, lists joined with `, `. */
+  fields: Record<string, string>;
 }
 
 /** The last conversion of the `limit` files converted last, newest first. */
