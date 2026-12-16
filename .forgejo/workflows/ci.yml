@@ -13,13 +13,14 @@ on:
         type: choice
         options: [linux, lint]
         default: linux
-      # WP-164b: `shared` converts the corpus of the LibreOffice, schema and PDF checks once
-      # in the linux job; `standalone`, the default and every other run, converts it in each.
+      # WP-164b: `shared`, the default and every push and pull request, converts the corpus
+      # of the LibreOffice, schema and PDF checks once in the linux job; `standalone`, the
+      # rollback, converts it in each check.
       corpus:
-        description: "Corpus of the linux job checks: standalone or shared"
+        description: "Corpus of the linux job checks: shared or standalone (rollback)"
         type: choice
-        options: [standalone, shared]
-        default: standalone
+        options: [shared, standalone]
+        default: shared
 
 # A new push to a branch cancels the run it supersedes. Manual runs queue behind each
 # other, and behind the manual runs of linux.yml and windows.yml: one heavy job at a time
@@ -82,10 +83,11 @@ jobs:
     env:
       # The checks below reuse the debug build of the tests instead of a release build.
       FORMWORK_CARGO_PROFILE: dev
-      # `shared` only on a manual linux run that asks for it.
+      # `shared` on every run of the checks, unless a manual run asks for `standalone`; a
+      # lint run has no corpus.
       CORPUS_MODE: >-
-        ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.jobs == 'linux'
-        && github.event.inputs.corpus || 'standalone' }}
+        ${{ (github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux')
+        && (github.event.inputs.corpus || 'shared') || 'standalone' }}
     # The LibreOffice check alone can take minutes; stop a hung run.
     timeout-minutes: 45
     steps:

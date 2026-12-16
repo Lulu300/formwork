@@ -23,8 +23,8 @@ The functions live in `convert-fixtures.sh`, which runs `main` only when execute
 
 Two modes check the same documents.
 
-- **Standalone**, the default and the rollback: each of `libreoffice-check.sh`, `schema-check.sh` and `pdf-check.sh` runs `convert-fixtures.sh` into its own work folder. Every push, pull request and manual run without `corpus: shared` uses it.
-- **Shared**: `scripts/convert-fixtures.sh --corpus <folder>` writes the corpus once into a new or empty folder, then seals it. With `FORMWORK_CORPUS=<folder>` the three checks read it instead of converting. In CI, a manual `CI` run with `jobs: linux` and `corpus: shared` does this in the linux job.
+- **Shared**, the CI default: `scripts/convert-fixtures.sh --corpus <folder>` writes the corpus once into a new or empty folder, then seals it. With `FORMWORK_CORPUS=<folder>` the three checks read it instead of converting. In CI, every push and pull request and every manual `CI` run with `jobs: linux` (input `corpus: shared`, the default) does this in the linux job.
+- **Standalone**, the rollback and the local default: each of `libreoffice-check.sh`, `schema-check.sh` and `pdf-check.sh` runs `convert-fixtures.sh` into its own work folder. A manual `CI` run with `jobs: linux` and `corpus: standalone` uses it, as does any run without `FORMWORK_CORPUS`.
 
 The seal, `formwork-corpus.seal`, is written last (under another name first) and holds `revision <commit>` (plus `+changes-<digest>` of `git diff --binary HEAD` when tracked files changed; untracked files do not count), `profile <cargo profile>` and one `file <path><TAB><sha256>` line per file, including the profiles and Markdown the templates example writes beside its documents. The folder is then made read-only. Root, as in the CI container, can still write it, so the digests are the guard: each check verifies the corpus before reading it and again in its exit trap, on success and failure.
 
@@ -58,7 +58,19 @@ Local rehearsal on macOS (Apple Silicon, `FORMWORK_CARGO_PROFILE=dev`, shared ma
 
 Parity: same selection and exclusion lines (2 excluded, `fm-toml`), LibreOffice opened 292 of 292 in both, 0 of 1 368 parts fail in both, the 292 `manifest` lines equal each other and the baseline below, the six PDF lines are identical, and the only warning is the macOS linker note of the debug build (once per conversion). One conversion costs about 30 s here, so shared mode saves two (about a minute), while the LibreOffice step varies by as much under load; peak disk is unchanged.
 
-The decision rests on the Linux CI comparison of both modes on one revision. Until it shows the same documents and outcomes and a gain worth keeping, `standalone` stays the default.
+Linux CI on `a6d2973a`, same revision, image and runner, `jobs: linux` (step times):
+
+| Step | Run 3811, standalone | Run 3812, shared |
+|---|---|---|
+| Shared corpus | — | 71 s, 3 976 KiB |
+| LibreOffice check | 219 s | 119 s |
+| Schema check | 41 s | 23 s |
+| PDF check | 27 s | 3 s |
+| Corpus steps | 287 s | 216 s |
+| Linux job | 11 min 54 s | 9 min 14 s |
+| Peak temporary disk | 24 604 KiB (largest work folder) | 24 632 KiB (corpus + largest work folder, 20 656 KiB) |
+
+Parity on Linux: 292 of 292 LibreOffice opens and 0 of 1 368 parts failing in both, the 292 `manifest` lines identical to each other and to the baseline below, the same torture selection and exclusions, 6 of 6 PDFs, the same `ok`, `FAIL` and warning lines, both jobs green. Parity holds and the corpus steps take about 25 % less time at equal peak disk, so `shared` is the CI default; `corpus: standalone` stays as the rollback.
 
 ## Baseline for WP-164b
 
