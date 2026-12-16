@@ -241,6 +241,12 @@ pub fn run() {
         .manage(DiagramCli(formwork_ops::diagram::installed_cli()))
         .manage(JobCli(formwork_ops::diagram::installed_cli()))
         .invoke_handler(handler())
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_, event| {
+            // A conversion or a preview render still running stops with the app.
+            if let tauri::RunEvent::Exit = event {
+                commands::stop_jobs();
+            }
+        });
 }

@@ -252,15 +252,24 @@ pub(crate) fn run_job<T: DeserializeOwned>(
         version: VERSION,
         job,
     };
-    let input = serde_json::to_vec(&request).expect("a job serializes");
-    let mut child = formwork_ops::diagram::cli_command(cli)
+    // JSON holds UTF-8 text only: a path that is not, e.g. the diagram CLI's, cannot go.
+    let input = serde_json::to_vec(&request)
+        .map_err(|e| JobFailure::helper(format!("cannot write the request: {e}")))?;
+    let mut command = formwork_ops::diagram::cli_command(cli);
+    command
         .arg(HELPER_COMMAND)
         .env(formwork_ops::HOME_VARIABLE, home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Its own process group, which the engines it starts join, so that the app can stop
+    // them all when it quits ([`stop_jobs`]).
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command
         .spawn()
         .map_err(|e| JobFailure::helper(format!("cannot run {}: {e}", cli.display())))?;
+    let _running = RunningJob::new(child.id());
     // Written beside the reading, so that neither pipe fills up; the stdin closes once
     // written.
     let mut stdin = child.stdin.take().expect("stdin is piped");
@@ -936,6 +945,71 @@ pub async fn remove_all_profiles(
     .await
 }
 
+/// The process ids of the helpers [`run_job`] waits for, which [`stop_jobs`] stops.
+static RUNNING_JOBS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// A helper listed in [`RUNNING_JOBS`] while its job runs.
+struct RunningJob(u32);
+
+impl RunningJob {
+    fn new(pid: u32) -> Self {
+        RUNNING_JOBS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(pid);
+        Self(pid)
+    }
+}
+
+impl Drop for RunningJob {
+    fn drop(&mut self) {
+        RUNNING_JOBS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|pid| *pid != self.0);
+    }
+}
+
+/// Stops the helpers of the jobs still running and every process they started (a PDF
+/// engine): the app calls it when it quits, so that none outlives it, as they died with
+/// the app when it ran them in process. On macOS and Linux each helper leads its own
+/// process group, which its engines join; on Windows its process tree goes. The job's
+/// command then fails, which no window sees any more.
+pub fn stop_jobs() {
+    let pids = RUNNING_JOBS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    stop(&pids);
+}
+
+/// Stops the helpers `pids` with the processes they started, as [`stop_jobs`] says.
+fn stop(pids: &[u32]) {
+    for pid in pids {
+        #[cfg(unix)]
+        let mut command = {
+            let mut command = std::process::Command::new("kill");
+            command.args(["-s", "KILL", "--", &format!("-{pid}")]);
+            command
+        };
+        #[cfg(windows)]
+        let mut command = {
+            use std::os::windows::process::CommandExt;
+            /// `CREATE_NO_WINDOW`, from the Windows process creation flags.
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let mut command = std::process::Command::new("taskkill");
+            command
+                .args(["/T", "/F", "/PID", &pid.to_string()])
+                .creation_flags(CREATE_NO_WINDOW);
+            command
+        };
+        let _ = formwork_core::appimage::user_environment(&mut command)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 /// Converts a file and writes the result, then adds the conversion to the history. A PDF
 /// that failed after the document was written comes back in `pdf_error`, its message in
 /// the UI language (D18). The conversion runs in the app's CLI ([`run_job`]), which also
@@ -1534,6 +1608,132 @@ mod tests {
             let garbled = refused(Some(garbled));
             assert!(garbled.contains("gave an unreadable answer"), "{garbled}");
         }
+    }
+
+    /// A partial result comes through the CLI as it did in process: the web page written,
+    /// and the theme PDF that failed beside it in `pdf_error`, in the UI language (D18).
+    #[test]
+    fn a_partial_result_comes_back_with_its_pdf_failure() {
+        let home = tempfile::tempdir().expect("home");
+        let app = MockApp::new(home.path());
+        app.invoke("set_language", json!({ "language": "fr" }));
+        let input = home.path().join("notes.md");
+        std::fs::write(&input, "---\ntitle: Notes\n---\n# Scope\n\nBody.\n").expect("input");
+        let request = json!({
+            "input": input, "theme": "paper", "to": ["pdf", "html"], "pdf_engine": "theme",
+        });
+        // The app's diagram CLI is `None` here, so the theme PDF cannot be compiled.
+        let partial = app.invoke("convert", json!({ "request": request }));
+        let html = home.path().join("notes.html");
+        assert_eq!(partial["value"]["html"], json!(html));
+        assert!(html.is_file());
+        let failure = &partial["value"]["pdf_error"];
+        assert!(
+            failure["key"].as_str().is_some_and(|key| !key.is_empty()),
+            "{failure}"
+        );
+        assert!(failure["detail"].is_string(), "{failure}");
+        let expected: message::Text = serde_json::from_value(failure.clone()).expect("text");
+        let (summary, _) = expected.render_apart(Language::Fr);
+        assert_eq!(failure["message"], summary);
+    }
+
+    /// An answer of thousands of warnings comes back whole: the helper writes one long
+    /// line, which the app reads to its end.
+    #[test]
+    fn a_large_answer_comes_back_whole() {
+        let home = tempfile::tempdir().expect("home");
+        let app = MockApp::new(home.path());
+        let pictures: String = (0..3000)
+            .map(|n| format!("![P{n}](missing-{n}.png)\n\n"))
+            .collect();
+        let input = home.path().join("many.md");
+        std::fs::write(&input, format!("---\ntitle: Many\n---\n{pictures}")).expect("input");
+        let done = app.invoke("convert", json!({ "request": { "input": input } }));
+        let warnings = done["warnings"].as_array().expect("warnings");
+        let missing: Vec<&Value> = warnings.iter().filter(|w| w["id"] == "IMG-01").collect();
+        assert_eq!(missing.len(), 3000);
+        assert_eq!(missing[2999]["args"]["src"], "missing-2999.png");
+    }
+
+    /// A path JSON cannot hold, one that is not UTF-8, fails the job with `error.helper`
+    /// instead of stopping the app.
+    #[cfg(unix)]
+    #[test]
+    fn a_request_that_cannot_be_written_fails_with_a_clear_message() {
+        use std::os::unix::ffi::OsStrExt;
+        let home = tempfile::tempdir().expect("home");
+        let request = ConvertRequest {
+            input: home.path().join("doc.md"),
+            ..ConvertRequest::default()
+        };
+        let odd = Path::new(std::ffi::OsStr::from_bytes(b"/opt/\xff/formwork"));
+        let job = Job::Convert {
+            request: &request,
+            diagram_cli: Some(odd),
+        };
+        let failure =
+            run_job::<Converted>(Some(&built_cli()), home.path(), job).expect_err("no JSON");
+        assert_eq!(failure.kind, ErrorKind::Other);
+        assert_eq!(failure.text.key(), "error.helper");
+        let detail = failure.text.arg("detail").expect("detail");
+        assert!(detail.contains("cannot write the request"), "{detail}");
+    }
+
+    /// The helper of a job that runs when the app quits is listed, and stopping it stops
+    /// the processes it started too, as an engine would be; the job then fails.
+    #[cfg(unix)]
+    #[test]
+    fn a_running_job_stops_with_the_processes_it_started() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().expect("home");
+        let pids = home.path().join("pids");
+        let cli = home.path().join("formwork");
+        let script = format!(
+            "#!/bin/sh\ncat >/dev/null\nsleep 60 &\necho $$ $! > {}.tmp\nmv {0}.tmp {0}\nwait\n",
+            pids.display()
+        );
+        std::fs::write(&cli, script).expect("script");
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let request = ConvertRequest::default();
+        let (job_home, job_cli) = (home.path().to_path_buf(), cli.clone());
+        let job = std::thread::spawn(move || {
+            let job = Job::Convert {
+                request: &request,
+                diagram_cli: None,
+            };
+            run_job::<Converted>(Some(&job_cli), &job_home, job)
+        });
+        let started = std::time::Instant::now();
+        while !pids.is_file() {
+            assert!(started.elapsed().as_secs() < 30, "the helper did not start");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let text = std::fs::read_to_string(&pids).expect("pids");
+        let ids: Vec<u32> = text
+            .split_whitespace()
+            .map(|id| id.parse().expect("pid"))
+            .collect();
+        let (helper, engine) = (ids[0], ids[1]);
+        assert!(RUNNING_JOBS.lock().unwrap().contains(&helper));
+
+        // Only this test's helper: the other tests' jobs run beside it.
+        stop(&[helper]);
+        let failure = job.join().expect("job").expect_err("stopped");
+        assert!(
+            failure
+                .text
+                .arg("detail")
+                .unwrap()
+                .contains("stopped without an answer")
+        );
+        assert!(!RUNNING_JOBS.lock().unwrap().contains(&helper));
+        let alive = std::process::Command::new("kill")
+            .args(["-0", &engine.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .expect("kill -0");
+        assert!(!alive.success(), "the engine {engine} outlived its helper");
     }
 
     #[test]
