@@ -70,11 +70,19 @@ pub(crate) fn block_hashes(
     let shown = typography
         .as_ref()
         .map_or(blocks, |typeset| typeset.typeset.as_slice());
-    let pieces = match crate::read::Styles::read(docx, profile)?.numbering_of("Normal") {
-        // A numbered Normal style numbers every plain paragraph: each reads back as a list
-        // item, so no block stands for itself.
-        Some(_) => vec![Piece::Xml(range.clone())],
-        None => pieces(document, shown, &ranges, &range, &profile.layout.rules()),
+    // A numbered Normal style numbers every plain paragraph: each reads back as a list
+    // item, so no block stands for itself. The style is found by its name, as the writer finds
+    // the one it bases added styles on (`added_style_base`), whatever its id. The styles are parsed once more here: the
+    // writer's parse is not kept.
+    let numbered = match docx.find_style_id("Normal")? {
+        Some(id) => crate::read::Styles::read(docx, profile)?
+            .numbering_of(&id)
+            .is_some(),
+        None => false,
+    };
+    let pieces = match numbered {
+        true => vec![Piece::Xml(range.clone())],
+        false => pieces(document, shown, &ranges, &range, &profile.layout.rules()),
     };
     // The full read-back the selective one must agree with, for the tests only.
     #[cfg(test)]
@@ -1696,6 +1704,32 @@ Text Word cannot hold: \u{1}.
             "en",
             |profile| profile.options.first_h1 = Some(FirstH1::Keep),
             |template| {
+                let normal = r#"<w:name w:val="Normal"/><w:qFormat/></w:style>"#;
+                let numbered = r#"<w:name w:val="Normal"/><w:qFormat/><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr></w:style>"#;
+                replace_in(template, "word/styles.xml", normal, numbered);
+            },
+        ));
+    }
+
+    #[test]
+    fn the_selective_read_back_agrees_with_a_numbered_default_style_of_another_id() {
+        // The default paragraph style is named Normal but has the id Standard.
+        assert_selective_hashes_are_full_ones(&package_with_template(
+            "en",
+            |profile| profile.options.first_h1 = Some(FirstH1::Keep),
+            |template| {
+                let styles = template.part_str("word/styles.xml").expect("styles");
+                let renamed = styles
+                    .replace(r#"w:styleId="Normal""#, r#"w:styleId="Standard""#)
+                    .replace(
+                        r#"<w:basedOn w:val="Normal"/>"#,
+                        r#"<w:basedOn w:val="Standard"/>"#,
+                    )
+                    .replace(
+                        r#"<w:next w:val="Normal"/>"#,
+                        r#"<w:next w:val="Standard"/>"#,
+                    );
+                template.set_part("word/styles.xml", renamed.into_bytes());
                 let normal = r#"<w:name w:val="Normal"/><w:qFormat/></w:style>"#;
                 let numbered = r#"<w:name w:val="Normal"/><w:qFormat/><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr></w:style>"#;
                 replace_in(template, "word/styles.xml", normal, numbered);
