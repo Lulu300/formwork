@@ -12,6 +12,8 @@ Close the remaining file-safety limits after FIX-73 (STATUS "Open points", ENC-0
   "spec": ["§7", "§12"],
   "pitfalls": ["ENC-06"],
   "owns": [
+    "crates/core/src/home.rs",
+    "crates/core/Cargo.toml",
     "crates/ops/src/files.rs",
     "crates/ops/src/files/**/*",
     "crates/ops/tests/all/outputs.rs",
