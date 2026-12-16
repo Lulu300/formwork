@@ -184,8 +184,12 @@ pub(crate) fn list_warning(install: &Install) -> Option<message::Text> {
 /// started. With the app already running, no way to start it hidden, or no new list in
 /// time, the export goes on with the old list and the result is a PDF-16 warning. The
 /// files still missing after the start are recorded, so that the next check is not stale
-/// again.
-pub(crate) fn refresh(install: &Install, list: &Path) -> Option<Warning> {
+/// again. When `cancelled` says so, the app is closed at once and nothing is recorded.
+pub(crate) fn refresh(
+    install: &Install,
+    list: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Warning> {
     let known = known_unlisted(install);
     let folders = watched();
     if !is_stale(list, &known, &folders) {
@@ -221,9 +225,13 @@ pub(crate) fn refresh(install: &Install, list: &Path) -> Option<Warning> {
     let Ok(mut child) = command.spawn() else {
         return Some(Warning::new(message::pdf_16_not_refreshed()));
     };
-    let refreshed = wait_for_list(&mut child, list, before);
+    let refreshed = wait_for_list(&mut child, list, before, cancelled);
     process::kill_tree(&mut child);
     drop(display);
+    if cancelled() {
+        // The export stops: the list the app had no time to finish says nothing.
+        return None;
+    }
     let left: String = unlisted(list, None, &folders)
         .iter()
         .map(|file| format!("{}\n", file.display()))
@@ -353,13 +361,18 @@ fn written(list: &Path) -> Option<SystemTime> {
 
 /// Waits until the font list `list` or its scan log is newer than `before` and their
 /// folder has been quiet for [`QUIET`]. Whether they were written, when [`REFRESH_TIMEOUT`]
-/// ends or the app exits first.
-fn wait_for_list(child: &mut Child, list: &Path, before: Option<SystemTime>) -> bool {
+/// ends, the app exits or `cancelled` says so first.
+fn wait_for_list(
+    child: &mut Child,
+    list: &Path,
+    before: Option<SystemTime>,
+    cancelled: &dyn Fn() -> bool,
+) -> bool {
     let folder = list.parent().unwrap_or(Path::new(""));
     let deadline = Instant::now() + REFRESH_TIMEOUT;
     let written = || written(list) > before;
     let mut quiet_since: Option<(SystemTime, Instant)> = None;
-    while Instant::now() < deadline {
+    while Instant::now() < deadline && !cancelled() {
         if written() {
             let changed = newest_file_change(folder);
             match quiet_since {

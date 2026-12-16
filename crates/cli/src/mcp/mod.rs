@@ -1254,7 +1254,7 @@ impl ServerHandler for Formwork {
     /// reads the call's [`Cancel`] through `Extension<Cancel>`. A `notifications/cancelled`
     /// cancels it and ends the call at once, with an error that MCP lets the server drop;
     /// the work under way still ends on its own thread, so that what it writes follows the
-    /// conversion's own cancellation rules.
+    /// conversion's own cancellation rules: a PDF export stops its engine at once (§11).
     async fn call_tool(
         &self,
         request: CallToolRequestParams,

@@ -103,8 +103,8 @@ fn locate(
         .find(|path| path.is_file())
 }
 
-/// Exports `docx` to `pdf` with LibreOffice.
-pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
+/// Exports `docx` to `pdf` with LibreOffice, until `cancelled` says to stop.
+pub(crate) fn export(docx: &Path, pdf: &Path, cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
     let soffice = find().ok_or_else(|| Error::Pdf(message::pdf_not_found(Engine::LibreOffice)))?;
     let workspace = Workspace::new(&env::temp_dir(), Engine::LibreOffice)?;
     workspace.copy_in(docx)?;
@@ -117,13 +117,14 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
     let skeleton = Skeleton::new(&env::temp_dir(), &soffice);
     if !skeleton.copy_to(&profile, workspace.path()) {
         // The first start reads no fonts, so it needs no font file.
-        run(&soffice, init_args(&profile), &None, &workspace, deadline)?;
+        let init = init_args(&profile);
+        run(&soffice, init, &None, &workspace, deadline, cancelled)?;
         skeleton.save(&profile);
     }
     let fonts = font_config(&soffice, &skeleton.font_cache(), &workspace)?;
     install_macro(&profile)?;
     let export = export_args(&profile, &workspace.input(), &workspace.output(), &status);
-    run(&soffice, export, &fonts, &workspace, deadline)?;
+    run(&soffice, export, &fonts, &workspace, deadline, cancelled)?;
 
     match fs::read_to_string(&status) {
         Ok(text) if text.trim() == "ok" => workspace.deliver(pdf, Engine::LibreOffice),
@@ -135,13 +136,14 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
 }
 
 /// Runs `soffice` with `args` and `fonts` as its fontconfig file (if any), stopping it at
-/// `deadline`.
+/// `deadline` or when `cancelled` says so.
 fn run(
     soffice: &Path,
     args: Vec<String>,
     fonts: &Option<PathBuf>,
     workspace: &Workspace,
     deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<(), Error> {
     let mut command = Command::new(soffice);
     // LibreOffice fails with the libraries of an AppImage (PDF-11).
@@ -150,13 +152,14 @@ fn run(
         command.env("FONTCONFIG_FILE", fonts);
     }
     let limit = deadline.saturating_duration_since(Instant::now());
-    match process::run(command, &workspace.log(), limit)? {
+    match process::run(command, &workspace.log(), limit, cancelled)? {
         Run::Exited { success: true, .. } => Ok(()),
         Run::Exited { output, .. } => Err(failed(&output)),
         Run::TimedOut => Err(Error::Pdf(message::pdf_timeout(
             Engine::LibreOffice,
             process::TIMEOUT.as_secs(),
         ))),
+        Run::Cancelled => Err(crate::cancelled_error()),
     }
 }
 

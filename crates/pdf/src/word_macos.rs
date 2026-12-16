@@ -10,26 +10,41 @@ use formwork_core::{Error, message};
 
 use crate::Engine;
 
-/// Exports `docx` to `pdf` with Word.
+/// Exports `docx` to `pdf` with Word, until `cancelled` says to stop.
+///
+/// A cancel stops the script at once, then asks Word to close the document, as after a
+/// failure. Word ends the step it is in first (a field update, the PDF save), so the
+/// clean-up waits for it, for 20 s at most. A Word that Formwork started and that does not
+/// answer by then is stopped; another Word keeps the document open, and the error says so.
 #[cfg(target_os = "macos")]
-pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
+pub(crate) fn export(docx: &Path, pdf: &Path, cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
     use std::process::Command;
 
     use crate::process::{self, Run};
     use crate::workspace::Workspace;
 
+    if cancelled() {
+        return Err(crate::cancelled_error());
+    }
     let workspace = Workspace::fixed(&work_folder())?;
     let folder = workspace.path();
     workspace.copy_in(docx)?;
     // Quit Word at the end only if Formwork started it.
     let quit = !is_running();
     let script = export_script(folder, &workspace.input(), &workspace.output(), quit);
-    let run = process::run(osascript(&script), &workspace.log(), process::TIMEOUT)?;
-    let timed_out = run == Run::TimedOut;
+    let run = process::run(
+        osascript(&script),
+        &workspace.log(),
+        process::TIMEOUT,
+        cancelled,
+    )?;
+    let stopped = matches!(run, Run::TimedOut | Run::Cancelled);
+    let was_cancelled = run == Run::Cancelled;
     let error = match run {
         Run::Exited { success: true, .. } => return workspace.deliver(pdf, Engine::Word),
         Run::Exited { output, .. } => script_error(&output, folder),
         Run::TimedOut => timeout(folder),
+        Run::Cancelled => crate::cancelled_error(),
     };
     // The script cleans up as it ends, but a stopped script, or a Word that was busy at
     // that moment, may leave the document open or a Word Formwork started running: close
@@ -38,12 +53,18 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
         osascript(&clean_up_script(folder, quit)),
         &workspace.log(),
         std::time::Duration::from_secs(20),
+        &|| false,
     );
-    // After a timeout Word may be stuck: stop a Word Formwork started.
-    if timed_out && quit && !matches!(cleaned, Ok(Run::Exited { success: true, .. })) {
-        let _ = Command::new("pkill")
-            .args(["-KILL", "-x", PROCESS])
-            .status();
+    let cleaned = matches!(cleaned, Ok(Run::Exited { success: true, .. }));
+    // After a timeout or a cancel Word may be stuck: stop a Word Formwork started.
+    if stopped && !cleaned {
+        if quit {
+            let _ = Command::new("pkill")
+                .args(["-KILL", "-x", PROCESS])
+                .status();
+        } else if was_cancelled {
+            return Err(not_interrupted());
+        }
     }
     Err(error)
 }
@@ -172,13 +193,24 @@ try {{
     )
 }
 
+/// What the clean-up script throws when a step failed.
+const NOT_CLEANED: &str = "Word could not be cleaned up";
+
 /// The script run after every failed or stopped export: clean up only. It fails when a
-/// step failed, so that after a timeout Formwork then stops a Word it started.
+/// step failed, so that after a timeout or a cancel Formwork then stops a Word it started.
 fn clean_up_script(folder: &Path, quit: bool) -> String {
     format!(
-        "{}if (!cleanUp()) throw new Error(\"Word could not be cleaned up\");\n",
-        prelude(folder, quit)
+        "{}if (!cleanUp()) throw new Error({});\n",
+        prelude(folder, quit),
+        js_string(NOT_CLEANED)
     )
+}
+
+/// The error of a cancelled export that the user's own Word did not let go: the document
+/// may still be open in Word.
+#[cfg(target_os = "macos")]
+fn not_interrupted() -> Error {
+    crate::failed(Engine::Word, NOT_CLEANED)
 }
 
 /// A path or a text as a JavaScript string literal.

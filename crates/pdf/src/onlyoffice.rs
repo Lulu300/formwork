@@ -233,8 +233,13 @@ pub(crate) fn label(install: &Install) -> String {
 /// Exports `docx` to `pdf` with `x2t`, once per pass the TOC page numbers need, after
 /// refreshing a stale font list. Returns the warnings about what the PDF misses: page
 /// numbers left as stored (PDF-15) or that may be off (PDF-17), a font installed only as a
-/// variable font (PDF-14), a font missing from the font list (PDF-16).
-pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
+/// variable font (PDF-14), a font missing from the font list (PDF-16). Stops `x2t`, or the
+/// app the font-list refresh started, as soon as `cancelled` says so.
+pub(crate) fn export(
+    docx: &Path,
+    pdf: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<Warning>, Error> {
     let install = find().ok_or_else(|| Error::Pdf(message::pdf_not_found(Engine::OnlyOffice)))?;
     let font_list = install
         .font_list
@@ -242,7 +247,7 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
         .filter(|list| list.is_file())
         .ok_or_else(|| no_font_list(&install))?;
     let mut warnings = document::warnings(docx, &font_list);
-    warnings.extend(fonts::refresh(&install, &font_list));
+    warnings.extend(fonts::refresh(&install, &font_list, cancelled));
 
     let workspace = Workspace::new(&env::temp_dir(), Engine::OnlyOffice)?;
     let temp = workspace.path().join("x2t");
@@ -252,15 +257,21 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<Vec<Warning>, Error> {
     fs::write(&task, xml)?;
     // One time limit for all the passes, which start after the font-list refresh (PDF-05).
     let deadline = Instant::now() + process::TIMEOUT;
-    let convert = || run(&install.x2t, &task, &workspace.log(), deadline);
+    let convert = || run(&install.x2t, &task, &workspace.log(), deadline, cancelled);
     warnings.extend(toc::export(docx, &workspace, convert)?);
     workspace.deliver(pdf, Engine::OnlyOffice)?;
     Ok(warnings)
 }
 
 /// Runs `x2t` on the task file `task`, its console output in `log`, stopping it at
-/// `deadline`.
-fn run(x2t: &Path, task: &Path, log: &Path, deadline: Instant) -> Result<(), Error> {
+/// `deadline` or when `cancelled` says so.
+fn run(
+    x2t: &Path,
+    task: &Path,
+    log: &Path,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), Error> {
     let timeout = || {
         Error::Pdf(message::pdf_timeout(
             Engine::OnlyOffice,
@@ -280,10 +291,11 @@ fn run(x2t: &Path, task: &Path, log: &Path, deadline: Instant) -> Result<(), Err
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    match process::run(command, log, left)? {
+    match process::run(command, log, left, cancelled)? {
         Run::Exited { success: true, .. } => Ok(()),
         Run::Exited { output, .. } => Err(crate::failed(Engine::OnlyOffice, &output)),
         Run::TimedOut => Err(timeout()),
+        Run::Cancelled => Err(crate::cancelled_error()),
     }
 }
 
@@ -448,12 +460,31 @@ mod tests {
     fn pdf_05_a_pass_past_the_deadline_times_out() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("x2t");
-        let Err(Error::Pdf(text)) =
-            run(&missing, &missing, &dir.path().join("log"), Instant::now())
-        else {
+        let log = dir.path().join("log");
+        let Err(Error::Pdf(text)) = run(&missing, &missing, &log, Instant::now(), &|| false) else {
             panic!("not a PDF error");
         };
         assert_eq!(text.key(), "pdf.timeout");
+    }
+
+    /// A cancelled pass stops `x2t` long before the time limit, with the cancel's error,
+    /// which is no message for the user. `sh` stands for `x2t`, the task file for its
+    /// script.
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_pass_stops_x2t() {
+        let dir = tempfile::tempdir().unwrap();
+        let task = dir.path().join("task.sh");
+        fs::write(&task, "sleep 30\n").unwrap();
+        let start = Instant::now();
+        let soon = || start.elapsed() > std::time::Duration::from_millis(200);
+        let deadline = start + process::TIMEOUT;
+        let log = dir.path().join("log");
+        let Err(Error::Io(error)) = run(Path::new("/bin/sh"), &task, &log, deadline, &soon) else {
+            panic!("not cancelled");
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]

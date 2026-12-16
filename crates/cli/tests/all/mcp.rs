@@ -810,9 +810,15 @@ struct Session {
 impl Session {
     /// Starts the server on `home` and initializes it; `init` is its `initialize` reply.
     fn start(home: &Home) -> (Session, Value) {
+        Self::start_with(home, &[])
+    }
+
+    /// [`Session::start`] with the environment variables `vars` set for the server.
+    fn start_with(home: &Home, vars: &[(&str, &std::path::Path)]) -> (Session, Value) {
         let mut child = Command::new(env!("CARGO_BIN_EXE_formwork"))
             .arg("mcp")
             .env("FORMWORK_HOME", home.root())
+            .envs(vars.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -1014,6 +1020,85 @@ fn a_cancelled_call_stops_its_conversion() {
     session.close();
     assert!(home.work().join("out.html").is_file(), "the conversion ran");
     assert!(!pdf.exists(), "the theme PDF was not cancelled");
+}
+
+/// A cancelled PDF export stops its engine at once: here a slow fake LibreOffice, which
+/// starts a process of its own and would run for a minute. Both are killed, no PDF is
+/// written, the engine's work folder goes, and the call ends: the server exits right
+/// after.
+#[cfg(unix)]
+#[test]
+fn a_cancel_stops_the_pdf_engine_and_the_processes_it_started() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    // The server's temp folder, where the engine works and the fake writes its ids.
+    let temp = tempfile::tempdir().expect("temp dir");
+    let ids = temp.path().join("ids.txt");
+    let soffice = temp.path().join("soffice");
+    let script = format!(
+        "#!/bin/sh\nsleep 60 &\necho \"$$ $!\" > '{}.part'\nmv '{0}.part' '{0}'\nwait\n",
+        ids.display()
+    );
+    std::fs::write(&soffice, script).expect("write the fake soffice");
+    std::fs::set_permissions(&soffice, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let input = home.write("doc.md", "---\ntitle: Slow\n---\n\nBody.\n");
+    let pdf = home.work().join("doc.pdf");
+    let vars = [("SOFFICE", soffice.as_path()), ("TMPDIR", temp.path())];
+    let (mut session, _) = Session::start_with(&home, &vars);
+    session.request(
+        2,
+        "tools/call",
+        json!({ "name": "convert_markdown",
+                "arguments": { "path": path(&input), "output": path(&pdf),
+                               "formats": ["pdf"], "pdf_engine": "libreoffice" } }),
+    );
+    let deadline = Instant::now() + WAIT;
+    while !ids.exists() {
+        assert!(Instant::now() < deadline, "the engine did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let ids = std::fs::read_to_string(&ids).expect("read the ids");
+    let ids: Vec<&str> = ids.split_whitespace().collect();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+
+    let cancelled = Instant::now();
+    session.send(
+        json!({ "jsonrpc": "2.0", "method": "notifications/cancelled",
+                         "params": { "requestId": 2, "reason": "test" } }),
+    );
+    session.request(3, "ping", json!({}));
+    assert_eq!(session.receive()["id"], 3);
+    // A killed process stays a zombie (`Z`) until it is reaped: a zombie counts as stopped.
+    let running = |id: &str| {
+        let output = Command::new("ps")
+            .args(["-o", "stat=", "-p", id])
+            .output()
+            .expect("ps");
+        let state = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        !state.is_empty() && !state.starts_with('Z')
+    };
+    while ids.iter().any(|id| running(id)) {
+        assert!(
+            cancelled.elapsed() < Duration::from_secs(20),
+            "the engine still runs"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The server exits once the cancelled call has ended.
+    session.close();
+    assert!(
+        cancelled.elapsed() < Duration::from_secs(20),
+        "the call ran on"
+    );
+    assert!(!pdf.exists(), "a PDF was written");
+    let left: Vec<_> = std::fs::read_dir(temp.path())
+        .expect("read the temp folder")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("formwork-pdf-libreoffice-"))
+        .collect();
+    assert!(left.is_empty(), "the work folder stays: {left:?}");
 }
 
 #[tokio::test]

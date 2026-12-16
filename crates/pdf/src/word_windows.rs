@@ -11,20 +11,25 @@ use formwork_core::Error;
 
 use crate::Engine;
 
-/// Exports `docx` to `pdf` with Word.
+/// Exports `docx` to `pdf` with Word, until `cancelled` says to stop.
 ///
 /// Word runs on a thread of its own, in a single-threaded COM apartment. When it does not
-/// answer within the time limit, the Word that this export started is killed, which ends
-/// the thread's pending call.
+/// answer within the time limit, or the export is cancelled, the Word that this export
+/// started is killed, which ends the thread's pending call. That Word is Formwork's own,
+/// hidden, with only this document open.
 #[cfg(windows)]
-pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
+pub(crate) fn export(docx: &Path, pdf: &Path, cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex};
     use std::thread;
+    use std::time::Instant;
 
     use crate::process;
     use crate::workspace::Workspace;
 
+    if cancelled() {
+        return Err(crate::cancelled_error());
+    }
     let workspace = Workspace::new(&std::env::temp_dir(), Engine::Word)?;
     workspace.copy_in(docx)?;
     let (input, output) = (workspace.input(), workspace.output());
@@ -38,27 +43,42 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
             let _ = sender.send(com::export(&input, &output, &before, &started));
         }
     });
-    match receiver.recv_timeout(process::TIMEOUT) {
-        Ok(Ok(())) => workspace.deliver(pdf, Engine::Word),
-        Ok(Err(detail)) => Err(crate::failed(Engine::Word, &detail)),
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            let mut pids = started.lock().map(|p| p.clone()).unwrap_or_default();
-            if pids.is_empty() {
-                // Word did not even answer the start: find it the same way the thread would.
-                pids = new_pids(&before, &word_pids());
-            }
-            for pid in pids {
-                kill(pid);
-            }
-            Err(Error::Pdf(formwork_core::message::pdf_timeout(
-                Engine::Word,
-                process::TIMEOUT.as_secs(),
-            )))
+    // Kills the Word this export started, so that its pending call ends.
+    let stop_word = || {
+        let mut pids = started.lock().map(|p| p.clone()).unwrap_or_default();
+        if pids.is_empty() {
+            // Word did not even answer the start: find it the same way the thread would.
+            pids = new_pids(&before, &word_pids());
         }
-        Err(mpsc::RecvTimeoutError::Disconnected) => Err(crate::failed(
-            Engine::Word,
-            "the export stopped unexpectedly",
-        )),
+        for pid in pids {
+            kill(pid);
+        }
+    };
+    let deadline = Instant::now() + process::TIMEOUT;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match receiver.recv_timeout(left.min(process::POLL)) {
+            Ok(Ok(())) => return workspace.deliver(pdf, Engine::Word),
+            Ok(Err(detail)) => return Err(crate::failed(Engine::Word, &detail)),
+            Err(mpsc::RecvTimeoutError::Timeout) if cancelled() => {
+                stop_word();
+                return Err(crate::cancelled_error());
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) if left.is_zero() => {
+                stop_word();
+                return Err(Error::Pdf(formwork_core::message::pdf_timeout(
+                    Engine::Word,
+                    process::TIMEOUT.as_secs(),
+                )));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(crate::failed(
+                    Engine::Word,
+                    "the export stopped unexpectedly",
+                ));
+            }
+        }
     }
 }
 
