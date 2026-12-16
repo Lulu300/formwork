@@ -4,17 +4,28 @@ Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
 Last release: **4.13.0 on 2026-12-15** (tag `v4.13.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-## Next phase
+## Active phase: 4.14
 
-Not chosen by name, but the user set its direction on 2026-12-16: start with a **parity audit**, then fix its gaps. User request of 2026-12-16 (translated): every surface (CLI, MCP, app, the generated Markdown starter, and a DOCX edited in Word then converted back) must offer the same possibilities, easily, so that someone who never fills the Markdown starter loses nothing. The audit lists each capability, where it can be done, and how easily.
+Parity across surfaces and every open point closed, leading to 4.14.0 (publishing not pre-approved). Started on 2026-12-16 from `8cae4333`; schedule and user decisions in [PHASE-4.14](PHASE-4.14.md), gaps in the [AUDIT-182 report](AUDIT-182-report.md). [AUDIT-182](AUDIT-182.md): done.
 
-[AUDIT-182](AUDIT-182.md) (parity audit, Opus): in progress, started 2026-12-16 at `5e27483f` at the user's request before the phase starts.
+| Package | Model | Wave | State |
+|---|---|---|---|
+| [WP-183](WP-183.md) | Opus | 1 (app) | ready |
+| [FIX-78](FIX-78.md) | Sonnet | 1 | ready |
+| [WP-185](WP-185.md) | Sonnet | 1 | ready |
+| [FIX-82](FIX-82.md) | Sonnet | 1 | ready |
+| [FIX-80](FIX-80.md) | Opus | 1b | ready |
+| [FIX-81](FIX-81.md) | Sonnet | 1b | ready |
+| [FIX-79](FIX-79.md) | Opus | 1b | ready |
+| WP-184, WP-186, WP-190, WP-163b, WP-164a, WP-165 | — | 2 | todo |
+| WP-188, WP-189, WP-164b | — | 3 | todo |
+| WP-187a, WP-163a | — | 4 | todo |
+| WP-187b | — | 5 | todo |
+| WP-177 | — | 6 | todo |
+| CHECK-191, gate review | — | 7 | todo |
+| WP-192, CHECK-193 | — | 8 | todo |
 
-Gaps the user named on 2026-12-16, to include:
-- **The key a field reads (`source`) from the app.** The profile editor keeps `source` but cannot set it, so linking a property field to a cover page field (TPL-40) needs YAML or renaming the cover field's key. The user: this choice must be possible from the app.
-- **The conversion form shows what a property field copies.** Today a property field that reads another field's key is left out of "Document properties" (`splitProperties` in `app/src/lib/convert.ts`), and nothing says the cover field also fills the property. Wanted: the field in the main part says it also fills that property; the opened "Document properties" group lists every property field, and one that copies another field shows that field's value, greyed out and read-only, with "takes its value from the field {cover field label}". Updating that greyed value live while the user types is wanted if possible; the minimum is the visibility and the read-only state.
-
-Other candidates: the open points below; WP-177 (convert and preview through the CLI, carried forward from 4.13 because its Gate 1 was not met); the reserved engineering extensions WP-163a/b, WP-164a/b and WP-165; the `fw` limits from the 4.13 gate review (`fw verify` and `fw gate` cannot use a phase base without `phase.json` and refuse a detached checkout; per-package evidence and review records were replaced by the review reports). No brief is written before the user approves a phase. Phase 4.13 and WORKFLOW are summarized in `docs/work/archive/STATUS-history.md`.
+Every open point below is scheduled in this phase (see the schedule for which package closes it).
 
 ## Open points
 
