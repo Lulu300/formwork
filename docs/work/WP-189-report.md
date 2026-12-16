@@ -1,6 +1,6 @@
 # WP-189 report: CLI and MCP gaps
 
-Branch `wp/189-cli-mcp-gaps`, rebased onto base `ddd396f741be7f83514e53d2645bb1cd33cbec0c` (first built on `2051dd38`), first code commit `2125e6fc`, follow-up code commit below the report.
+Branch `wp/189-cli-mcp-gaps`, rebased onto base `b43b7f3333f61e0e8630cb72722fe21737ae5510` (first built on `2051dd38`), first code commit `2125e6fc`, follow-up code commit below the report.
 
 ## Already there (not rebuilt)
 
@@ -42,6 +42,12 @@ Branch `wp/189-cli-mcp-gaps`, rebased onto base `ddd396f741be7f83514e53d2645bb1c
 - **Dry run, backward compatible.** MCP `import_profiles` with `dry_run` keeps `profiles` in its old shape (status and both dates, from `read_bundle`) and returns the per-choice outcome under the new key `planned` (id, installed_as, outcome, custom_theme; from `plan_import`, as CLI `profile import --dry-run`).
 - **Item 8, per-id folder conflicts.** `change_folder` and `replace_profiles` moved from `app/src-tauri/src/commands.rs` into ops as `change_profiles_dir(home, store, dir, mode, &choices, default)`; the app command calls it with `OnConflict::Ask` as default, so its behaviour is unchanged (no app test covered the command; the ops unit test covers mixed choices). CLI `profile dir --set|--reset --copy|--move` takes `--conflict ID=replace|keep` (repeatable) and `--on-conflict` for the ids left out; MCP `profile_folder` takes `choices` (by id) and `on_conflict`, and returns `dir`, `copied`, `conflicts`. Without a choice for every conflicting id nothing changes and the ids are named.
 - **Checks.** Tests: ops unit test (mixed per-id choices, nothing changes without a choice), CLI and MCP mixed-choice tests, MCP import dry-run keys. `fw check` scope OK (15 paths); `fw verify` from the base's `fw`: complete, all ok (rust 1953 passed, tooling 74, app 549 + 135), 3 test threads, temporary FORMWORK_HOME.
+
+## Review fixes
+
+- MCP `profile_folder` refuses `choices` or `on_conflict` without `copy` or `move` (and `copy`, `move`, `choices`, `on_conflict` without `set` or `reset`), as the CLI does. MCP `set_profile` with no value fails ("at least one"), as the CLI.
+- PRF-02 on every save: new catalog key `PRF-02.malformed-pattern(pattern)` (EN and FR, message test) and the PRF-02 row of `docs/pitfalls/PRF.md` widened (no new ID). The shared save path (`apply_mapping`: `profile save`, MCP `save_profile`, the app's save) adds the warning for a malformed `output_name` and never refuses an existing profile; `profile set` and MCP `set_profile` still refuse it, with the same text.
+- Tests: MCP and CLI for each fix, an ops unit test for the check. `fw check` scope OK (18 paths); `fw verify` from the base's `fw`: complete, all ok (rust 1960 passed, tooling 74, app 549 + 135), 3 test threads, temporary FORMWORK_HOME.
 
 ## Open points
 
