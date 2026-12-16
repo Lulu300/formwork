@@ -1380,6 +1380,44 @@ catalog! {
         en: "profile {id} is not installed; read with the {default} profile",
         fr: "Le profil {id} n’est pas installé ; lecture avec le profil {default}",
     }
+    // Plain mode reads the fields through the profile's places, with no embedded value to
+    // fall back on: a value left out or guessed says so.
+    wrd_09_text_fields(fields) "WRD-09.text-fields" {
+        en: "the data Formwork stores in the document is missing, so the fields placed in the template text are not read: {fields}",
+        fr: "Les données que Formwork enregistre dans le document manquent : les champs placés dans le texte du modèle ne sont donc pas lus : {fields}",
+    }
+    wrd_09_bad_date(field, value, format) "WRD-09.bad-date" {
+        en: "field {field} is left out: {value} is not a date in the format {format}",
+        fr: "Le champ {field} est laissé de côté : {value} n’est pas une date au format {format}",
+    }
+    wrd_09_no_option(field, target) "WRD-09.no-option" {
+        en: "field {field} is left out: no option of {target} is checked, so its default applies",
+        fr: "Le champ {field} est laissé de côté : aucune option de {target} n’est cochée, donc sa valeur par défaut s’applique",
+    }
+    wrd_09_several_options(field, target) "WRD-09.several-options" {
+        en: "field {field} is left out: several options of {target} are checked",
+        fr: "Le champ {field} est laissé de côté : plusieurs options de {target} sont cochées",
+    }
+    wrd_09_several_values(field, key) "WRD-09.several-values" {
+        en: "field {field} is left out: {key} holds one value, but the document shows several",
+        fr: "Le champ {field} est laissé de côté : {key} n’accepte qu’une valeur, mais le document en affiche plusieurs",
+    }
+    wrd_09_conflict(field, key, kept, other) "WRD-09.conflict" {
+        en: "field {field} shows different values at several places: {key} takes the first, {kept}, and not {other}",
+        fr: "Le champ {field} affiche des valeurs différentes à plusieurs endroits : {key} prend la première, {kept}, et non {other}",
+    }
+    wrd_09_split(field, key, text, count) "WRD-09.split" {
+        en: "field {field}: {text} was read as {count} values for {key}; if one value holds \", \", write one value per line",
+        fr: "Champ {field} : {text} a été lu comme {count} valeurs pour {key} ; si une valeur contient « , », écrivez une valeur par ligne",
+    }
+    wrd_09_history_row(row) "WRD-09.history-row" {
+        en: "the version table is not read: row {row} under its header has merged cells or does not fit its columns; history is left out",
+        fr: "Le tableau des versions n’est pas lu : la ligne {row} sous son en-tête a des cellules fusionnées ou ne correspond pas à ses colonnes ; l’historique est laissé de côté",
+    }
+    wrd_09_history_date(row, value, format) "WRD-09.history-date" {
+        en: "the version table is not read: row {row} under its header has {value}, which is not a date in the format {format}; history is left out",
+        fr: "Le tableau des versions n’est pas lu : la ligne {row} sous son en-tête contient {value}, qui n’est pas une date au format {format} ; l’historique est laissé de côté",
+    }
     wrd_11_changed(field, key, old, new) "WRD-11.changed" {
         en: "field {field} was changed in Word: {key} goes from {old} to {new}",
         fr: "Le champ {field} a été modifié dans Word : {key} passe de {old} à {new}",

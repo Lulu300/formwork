@@ -1217,6 +1217,42 @@ fn english_texts_are_unchanged() {
             "profile corp is not installed; read with the default profile",
         ),
         (
+            wrd_09_text_fields("ref, signed"),
+            "the data Formwork stores in the document is missing, so the fields placed in the template text are not read: ref, signed",
+        ),
+        (
+            wrd_09_bad_date("date", r#""soon""#, "dd/MM/yyyy"),
+            r#"field date is left out: "soon" is not a date in the format dd/MM/yyyy"#,
+        ),
+        (
+            wrd_09_no_option("access", "choice:Access"),
+            "field access is left out: no option of choice:Access is checked, so its default applies",
+        ),
+        (
+            wrd_09_several_options("access", "choice:Access"),
+            "field access is left out: several options of choice:Access are checked",
+        ),
+        (
+            wrd_09_several_values("release", "version"),
+            "field release is left out: version holds one value, but the document shows several",
+        ),
+        (
+            wrd_09_conflict("client", "client", r#""A""#, r#""B""#),
+            r#"field client shows different values at several places: client takes the first, "A", and not "B""#,
+        ),
+        (
+            wrd_09_split("tags", "tags", r#""Paris, France""#, "2"),
+            r#"field tags: "Paris, France" was read as 2 values for tags; if one value holds ", ", write one value per line"#,
+        ),
+        (
+            wrd_09_history_row(2),
+            "the version table is not read: row 2 under its header has merged cells or does not fit its columns; history is left out",
+        ),
+        (
+            wrd_09_history_date(2, r#""soon""#, "MM/yyyy"),
+            r#"the version table is not read: row 2 under its header has "soon", which is not a date in the format MM/yyyy; history is left out"#,
+        ),
+        (
             wrd_11_changed("version", "version", r#""1.2""#, r#""1.3""#),
             r#"field version was changed in Word: version goes from "1.2" to "1.3""#,
         ),

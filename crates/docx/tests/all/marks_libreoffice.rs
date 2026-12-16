@@ -1,8 +1,9 @@
 //! Marks in LibreOffice (TPL-28, STUDY-74 §1.2, §1.3): the marked template prints as the
-//! plain one, and a LibreOffice save keeps every mark. Runs where LibreOffice
-//! (`$SOFFICE`, `soffice` on `PATH` or the macOS app) and Poppler's `pdftotext` and
-//! `pdftoppm` are installed, as `scripts/libreoffice-check.sh` needs them; skipped
-//! elsewhere.
+//! plain one, a LibreOffice save keeps every mark, and a document saved by LibreOffice
+//! without the Formwork part reads its fields back through the marks (WRD-09). Runs
+//! where LibreOffice (`$SOFFICE`, `soffice` on `PATH` or the macOS app) is installed, with
+//! Poppler's `pdftotext` and `pdftoppm` for the pages, as `scripts/libreoffice-check.sh`
+//! needs them; skipped elsewhere.
 
 use crate::common;
 
@@ -10,8 +11,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::marks::{marks_profile, template};
-use formwork_docx::{mark, remark};
+use common::marks::{MARKDOWN, marks_profile, template};
+use common::{back, convert, plain};
+use formwork_docx::{mark, read_metadata, remark};
 
 /// The share of pixels that may differ between the pages of the plain and marked
 /// templates: anti-aliasing only (STUDY-74 §1.3 measured 0.045 %).
@@ -23,6 +25,11 @@ fn tools() -> Option<PathBuf> {
     if !on_path("pdftotext") || !on_path("pdftoppm") {
         return None;
     }
+    libreoffice()
+}
+
+/// `soffice`, found as `scripts/libreoffice-check.sh` finds it.
+fn libreoffice() -> Option<PathBuf> {
     let candidates = [
         std::env::var_os("SOFFICE").map(PathBuf::from),
         Some(PathBuf::from("soffice")),
@@ -143,4 +150,48 @@ fn tpl_28_marks_change_no_page_and_survive_a_libreoffice_save() {
     let output = remark(&fs::read(&saved).unwrap(), &profile, "fr").unwrap();
     assert!(output.warnings.is_empty(), "{:?}", output.warnings);
     assert_eq!(output.value.targets, marked.targets);
+}
+
+#[test]
+fn wrd_09_a_document_saved_by_libreoffice_reads_its_fields_through_the_marks() {
+    let Some(soffice_path) = libreoffice() else {
+        eprintln!("skipped: LibreOffice not found (set SOFFICE or install it)");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let marked = mark(&template(), &marks_profile(), "fr").unwrap().value;
+    let mut profile = marks_profile();
+    for (key, target) in &marked.targets {
+        profile.fields[key].target = Some(target.clone());
+    }
+    let (docx, _) = convert(profile.clone(), marked.template, MARKDOWN);
+    let generated = dir.path().join("plan.docx");
+    fs::write(&generated, docx).unwrap();
+    let saved = soffice(
+        &soffice_path,
+        dir.path(),
+        &generated,
+        "docx:MS Word 2007 XML",
+        &dir.path().join("saved"),
+    );
+    // LibreOffice 26.8 keeps the Formwork part, which other saves drop: without it, the
+    // fields are read through the marks.
+    let saved = plain(&fs::read(saved).unwrap());
+    assert_eq!(read_metadata(&saved).unwrap(), None, "plain mode");
+    let (markdown, warnings) = back(&saved, &profile);
+    for line in [
+        "date: 2026-03-04\n",
+        "version: \"1.02\"\n",
+        "status: Final\n",
+        "signed: 2026-06-12\n",
+        "approver: Max Bell, directeur\n",
+        "access: Groupe\n",
+        "diffusion: Externe\n",
+        "ref: REF-0042\n",
+        "# Plan Acme\n",
+    ] {
+        assert!(markdown.contains(line), "{line} not in {markdown}");
+    }
+    let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
+    assert_eq!(keys, ["WRD-09.split"], "{warnings:?}");
 }

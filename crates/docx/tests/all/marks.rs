@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use common::marks::{
     EDITS, MARKDOWN, SHAREPOINT, field, legacy_box, marks_profile, template, text,
 };
-use common::{back, convert, edit_parts, ids, minimal_docx, part};
+use common::{back, convert, edit_parts, ids, minimal_docx, part, plain};
 use formwork_core::Profile;
 use formwork_core::profile::Target;
 use formwork_docx::{Marked, inspect, mark, remark, unmark};
@@ -623,4 +623,65 @@ fn tpl_28_boxes_made_by_autotextlist_fields_stay_unmarked() {
     let (docx, warnings) = convert(profile, template, "---\naccess: Groupe\n---\n\nTexte.\n");
     assert!(warnings.is_empty(), "{warnings:?}");
     assert!(plain_text(&part(&docx, "word/document.xml")).contains("[ ] Libre [X] Groupe"));
+}
+
+#[test]
+fn wrd_09_plain_mode_reads_the_marked_fields() {
+    let (marked, profile) = marked();
+    let (output, _) = convert(profile.clone(), marked.template.clone(), MARKDOWN);
+    let (markdown, warnings) = back(&plain(&output), &profile);
+    assert_eq!(
+        markdown,
+        "---
+author:
+  - Ann Lee
+  - rédactrice
+date: 2026-03-04
+version: \"1.02\"
+status: Final
+signed: 2026-06-12
+approver: Max Bell, directeur
+access: Groupe
+diffusion: Externe
+ref: REF-0042
+---
+
+# Plan Acme
+
+Texte.
+"
+    );
+    // The author holding a comma cannot be told from two authors.
+    assert_eq!(keys(&warnings), ["WRD-09.split"]);
+
+    // Two options checked for one value: the field is left out.
+    let both = edit_parts(&plain(&output), |_, xml| {
+        xml.replace(
+            r#"<w14:checked w14:val="0"/>"#,
+            r#"<w14:checked w14:val="1"/>"#,
+        )
+    });
+    let (markdown, warnings) = back(&both, &profile);
+    assert!(!markdown.contains("diffusion:"), "{markdown}");
+    assert_eq!(keys(&warnings), ["WRD-09.split", "WRD-09.several-options"]);
+
+    // Unmarked, the places in the text cannot be found without their record; the title
+    // comes from the Title property.
+    let unmarked = marks_profile();
+    let (output, _) = convert(unmarked.clone(), template(), MARKDOWN);
+    let (markdown, warnings) = back(&plain(&output), &unmarked);
+    assert_eq!(
+        markdown,
+        "---\naccess: Groupe\ndiffusion: Externe\n---\n\n# Plan Acme\n\nTexte.\n"
+    );
+    assert_eq!(keys(&warnings), ["WRD-09.text-fields"]);
+    assert_eq!(
+        warnings[0].text.arg("fields"),
+        Some("version, date, signed, status, author, approver, ref")
+    );
+}
+
+/// The catalog keys of `warnings`, in order.
+fn keys(warnings: &[formwork_core::Warning]) -> Vec<&'static str> {
+    warnings.iter().map(|w| w.text.key()).collect()
 }

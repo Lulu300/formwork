@@ -258,3 +258,72 @@ fn wrd_11_a_table_of_contents_held_by_the_template_keeps_toc() {
             .all(|w| w.text.key() != "WRD-11.toc-removed")
     );
 }
+
+/// The Markdown and the warnings back from `docx` without its Formwork part (WRD-09).
+fn plain_back(docx: &[u8], package: &ProfilePackage) -> (String, Vec<&'static str>) {
+    let plain = common::plain(docx);
+    let output = docx_to_markdown(&plain, &package.profile, Path::new("back.md")).unwrap();
+    let keys = output.warnings.iter().map(|w| w.text.key()).collect();
+    (output.value.markdown, keys)
+}
+
+#[test]
+fn wrd_09_plain_mode_reads_the_content_controls_and_the_version_table() {
+    let package = common::default_package();
+    let markdown = MARKDOWN.replace(
+        "status: Draft\n",
+        "status: Draft\nhistory:\n  - { version: \"1.1\", date: 2026-09-01, author: Jean Dupont, changes: First }\n  - { version: \"1.2\", date: 2026-10-20, changes: Second }\n",
+    );
+    let (back, warnings) = plain_back(&generated(&markdown, &package), &package);
+    // The title heads the body; `version` is the highest of `history` (FMT-10).
+    assert_eq!(
+        back,
+        "---
+author:
+  - Jean Dupont
+  - Marie Martin
+date: 2026-10-20
+status: Draft
+history:
+  - version: \"1.1\"
+    date: 2026-09-01
+    author: Jean Dupont
+    changes: First
+  - version: \"1.2\"
+    date: 2026-10-20
+    changes: Second
+---
+
+# Rapport
+
+Text.
+"
+    );
+    // Two authors joined with `, ` could be one author holding a comma.
+    assert_eq!(warnings, ["WRD-09.split"]);
+}
+
+#[test]
+fn wrd_09_plain_mode_leaves_out_defaults_and_values_it_cannot_read() {
+    let mut package = common::default_package();
+    let status = package
+        .profile
+        .fields
+        .get_mut("status")
+        .expect("status field");
+    status.default = Some(formwork_core::profile::FieldDefault::Fixed("Draft".into()));
+    let docx = generated(MARKDOWN, &package);
+    let (back, warnings) = plain_back(&docx, &package);
+    assert!(back.contains("version: \"1.2\"\n"), "{back}");
+    assert!(
+        !back.contains("status:"),
+        "the default is not written: {back}"
+    );
+    assert_eq!(warnings, ["WRD-09.split"]);
+
+    // A date that does not parse is left out, with a warning.
+    let docx = edited(&docx, &[("word/document.xml", ">20/10/2026<", ">soon<")]);
+    let (back, warnings) = plain_back(&docx, &package);
+    assert!(!back.contains("date:"), "{back}");
+    assert_eq!(warnings, ["WRD-09.split", "WRD-09.bad-date"]);
+}
