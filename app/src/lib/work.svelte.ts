@@ -32,6 +32,10 @@ export interface OpenedFile {
   pdfAsked: PdfSource | null;
   /** The Word engine the file's front matter names (`formwork: pdf_engine`). */
   pdfEngine: api.WordEngine | null;
+  /** Formulas on or off as the file's front matter says (`formwork: math`). */
+  math: boolean | null;
+  /** Mermaid diagrams on or off as the file's front matter says (`formwork: mermaid`). */
+  mermaid: boolean | null;
   /** The language the file states or seems to be in. */
   detected: api.DetectedLanguage | null;
   folderProfile?: OpenOptions["folderProfile"];
@@ -110,6 +114,8 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
     namedTheme: choice?.theme ?? null,
     pdfAsked: choice?.pdf ?? null,
     pdfEngine: choice?.pdf_engine ?? null,
+    math: choice?.math ?? null,
+    mermaid: choice?.mermaid ?? null,
     detected,
     folderProfile: options.folderProfile,
     folderOutput: options.folderOutput,
@@ -155,6 +161,8 @@ export async function reconvertFile(conversion: api.Conversion, options: OpenOpt
       namedTheme: null,
       pdfAsked: choice?.pdf ?? null,
       pdfEngine: choice?.pdf_engine ?? null,
+      math: choice?.math ?? null,
+      mermaid: choice?.mermaid ?? null,
       detected,
       folderOutput: options.folderOutput,
     },

@@ -24,10 +24,12 @@
     setStyle,
     setTable,
     STYLE_ROLES,
+    styleNames,
     THEMATIC_BREAKS,
   } from "./advanced";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import { dateExamples } from "./shared";
+  import SuggestInput from "./SuggestInput.svelte";
   import VariantSwitch from "./VariantSwitch.svelte";
 
   interface Props {
@@ -50,6 +52,30 @@
     void dateExamples(DATE_FORMATS, current).then((written) => !stale && (examples = written));
     return () => (stale = true);
   });
+
+  /** The styles of the variant's template, once read: the mapping picks from them (TPL-15). */
+  let templateStyles = $state<api.TemplateStyle[] | null>(null);
+
+  // Read for an installed profile; a new one has no template to read yet, so it types names.
+  $effect(() => {
+    const id = editor.id;
+    const current = lang;
+    void editor.saved;
+    templateStyles = null;
+    if (id === null || !current || !editor.family.variants[current]?.template) return;
+    let stale = false;
+    api.templateStyles(id, current).then(
+      (read) => !stale && (templateStyles = read),
+      () => undefined,
+    );
+    return () => (stale = true);
+  });
+
+  /** The role names a style that the template, once read, does not have: Formwork makes it (TPL-15). */
+  function absent(role: api.StyleRole): boolean {
+    const name = variant?.styles?.[role];
+    return Boolean(name && templateStyles && !templateStyles.some((style) => style.name === name));
+  }
 
   const DEFAULT = "default";
 
@@ -284,14 +310,14 @@
       {@render group(t("advanced.groupStyles"), t("advanced.groupStylesHint"))}
       {#each STYLE_ROLES as row (row.role)}
         <div class="rule">
-          {@render about(t(`advanced.role.${row.role}`), t("advanced.roleDefault", { name: row.fallback }))}
+          {@render about(t(`advanced.role.${row.role}`), absent(row.role) ? t("advanced.styleAbsent") : t("advanced.roleDefault", { name: row.fallback }))}
           <div class="control text">
-            <input
-              type="text"
-              aria-label={t(`advanced.role.${row.role}`)}
+            <label class="sr-only" for={`adv-style-${row.role}`}>{t(`advanced.role.${row.role}`)}</label>
+            <SuggestInput
+              id={`adv-style-${row.role}`}
               placeholder={row.fallback}
-              value={variant.styles?.[row.role] ?? ""}
-              oninput={(event) => setStyle(variant, row.role, event.currentTarget.value)}
+              suggestions={templateStyles ? styleNames(templateStyles, row.kind) : []}
+              bind:value={() => variant.styles?.[row.role] ?? "", (next) => setStyle(variant, row.role, next)}
             />
           </div>
         </div>

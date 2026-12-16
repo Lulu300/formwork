@@ -4,6 +4,7 @@
 
 import type {
   CommandError,
+  ConvertRequest,
   Converted,
   ExistingOutput,
   FolderOutput,
@@ -196,6 +197,119 @@ export function pdfChoice(
  */
 export function requestEngine(outputs: Outputs, engine: PdfChoice | null | undefined): PdfChoice | undefined {
   return outputs.pdf ? (engine ?? undefined) : undefined;
+}
+
+/** A switch of one conversion: the profile's value (`default`), or on or off for this file. */
+export type Switch = "default" | "on" | "off";
+
+/**
+ * What the options area of the work screen sets for one conversion (WP-187a). Nothing
+ * set means the conversion as the profile and the document say it.
+ */
+export interface ConversionChoices {
+  /** The PDF engine, `null` for the Settings, document and profile one. */
+  engine: PdfChoice | null;
+  /** Skip every layout rule (SPEC §6.1). */
+  layoutOff: boolean;
+  /** Skip every typography rule (SPEC §7.1). */
+  typographyOff: boolean;
+  math: Switch;
+  mermaid: Switch;
+  /** The output name or path; empty for the default names. */
+  output: string;
+}
+
+const NO_CHOICES: ConversionChoices = {
+  engine: null,
+  layoutOff: false,
+  typographyOff: false,
+  math: "default",
+  mermaid: "default",
+  output: "",
+};
+
+/** The options of a newly chosen file: none set. */
+export const freshChoices = (): ConversionChoices => ({ ...NO_CHOICES });
+
+/**
+ * What a switch does when the options leave it alone: the document's `formwork:` value
+ * when its front matter sets one, else the profile's.
+ */
+export function switchDefault(document: boolean | null | undefined, profile: boolean): { on: boolean; fromDocument: boolean } {
+  return document === null || document === undefined ? { on: profile, fromDocument: false } : { on: document, fromDocument: true };
+}
+
+/** How many options are set, for the closed area to say so. */
+export function choicesSet(choices: ConversionChoices): number {
+  return [
+    choices.engine !== null,
+    choices.layoutOff,
+    choices.typographyOff,
+    choices.math !== "default",
+    choices.mermaid !== "default",
+    choices.output.trim() !== "",
+  ].filter(Boolean).length;
+}
+
+/**
+ * The extensions the output name may have with these outputs, as the conversion checks
+ * them (`ensure_extension`): only with a PDF or a web page the name is checked, against
+ * the first output it names (the document, else the PDF, else the page). `null`: any.
+ */
+export function outputExtensions(format: DocumentFormat, outputs: Outputs): string[] | null {
+  if (!outputs.pdf && !outputs.html) return null;
+  if (outputs.document) return format === "md" ? ["docx"] : ["md", "markdown"];
+  return outputs.pdf ? ["pdf"] : ["html", "htm"];
+}
+
+/** The extensions that fit when the output name has another one, else `null`. */
+export function wrongExtension(name: string, format: DocumentFormat, outputs: Outputs): string[] | null {
+  const accepted = outputExtensions(format, outputs);
+  const trimmed = name.trim();
+  if (!accepted || !trimmed) return null;
+  return accepted.includes(extensionOf(trimmed).toLowerCase()) ? null : accepted;
+}
+
+/** A name with no folder part is written in the output folder, not where the app runs. */
+export function placedOutput(name: string, folder: string): string {
+  if (/[\\/]/.test(name) || !folder) return name;
+  return `${folder}${folder.includes("\\") && !folder.includes("/") ? "\\" : "/"}${name}`;
+}
+
+/**
+ * The request fields the options set. The Markdown options go with a Markdown input
+ * only, so that a Word input never gets the `PDF-10.options-unused` warning; the output
+ * name goes with both, a bare name placed in `folder`. A value left at the default is not sent.
+ */
+export function choiceFields(
+  choices: ConversionChoices,
+  format: DocumentFormat,
+  folder: string,
+): Pick<ConvertRequest, "output" | "skip_layout" | "skip_typography" | "math" | "mermaid"> {
+  const output = choices.output.trim();
+  const fields: ReturnType<typeof choiceFields> = output ? { output: placedOutput(output, folder) } : {};
+  if (format !== "md") return fields;
+  if (choices.layoutOff) fields.skip_layout = true;
+  if (choices.typographyOff) fields.skip_typography = true;
+  if (choices.math !== "default") fields.math = choices.math === "on";
+  if (choices.mermaid !== "default") fields.mermaid = choices.mermaid === "on";
+  return fields;
+}
+
+/**
+ * The PDF engines the options area offers, `auto` first: those found on this computer
+ * (all of them while the look-up has no answer), and `theme` when the screen can make the
+ * PDF from the theme, i.e. for a Markdown input with a theme and a Word template.
+ */
+export function engineChoices(found: PdfEngine[] | null, themeOffered: boolean): PdfChoice[] {
+  const word = (Object.keys(ENGINE_NAMES) as PdfEngine[]).filter((engine) => found === null || found.includes(engine));
+  return ["auto", ...word, ...(themeOffered ? (["theme"] as const) : [])];
+}
+
+/** The PDF source an engine chosen in the options area stands for; `null` for no choice. */
+export function sourceOfChoice(engine: PdfChoice | null): PdfSource | null {
+  if (engine === null) return null;
+  return engine === "theme" ? "theme" : "word";
 }
 
 /**

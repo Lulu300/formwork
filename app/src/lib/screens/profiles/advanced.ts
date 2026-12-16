@@ -40,11 +40,12 @@ export const THEMATIC_BREAKS: api.ThematicBreak[] = ["rule", "hidden"];
 export const HISTORY_COLUMNS: api.HistoryColumn[] = ["version", "date", "author", "changes"];
 
 /**
- * Sets an option of a variant, or unsets it when `value` is `undefined`, an empty text or
- * a text of spaces: the key goes, so the default applies and nothing is written.
+ * Sets an option of a variant, or unsets it when `value` is `undefined` or an empty text:
+ * the key goes, so the default applies and nothing is written. A text of spaces is unset
+ * too, except for the author separator, where a single space is a value (FMT-06).
  */
 export function setOption<K extends AdvancedOption>(variant: api.Variant, key: K, value: api.VariantOptions[K] | undefined): void {
-  const blank = typeof value === "string" && value.trim() === "";
+  const blank = typeof value === "string" && (key === "author_separator" ? value === "" : value.trim() === "");
   if (value === undefined || blank) delete variant.options[key];
   else variant.options[key] = value;
 }
@@ -54,33 +55,40 @@ export interface RoleRow {
   role: api.StyleRole;
   /** The name of the style in the default template. */
   fallback: string;
+  /** What the style formats: the template styles the role can take are of this kind. */
+  kind: api.StyleKind;
 }
 
 /** The style roles, in the order SPEC §7 lists them. */
 export const STYLE_ROLES: RoleRow[] = [
-  { role: "heading1", fallback: "Heading 1" },
-  { role: "heading2", fallback: "Heading 2" },
-  { role: "heading3", fallback: "Heading 3" },
-  { role: "heading4", fallback: "Heading 4" },
-  { role: "heading5", fallback: "Heading 5" },
-  { role: "heading6", fallback: "Heading 6" },
-  { role: "body", fallback: "Normal" },
-  { role: "code_char", fallback: "Code Char" },
-  { role: "code_block", fallback: "Code Block" },
-  { role: "list_bullet", fallback: "List Bullet" },
-  { role: "list_number", fallback: "List Number" },
-  { role: "quote", fallback: "Quote" },
-  { role: "callout_note", fallback: "Callout Note" },
-  { role: "callout_tip", fallback: "Callout Tip" },
-  { role: "callout_important", fallback: "Callout Important" },
-  { role: "callout_warning", fallback: "Callout Warning" },
-  { role: "callout_caution", fallback: "Callout Caution" },
-  { role: "table", fallback: "Table Grid" },
-  { role: "table_text", fallback: "Normal" },
-  { role: "hyperlink", fallback: "Hyperlink" },
-  { role: "footnote_text", fallback: "Footnote Text" },
-  { role: "horizontal_rule", fallback: "Horizontal Rule" },
+  { role: "heading1", fallback: "Heading 1", kind: "paragraph" },
+  { role: "heading2", fallback: "Heading 2", kind: "paragraph" },
+  { role: "heading3", fallback: "Heading 3", kind: "paragraph" },
+  { role: "heading4", fallback: "Heading 4", kind: "paragraph" },
+  { role: "heading5", fallback: "Heading 5", kind: "paragraph" },
+  { role: "heading6", fallback: "Heading 6", kind: "paragraph" },
+  { role: "body", fallback: "Normal", kind: "paragraph" },
+  { role: "code_char", fallback: "Code Char", kind: "character" },
+  { role: "code_block", fallback: "Code Block", kind: "paragraph" },
+  { role: "list_bullet", fallback: "List Bullet", kind: "paragraph" },
+  { role: "list_number", fallback: "List Number", kind: "paragraph" },
+  { role: "quote", fallback: "Quote", kind: "paragraph" },
+  { role: "callout_note", fallback: "Callout Note", kind: "paragraph" },
+  { role: "callout_tip", fallback: "Callout Tip", kind: "paragraph" },
+  { role: "callout_important", fallback: "Callout Important", kind: "paragraph" },
+  { role: "callout_warning", fallback: "Callout Warning", kind: "paragraph" },
+  { role: "callout_caution", fallback: "Callout Caution", kind: "paragraph" },
+  { role: "table", fallback: "Table Grid", kind: "table" },
+  { role: "table_text", fallback: "Normal", kind: "paragraph" },
+  { role: "hyperlink", fallback: "Hyperlink", kind: "character" },
+  { role: "footnote_text", fallback: "Footnote Text", kind: "paragraph" },
+  { role: "horizontal_rule", fallback: "Horizontal Rule", kind: "paragraph" },
 ];
+
+/** The names of the template styles a role can take: those of its kind, each once, in template order. */
+export function styleNames(styles: api.TemplateStyle[], kind: api.StyleKind): string[] {
+  return [...new Set(styles.filter((style) => style.kind === kind).map((style) => style.name))];
+}
 
 /** Names the style of a role, or unsets it (an empty name); `styles` goes once it holds nothing. */
 export function setStyle(variant: api.Variant, role: api.StyleRole, name: string): void {

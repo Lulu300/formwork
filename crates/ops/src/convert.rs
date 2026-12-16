@@ -345,6 +345,14 @@ pub struct DocumentChoice {
     /// The Word engine its front matter names (`formwork: pdf_engine`: `auto`, `word` or
     /// `libreoffice`), which a PDF from Word uses. Markdown only.
     pub pdf_engine: Option<PdfEngine>,
+    /// Whether its front matter turns formulas on or off (`formwork: math`), which wins
+    /// over the profile's choice (MTH-01). Markdown only. Left out of the JSON when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub math: Option<bool>,
+    /// Whether its front matter turns Mermaid diagrams on or off (`formwork: mermaid`),
+    /// as `math` (MER-01). Markdown only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mermaid: Option<bool>,
 }
 
 /// What `input` asks of its conversion: the profile it names, and for Markdown the
@@ -363,6 +371,8 @@ pub fn document_choice(input: &Path) -> Result<DocumentChoice, Error> {
                     .formwork
                     .pdf_engine
                     .filter(|engine| *engine != PdfEngine::Theme),
+                math: front_matter.formwork.math,
+                mermaid: front_matter.formwork.mermaid,
                 profile: front_matter.profile,
                 theme: front_matter.theme,
                 pdf,
@@ -1635,6 +1645,8 @@ fn docx_profile(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use formwork_core::family::built_in_default;
     use formwork_core::layout::{Layout, LayoutRules};
     use formwork_core::theme::Theme;
@@ -1999,5 +2011,25 @@ mod tests {
             markdown.contains("```mermaid\ngraph TD\n  A-->B\n```"),
             "{markdown}"
         );
+    }
+
+    /// The document's `formwork: math` and `mermaid` reach the app as the defaults it shows.
+    #[test]
+    fn document_choice_carries_the_front_matter_math_and_mermaid() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            fs::write(&path, text).unwrap();
+            path
+        };
+        let set = write(
+            "set.md",
+            "---\nformwork:\n  math: false\n  mermaid: true\n---\nBody\n",
+        );
+        let choice = document_choice(&set).unwrap();
+        assert_eq!((choice.math, choice.mermaid), (Some(false), Some(true)));
+        let plain = write("plain.md", "Body\n");
+        let choice = document_choice(&plain).unwrap();
+        assert_eq!((choice.math, choice.mermaid), (None, None));
     }
 }

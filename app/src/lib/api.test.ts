@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { describe, expect, it, vi } from "vitest";
 
-import { commandError, exportTemplate, homeSnapshot, markTemplate, onFocusBack } from "./api";
+import { commandError, exportTemplate, homeSnapshot, markTemplate, onFocusBack, templateStyles } from "./api";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => ({ value: null, warnings: [] })) }));
 
@@ -61,6 +61,13 @@ describe("marking commands", () => {
   it("marks with a dry run first", async () => {
     await markTemplate("acme", "fr", true);
     expect(invoke).toHaveBeenLastCalledWith("mark_template", { id: "acme", lang: "fr", dryRun: true });
+  });
+});
+
+describe("template styles", () => {
+  it("reads the styles of an installed variant's template", async () => {
+    await templateStyles("acme", "fr");
+    expect(invoke).toHaveBeenLastCalledWith("template_styles", { id: "acme", lang: "fr" });
   });
 });
 

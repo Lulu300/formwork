@@ -10,6 +10,7 @@ import {
   setStyle,
   setTable,
   STYLE_ROLES,
+  styleNames,
 } from "./advanced";
 import { setThemePdf, themeChanges, withTypographyEnabled } from "./theme";
 
@@ -33,7 +34,16 @@ describe("options of the Advanced tab (WP-188 item 1)", () => {
     setOption(v, "author_separator", " ; ");
     expect(v.options).toEqual({ first_h1: "keep", author_separator: " ; " });
     setOption(v, "first_h1", undefined);
-    setOption(v, "author_separator", "  ");
+    setOption(v, "author_separator", "");
+    setOption(v, "code_theme", "  ");
+    expect(v.options).toEqual({});
+  });
+
+  it("writes a separator of spaces, since a single space is a value (WP-188 note)", () => {
+    const v = variant();
+    setOption(v, "author_separator", " ");
+    expect(v.options).toEqual({ author_separator: " " });
+    setOption(v, "author_separator", "");
     expect(v.options).toEqual({});
   });
 
@@ -84,6 +94,22 @@ describe("styles (WP-188 item 4)", () => {
     expect(v.styles).toBeUndefined();
   });
 
+  it("offers the template styles of the role's kind, each name once", () => {
+    const style = (name: string, kind: api.StyleKind, id = name): api.TemplateStyle => ({ id, name, kind, built_in: true });
+    const styles = [
+      style("Heading 1", "paragraph"),
+      style("Hyperlink", "character"),
+      style("Table Grid", "table"),
+      style("Heading 1", "paragraph", "Heading1b"),
+      style("Strong", "character"),
+    ];
+    expect(styleNames(styles, "paragraph")).toEqual(["Heading 1"]);
+    expect(styleNames(styles, "character")).toEqual(["Hyperlink", "Strong"]);
+    expect(styleNames(styles, "table")).toEqual(["Table Grid"]);
+    const kinds = Object.fromEntries(STYLE_ROLES.map((row) => [row.role, row.kind]));
+    expect([kinds.table, kinds.hyperlink, kinds.code_char, kinds.code_block]).toEqual(["table", "character", "character", "paragraph"]);
+  });
+
   it("lists every role once, each with a default name", () => {
     expect(new Set(STYLE_ROLES.map((row) => row.role)).size).toBe(22);
     expect(STYLE_ROLES.every((row) => row.fallback !== "")).toBe(true);
@@ -112,7 +138,6 @@ describe("theme PDF default (WP-188 item 2)", () => {
     edited.variants.fr.theme = { pdf: "default", footer: "x" };
     setThemePdf(edited, "fr", false);
     expect(edited.variants.fr.theme).toEqual({ footer: "x" });
-    setThemePdf(edited, "fr", true);
     edited.variants.fr.theme = { pdf: "default" };
     setThemePdf(edited, "fr", false);
     expect(edited.variants.fr.theme).toBeUndefined();
