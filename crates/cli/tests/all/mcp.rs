@@ -1838,6 +1838,56 @@ fn document_xml(home: &Home, name: &str) -> String {
     xml
 }
 
+/// `math` and `mermaid` win over the profile for one conversion; the DOCX records them, so
+/// `convert_docx` gives the body back as written, with the `formwork:` keys (MTH-01,
+/// MER-01).
+#[tokio::test]
+async fn mth_01_mer_01_convert_markdown_switches_math_and_mermaid() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let source = "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n---\n\n\
+                  From $x$ to $y$.\n\n```mermaid\ngraph TD\n  A-->B\n```\n";
+    let input = home.write("doc.md", source);
+    let off = json!({
+        "path": path(&input),
+        "output": path(&home.work().join("off.docx")),
+        "math": false,
+        "mermaid": false,
+    });
+    let converted = ok(&client, "convert_markdown", off).await;
+    // The code block warns TPL-15 only: no MER warning.
+    let ids: Vec<_> = converted["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| &w["id"])
+        .collect();
+    assert_eq!(ids, ["TPL-15"], "{converted}");
+    let xml = document_xml(&home, "off.docx");
+    assert!(
+        !xml.contains("<m:oMath") && !xml.contains("<pic:pic"),
+        "{xml}"
+    );
+    assert_eq!(std::fs::read_to_string(&input).unwrap(), source);
+
+    let back = home.work().join("back.md");
+    let docx = path(&home.work().join("off.docx"));
+    ok(
+        &client,
+        "convert_docx",
+        json!({ "path": docx, "output": path(&back) }),
+    )
+    .await;
+    let markdown = std::fs::read_to_string(back).unwrap();
+    let head = "formwork:\n  math: false\n  mermaid: false\n";
+    assert!(markdown.contains(head), "{markdown}");
+    assert!(markdown.contains("From $x$ to $y$."), "{markdown}");
+    assert!(
+        markdown.contains("```mermaid\ngraph TD\n  A-->B\n```"),
+        "{markdown}"
+    );
+}
+
 #[tokio::test]
 async fn convert_markdown_can_skip_the_layout() {
     let home = Home::new();

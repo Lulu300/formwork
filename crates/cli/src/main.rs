@@ -154,6 +154,16 @@ struct ConvertArgs {
     /// width included, so tables span the page as in Formwork 3.
     #[arg(long, value_enum, default_value = "on")]
     layout: Switch,
+    /// Formulas for this conversion: on reads `$…$` and math blocks as equations, off
+    /// keeps `$` as text. Default: the document's `formwork: math`, else the profile's,
+    /// else on. The DOCX records it, so converting it back shows that `formwork:` key.
+    #[arg(long, value_enum)]
+    math: Option<Switch>,
+    /// Mermaid diagrams for this conversion: on draws ```mermaid fences as pictures, off
+    /// keeps them as code blocks. Default: the document's `formwork: mermaid`, else the
+    /// profile's, else on. The DOCX records it like --math.
+    #[arg(long, value_enum)]
+    mermaid: Option<Switch>,
 }
 
 /// `--on-existing` values.
@@ -173,7 +183,7 @@ enum To {
     Html,
 }
 
-/// `--typography` and `--layout` values.
+/// `--typography`, `--layout`, `--math` and `--mermaid` values.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Switch {
     On,
@@ -1341,6 +1351,8 @@ impl ConvertArgs {
             write_back: self.write_back,
             skip_typography: self.typography == Switch::Off,
             skip_layout: self.layout == Switch::Off,
+            math: self.math.map(|math| math == Switch::On),
+            mermaid: self.mermaid.map(|mermaid| mermaid == Switch::On),
             diagram_cli: diagrams::helper(),
             cancel: Default::default(),
         };

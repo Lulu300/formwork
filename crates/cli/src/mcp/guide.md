@@ -76,7 +76,7 @@ Formulas in LaTeX become Word equations.
 - **Supported:** fractions, roots, sub- and superscripts, Greek letters, operators and relations, sums, products, integrals, limits, `\sin`, `\log`, `\operatorname`, `\left( … \right)`, `pmatrix`, `bmatrix`, `vmatrix`, `cases`, `aligned`, `gathered`, `\binom`, `\text`, accents (`\hat`, `\vec`, `\overline`, `\underbrace`), `\mathbf`, `\mathbb`, `\mathcal`, `\mathrm`, `\boxed`. `\displaystyle` is dropped, and `\\` in a display block starts a new line.
 - **Refused:** unknown commands, `\tag`, `\color`, macros (`\newcommand`, `\def`), `\lVert`. A refused formula stays as code (a code span or a `latex` block) with an MTH-02 warning naming it; `check_markdown` lists them. Rewrite it with supported commands.
 - **Titles and fields.** A field cannot hold an equation: math in a front matter value or in a leading `# Title` stays LaTeX text, `$` included (MTH-04). Keep formulas out of them.
-- **Off switch.** `math: false` under `formwork:`, or in the profile variant, keeps `$` as text, as in 3.0. `check_markdown` follows it.
+- **Off switch.** `math: false` under `formwork:`, or in the profile variant, keeps `$` as text, as in 3.0. `check_markdown` follows it. `convert_markdown` with `math: false` (or `true`) decides for one conversion, over both; `convert_docx` then gives the file back with that `formwork: math` key.
 - **The way back.** `convert_docx` gives an unchanged equation back as its LaTeX, as written. One edited or made in Word is converted to LaTeX and checked, with an MTH-05 warning when the check fails; one that cannot be converted stays text, with an MTH-03 warning.
 
 ## Mermaid diagrams
@@ -87,7 +87,7 @@ A ```` ```mermaid ```` fence becomes a picture of its diagram, in a paragraph of
 - **Text.** The labels use the template's body font when it is installed and may be embedded; otherwise they are outlines of Liberation Sans, with an MER-03 warning that says why.
 - **Alt text.** Add `accTitle: …` and `accDescr: …` lines: `accDescr`, else `accTitle`, is the picture's alt text, and `accTitle` its title. Without them the alt text is "Mermaid diagram (<type>)".
 - **What stays code.** A syntax error, an unknown diagram type, a diagram over the renderer's size budget or its 2 s limit, or a missing or mismatched diagram helper keeps the fence as a code block with an MER-02 warning naming the diagram and the reason. `check_markdown` draws the diagrams too and lists them; fix the source and check again. A diagram shrunk to fit the page with text under about 7 pt also gets an MER-02 warning: split it or make it narrower.
-- **Off switch.** `mermaid: false` under `formwork:`, or in the profile variant, keeps the fences as code blocks, as in 3.x.
+- **Off switch.** `mermaid: false` under `formwork:`, or in the profile variant, keeps the fences as code blocks, as in 3.x. `convert_markdown` with `mermaid: false` (or `true`) decides for one conversion, over both, and is recorded like `math`.
 - **The way back.** `convert_docx` gives an unchanged picture back as its fence, written as before. A picture changed in Word comes back as an image, with an MER-01 warning that its source is dropped.
 
 ## Themes

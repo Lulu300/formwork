@@ -136,6 +136,24 @@ impl<'m> PreparedMarkdown<'m> {
         })
     }
 
+    /// Sets `math` and `mermaid` for this conversion, over the document's `formwork:`
+    /// options and the profile's; `None` leaves the option as it is (MTH-01, MER-01).
+    /// They go into the front matter every output reads, so the metadata of a DOCX records
+    /// them and DOCX → MD reads the document as it was made. The body is parsed again when
+    /// the math changes.
+    pub fn override_options(&mut self, math: Option<bool>, mermaid: Option<bool>) {
+        let formwork = &mut self.front_matter.formwork;
+        formwork.math = math.or(formwork.math);
+        formwork.mermaid = mermaid.or(formwork.mermaid);
+        self.options.math = math.or(self.options.math);
+        self.options.mermaid = mermaid.or(self.options.mermaid);
+        let math = math::enabled(&self.options);
+        if self.body.math != math {
+            let linted = self.body.lint.is_some();
+            self.body = ParsedBody::parse(self.markdown, self.source, math, linted);
+        }
+    }
+
     /// The title a conversion uses (HDG-05): the front matter `title`, else the leading
     /// `# Heading` as the `first_h1` option takes it. Explicit values are not applied.
     pub fn title(&self) -> Option<String> {

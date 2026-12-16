@@ -1000,6 +1000,40 @@ fn typography_off_skips_every_rule_for_one_conversion() {
     assert!(xml.contains("&quot;Body&quot; isn&apos;t here..."), "{xml}");
 }
 
+/// `--math` and `--mermaid` win over the front matter for one conversion; the DOCX records
+/// them, so converting it back shows the `formwork:` keys (MTH-01, MER-01).
+#[test]
+fn mth_01_mer_01_math_and_mermaid_switch_for_one_conversion() {
+    let home = Home::new();
+    let source = "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\nformwork:\n  math: false\n---\n\n\
+                  Area $a^2$.\n\n```mermaid\ngraph TD\n  A-->B\n```\n";
+    let input = home.write("doc.md", source);
+    let args = ["convert", "doc.md", "-o", "out.docx", "--math", "on"];
+    let run = formwork(&home, &[&args[..], &["--mermaid", "off"]].concat());
+    // The code block warns TPL-15 only: no MER warning.
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert!(!run.stderr.contains("MER-"), "{}", run.stderr);
+    let xml = document_xml(&home.work().join("out.docx"));
+    assert!(xml.contains("<m:oMath"), "{xml}");
+    assert!(!xml.contains("<pic:pic"), "{xml}");
+    assert_eq!(fs::read_to_string(&input).unwrap(), source);
+
+    let back = formwork(&home, &["convert", "out.docx", "-o", "back.md"]);
+    assert_ne!(back.code, 1, "{}", back.stderr);
+    let markdown = fs::read_to_string(home.work().join("back.md")).unwrap();
+    let head = "formwork:\n  math: true\n  mermaid: false\n";
+    assert!(markdown.contains(head), "{markdown}");
+    assert!(markdown.contains("Area $a^2$."), "{markdown}");
+    assert!(
+        markdown.contains("```mermaid\ngraph TD\n  A-->B\n```"),
+        "{markdown}"
+    );
+
+    let wrong = formwork(&home, &["convert", "doc.md", "--math", "maybe"]);
+    assert_eq!(wrong.code, 1, "{}", wrong.stderr);
+    assert!(wrong.stderr.contains("--math"), "{}", wrong.stderr);
+}
+
 #[test]
 fn profile_preview_renders_stores_and_copies_the_images() {
     let home = Home::new();

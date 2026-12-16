@@ -168,6 +168,15 @@ struct ConvertMarkdownArgs {
     /// Apply the layout rules of the profile variant (default `true`); `false` skips them
     /// all for this conversion, the table width included: tables then span the page.
     layout: Option<bool>,
+    /// Read `$…$`, `$$…$$` and math fences as formulas (`true`) or keep `$` as text
+    /// (`false`) for this conversion. Default: the `formwork: math` front matter option,
+    /// else the profile's, else `true`. The DOCX records it, so `convert_docx` gives it
+    /// back as a `formwork: math` key.
+    math: Option<bool>,
+    /// Draw Mermaid fences as pictures (`true`) or keep them as code blocks (`false`) for
+    /// this conversion. Default: the `formwork: mermaid` front matter option, else the
+    /// profile's, else `true`. Recorded in the DOCX like `math`.
+    mermaid: Option<bool>,
     /// Write `values` into the Markdown front matter after converting (default `false`),
     /// only if the file still holds what the conversion read (ENC-06). The reply's
     /// `input_updated` says whether it was written.
@@ -655,6 +664,8 @@ impl Formwork {
             write_back: args.write_back.unwrap_or(false),
             skip_typography: args.typography == Some(false),
             skip_layout: args.layout == Some(false),
+            math: args.math,
+            mermaid: args.mermaid,
             ..ConvertRequest::default()
         };
         let pairs = args
