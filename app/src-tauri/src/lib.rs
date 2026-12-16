@@ -39,6 +39,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         commands::locale,
         commands::set_language,
         commands::tour,
+        commands::template_styles,
         profiles::list_profiles,
         profiles::is_installed,
         profiles::slug,

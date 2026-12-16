@@ -42,6 +42,8 @@
     onsource: (source: PdfSource) => void;
     onchange: () => void;
     onreset: () => void;
+    /** The options of this conversion, between the files and the Convert button. */
+    options?: Snippet;
     /** The Convert button and what follows it. */
     children: Snippet;
   }
@@ -64,6 +66,7 @@
     onsource,
     onchange,
     onreset,
+    options,
     children,
   }: Props = $props();
 
@@ -160,6 +163,8 @@
       </ul>
     </div>
   {/if}
+
+  {#if options}{@render options()}{/if}
 
   <div class="go">{@render children()}</div>
 </section>

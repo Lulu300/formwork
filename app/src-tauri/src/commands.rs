@@ -13,7 +13,7 @@ use formwork_core::home::{Config, default_profiles_dir};
 use formwork_ops::{
     BUILT_IN_THEMES, BumpRequest, ConvertRequest, Converted, DetectedLanguage, DocumentChoice,
     DocumentEdit, Error, FolderChange, FolderMode, Form, Format, Language, OnConflict, OnExisting,
-    Output, PdfEngine, ProfileStore, Warning, message,
+    Output, PdfEngine, ProfileStore, TemplateStyle, Warning, message,
 };
 use serde::Serialize;
 use tauri::State;
@@ -317,6 +317,20 @@ pub async fn form(
         ))
     })
     .await
+}
+
+/// The styles of the Word template of a variant of an installed profile, in template
+/// order: what the styles mapping of the Advanced tab picks from (TPL-15). A language
+/// without a Word template fails with PRF-08.
+#[tauri::command]
+pub async fn template_styles(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+) -> Result<Vec<TemplateStyle>, CommandError> {
+    let (ui, store) = (ui.inner().clone(), store.inner().clone());
+    blocking(move || ui.value(formwork_ops::template_styles(&store, &id, Some(&lang)))).await
 }
 
 /// Lints a Markdown file as `formwork check` does: the warnings, each with its line when
@@ -1103,6 +1117,31 @@ mod tests {
             get_ipc_response(&self.window, request)
                 .map(|body| body.deserialize().expect("JSON response"))
         }
+    }
+
+    /// The styles of a variant's template reach the Advanced tab as `{id, name, kind,
+    /// built_in}`, and a language without a Word template fails (TPL-15, PRF-08).
+    #[test]
+    fn the_styles_of_a_variant_template_are_listed() {
+        let home = tempfile::tempdir().expect("home");
+        let app = MockApp::new(home.path());
+        let default = formwork_core::family::built_in_default().expect("default");
+        ProfileStore::in_home(home.path())
+            .save(&default)
+            .expect("profile");
+
+        let styles = app.invoke("template_styles", json!({ "id": "default", "lang": "en" }));
+        let styles = styles.as_array().expect("list");
+        let heading = styles
+            .iter()
+            .find(|style| style["name"] == "Heading 1")
+            .expect("Heading 1");
+        assert_eq!(heading["kind"], "paragraph");
+        assert_eq!(heading["built_in"], true);
+        assert!(styles.iter().any(|style| style["kind"] == "table"));
+
+        let missing = app.call("template_styles", json!({ "id": "default", "lang": "zz" }));
+        assert!(missing.is_err());
     }
 
     /// The document tools of the work screen: check, new version, the history editor, and

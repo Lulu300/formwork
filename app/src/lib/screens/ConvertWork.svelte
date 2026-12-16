@@ -15,10 +15,14 @@
   import * as api from "$lib/api";
   import FieldsSection from "$lib/components/FieldsSection.svelte";
   import FileSection from "$lib/components/FileSection.svelte";
+  import ConversionOptions from "$lib/components/ConversionOptions.svelte";
   import OutputSection from "$lib/components/OutputSection.svelte";
   import ProfileSection from "$lib/components/ProfileSection.svelte";
   import ResultSection from "$lib/components/ResultSection.svelte";
   import {
+    type ConversionChoices,
+    ENGINE_NAMES,
+    NO_CHOICES,
     type ExistingAnswer,
     INPUT_EXTENSIONS,
     type Outcome,
@@ -26,7 +30,10 @@
     type PdfSource,
     allowedOnly,
     allowedOutputs,
+    choiceFields,
     conversionSteps,
+    engineChoices,
+    sourceOfChoice,
     defaultPdfSource,
     existingByKind,
     fileName,
@@ -71,6 +78,7 @@
   import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
   import { familyParts, hasTheme, hasWord, languageParts, themeBase } from "$lib/parts";
   import { builtInThemes, findTheme } from "$lib/parts.svelte";
+  import { pdfEngines } from "$lib/probes";
   import { closePdfFailure, showPdfFailure, updatePdfFailure } from "$lib/pdf-failure.svelte";
   import { fileStem, patternKeys } from "$lib/profiles";
   import { findProfile, languageInText, profileList } from "$lib/profiles.svelte";
@@ -148,6 +156,10 @@
   let writeBack = $state(true);
   /** The boxes the user wants; the variant may not allow them all. */
   let wanted = $state<Outputs>({ document: true, pdf: false, html: false });
+  /** What the options area sets for this file's conversion; reset with each new file. */
+  let choices = $state<ConversionChoices>({ ...NO_CHOICES });
+  /** The PDF engines found on this computer; `null` until the look-up answers or when it fails. */
+  let foundEngines = $state<api.PdfEngine[] | null>(null);
   /** The folder chosen with "Modify…" for this file; `null` for the Settings one. */
   let chosenFolder = $state<string | null>(null);
   /** The files the conversion will write. */
@@ -227,6 +239,26 @@
       : [],
   );
   const markdown = $derived(format === "md");
+  /** The PDF can come from Word, from the theme, or both: the PDF row switches between them. */
+  const switchable = $derived(format === "md" && parts === "word+theme");
+  /** What applies to the PDF engine when the options leave it alone, as a name. */
+  const engineDefault = $derived.by(() => {
+    const own = settings.pdf_engine ?? variant?.options.pdf_engine;
+    return own && own !== "auto" ? ENGINE_NAMES[own] : t("options.engineAuto");
+  });
+  /** The PDF can come from Word: the options area offers the Word engines. */
+  const wordPdf = $derived(format !== "md" || hasWord(parts));
+  /** The engine chosen in the options area, when it applies to where the PDF comes from. */
+  const engineChosen = $derived(
+    choices.engine && wordPdf && (!markdown || sourceOfChoice(choices.engine) === source) ? choices.engine : null,
+  );
+  /** What the profile variant does without the options: its layout, typography, formulas and diagrams. */
+  const profileDefaults = $derived({
+    layoutOff: variant?.layout?.enabled === false,
+    typographyOff: variant?.typography?.enabled === false,
+    math: variant?.options.math !== false,
+    mermaid: variant?.options.mermaid !== false,
+  });
 
   /** What Convert runs, without `allow_missing`. */
   const request = $derived<api.ConvertRequest | null>(
@@ -236,7 +268,8 @@
           to: outputFormats(format, outputs),
           pdf_engine: requestEngine(
             outputs,
-            markdown
+            engineChosen ??
+              (markdown
               ? pdfChoice(
                   source,
                   settings.pdf_engine,
@@ -244,7 +277,7 @@
                   variant,
                   session.file.pdfEngine,
                 )
-              : settings.pdf_engine,
+              : settings.pdf_engine),
           ),
           ...(session.profile.theme
             ? { theme: session.profile.id, lang: session.profile.lang || undefined }
@@ -259,6 +292,7 @@
           write_back: markdown && form !== null && writeBack,
           on_existing: settings.on_existing,
           ...outputTarget(chosenFolder, baseFolder),
+          ...choiceFields(choices, format),
         }
       : null,
   );
@@ -279,6 +313,7 @@
         summary = null;
         tool = null;
         writeBack = true;
+        choices = { ...NO_CHOICES };
         wanted = wantedOutputs(current.rerun?.formats ?? settings.default_formats);
         sourceFor = "";
         // "Convert again" keeps the folder of its last output, chosen only when it is not
@@ -385,6 +420,29 @@
       void unlisten.then((stop) => stop());
     };
   });
+
+  // The engines found, as Settings probes them, for the engine of the options area.
+  $effect(() => {
+    let stale = false;
+    pdfEngines().then(
+      (looked) => !stale && (foundEngines = looked.engines.found.map((engine) => engine.engine)),
+      () => undefined,
+    );
+    return () => (stale = true);
+  });
+
+  /** The engine of the options area: the PDF source follows it, as the PDF row of the output says. */
+  function chooseEngine(engine: api.PdfChoice | null) {
+    choices.engine = engine;
+    const chosen = sourceOfChoice(engine);
+    if (chosen && switchable) pdfSource = chosen;
+  }
+
+  /** The PDF source of the output row: an engine chosen for the other source no longer applies. */
+  function chooseSource(next: PdfSource) {
+    pdfSource = next;
+    if (choices.engine && sourceOfChoice(choices.engine) !== next) choices.engine = null;
+  }
 
   /** The text shown for a failed command. */
   function describe(failure: unknown): string {
@@ -737,7 +795,7 @@
         {allowed}
         {rows}
         pdfSource={source}
-        switchable={format === "md" && parts === "word+theme"}
+        {switchable}
         {themeName}
         language={languageInText(session.profile.lang)}
         pdfTag={format === "md" && hasTheme(parts) && outputs.pdf ? pdfSourceTag(source) : null}
@@ -746,10 +804,22 @@
         chosen={chosenFolder !== null}
         disabled={busy}
         ontoggle={toggle}
-        onsource={(next) => (pdfSource = next)}
+        onsource={chooseSource}
         onchange={pickFolder}
         onreset={() => (chosenFolder = null)}
       >
+        {#snippet options()}
+          <ConversionOptions
+            bind:choices
+            {markdown}
+            pdf={outputs.pdf && wordPdf}
+            engines={engineChoices(foundEngines, switchable)}
+            {engineDefault}
+            profile={profileDefaults}
+            disabled={busy}
+            onengine={chooseEngine}
+          />
+        {/snippet}
         <Button variant="primary" size="large" disabled={busy || missing.length > 0} onclick={() => convert()}>
           {t("convert.button")}
           <Icon name="arrow-right" size={18} />

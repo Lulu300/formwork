@@ -21,7 +21,12 @@ import {
   outcomeOf,
   outputFormat,
   outputFormats,
+  NO_CHOICES,
+  choiceFields,
+  choicesSet,
+  engineChoices,
   outputTarget,
+  sourceOfChoice,
   pdfChoice,
   pdfFailure,
   pdfSourceKey,
@@ -695,5 +700,51 @@ describe("the values after a form is loaded", () => {
     expect(loadedValues(shown, changed, values)).toEqual({ title: "New", version: "9" });
     // A new profile or variant, not a changed file, keeps all the values.
     expect(loadedValues(null, changed, values)).toEqual({ title: "Old", version: "9" });
+  });
+});
+
+describe("options of one conversion (WP-187a)", () => {
+  const all = { ...NO_CHOICES, layoutOff: true, typographyOff: true, math: "off", mermaid: "on", output: " out/report.docx " } as const;
+
+  it("sends nothing for options left at the default", () => {
+    expect(choiceFields(NO_CHOICES, "md")).toEqual({});
+    expect(choiceFields(NO_CHOICES, "docx")).toEqual({});
+    expect(choicesSet(NO_CHOICES)).toBe(0);
+  });
+
+  it("sends each Markdown option for a Markdown input, the output trimmed", () => {
+    expect(choiceFields(all, "md")).toEqual({
+      output: "out/report.docx",
+      skip_layout: true,
+      skip_typography: true,
+      math: false,
+      mermaid: true,
+    });
+    expect(choicesSet(all)).toBe(5);
+    expect(choicesSet({ ...NO_CHOICES, engine: "word" })).toBe(1);
+  });
+
+  it("sends only the output name for a Word input, which would warn PDF-10 for the others", () => {
+    expect(choiceFields(all, "docx")).toEqual({ output: "out/report.docx" });
+  });
+
+  it("offers `auto`, the engines found and the theme only where the screen can make it", () => {
+    expect(engineChoices(["libreoffice"], false)).toEqual(["auto", "libreoffice"]);
+    expect(engineChoices(["word", "libreoffice", "onlyoffice"], true)).toEqual([
+      "auto",
+      "word",
+      "libreoffice",
+      "onlyoffice",
+      "theme",
+    ]);
+    expect(engineChoices(null, false)).toEqual(["auto", "word", "libreoffice", "onlyoffice"]);
+    expect(engineChoices([], false)).toEqual(["auto"]);
+  });
+
+  it("tells which PDF source an engine stands for", () => {
+    expect(sourceOfChoice(null)).toBeNull();
+    expect(sourceOfChoice("theme")).toBe("theme");
+    expect(sourceOfChoice("auto")).toBe("word");
+    expect(sourceOfChoice("onlyoffice")).toBe("word");
   });
 });

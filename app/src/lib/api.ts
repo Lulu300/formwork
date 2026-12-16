@@ -806,6 +806,14 @@ export interface ConvertRequest {
   on_existing?: OnExisting;
   force?: boolean;
   write_back?: boolean;
+  /** Skip every typography rule of the variant for this conversion; Markdown input only (PDF-10). */
+  skip_typography?: boolean;
+  /** Skip every layout rule of the variant for this conversion; Markdown input only (PDF-10). */
+  skip_layout?: boolean;
+  /** Formulas on or off for this conversion; `null` or omitted: the document's, then the profile's (MTH-01). Markdown input only. */
+  math?: boolean | null;
+  /** Mermaid diagrams on or off for this conversion, as `math` (MER-01). Markdown input only. */
+  mermaid?: boolean | null;
 }
 
 /** What a conversion does when an output file exists (`formwork_ops::OnExisting`): `fail` makes the app ask. */
@@ -955,6 +963,23 @@ export const templatePlaces = (file: string, fields: Record<string, ProfileField
 /** The places of an installed variant's template, each with the keys of `fields` that write there. */
 export const profilePlaces = (id: string, lang: string, fields: Record<string, ProfileField>) =>
   invoke<ProfilePlace[]>("profile_places", { id, lang, fields });
+
+/** What a style of a template formats (`formwork_ops::StyleKind`). */
+export type StyleKind = "paragraph" | "character" | "table";
+
+/** A style of a variant's Word template (`formwork_ops::TemplateStyle`). */
+export interface TemplateStyle {
+  id: string;
+  /** The name Word shows, the one the profile's `styles` mapping holds. */
+  name: string;
+  kind: StyleKind;
+  /** A style Word ships, not one the template's author made. */
+  built_in: boolean;
+}
+
+/** The styles of an installed variant's Word template, in template order (TPL-15). */
+export const templateStyles = (id: string, lang: string) =>
+  invoke<TemplateStyle[]>("template_styles", { id, lang });
 
 /** The fields and links being edited, and the properties to ask about (`formwork_ops::LinkQuery`). */
 export interface LinkQuery {
