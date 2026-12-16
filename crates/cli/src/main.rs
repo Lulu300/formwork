@@ -218,6 +218,13 @@ enum PartArg {
     Theme,
 }
 
+/// `--on-conflict` values of `profile dir`.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ConflictArg {
+    Replace,
+    Keep,
+}
+
 impl From<PartArg> for Part {
     fn from(part: PartArg) -> Part {
         match part {
@@ -381,6 +388,17 @@ enum ProfileCommand {
         /// Go back to the default folder.
         #[arg(long)]
         reset: bool,
+        /// Copy the profiles of the current folder into the new one first.
+        #[arg(long, conflicts_with = "move_profiles")]
+        copy: bool,
+        /// Copy them, check each copy, then delete the originals.
+        #[arg(long = "move", id = "move_profiles")]
+        move_profiles: bool,
+        /// With --copy or --move, for an id both folders hold: replace (the current
+        /// profile wins) or keep (the new folder's stays). Default: change nothing and
+        /// list the ids.
+        #[arg(long, value_enum)]
+        on_conflict: Option<ConflictArg>,
     },
     /// Install the profiles of a .formwork-profile or .formwork-profiles file. An installed
     /// profile with the same id stops the import, unless a flag says what to do.
@@ -1071,14 +1089,47 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 report(json, created, |p| format!("{}\n", p.id))
             }
             ProfileCommand::Theme { command } => run_profile_theme(&store, command, json)?,
-            ProfileCommand::Dir { set, reset } => {
-                if set.is_some() || reset {
-                    formwork_ops::set_profiles_dir(
+            ProfileCommand::Dir {
+                set,
+                reset,
+                copy,
+                move_profiles,
+                on_conflict,
+            } => {
+                let mode = match (copy, move_profiles) {
+                    (true, _) => FolderMode::Copy,
+                    (_, true) => FolderMode::Move,
+                    _ => FolderMode::UseAsIs,
+                };
+                let changing = set.is_some() || reset;
+                if (mode != FolderMode::UseAsIs || on_conflict.is_some()) && !changing {
+                    return Err(Error::Profile(
+                        "--copy, --move and --on-conflict need --set or --reset".into(),
+                    ));
+                }
+                if on_conflict.is_some() && mode == FolderMode::UseAsIs {
+                    return Err(Error::Profile(
+                        "--on-conflict needs --copy or --move".into(),
+                    ));
+                }
+                if changing {
+                    let on_conflict = match on_conflict {
+                        None => OnConflict::Ask,
+                        Some(ConflictArg::Replace) => OnConflict::Replace,
+                        Some(ConflictArg::Keep) => OnConflict::Keep,
+                    };
+                    let change = formwork_ops::set_profiles_dir(
                         &formwork_ops::formwork_home(),
                         set.as_deref(),
-                        FolderMode::UseAsIs,
-                        OnConflict::Ask,
+                        mode,
+                        on_conflict,
                     )?;
+                    if let formwork_ops::FolderChange::Conflicts { ids } = change {
+                        return Err(Error::Profile(format!(
+                            "both folders hold {}: nothing was changed; add --on-conflict replace (the current profile wins) or keep (the new folder's stays)",
+                            ids.join(", ")
+                        )));
+                    }
                 }
                 report(json, plain(store.dir()?), |dir| {
                     format!("{}\n", dir.display())

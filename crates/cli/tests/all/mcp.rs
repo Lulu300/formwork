@@ -1510,8 +1510,24 @@ async fn exports_and_imports_profiles() {
         json!({ "path": path(&bundle), "dry_run": true }),
     )
     .await;
-    assert_eq!(listed["profiles"][0]["status"], "installed");
-    assert!(listed["profiles"][0]["installed_modified"].is_string());
+    assert_eq!(listed["entries"][0]["status"], "installed");
+    assert!(listed["entries"][0]["installed_modified"].is_string());
+    // The same outcomes as the import, nothing written.
+    assert_eq!(listed["profiles"][0]["outcome"], "conflict");
+    let planned = ok(
+        &client,
+        "import_profiles",
+        json!({ "path": path(&bundle), "dry_run": true, "choices": { "corp": "keep_both" } }),
+    )
+    .await;
+    assert_eq!(planned["profiles"][0]["outcome"], "kept_both");
+    assert_eq!(planned["profiles"][0]["installed_as"], "corp-2");
+    assert!(
+        !home
+            .root()
+            .join("profiles/corp-2.formwork-profile")
+            .exists()
+    );
 
     let arguments = json!({ "path": path(&bundle), "choices": { "corp": "keep_both" } });
     let imported = ok(&client, "import_profiles", arguments).await;
@@ -2656,4 +2672,50 @@ async fn a_theme_preview_is_written_to_an_output_folder() {
     )
     .await;
     assert!(word.contains("corp-en-1.png already exists"), "{word}");
+}
+
+#[tokio::test]
+async fn profile_folder_copies_or_moves_the_profiles_with_a_conflict_choice() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let old = home.root().join("profiles");
+    let shared = home.root().join("shared");
+    let copied = ok(
+        &client,
+        "profile_folder",
+        json!({ "set": path(&shared), "copy": true }),
+    )
+    .await;
+    assert_eq!(copied["copied"], json!(["corp", "default"]));
+    assert!(shared.join("corp.formwork-profile").is_file());
+    assert!(old.join("corp.formwork-profile").is_file());
+
+    // Back to the old folder, which holds the same ids: nothing changes without a choice.
+    let ask = ok(
+        &client,
+        "profile_folder",
+        json!({ "reset": true, "copy": true }),
+    )
+    .await;
+    assert_eq!(ask["conflicts"], json!(["corp", "default"]));
+    assert_eq!(ask["dir"], path(&shared));
+    let moved = ok(
+        &client,
+        "profile_folder",
+        json!({ "reset": true, "move": true, "on_conflict": "keep" }),
+    )
+    .await;
+    assert_eq!(moved["dir"], path(&old));
+    assert_eq!(moved["conflicts"], json!([]));
+
+    for (arguments, needle) in [
+        (
+            json!({ "set": path(&shared), "copy": true, "move": true }),
+            "not both",
+        ),
+        (json!({ "copy": true }), "need `set` or `reset`"),
+    ] {
+        let message = error(&client, "profile_folder", arguments).await;
+        assert!(message.contains(needle), "{message}");
+    }
 }

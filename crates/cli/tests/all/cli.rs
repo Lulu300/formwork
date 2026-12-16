@@ -2982,3 +2982,57 @@ fn theme_list_and_new_theme_profiles_in_several_languages() {
     assert!(listed.contains("look\t"), "{listed}");
     assert!(listed.contains("fr,en"), "{listed}");
 }
+
+#[test]
+fn profile_dir_copies_or_moves_the_profiles_with_a_conflict_choice() {
+    let home = Home::new();
+    let old = home.root().join("profiles");
+    let shared = home.root().join("shared");
+    let shared_arg = shared.to_str().unwrap();
+    let copy = formwork(&home, &["profile", "dir", "--set", shared_arg, "--copy"]);
+    assert_eq!(copy.code, 0, "{}", copy.stderr);
+    assert!(shared.join("corp.formwork-profile").is_file());
+    assert!(old.join("corp.formwork-profile").is_file());
+    assert_eq!(
+        formwork(&home, &["profile", "list"]).stdout.lines().count(),
+        2
+    );
+
+    // Both folders hold the ids: nothing changes without a choice.
+    let ask = formwork(&home, &["profile", "dir", "--reset", "--move"]);
+    assert_eq!(ask.code, 1);
+    assert!(ask.stderr.contains("corp, default"), "{}", ask.stderr);
+    assert_eq!(
+        formwork(&home, &["profile", "dir"]).stdout.trim_end(),
+        shared_arg
+    );
+    let moved = formwork(
+        &home,
+        &[
+            "profile",
+            "dir",
+            "--reset",
+            "--move",
+            "--on-conflict",
+            "replace",
+        ],
+    );
+    assert_eq!(moved.code, 0, "{}", moved.stderr);
+    assert!(old.join("corp.formwork-profile").is_file());
+    assert!(!shared.join("corp.formwork-profile").exists());
+
+    for args in [
+        &["profile", "dir", "--copy"][..],
+        &[
+            "profile",
+            "dir",
+            "--set",
+            shared_arg,
+            "--on-conflict",
+            "keep",
+        ][..],
+        &["profile", "dir", "--set", shared_arg, "--copy", "--move"][..],
+    ] {
+        assert_eq!(formwork(&home, args).code, 1, "{args:?}");
+    }
+}
