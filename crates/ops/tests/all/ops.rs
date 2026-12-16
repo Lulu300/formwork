@@ -14,12 +14,13 @@ use common::{
 use formwork_core::profile::{BodyStart, Field, ProfileStore, Target};
 use formwork_core::{FamilyPackage, Profile};
 use formwork_ops::{
-    BumpRequest, ConvertRequest, Converted, DocumentChoice, Error, FamilyInfo, FolderChange,
-    FolderMode, Format, ImportChoice, ImportOutcome, Mapping, OnConflict, Output, Part, PdfEngine,
-    ProfileFilter, add_variant, bump_version, check_file, convert, document_choice,
-    document_profile, export_profile, export_template, form, import_profiles, inspect_template,
-    list_profiles, new_profile, output_paths, profile_name, remove_profile, save_blank_profile,
-    save_mapping, save_profile, set_profiles_dir, template_language,
+    BumpRequest, ConvertRequest, Converted, DocumentChoice, DocumentEdit, Error, FamilyInfo,
+    FolderChange, FolderMode, Format, HistoryEntry, ImportChoice, ImportOutcome, Mapping,
+    OnConflict, Output, Part, PdfEngine, ProfileFilter, add_variant, bump_version, check_file,
+    convert, document_choice, document_profile, edit_document, export_profile, export_template,
+    form, import_profiles, inspect_template, list_profiles, new_profile, output_paths,
+    profile_name, remove_profile, save_blank_profile, save_mapping, save_profile, set_profiles_dir,
+    template_language,
 };
 
 /// A French document of [`CORP`].
@@ -589,6 +590,104 @@ fn bump_version_changes_only_version_date_and_history() {
         Err(Error::Version(_))
     ));
     assert_eq!(fs::read_to_string(&bad).unwrap(), "---\nversion: v1\n---\n");
+}
+
+/// The history editor rewrites only what changed: an untouched entry keeps its line and
+/// comment, an edited one only its changed key, and author and toc their own lines
+/// (FMT-09); the form reads them back, with the version from the history (FMT-10).
+#[test]
+fn edit_document_sets_history_author_and_toc_and_the_form_reads_them() {
+    let home = Home::new();
+    let original = "---\nprofile: corp\nlang: fr-FR\nauthor: Ann  # lead\nversion: \"1.0\"\nhistory:\n  - { version: \"1.0\", date: 2026-01-02, author: Ann, changes: Draft }  # first\n  - { version: \"1.1\", date: 2026-02-03, changes: Fix }\n---\nBody\n";
+    let input = home.write("doc.md", original);
+
+    let read = form(&home.store(), &input, None, None).unwrap();
+    assert_eq!(read.author, ["Ann"]);
+    assert_eq!((read.toc, read.lang.as_deref()), (None, Some("fr-FR")));
+    assert_eq!(read.history.len(), 2);
+    let version = read.fields.iter().find(|field| field.key == "version");
+    assert_eq!(version.unwrap().value.as_deref(), Some("1.1"));
+
+    let mut history = read.history.clone();
+    history[1].changes = Some("Fix typos".into());
+    history.push(HistoryEntry {
+        version: "1.2".into(),
+        date: "2026-03-04".into(),
+        author: Some("Bob".into()),
+        changes: None,
+    });
+    let edit = DocumentEdit {
+        history: Some(history.clone()),
+        author: Some(vec!["Ann".into(), " ".into(), "Bob".into()]),
+        toc: Some(true),
+        expected: Some(read.hash.clone()),
+    };
+    let written = edit_document(&input, &edit).unwrap();
+    assert!(written.warnings.is_empty(), "{:?}", written.warnings);
+    assert_eq!(
+        fs::read_to_string(&input).unwrap(),
+        "---\nprofile: corp\nlang: fr-FR\nauthor:\n  - Ann\n  - Bob\nversion: \"1.0\"\nhistory:\n  - { version: \"1.0\", date: 2026-01-02, author: Ann, changes: Draft }  # first\n  - { version: \"1.1\", date: 2026-02-03, changes: Fix typos }\n  - { version: \"1.2\", date: 2026-03-04, author: Bob }\ntoc: true\n---\nBody\n"
+    );
+    let read = form(&home.store(), &input, None, None).unwrap();
+    assert_eq!((read.author.len(), read.toc), (2, Some(true)));
+    assert_eq!(read.history, history);
+    let version = read.fields.iter().find(|field| field.key == "version");
+    assert_eq!(version.unwrap().value.as_deref(), Some("1.2"));
+
+    // A key left out stays; no entry removes `history`, one author is a text again.
+    let edit = DocumentEdit {
+        history: Some(Vec::new()),
+        author: Some(vec!["Eve".into()]),
+        ..DocumentEdit::default()
+    };
+    edit_document(&input, &edit).unwrap();
+    assert_eq!(
+        fs::read_to_string(&input).unwrap(),
+        "---\nprofile: corp\nlang: fr-FR\nauthor: Eve\nversion: \"1.0\"\ntoc: true\n---\nBody\n"
+    );
+
+    let docx = home.write("doc.docx", template());
+    assert!(matches!(
+        edit_document(&docx, &DocumentEdit::default()),
+        Err(Error::Unsupported(_))
+    ));
+}
+
+/// A history edited from a reading the file no longer matches is refused, nothing written,
+/// so that an entry saved meanwhile by another program is never dropped (ENC-06).
+#[test]
+fn enc_06_an_edit_from_an_older_reading_is_refused() {
+    let home = Home::new();
+    let input = home.write("doc.md", "---\nversion: \"1.0\"\n---\nBody\n");
+    let opened = form(&home.store(), &input, None, None).unwrap();
+    // Another program adds an entry while the editor is open.
+    let saved =
+        "---\nversion: \"1.0\"\nhistory:\n  - { version: \"1.0\", date: 2026-01-02 }\n---\nBody\n";
+    fs::write(&input, saved).unwrap();
+    let edit = DocumentEdit {
+        history: Some(Vec::new()),
+        expected: Some(opened.hash.clone()),
+        ..DocumentEdit::default()
+    };
+    let error = edit_document(&input, &edit).unwrap_err();
+    let Error::Usage(text) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(text.key(), "ENC-06.source-changed");
+    assert_eq!(fs::read_to_string(&input).unwrap(), saved);
+
+    // Read again, the edit goes through.
+    let reread = form(&home.store(), &input, None, None).unwrap();
+    assert_ne!(reread.hash, opened.hash);
+    let edit = DocumentEdit {
+        expected: Some(reread.hash),
+        ..edit
+    };
+    edit_document(&input, &edit).unwrap();
+    assert_eq!(
+        fs::read_to_string(&input).unwrap(),
+        "---\nversion: \"1.0\"\n---\nBody\n"
+    );
 }
 
 /// Writers that read the same version take turns: each one that finds the file changed

@@ -3,7 +3,9 @@
      (03-01 to 03-03, D22): 01 File and 02 Profile (or a built-in theme), 03 Document fields,
      04 Output with Convert and the result, and the way back to the home page. The formats
      and the PDF source follow what the chosen language of the profile allows: its Word
-     template, its theme, or both (V4-D12). -->
+     template, its theme, or both (V4-D12). The document tools (WP-187b): the file's summary
+     and Check under 01 File, and in the form the version history, "New version", the
+     history editor and the front matter keys no field fills. -->
 <script lang="ts">
   import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -58,7 +60,15 @@
     withExtension,
     withPdf,
   } from "$lib/convert";
-  import { fieldLabel, t } from "$lib/i18n/current.svelte";
+  import {
+    type DocumentKeys,
+    documentKeys,
+    keyValues,
+    nextAuthor,
+    readsKey,
+    reloadedKeys,
+  } from "$lib/document-tools";
+  import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
   import { familyParts, hasTheme, hasWord, languageParts, themeBase } from "$lib/parts";
   import { builtInThemes, findTheme } from "$lib/parts.svelte";
   import { closePdfFailure, showPdfFailure, updatePdfFailure } from "$lib/pdf-failure.svelte";
@@ -128,6 +138,13 @@
 
   let form = $state.raw<api.Form | null>(null);
   let values = $state<Record<string, string>>({});
+  /** The front matter keys no field fills, as the user sees them, and as the document holds them. */
+  let keys = $state<DocumentKeys>();
+  let loadedKeys: DocumentKeys | null = null;
+  /** What the open file says about itself (`formwork info`). */
+  let summary = $state.raw<api.DocumentSummary | null>(null);
+  /** The document tool window open, if any. */
+  let tool = $state<"version" | "history" | "check" | "info" | null>(null);
   let writeBack = $state(true);
   /** The boxes the user wants; the variant may not allow them all. */
   let wanted = $state<Outputs>({ document: true, pdf: false, html: false });
@@ -171,6 +188,12 @@
   const copies = $derived(copiesOf(fields, profileFields));
   const typed = $derived(fields.filter((field) => !(field.key in copies)));
   const missing = $derived(missingFields(typed, values));
+  /**
+   * No field of the form fills the authors: the Document group does (FMT-06). A field keyed
+   * `author`, even one the form does not show, keeps the key: an empty value of a field means
+   * its default, so the group could not clear it.
+   */
+  const withAuthor = $derived(!readsKey(fields, profileFields, "author") && !(profileFields && "author" in profileFields));
   /** The form's main fields and its document properties group (4.10). */
   const shown = $derived(splitProperties(fields, profileFields));
   const labels = $derived(
@@ -226,7 +249,13 @@
           ...(session.profile.theme
             ? { theme: session.profile.id, lang: session.profile.lang || undefined }
             : { profile: session.profile.id, lang: session.profile.lang }),
-          values: markdown && form ? formValues(typed, values) : undefined,
+          values:
+            markdown && form
+              ? {
+                  ...formValues(typed, values),
+                  ...(keys && loadedKeys ? keyValues(loadedKeys, keys, withAuthor) : {}),
+                }
+              : undefined,
           write_back: markdown && form !== null && writeBack,
           on_existing: settings.on_existing,
           ...outputTarget(chosenFolder, baseFolder),
@@ -245,6 +274,10 @@
         shownSession = current.id;
         values = {};
         form = null;
+        keys = undefined;
+        loadedKeys = null;
+        summary = null;
+        tool = null;
         writeBack = true;
         wanted = wantedOutputs(current.rerun?.formats ?? settings.default_formats);
         sourceFor = "";
@@ -265,6 +298,7 @@
         const rerunSource = current.id !== rerunDone ? current.rerun?.pdfSource : undefined;
         pdfSource = rerunSource ?? defaultPdfSource(parts, variant, current.file.pdfAsked);
       }
+      void loadSummary(current.file.path);
       void loadForm(current.file.path, current.profile).then((loaded) => {
         // "Convert again" from the home page converts at once, unless a field is missing.
         if (loaded && current.rerun && current.id === shownSession && current.id !== rerunDone) {
@@ -343,7 +377,7 @@
     const unlisten = api.onFileChanged((change) => {
       const current = work.session;
       if (change.path !== path || !current) return;
-      if (change.exists) void loadForm(path, current.profile, true);
+      if (change.exists) void reload(path, current.profile);
       else loadError = t("work.fileGone", { name: fileName(path) });
     });
     return () => {
@@ -377,11 +411,42 @@
       const previous = changed ? shown : null;
       form = loaded;
       values = loadedValues(previous, loaded.fields, values, shown);
+      // The keys belong to the document, not the profile: the ones typed stay.
+      const read = documentKeys(loaded);
+      keys = keys && loadedKeys ? reloadedKeys(loadedKeys, read, keys) : read;
+      loadedKeys = read;
     } catch (e) {
       if (!fresh()) return false;
       loadError = describe(e);
     }
     return true;
+  }
+
+  /** Reads what the file says about itself; a failure leaves the summary out. */
+  async function loadSummary(path: string) {
+    const read = await api.documentSummary(path).catch(() => null);
+    if (work.session?.file.path === path) summary = read;
+  }
+
+  /** Reads the form and the summary again after the file changed, keeping what the user typed. */
+  function reload(path: string, profile: WorkProfile) {
+    void loadSummary(path);
+    return loadForm(path, profile, true);
+  }
+
+  /** The form read again from the file, e.g. for the history editor after a refused save. */
+  async function freshForm(): Promise<api.Form | null> {
+    if (session && input) await reload(input, session.profile);
+    return form;
+  }
+
+  /** After a new version or a saved history: the form and summary again, and a message with any warning. */
+  function toolDone(message: string, warnings: api.Warning[]) {
+    if (session && input) void reload(input, session.profile);
+    showToast({
+      message,
+      detail: warnings.map((warning) => `${warning.id}: ${warning.message}`).join("\n") || undefined,
+    });
   }
 
   async function pickFile() {
@@ -597,7 +662,14 @@
         </Button>
       </div>
       <section class="source" aria-label={t("work.source")}>
-        <FileSection path={input} disabled={busy} onchoose={pickFile} />
+        <FileSection
+          path={input}
+          disabled={busy}
+          {summary}
+          onchoose={pickFile}
+          oninfo={() => (tool = "info")}
+          oncheck={format === "md" ? () => (tool = "check") : undefined}
+        />
         {#if family || builtIn}
           <ProfileSection
             profile={family}
@@ -640,6 +712,14 @@
             {missing}
             bind:writeBack
             lang={session.profile.lang}
+            bind:keys
+            {withAuthor}
+            tocSet={form.toc !== null}
+            documentLang={form.lang}
+            history={form.history}
+            toolsDisabled={busy}
+            onnewversion={() => (tool = "version")}
+            onhistory={() => (tool = "history")}
           />
         {/if}
       {:else}
@@ -722,6 +802,55 @@
         resolve?.(answer);
       }}
     />
+  {:catch}
+    <LoadFailed />
+  {/await}
+{/if}
+
+{#if tool === "version" && input && form}
+  {#await import("$lib/components/NewVersionDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: NewVersionDialog }}
+    <NewVersionDialog
+      {input}
+      author={nextAuthor(form.history, form.author)}
+      ondone={(bumped) => toolDone(t("version.done", { version: bumped.value }), bumped.warnings)}
+      onclose={() => (tool = null)}
+    />
+  {:catch}
+    <LoadFailed />
+  {/await}
+{:else if tool === "history" && input && form && session}
+  {#await import("$lib/components/HistoryDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: HistoryDialog }}
+    <HistoryDialog
+      {input}
+      history={form.history}
+      hash={form.hash}
+      table={variant?.version_table}
+      author={nextAuthor(form.history, form.author)}
+      lang={session.profile.lang || uiLanguage()}
+      ondone={(saved) => toolDone(t("history.saved"), saved.warnings)}
+      onrefresh={freshForm}
+      onclose={() => (tool = null)}
+    />
+  {:catch}
+    <LoadFailed />
+  {/await}
+{:else if tool === "check" && input}
+  {#await import("$lib/components/CheckDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: CheckDialog }}
+    <CheckDialog {input} onclose={() => (tool = null)} />
+  {:catch}
+    <LoadFailed />
+  {/await}
+{:else if tool === "info" && input && summary}
+  {#await import("$lib/components/InfoDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: InfoDialog }}
+    <InfoDialog {input} {summary} onclose={() => (tool = null)} />
   {:catch}
     <LoadFailed />
   {/await}

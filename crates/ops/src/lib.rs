@@ -41,11 +41,14 @@ pub use convert::{
     ConvertRequest, Converted, DocumentChoice, OnExisting, PdfError, convert, document_choice,
     document_profile, export_pdf, output_paths, warn_unused_pdf_engine,
 };
-pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
+pub use document::{
+    BumpRequest, DocumentEdit, Form, FormField, bump_version, check_file, check_markdown,
+    edit_document, form,
+};
 pub use files::format_of;
 pub use formwork_core::family::{Mapping, theme_from_yaml};
 pub use formwork_core::family::{PREVIEW_PAGES, PreviewRecord, Previews};
-pub use formwork_core::front_matter::format_date;
+pub use formwork_core::front_matter::{HistoryEntry, format_date};
 pub use formwork_core::home::{HOME_VARIABLE, formwork_home};
 pub use formwork_core::layout::{
     LayoutReport, OutsideBody, RuleReport, RuleSource, TableWidth, TemplateState,

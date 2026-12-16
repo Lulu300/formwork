@@ -4,13 +4,19 @@
      line, or a calendar beside a date. Above them, how many are filled; below, the box that
      saves the values to the Markdown file. The title and subtitle take the full width; the
      other fields go in columns, one when the card is narrow. The document property fields
-     (4.10) are in a group of their own, closed until the document or a missing field needs it. -->
+     (4.10) are in a group of their own, closed until the document or a missing field needs it.
+     Last, the Document group (WP-187b): the version history with "New version…" and the
+     button that opens the whole history, then the front matter keys that no field fills:
+     the authors, one per line (FMT-06), the table of contents and the language, shown only. -->
 <script lang="ts">
-  import type { FormField } from "$lib/api";
+  import type { FormField, HistoryEntry } from "$lib/api";
   import { fileName, filledCount, isDefaultShown, shownValue, valueLines } from "$lib/convert";
+  import { type DocumentKeys, newestEntry } from "$lib/document-tools";
   import { dateFormatOf } from "$lib/form-dates";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
+  import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import IconButton from "$lib/ui/IconButton.svelte";
   import MultiSelect from "$lib/ui/MultiSelect.svelte";
   import Select from "$lib/ui/Select.svelte";
   import DateField from "./DateField.svelte";
@@ -32,9 +38,43 @@
     writeBack: boolean;
     /** The language of the profile variant, for the day and month names of a calendar. */
     lang?: string;
+    /** The front matter keys outside the profile fields; absent: no Document group. */
+    keys?: DocumentKeys;
+    /** The authors are set here: no field of the form fills them. */
+    withAuthor?: boolean;
+    /** The document sets `toc`: the choice offers no "not set", which would keep it anyway. */
+    tocSet?: boolean;
+    /** The front matter `lang`; `null` when it has none. */
+    documentLang?: string | null;
+    /** The document's `history`. */
+    history?: HistoryEntry[];
+    /** The version tools cannot run now (a conversion runs). */
+    toolsDisabled?: boolean;
+    /** Opens "New version". */
+    onnewversion?: () => void;
+    /** Opens the history editor. */
+    onhistory?: () => void;
   }
 
-  let { input, fields, properties = [], copies = {}, labels, values = $bindable(), missing, writeBack = $bindable(), lang = "" }: Props = $props();
+  let {
+    input,
+    fields,
+    properties = [],
+    copies = {},
+    labels,
+    values = $bindable(),
+    missing,
+    writeBack = $bindable(),
+    lang = "",
+    keys = $bindable(),
+    withAuthor = false,
+    tocSet = false,
+    documentLang = null,
+    history = [],
+    toolsDisabled = false,
+    onnewversion,
+    onhistory,
+  }: Props = $props();
 
   const id = (key: string) => `field-${key}`;
   /** The card's width in CSS pixels: below 600, columns would wrap long labels on several lines. */
@@ -59,6 +99,7 @@
     return byKey;
   });
   const groupFilled = $derived(filledCount(properties.filter((field) => !(field.key in copies)), values));
+  const newest = $derived(newestEntry(history));
 
   /**
    * The choices of a single-choice list: the options, and the value shown when it is none of
@@ -181,6 +222,54 @@
           {/if}
         </div>
       {/if}
+    {/if}
+    {#if keys}
+      <div class="group">
+        <p class="group-title">{t("document.heading")}</p>
+        <div class="grid">
+          <div class="cell">
+            <p class="label" id="history-label">{t("document.history")}</p>
+            <div class="history">
+              <span class="summary">
+                {newest
+                  ? t("document.newest", { version: newest.version, count: history.length })
+                  : t("document.noHistory")}
+              </span>
+              <Button size="small" disabled={toolsDisabled} onclick={onnewversion}>{t("version.button")}</Button>
+              <IconButton icon="lines" label={t("history.open")} disabled={toolsDisabled} onclick={onhistory} />
+            </div>
+          </div>
+          {#if withAuthor}
+            <div class="cell">
+              <label class="label" for="document-author">{t("field.author")}</label>
+              <textarea id="document-author" rows="2" bind:value={keys.author} placeholder={t("document.authorsHint")}></textarea>
+            </div>
+          {/if}
+          <div class="cell">
+            <label class="label" for="document-toc">{t("document.toc")}</label>
+            <Select
+              id="document-toc"
+              options={[
+                ...(tocSet ? [] : [{ value: "", label: t("document.tocUnset") }]),
+                { value: "true", label: t("document.tocYes") },
+                { value: "false", label: t("document.tocNo") },
+              ]}
+              value={keys.toc}
+              onchange={(value) => keys && (keys.toc = value as DocumentKeys["toc"])}
+            />
+          </div>
+          <div class="cell">
+            <label class="label" for="document-lang">{t("field.lang")}</label>
+            <input
+              id="document-lang"
+              type="text"
+              readonly
+              value={documentLang ?? ""}
+              placeholder={t("document.langUnset", { lang: lang.toUpperCase() })}
+            />
+          </div>
+        </div>
+      </div>
     {/if}
   </div>
   <label class="check footer">
@@ -316,6 +405,24 @@
     color: var(--head);
     font-size: 13.5px;
     font-weight: 600;
+  }
+
+  p.group-title {
+    margin: 0;
+  }
+
+  .history {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+  }
+
+  .history .summary {
+    flex: 1;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12.5px;
   }
 
   .group-count {

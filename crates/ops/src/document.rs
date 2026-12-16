@@ -2,13 +2,14 @@
 
 use std::path::Path;
 
-use formwork_core::front_matter::{self, FrontMatter};
+use formwork_core::front_matter::{self, FrontMatter, HistoryEntry};
 use formwork_core::message;
 use formwork_core::profile::{DefaultDates, Field, Join};
 use formwork_core::profile::{ProfilePackage, ProfileStore};
 use formwork_core::version::{self, Bump};
 use formwork_core::{Error, Output, Profile, Warning};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::files::{Source, attributes_warning, format_of, read_text};
 use crate::{Format, chosen_profile, chosen_variant};
@@ -21,6 +22,19 @@ pub struct Form {
     /// The enabled fields of the profile, in profile order: those with a `target`, and
     /// with a theme the others too, which only theme outputs use (WP-56 §1).
     pub fields: Vec<FormField>,
+    /// The authors the front matter names, one per item, whether it writes one name or a
+    /// list (FMT-06).
+    pub author: Vec<String>,
+    /// The front matter `toc`; `None` when the key is absent.
+    pub toc: Option<bool>,
+    /// The front matter `lang`, as written; `None` when the key is absent.
+    pub lang: Option<String>,
+    /// The `history` entries, in the order written. The version table shows the highest
+    /// version when it is above `version` (FMT-10).
+    pub history: Vec<HistoryEntry>,
+    /// The SHA-256 of the file's text as read here, hex: [`DocumentEdit::expected`] takes
+    /// it, so that an edit made from this form never undoes a later save (ENC-06).
+    pub hash: String,
 }
 
 /// One field of the metadata form.
@@ -65,6 +79,24 @@ pub struct BumpRequest {
     pub author: Option<String>,
 }
 
+/// What [`edit_document`] sets in the front matter of a Markdown file; `None` leaves a key
+/// as it is.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DocumentEdit {
+    /// The whole `history`, in the order to write it; an empty one removes the key.
+    pub history: Option<Vec<HistoryEntry>>,
+    /// The authors, one per item: one is written as a text, several as a list (FMT-06).
+    /// Empty items are left out, and no author removes the key.
+    pub author: Option<Vec<String>>,
+    /// Whether a table of contents is inserted (`toc`).
+    pub toc: Option<bool>,
+    /// The [`Form::hash`] of the text the edit was made from: when the file no longer
+    /// holds that text, nothing is written and the edit fails with ENC-06. `None` edits
+    /// the file as it is.
+    pub expected: Option<String>,
+}
+
 /// Version format used when the profile has no `version` field format.
 const DEFAULT_VERSION_FORMAT: &str = "x.yz";
 
@@ -90,6 +122,7 @@ pub fn form(
         )));
     }
     let markdown = read_text(input)?;
+    let hash = text_hash(&markdown);
     let (mut front_matter, _) = front_matter::parse(&markdown)?.value;
     let package = document_package(store, profile, lang, &front_matter)?;
     let themed = package.theme.is_some();
@@ -100,6 +133,11 @@ pub fn form(
     Ok(Form {
         fields: form_fields(&profile, &front_matter, &default_dates(input), themed),
         profile: profile.id,
+        author: front_matter.author,
+        toc: front_matter.toc,
+        lang: front_matter.lang,
+        history: front_matter.history,
+        hash,
     })
 }
 
@@ -198,21 +236,19 @@ pub fn bump_version(
     path: &Path,
     request: &BumpRequest,
 ) -> Result<Output<String>, Error> {
-    loop {
-        let source = Source::read(path)?;
-        let (mut front_matter, _) = front_matter::parse(&source.text)?.value;
+    let written = rewrite_front_matter(path, None, |front_matter| {
         // The format only shapes the first version: a document that has one needs no
         // profile.
         let format = match front_matter.version.as_deref() {
             Some(version) if !version.is_empty() => String::new(),
-            _ => version_format(store, &front_matter)?,
+            _ => version_format(store, front_matter)?,
         };
         let author = request
             .author
             .clone()
             .or_else(|| front_matter.author.first().cloned());
         version::bump(
-            &mut front_matter,
+            front_matter,
             &Bump {
                 format,
                 major: request.major,
@@ -220,17 +256,84 @@ pub fn bump_version(
                 author,
                 date: today(),
             },
-        )?;
+        )
+    })?;
+    Ok(Output {
+        value: written.value.version.unwrap_or_default(),
+        warnings: written.warnings,
+    })
+}
+
+/// Sets the `history`, the authors and `toc` of a Markdown file as `edit` says (the app's
+/// version history editor), written as [`bump_version`] writes: only the lines of the keys
+/// that change are rewritten, an unchanged `history` entry keeps its lines and an edited
+/// one its other keys (FMT-09), and the file is replaced atomically, again from its new
+/// content when it changes meanwhile (ENC-06). With [`DocumentEdit::expected`], a file
+/// that no longer holds the text the edit was made from is left as it is and the edit
+/// fails with ENC-06, so that a history edited from an older reading never drops an entry
+/// saved since. The version the document shows stays the higher of `version` and the
+/// history (FMT-10). A non-Markdown file is [`Error::Unsupported`].
+pub fn edit_document(path: &Path, edit: &DocumentEdit) -> Result<Output<()>, Error> {
+    if format_of(path)? != Format::Md {
+        return Err(Error::Unsupported(message::unsupported_form(
+            path.display(),
+        )));
+    }
+    let written = rewrite_front_matter(path, edit.expected.as_deref(), |front_matter| {
+        if let Some(history) = &edit.history {
+            front_matter.history = history.clone();
+        }
+        if let Some(author) = &edit.author {
+            front_matter.author = author
+                .iter()
+                .map(|name| name.trim())
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .collect();
+        }
+        if let Some(toc) = edit.toc {
+            front_matter.toc = Some(toc);
+        }
+        Ok(())
+    })?;
+    Ok(Output {
+        value: (),
+        warnings: written.warnings,
+    })
+}
+
+/// Reads the front matter of the Markdown file `path`, lets `change` edit it and writes it
+/// back with only the changed lines rewritten ([`front_matter::update`]), replacing the
+/// file only when it still holds what was read; when it changed meanwhile, starts again
+/// from its new content (ENC-06). With `expected`, a text whose [`text_hash`] differs fails
+/// with ENC-06 instead, nothing written. Returns the front matter written.
+fn rewrite_front_matter(
+    path: &Path,
+    expected: Option<&str>,
+    mut change: impl FnMut(&mut FrontMatter) -> Result<(), Error>,
+) -> Result<Output<FrontMatter>, Error> {
+    loop {
+        let source = Source::read(path)?;
+        if expected.is_some_and(|hash| hash != text_hash(&source.text)) {
+            return Err(Error::Usage(message::enc_06_source_changed(path.display())));
+        }
+        let (mut front_matter, _) = front_matter::parse(&source.text)?.value;
+        change(&mut front_matter)?;
         let updated = front_matter::update(&source.text, &front_matter)?;
         if let Some(lost) = source.replace(updated.value.as_bytes())? {
             let mut warnings = updated.warnings;
             warnings.extend(attributes_warning(path.display(), &lost));
             return Ok(Output {
-                value: front_matter.version.unwrap_or_default(),
+                value: front_matter,
                 warnings,
             });
         }
     }
+}
+
+/// The SHA-256 of a Markdown text as read ([`read_text`]), hex ([`Form::hash`]).
+fn text_hash(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 
 /// Today's local date, ISO `YYYY-MM-DD`.
