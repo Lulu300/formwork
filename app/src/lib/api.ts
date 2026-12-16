@@ -1332,6 +1332,10 @@ export interface DocumentChoice {
   pdf: "word" | "theme" | null;
   /** The Word engine its front matter names (`formwork: pdf_engine`); Markdown only. */
   pdf_engine: WordEngine | null;
+  /** Formulas on or off (`formwork: math`); Markdown only. */
+  math: boolean | null;
+  /** Mermaid diagrams on or off (`formwork: mermaid`); Markdown only. */
+  mermaid: boolean | null;
 }
 
 /** The profile, built-in theme and PDF source a document asks for. */

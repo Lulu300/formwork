@@ -24,6 +24,7 @@ import {
   choiceFields,
   freshChoices,
   placedOutput,
+  switchDefault,
   wrongExtension,
   choicesSet,
   engineChoices,
@@ -777,5 +778,12 @@ describe("options of one conversion (WP-187a)", () => {
     expect(wrongExtension("a.pdf", "docx", { document: true, pdf: true, html: false })).toEqual(["md", "markdown"]);
     expect(wrongExtension("a.pdf", "md", { document: false, pdf: false, html: true })).toEqual(["html", "htm"]);
     expect(wrongExtension("  ", "md", { ...word, pdf: true })).toBeNull();
+  });
+
+  it("shows the document's value as the default of a switch when its front matter sets one", () => {
+    expect(switchDefault(null, true)).toEqual({ on: true, fromDocument: false });
+    expect(switchDefault(undefined, false)).toEqual({ on: false, fromDocument: false });
+    expect(switchDefault(false, true)).toEqual({ on: false, fromDocument: true });
+    expect(switchDefault(true, false)).toEqual({ on: true, fromDocument: true });
   });
 });

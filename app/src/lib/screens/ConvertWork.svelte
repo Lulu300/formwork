@@ -31,6 +31,7 @@
     allowedOutputs,
     choiceFields,
     freshChoices,
+    switchDefault,
     wrongExtension,
     conversionSteps,
     engineChoices,
@@ -260,8 +261,8 @@
   const profileDefaults = $derived({
     layoutOff: variant?.layout?.enabled === false,
     typographyOff: variant?.typography?.enabled === false,
-    math: variant?.options.math !== false,
-    mermaid: variant?.options.mermaid !== false,
+    math: switchDefault(markdown ? session?.file.math : null, variant?.options.math !== false),
+    mermaid: switchDefault(markdown ? session?.file.mermaid : null, variant?.options.mermaid !== false),
   });
 
   /** What Convert runs, without `allow_missing`. */

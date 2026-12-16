@@ -637,6 +637,7 @@
   "options.heading": "Options de cette conversion",
   "options.set": "{count} modifiée(s)",
   "options.profile": "Selon le profil ({state})",
+  "options.document": "Selon le document ({state})",
   "options.on": "Oui",
   "options.off": "Non",
   "options.engine": "Moteur PDF",

@@ -637,6 +637,7 @@
   "options.heading": "Options for this conversion",
   "options.set": "{count} changed",
   "options.profile": "Profile default ({state})",
+  "options.document": "Document default ({state})",
   "options.on": "On",
   "options.off": "Off",
   "options.engine": "PDF engine",

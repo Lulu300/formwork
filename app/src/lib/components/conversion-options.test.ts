@@ -13,7 +13,7 @@ const page = (props: Record<string, unknown> = {}) =>
       pdf: true,
       engines: ["auto", "word", "libreoffice"],
       engineDefault: "LibreOffice",
-      profile: { layoutOff: false, typographyOff: true, math: false, mermaid: true },
+      profile: { layoutOff: false, typographyOff: true, math: { on: false, fromDocument: false }, mermaid: { on: true, fromDocument: false } },
       wrongName: null,
       disabled: false,
       onengine: () => undefined,
@@ -45,6 +45,13 @@ describe("options of one conversion (WP-187a)", () => {
     expect(row(body, "Formulas")).toContain("Profile default (off)");
     expect(row(body, "Mermaid diagrams")).toContain("Profile default (on)");
     expect(row(body, "Output name")).toContain('placeholder="Default name"');
+  });
+
+  it("names the document as the source of a default its front matter sets", () => {
+    const profile = { layoutOff: false, typographyOff: false, math: { on: false, fromDocument: true }, mermaid: { on: true, fromDocument: false } };
+    const body = page({ open: true, profile });
+    expect(row(body, "Formulas")).toContain("Document default (off)");
+    expect(row(body, "Mermaid diagrams")).toContain("Profile default (on)");
   });
 
   it("says at once which extensions fit when the output name has another one", () => {

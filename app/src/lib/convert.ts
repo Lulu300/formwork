@@ -231,6 +231,14 @@ const NO_CHOICES: ConversionChoices = {
 /** The options of a newly chosen file: none set. */
 export const freshChoices = (): ConversionChoices => ({ ...NO_CHOICES });
 
+/**
+ * What a switch does when the options leave it alone: the document's `formwork:` value
+ * when its front matter sets one, else the profile's.
+ */
+export function switchDefault(document: boolean | null | undefined, profile: boolean): { on: boolean; fromDocument: boolean } {
+  return document === null || document === undefined ? { on: profile, fromDocument: false } : { on: document, fromDocument: true };
+}
+
 /** How many options are set, for the closed area to say so. */
 export function choicesSet(choices: ConversionChoices): number {
   return [

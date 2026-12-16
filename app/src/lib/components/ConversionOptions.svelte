@@ -24,8 +24,13 @@
     engines: PdfChoice[];
     /** What applies while the engine is left alone, as a name, e.g. "LibreOffice". */
     engineDefault: string;
-    /** What the profile does: layout and typography off, formulas and diagrams on. */
-    profile: { layoutOff: boolean; typographyOff: boolean; math: boolean; mermaid: boolean };
+    /** What applies when left alone: the profile's layout and typography, and the document's or the profile's formulas and diagrams. */
+    profile: {
+      layoutOff: boolean;
+      typographyOff: boolean;
+      math: { on: boolean; fromDocument: boolean };
+      mermaid: { on: boolean; fromDocument: boolean };
+    };
     /** The extensions that fit when the output name has another one, else `null`. */
     wrongName: string[] | null;
     disabled: boolean;
@@ -48,8 +53,8 @@
 
   const stateName = (on: boolean) => t(on ? "options.on" : "options.off").toLowerCase();
   /** The profile's value as the label of "default", then the two choices. */
-  const switches = (profileOn: boolean) => [
-    { value: "default", label: t("options.profile", { state: stateName(profileOn) }) },
+  const switches = (alone: { on: boolean; fromDocument: boolean }) => [
+    { value: "default", label: t(alone.fromDocument ? "options.document" : "options.profile", { state: stateName(alone.on) }) },
     { value: "on", label: t("options.on") },
     { value: "off", label: t("options.off") },
   ];
