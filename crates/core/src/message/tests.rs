@@ -1273,6 +1273,18 @@ fn english_texts_are_unchanged() {
             "field release is not read back: version holds one value, but Word shows several; the embedded value is kept",
         ),
         (
+            wrd_11_conflict("title", "title", r#""A""#, r#""B""#),
+            r#"field title was edited differently in Word at several places: title takes the first, "A", and not "B""#,
+        ),
+        (
+            wrd_11_split("tags", "tags", r#""Paris, France""#, "2"),
+            r#"field tags: "Paris, France" was read as 2 values for tags; if one value holds ", ", write one value per line"#,
+        ),
+        (
+            wrd_11_toc_removed(),
+            "the table of contents was deleted in Word: toc is removed",
+        ),
+        (
             wrd_11_untraceable("title", "text:TITRE"),
             "field title: text:TITRE cannot be found again in the generated document, so a change made to it in Word will not be read back",
         ),
@@ -1393,6 +1405,18 @@ fn engine_and_io_texts_are_in_french() {
         (
             tpl_21_no_toc("en"),
             "Le nouveau modèle de la variante en n’a pas de table des matières, mais le profil fait commencer le corps après elle : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
+        ),
+        (
+            wrd_11_conflict("title", "title", r#""A""#, r#""B""#),
+            r#"Le champ title a été modifié différemment dans Word à plusieurs endroits : title prend le premier, "A", et non "B""#,
+        ),
+        (
+            wrd_11_split("tags", "tags", r#""Paris, France""#, "2"),
+            r#"Champ tags : "Paris, France" a été lu comme 2 valeurs pour tags ; si une valeur contient « , », écrivez une valeur par ligne"#,
+        ),
+        (
+            wrd_11_toc_removed(),
+            "La table des matières a été supprimée dans Word : toc est retiré",
         ),
     ];
     for (text, french) in &cases {

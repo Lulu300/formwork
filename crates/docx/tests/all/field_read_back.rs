@@ -208,3 +208,53 @@ fn wrd_11_a_date_without_a_day_reads_back() {
     let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
     assert_eq!(keys, ["WRD-11.changed"]);
 }
+
+/// A document made from `markdown` with the default profile.
+fn generated(markdown: &str, package: &ProfilePackage) -> Vec<u8> {
+    markdown_to_docx(markdown, Path::new("."), package, &[], false, None, &Sketch)
+        .unwrap()
+        .value
+}
+
+#[test]
+fn wrd_11_a_deleted_table_of_contents_drops_toc() {
+    let package = common::default_package();
+    let markdown = MARKDOWN.replace("status: Draft\n", "status: Draft\ntoc: true\n");
+    let docx = generated(&markdown, &package);
+    let (unedited, warnings) = back(&docx, &package);
+    assert_eq!(unedited, markdown);
+    assert_eq!(warnings, []);
+
+    // Without its TOC field, the document no longer has a table of contents.
+    let no_toc = edited(&docx, &[("word/document.xml", "TOC \\", "XX \\")]);
+    let (back_markdown, warnings) = back(&no_toc, &package);
+    assert!(!back_markdown.contains("toc:"), "{back_markdown}");
+    let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
+    assert_eq!(keys, ["WRD-11.toc-removed"]);
+    assert_eq!(
+        warnings[0].message,
+        "the table of contents was deleted in Word: toc is removed"
+    );
+}
+
+#[test]
+fn wrd_11_a_table_of_contents_held_by_the_template_keeps_toc() {
+    let package = common::default_package();
+    let markdown = MARKDOWN.replace("status: Draft\n", "status: Draft\ntoc: true\n");
+    let docx = generated(&markdown, &package);
+    // The TOC is the template's: the body holds none, yet the document has one.
+    let (unedited, warnings) = back(&docx, &package);
+    assert_eq!(unedited, markdown);
+    assert!(!unedited.contains("<!-- toc -->"), "{unedited}");
+    assert_eq!(warnings, []);
+
+    // Other edits leave `toc` alone too.
+    let edited = edited(&docx, &[("word/document.xml", ">1.2<", ">1.3<")]);
+    let (back_markdown, warnings) = back(&edited, &package);
+    assert!(back_markdown.contains("toc: true\n"), "{back_markdown}");
+    assert!(
+        warnings
+            .iter()
+            .all(|w| w.text.key() != "WRD-11.toc-removed")
+    );
+}

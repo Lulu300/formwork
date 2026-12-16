@@ -374,7 +374,8 @@ fn wrd_11_the_first_field_that_differs_wins_for_a_key() {
     );
     let (fm, warnings) = back(&docx, &package.profile);
     assert_eq!(fm.date.as_deref(), Some("2026-06-12"));
-    assert_eq!(keys(&warnings), ["WRD-11.changed"]);
+    // The other field was edited differently: a warning names both values.
+    assert_eq!(keys(&warnings), ["WRD-11.changed", "WRD-11.conflict"]);
 }
 
 #[test]
@@ -449,4 +450,46 @@ fn wrd_11_a_value_placed_where_it_cannot_be_found_again_warns() {
     assert_eq!(keys(&output.warnings), ["WRD-11.untraceable"]);
     let fields = read_metadata(&output.value).unwrap().unwrap().fields;
     assert!(fields.iter().all(|f| f.key != "entry"));
+}
+
+/// A package where `approbateur` fills both `Prénom NOM` cells: one field, two places.
+fn two_places_package() -> ProfilePackage {
+    let mut package = profile_package();
+    package.profile.fields["redacteur"].disabled = true;
+    package.profile.fields["approbateur"].target = Some("text:Prénom NOM".parse().unwrap());
+    package
+}
+
+#[test]
+fn wrd_11_one_field_edited_differently_in_two_places_warns_and_the_first_wins() {
+    let package = two_places_package();
+    let docx = generated(&package);
+    let record = read_metadata(&docx).unwrap().unwrap().fields;
+    let approbateur = record.iter().find(|f| f.key == "approbateur").unwrap();
+    assert_eq!(approbateur.occurrences.len(), 2);
+
+    let docx_a = retyped(
+        &docx,
+        "word/document.xml",
+        &[("Marie Martin", "Anne A"), ("Marie Martin", "Bruno B")],
+    );
+    let (fm, warnings) = back(&docx_a, &package.profile);
+    assert_eq!(
+        fm.text("approbateur", &package.profile).as_deref(),
+        Some("Anne A")
+    );
+    assert_eq!(keys(&warnings), ["WRD-11.changed", "WRD-11.conflict"]);
+    assert_eq!(
+        warnings[1].message,
+        r#"field approbateur was edited differently in Word at several places: approbateur takes the first, "Anne A", and not "Bruno B""#
+    );
+
+    // The same edit in both places is one change.
+    let same = retyped(
+        &docx,
+        "word/document.xml",
+        &[("Marie Martin", "Anne A"), ("Marie Martin", "Anne A")],
+    );
+    let (_, warnings) = back(&same, &package.profile);
+    assert_eq!(keys(&warnings), ["WRD-11.changed"]);
 }
