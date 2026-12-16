@@ -20,11 +20,21 @@
 # known failures leave out.
 #
 # Usage: scripts/convert-fixtures.sh <folder>
-# Sourced with no side effect (scripts/schema-check.sh, the tests) for the functions below.
+#        scripts/convert-fixtures.sh --corpus <folder>
+# Sourced with no side effect (the three checks, the tests) for the functions below.
 # Environment: FORMWORK_CARGO_PROFILE (default `release`; CI sets `dev` to reuse the debug
 # build its tests already made).
 # Writes `<name>.docx` files into <folder>. A conversion that fails is named on stderr
 # (`FAIL <name>: …`), and the script then exits with 1.
+#
+# With --corpus (WP-164b), <folder> must be new or empty and becomes a shared corpus: once
+# every document is written, a seal lists the source revision, the cargo profile and the
+# digest of each file, and the folder is made read-only. The LibreOffice, schema and PDF
+# checks read it instead of converting when FORMWORK_CORPUS names it, and reject it when the
+# seal is missing (a partial generation), was made at another revision or profile, or a
+# file was changed, removed or added. Without FORMWORK_CORPUS each check converts its own
+# copy: the standalone mode, kept as the rollback. Remove the folder with `chmod -R u+w`
+# first.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -138,6 +148,146 @@ convert_ok() {
     [[ $1 -eq 0 || $1 -eq 2 ]]
 }
 
+# The seal of a shared corpus, written last in its folder.
+corpus_seal="formwork-corpus.seal"
+
+# The SHA-256 command, printing `<digest>  <name>` for each file named, or for stdin.
+if command -v sha256sum >/dev/null; then
+    sha256_command=(sha256sum)
+else
+    sha256_command=(shasum -a 256)
+fi
+
+# The SHA-256 digests of the files named (schema-check.sh).
+sha256_digest() {
+    "${sha256_command[@]}" "$@"
+}
+
+# The source revision a corpus is made from: the commit, plus a digest of the changes to
+# tracked files when there are any. Untracked files are not part of it.
+corpus_revision() {
+    local revision changes
+    revision=$(git -C "$root" rev-parse HEAD)
+    changes=$(git -C "$root" diff --binary HEAD)
+    if [[ -n $changes ]]; then
+        revision+="+changes-$("${sha256_command[@]}" <<<"$changes" | cut -d ' ' -f 1)"
+    fi
+    echo "$revision"
+}
+
+# Every file of <folder> and its subfolders but the seal: the documents and what the
+# producers write beside them. One `<path><TAB><digest>` per line, sorted.
+corpus_digests() (
+    cd "$1"
+    find . -type f ! -name "$corpus_seal" ! -name "$corpus_seal.partial" -print0 \
+        | xargs -0 -r "${sha256_command[@]}" | awk '{ print substr($0, 69) "\t" $1 }' | LC_ALL=C sort
+)
+
+# The number of documents (`*.docx` at the top) a seal lists.
+sealed_documents() {
+    grep -cE $'^file [^/\t]+\\.docx\t' "$1/$corpus_seal" || true
+}
+
+# Seals <folder> as a corpus made at <revision>: the seal holds the revision, the cargo
+# profile and a `file <path><TAB><digest>` line per file. It is written last, under
+# another name first, so a folder without it is a partial generation. The folder is then
+# read-only.
+seal_corpus() {
+    local folder=$1 revision=$2
+    {
+        echo "revision $revision"
+        echo "profile ${FORMWORK_CARGO_PROFILE:-release}"
+        corpus_digests "$folder" | sed 's/^/file /'
+    } >"$folder/$corpus_seal.partial"
+    mv "$folder/$corpus_seal.partial" "$folder/$corpus_seal"
+    chmod -R a-w "$folder"
+}
+
+# Checks the corpus <folder> against its seal: present, made at the current revision and
+# cargo profile, with every file unchanged, none missing and none added. Each difference
+# is named; the check reads the files, as root can write a read-only folder.
+verify_corpus() {
+    local folder=$1 seal=$1/$corpus_seal status=0 expected actual path sealed found
+    if [[ ! -f $seal ]]; then
+        fail_output "corpus" "$folder has no seal: a partial generation, or not a corpus"
+        return 1
+    fi
+    expected=$(corpus_revision)
+    actual=$(sed -n 's/^revision //p' "$seal")
+    if [[ $actual != "$expected" ]]; then
+        fail_output "corpus" "made at revision ${actual:-none}, not at the checked-out $expected" || status=1
+    fi
+    actual=$(sed -n 's/^profile //p' "$seal")
+    if [[ $actual != "${FORMWORK_CARGO_PROFILE:-release}" ]]; then
+        fail_output "corpus" "made with the cargo profile ${actual:-none}, not ${FORMWORK_CARGO_PROFILE:-release}" || status=1
+    fi
+    if [[ $(sealed_documents "$folder") -eq 0 ]]; then
+        fail_output "corpus" "the seal lists no document" || status=1
+    fi
+    while IFS=$'\t' read -r path sealed found; do
+        if [[ $sealed == - ]]; then
+            fail_output "${path%.docx}" "not in the sealed corpus" || status=1
+        elif [[ $found == - ]]; then
+            fail_output "${path%.docx}" "missing from the sealed corpus" || status=1
+        elif [[ $sealed != "$found" ]]; then
+            fail_output "${path%.docx}" "changed since the corpus was sealed" || status=1
+        fi
+    done < <(LC_ALL=C join -t $'\t' -a 1 -a 2 -e - -o 0,1.2,2.2 \
+        <(sed -n 's/^file //p' "$seal" | LC_ALL=C sort) <(corpus_digests "$folder"))
+    # A link or another special file has no digest.
+    while IFS= read -r path; do
+        fail_output "${path#./}" "not in the sealed corpus" || status=1
+    done < <(cd "$folder" && find . -mindepth 1 ! -type f ! -type d)
+    return "$status"
+}
+
+# Checks the shared corpus of FORMWORK_CORPUS before a check reads it, and has
+# finish_check check it again at the end. Exits when the corpus is rejected.
+open_corpus() {
+    if ! verify_corpus "$FORMWORK_CORPUS"; then
+        echo "The shared corpus $FORMWORK_CORPUS is rejected; nothing was checked." >&2
+        exit 1
+    fi
+    corpus_opened=1
+    echo "Shared corpus: $(sealed_documents "$FORMWORK_CORPUS") sealed documents in $FORMWORK_CORPUS."
+}
+
+# The exit trap of a check (`trap 'finish_check $? <label> <work>' EXIT`): checks the
+# shared corpus again, as no check may change it, prints the time taken and the size of the
+# work folder <work>, which only grows, then removes it and exits with <status>, or 1 when
+# the corpus changed.
+finish_check() {
+    local status=$1 label=$2 work=$3
+    if [[ -n ${corpus_opened:-} ]] && ! verify_corpus "$FORMWORK_CORPUS"; then
+        echo "$label: the shared corpus changed during the check." >&2
+        status=1
+    fi
+    echo "$label: $SECONDS s, $(du -sk "$work" | cut -f 1) KiB in its work folder."
+    rm -rf "$work"
+    exit "$status"
+}
+
+# Writes the shared corpus into <folder>, new or empty, then seals it. A generation that
+# fails or runs while the checkout changes leaves no seal.
+prepare_corpus() {
+    local folder=${1:?usage: scripts/convert-fixtures.sh --corpus <folder>} revision
+    if [[ -e $folder && -n $(ls -A "$folder") ]]; then
+        fail_output "corpus" "$folder is not empty"
+        return 1
+    fi
+    revision=$(corpus_revision)
+    if ! "$root/scripts/convert-fixtures.sh" "$folder"; then
+        echo "Shared corpus: the generation failed; the corpus is not sealed." >&2
+        return 1
+    fi
+    if [[ $(corpus_revision) != "$revision" ]]; then
+        fail_output "corpus" "the checkout changed during the generation; the corpus is not sealed"
+        return 1
+    fi
+    seal_corpus "$folder" "$revision"
+    echo "Shared corpus: $(sealed_documents "$folder") documents sealed at $revision; $SECONDS s, $(du -sk "$folder" | cut -f 1) KiB."
+}
+
 main() {
     local folder=${1:?usage: scripts/convert-fixtures.sh <folder>}
     mkdir -p "$folder"
@@ -226,5 +376,9 @@ YAML
 
 # Run only when executed, not when sourced.
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
-    main "$@"
+    if [[ ${1:-} == --corpus ]]; then
+        prepare_corpus "${@:2}"
+    else
+        main "$@"
+    fi
 fi

@@ -13,6 +13,14 @@ on:
         type: choice
         options: [linux, lint]
         default: linux
+      # WP-164b: `shared`, the default and every push and pull request, converts the corpus
+      # of the LibreOffice, schema and PDF checks once in the linux job; `standalone`, the
+      # rollback, converts it in each check.
+      corpus:
+        description: "Corpus of the linux job checks: shared or standalone (rollback)"
+        type: choice
+        options: [shared, standalone]
+        default: shared
 
 # A new push to a branch cancels the run it supersedes. Manual runs queue behind each
 # other, and behind the manual runs of linux.yml and windows.yml: one heavy job at a time
@@ -75,6 +83,11 @@ jobs:
     env:
       # The checks below reuse the debug build of the tests instead of a release build.
       FORMWORK_CARGO_PROFILE: dev
+      # `shared` on every run of the checks, unless a manual run asks for `standalone`; a
+      # lint run has no corpus.
+      CORPUS_MODE: >-
+        ${{ (github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux')
+        && (github.event.inputs.corpus || 'shared') || 'standalone' }}
     # The LibreOffice check alone can take minutes; stop a hung run.
     timeout-minutes: 45
     steps:
@@ -89,6 +102,15 @@ jobs:
       - name: Performance
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
         run: cargo run --release -p formwork-ops --example perf
+      # One sealed, read-only corpus for the three checks (scripts/convert-fixtures.sh
+      # --corpus), in the job container's temp folder: the last step removes it, and so does
+      # the container's removal after a cancellation.
+      - name: Shared corpus folder
+        if: env.CORPUS_MODE == 'shared'
+        run: echo "FORMWORK_CORPUS=$(mktemp -d -t formwork-corpus-XXXX)" >> "$GITHUB_ENV"
+      - name: Shared corpus
+        if: env.CORPUS_MODE == 'shared'
+        run: scripts/convert-fixtures.sh --corpus "$FORMWORK_CORPUS"
       - name: LibreOffice check
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
         run: scripts/libreoffice-check.sh
@@ -107,6 +129,13 @@ jobs:
       - name: PDF check
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
         run: scripts/pdf-check.sh
+      - name: Remove the shared corpus
+        if: always() && env.CORPUS_MODE == 'shared'
+        run: |
+          if [ -n "${FORMWORK_CORPUS:-}" ]; then
+            chmod -R u+w "$FORMWORK_CORPUS"
+            rm -rf "$FORMWORK_CORPUS"
+          fi
 
   # Same Ubuntu baseline as the installers. The CLI must exist beside the native tests.
   app:

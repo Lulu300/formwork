@@ -2,7 +2,8 @@
 # Validates Formwork documents against the ECMA-376 Transitional schemas (SPEC §15, DOCX
 # validity).
 #
-# Converts the documents of the LibreOffice check (scripts/convert-fixtures.sh). In each
+# Converts the documents of the LibreOffice check (scripts/convert-fixtures.sh), or reads
+# the shared corpus of FORMWORK_CORPUS. In each
 # DOCX, the parts word/document.xml, styles.xml, numbering.xml, footnotes.xml and every
 # header and footer are stripped of the markup that mc:Ignorable marks
 # (schema-check/strip-ignorable.xsl), then validated against wml.xsd with xmllint. Each
@@ -21,8 +22,8 @@
 # import without a location.
 #
 # Usage: scripts/schema-check.sh
-# Environment: FORMWORK_DOCX_FOLDER (validate the DOCX files of this folder instead of
-# converting the fixtures; for tests).
+# Environment: FORMWORK_CORPUS (a corpus sealed by `scripts/convert-fixtures.sh --corpus`,
+# read instead of converting).
 # Requires curl, unzip, xmllint and xsltproc.
 set -euo pipefail
 
@@ -41,11 +42,13 @@ for tool in curl unzip xmllint xsltproc; do
 done
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'finish_check $? "Schema check" "$work"' EXIT
 
 status=0
-docx_folder=${FORMWORK_DOCX_FOLDER:-}
-if [[ -z $docx_folder ]]; then
+docx_folder=${FORMWORK_CORPUS:-}
+if [[ -n $docx_folder ]]; then
+    open_corpus
+else
     docx_folder=$work/docx
     "$root/scripts/convert-fixtures.sh" "$docx_folder" || status=1
 fi
@@ -59,11 +62,7 @@ fi
 if [[ ! -f "$schemas/wml.xsd" ]]; then
     echo "Downloading the ECMA-376 Transitional schemas..."
     curl -fsSL --retry 3 -o "$work/ecma-376-4.zip" "$url"
-    if command -v sha256sum >/dev/null; then
-        actual=$(sha256sum "$work/ecma-376-4.zip" | cut -d ' ' -f 1)
-    else
-        actual=$(shasum -a 256 "$work/ecma-376-4.zip" | cut -d ' ' -f 1)
-    fi
+    actual=$(sha256_digest "$work/ecma-376-4.zip" | cut -d ' ' -f 1)
     if [[ $actual != "$sha256" ]]; then
         echo "error: $url has SHA-256 $actual, expected $sha256" >&2
         exit 1

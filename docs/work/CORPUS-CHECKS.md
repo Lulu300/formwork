@@ -17,13 +17,66 @@ Each failure is printed as `FAIL <name>: <what>` on stderr, and the script exits
 
 The intentional exclusions stay visible in the output: `Excluded by an expected failure: torture-<name>-<profile>`, the line `Torture selection: <documents> documents x 2 profiles: <exported> exported, <excluded> excluded`, and `Fixture selection: <n> documents converted`. Excluded: only `fm-toml` (convert-error, FMT-08), with both profiles. The torture test's own known failures at the steps `back`, `check`, `pdf` and `html` do not affect the export.
 
-The functions live in `convert-fixtures.sh`, which runs `main` only when executed and which `schema-check.sh` sources. `scripts/fw/corpus.test.mjs` exercises them with synthetic archives and logs, and runs `schema-check.sh` with `FORMWORK_DOCX_FOLDER` on a folder with a valid, a corrupt and a main-part-less archive. No private sample is read; the real corpus is `tests/fixtures/`.
+The functions live in `convert-fixtures.sh`, which runs `main` only when executed and which the three checks source. `scripts/fw/corpus.test.mjs` exercises them with synthetic archives and logs, stand-ins for `cargo` and `soffice`, and runs `schema-check.sh` on a sealed folder with a valid, a corrupt and a main-part-less archive. No private sample is read; the real corpus is `tests/fixtures/`.
+
+## Shared corpus (WP-164b)
+
+Two modes check the same documents.
+
+- **Shared**, the CI default: `scripts/convert-fixtures.sh --corpus <folder>` writes the corpus once into a new or empty folder, then seals it. With `FORMWORK_CORPUS=<folder>` the three checks read it instead of converting. In CI, every push and pull request and every manual `CI` run with `jobs: linux` (input `corpus: shared`, the default) does this in the linux job.
+- **Standalone**, the rollback and the local default: each of `libreoffice-check.sh`, `schema-check.sh` and `pdf-check.sh` runs `convert-fixtures.sh` into its own work folder. A manual `CI` run with `jobs: linux` and `corpus: standalone` uses it, as does any run without `FORMWORK_CORPUS`.
+
+The seal, `formwork-corpus.seal`, is written last (under another name first) and holds `revision <commit>` (plus `+changes-<digest>` of `git diff --binary HEAD` when tracked files changed; untracked files do not count), `profile <cargo profile>` and one `file <path><TAB><sha256>` line per file, including the profiles and Markdown the templates example writes beside its documents. The folder is then made read-only. Root, as in the CI container, can still write it, so the digests are the guard: each check verifies the corpus before reading it and again in its exit trap, on success and failure.
+
+| Rejected | Message |
+|---|---|
+| A partial generation: no seal | `FAIL corpus: <folder> has no seal: a partial generation, or not a corpus` |
+| Another revision or cargo profile | `FAIL corpus: made at revision <a>, not at the checked-out <b>`, `… made with the cargo profile <a>, not <b>` |
+| A changed, missing or added file, a link | `FAIL <name>: changed since the corpus was sealed`, `… missing from the sealed corpus`, `… not in the sealed corpus` |
+| A check that changed the corpus | the above, then `<check>: the shared corpus changed during the check.` |
+| `--corpus` on a used folder, a failed generation, a checkout changed meanwhile | `FAIL corpus: <folder> is not empty`, `Shared corpus: the generation failed; the corpus is not sealed.`, `FAIL corpus: the checkout changed during the generation; …` |
+
+A rejected corpus stops the check before it reads any document (`The shared corpus <folder> is rejected; nothing was checked.`).
+
+Each check writes only into its own `mktemp` folder, removed by its exit trap: the LibreOffice check its PDFs and its own LibreOffice profile (`-env:UserInstallation`), the schema check the stripped parts, the PDF check copies of its six documents, as `pdf_check` writes each PDF next to its DOCX. formwork-pdf runs every export on its own copy of the profile skeleton (PDF-04) in both modes. In CI the corpus is a `mktemp` folder in the job container: the step `Remove the shared corpus` (`if: always()`) removes it after success or failure, and the container's removal does after a cancellation. Locally, remove it with `chmod -R u+w <folder>` then `rm -rf <folder>`.
+
+What the logs show differently: in shared mode, the selection lines (`Excluded by an expected failure: …`, `Torture selection: …`, `Fixture selection: …`, `Corpus: …`) and any build warning come once, from the `Shared corpus` step, instead of once per check; a failed conversion stops the job there, where the standalone LibreOffice check still opens the documents written.
+
+Each check ends with `<check>: <s> s, <KiB> KiB in its work folder.` and `--corpus` with `Shared corpus: <n> documents sealed at <revision>; <s> s, <KiB> KiB.` A work folder only grows, so the peak temporary disk is the largest work folder in standalone mode, and the corpus plus the largest work folder in shared mode. Verifying 292 files takes about 0.1 s.
+
+### Comparison
+
+Local rehearsal on macOS (Apple Silicon, `FORMWORK_CARGO_PROFILE=dev`, shared machine under load, commit `83ab6868`, standalone then shared, warm build):
+
+| Step | Standalone | Shared |
+|---|---|---|
+| Shared corpus | — | 32 s, 3 836 KiB |
+| LibreOffice check | 265 s, 18 952 KiB | 265 s, 15 148 KiB |
+| Schema check | 37 s, 14 944 KiB | 16 s, 11 140 KiB |
+| PDF check | 39 s, 4 064 KiB | 17 s, 332 KiB |
+| Total, peak temporary disk | 341 s, 18 952 KiB | 330 s, 18 984 KiB |
+
+Parity: same selection and exclusion lines (2 excluded, `fm-toml`), LibreOffice opened 292 of 292 in both, 0 of 1 368 parts fail in both, the 292 `manifest` lines equal each other and the baseline below, the six PDF lines are identical, and the only warning is the macOS linker note of the debug build (once per conversion). One conversion costs about 30 s here, so shared mode saves two (about a minute), while the LibreOffice step varies by as much under load; peak disk is unchanged.
+
+Linux CI on `a6d2973a`, same revision, image and runner, `jobs: linux` (step times):
+
+| Step | Run 3811, standalone | Run 3812, shared |
+|---|---|---|
+| Shared corpus | — | 71 s, 3 976 KiB |
+| LibreOffice check | 219 s | 119 s |
+| Schema check | 41 s | 23 s |
+| PDF check | 27 s | 3 s |
+| Corpus steps | 287 s | 216 s |
+| Linux job | 11 min 54 s | 9 min 14 s |
+| Peak temporary disk | 24 604 KiB (largest work folder) | 24 632 KiB (corpus + largest work folder, 20 656 KiB) |
+
+Parity on Linux: 292 of 292 LibreOffice opens and 0 of 1 368 parts failing in both, the 292 `manifest` lines identical to each other and to the baseline below, the same torture selection and exclusions, 6 of 6 PDFs, the same `ok`, `FAIL` and warning lines, both jobs green. Parity holds and the corpus steps take about 25 % less time at equal peak disk, so `shared` is the CI default; `corpus: standalone` stays as the rollback.
 
 ## Baseline for WP-164b
 
 `FORMWORK_CARGO_PROFILE=dev scripts/schema-check.sh` on macOS (Apple Silicon, ECMA-376 5th edition schemas) at commit `398302e7b571975818f78019c59e0187a1889146` (two runs, identical manifests; the commit after it changes only this page). Result: 292 documents (154 torture exports: 78 documents x 2 profiles minus 2 excluded; 119 fixtures; the LAY-19 rules case; 18 synthetic templates and documents), 1368 validated parts, 0 failures. Parts per document: 1 part for 1 document, 2 for 6, 4 for 80, 5 for 195, 6 for 10.
 
-The manifest is the sorted output of the script, `manifest <document> <validated parts>`. A later single-corpus run must print the same lines. The CI Linux run of the same SHA must print them too; any difference is a finding, not a baseline change.
+The manifest is the sorted output of the script, `manifest <document> <validated parts>`. A later single-corpus run must print the same lines (the shared-mode rehearsal above does). The CI Linux run of the same SHA must print them too; any difference is a finding, not a baseline change.
 
 ```
 manifest BRK-01-rule-vs-separator 5
