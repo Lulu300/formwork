@@ -12,7 +12,7 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 |---|---|---|---|
 | [WP-183](WP-183.md) | Opus | 1 (app) | in progress (base `d380f09d`) |
 | [FIX-78](FIX-78.md) | Sonnet | 1 | in progress (base `d380f09d`) |
-| [WP-185](WP-185.md) | Sonnet | 1 | in progress (base `d380f09d`) |
+| [WP-185](WP-185.md) | Sonnet | 1 | done (PASS at `a38efbe9`, [report](WP-185-report.md)) |
 | [FIX-82](FIX-82.md) | Sonnet | 1 | done (PASS at `3fc6a9d0`, [report](FIX-82-report.md)) |
 | [FIX-80](FIX-80.md) | Opus | 1b | ready |
 | [FIX-81](FIX-81.md) | Sonnet | 1b | ready |
