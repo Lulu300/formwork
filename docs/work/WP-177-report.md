@@ -74,3 +74,39 @@ The first series timed the conversion only until its reserved empty file appeare
 
 - Worktree `~/NAS-Lulu/Lulu/Workspace/Git_Projects/md2docx-wp-177` with `target/` and `app/node_modules` (sizes in the reply).
 - `$TMPDIR/formwork-wp177/`: `tools/` (the run scripts), `logs/` (each run's `app-memory.sh` report, the TSV tables and the `app-job` answers and peaks), `verify/`, and the synthetic homes `cold`, `warm`, `stale` and `run` (about 6 MB). The two bundles were removed after the runs; the commands above rebuild them.
+
+## Independent review
+
+## WP-177 independent review: PASS
+
+Base d9dbb36d, tip f5bdf0c8 (clean worktree, unchanged by the review).
+
+### Commands
+- fw check WP-177 --base d9dbb36d: scope OK (13 paths).
+- fw verify WP-177 (fw archived from base, RUST_TEST_THREADS=3, temp FORMWORK_HOME): complete; cargo test 1969 passed/9 unavailable; node 74; CLI build ok; vitest 578; formwork-app 138 passed/2 unavailable.
+- cargo clippy --locked -p formwork-app --all-targets -- -D warnings: clean.
+
+### Checks
+1. Same behaviour: OK. convert/render_preview keep own_write, track_job, history::record, openable.remember; request fields travel as the existing ConvertRequest JSON (only diagram_cli and cancel are serde(skip); diagram_cli is carried in the job, cancel was never set by the app). Warnings and errors are re-rendered in the UI language (ui.job, ui.pdf_failure). Kinds output_exists/profile_exists/cancelled/other keep their subject. Helper stdout is only the two JSON lines; engines write child stdout/stderr to log files or null (pdf/process.rs, fonts.rs), stderr is piped and read concurrently (wait_with_output), stdin written on a thread. Missing/crashing/old/garbled CLI gives error.helper (tested, Unix scripts). Font watch is applied by the CLI from config.json. Concurrent jobs are separate processes.
+2. Deserialize: OK. Text checks CATALOG key and arguments; Warning id comes from the key; round-trip tests for Text, Output/Warning/Location, Converted/PdfError, Preview. Only derives and impls added. Errors cross as kind, subject, Text.
+3. Contract: OK. HELPER_COMMAND and PROTOCOL live only in ops::app_job; CLI, app and tests use them. Version or protocol mismatch fails clearly on both sides. (An older CLI without app-job exits with clap usage on stderr: reported as "stopped without an answer" with that text.)
+4. Measures: coherent (3 runs each, load per run, helper peak 8.4 MB convert / 14.6 MB preview, -1.7 MB footprint, -4.07 MB binary). Not re-measured.
+5. Hygiene: no dead code (clippy -D warnings clean; UiLanguage::converted/output still used by other commands). No drop or fallback added; error.helper is an error, not a fallback.
+
+### Findings (none blocking)
+1. app/src-tauri/src/commands.rs run_job: serde_json::to_vec(..).expect("a job serializes") panics if the DiagramCli path is not UTF-8 (Linux install folder with invalid UTF-8; Path serializes only as UTF-8). Scenario: such an install, click Convert, the job thread panics instead of showing error.helper. Exotic; suggest mapping the error to JobFailure::helper.
+2. No cancel exists in the app for these commands, so nothing to kill; but if the app quits during a job, the helper (and a LibreOffice it started, up to its timeout) now keeps running, where in process it died with the app. Short-lived, bounded, not an orphan beyond the engine timeout.
+3. Test gaps: no test sends a partial PDF result (pdf_error) or a very large answer through the helper; covered only by the ops round-trip test and the pdf_failure code path.
+
+## Round 2: tip 73a0d795 (PASS)
+
+- fw check WP-177: scope OK (13 paths). cargo test --locked -p formwork-app, 3 threads: 74 + 70 passed, 0 failed. App clippy -D warnings: clean.
+1. run_job: to_vec error maps to JobFailure::helper ("cannot write the request"); test with a non-UTF-8 path asserts error.helper. Fixed.
+2. Stop on exit: Unix helper uses process_group(0); engines spawned by pdf::process inherit its group, so `kill -s KILL -- -<helper pid>` hits only that group. Only pids in RUNNING_JOBS are targeted; RunningJob is dropped after wait_with_output, so a finished job is deregistered (PID-reuse window is negligible). stop_jobs runs only on RunEvent::Exit; a normal job is untouched. Word via osascript is outside the group and is not killed (acceptable, avoids touching the user's Word). Test stops only its own helper and checks its background child died.
+   Windows (read only, unverified): `taskkill /T /F /PID <helper>` with CREATE_NO_WINDOW, same registered pids only, output nulled, errors ignored; types and cfg blocks look compilable; /T follows parent links, so engines started by a live helper are reached. Windows CI result still pending; not part of this verdict.
+   Side effect, minor: helpers no longer get a terminal Ctrl-C on Unix (separate group); the app has no tty when launched normally.
+3. New tests a_partial_result_comes_back_with_its_pdf_failure and a_large_answer_comes_back_whole (3000 IMG-01 warnings, last arg checked) pass with real assertions.
+
+### CI
+
+- Windows runs 3850 and 3851 (tests and lint) on 73a0d795: success.
