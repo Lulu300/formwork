@@ -19,7 +19,7 @@ use formwork_ops::{
 use indexmap::IndexMap;
 use tauri::State;
 
-use crate::commands::{CommandError, OpenablePaths, UiLanguage};
+use crate::commands::{CommandError, Job, JobCli, OpenablePaths, UiLanguage, run_job};
 use crate::memory::{blocking, heavy};
 
 /// The Formwork folder: previews and template copies live in its `cache/` folder.
@@ -766,31 +766,27 @@ pub async fn profile_previews(
 
 /// Renders the preview images of a variant through Word or LibreOffice (`engine`, else the
 /// variant's, else auto), stores them in the profile and returns them as files. It takes
-/// seconds; a failure keeps the template and the earlier images.
+/// seconds; a failure keeps the template and the earlier images. The render runs in the
+/// app's CLI ([`crate::commands::run_job`]), so the app process never loads the engines.
 #[tauri::command]
 pub async fn render_preview(
     ui: State<'_, UiLanguage>,
-    store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
+    cli: State<'_, JobCli>,
     id: String,
     lang: String,
     engine: Option<PdfEngine>,
 ) -> Result<Output<crate::thumbnails::AppPreview<Preview>>, CommandError> {
-    let (ui, store, home) = (
-        ui.inner().clone(),
-        store.inner().clone(),
-        home.inner().clone(),
-    );
+    let (ui, home, cli) = (ui.inner().clone(), home.inner().clone(), cli.0.clone());
     blocking(move || {
         let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
         let _job = crate::memory::track_job(false);
-        let rendered = ui.output(formwork_ops::render_preview(
-            &store,
-            &home.0,
-            &id,
-            Some(&lang),
+        let job = Job::RenderPreview {
+            id: &id,
+            lang: &lang,
             engine,
-        ))?;
+        };
+        let rendered = ui.job(run_job::<Preview>(cli.as_deref(), &home.0, job))?;
         let files = rendered.value.files.clone();
         Ok(Output {
             value: crate::thumbnails::AppPreview::from_files(rendered.value, &files),

@@ -124,6 +124,10 @@ fn english_texts_are_unchanged() {
             "a file is in use by another app; close it, then try again: busy",
         ),
         (
+            error_helper("it stopped"),
+            "the Formwork command line installed with the app did not answer: it stopped",
+        ),
+        (
             error_with_detail("invalid DOCX", "bad zip"),
             "invalid DOCX. Technical detail: bad zip",
         ),
@@ -1414,6 +1418,10 @@ fn engine_and_io_texts_are_in_french() {
             "Un fichier est utilisé par une autre application ; fermez-le, puis réessayez : busy",
         ),
         (
+            error_helper("it stopped"),
+            "La ligne de commande Formwork installée avec l’application n’a pas répondu : it stopped",
+        ),
+        (
             error_with_detail("Fichier DOCX non valide", "bad zip"),
             "Fichier DOCX non valide. Détail technique : bad zip",
         ),
@@ -1605,4 +1613,30 @@ fn io_errors_are_said_by_their_kind() {
     // Windows: a file another program holds open (32) or locked (33).
     let held = io(&IoError::from_raw_os_error(32)).key();
     assert_eq!(held == "error.io-in-use", cfg!(windows), "{held}");
+}
+
+/// A text read back from its JSON is the text written: its key and its arguments.
+#[test]
+fn a_text_reads_back_from_its_json() {
+    let text = error_output_exists("/work/a.docx");
+    let json = serde_json::to_value(&text).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({ "key": "error.output-exists", "args": { "path": "/work/a.docx" } })
+    );
+    let read: Text = serde_json::from_value(json).unwrap();
+    assert_eq!(read, text);
+    assert_eq!(read.render(Language::Fr), "/work/a.docx existe déjà");
+    let none: Text = serde_json::from_str(r#"{"key": "pdf.automation", "args": {}}"#).unwrap();
+    assert_eq!(none, pdf_automation());
+}
+
+/// A key the catalog lacks, or an argument its message does not take, is refused: a text
+/// is only ever one of the catalog.
+#[test]
+fn a_text_of_an_unknown_key_or_argument_is_refused() {
+    let unknown = serde_json::from_str::<Text>(r#"{"key": "error.nope", "args": {}}"#);
+    assert!(unknown.unwrap_err().to_string().contains("error.nope"));
+    let argument = serde_json::from_str::<Text>(r#"{"key": "error.docx", "args": {"path": "a"}}"#);
+    assert!(argument.unwrap_err().to_string().contains("path"));
 }
