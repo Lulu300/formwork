@@ -8,6 +8,8 @@ Last release: **4.13.0 on 2026-12-15** (tag `v4.13.0`, GitHub Releases). Release
 
 Not chosen by name, but the user set its direction on 2026-12-16: start with a **parity audit**, then fix its gaps. User request of 2026-12-16 (translated): every surface (CLI, MCP, app, the generated Markdown starter, and a DOCX edited in Word then converted back) must offer the same possibilities, easily, so that someone who never fills the Markdown starter loses nothing. The audit lists each capability, where it can be done, and how easily.
 
+[AUDIT-182](AUDIT-182.md) (parity audit, Opus): in progress, started 2026-12-16 at `5e27483f` at the user's request before the phase starts.
+
 Gaps the user named on 2026-12-16, to include:
 - **The key a field reads (`source`) from the app.** The profile editor keeps `source` but cannot set it, so linking a property field to a cover page field (TPL-40) needs YAML or renaming the cover field's key. The user: this choice must be possible from the app.
 - **The conversion form shows what a property field copies.** Today a property field that reads another field's key is left out of "Document properties" (`splitProperties` in `app/src/lib/convert.ts`), and nothing says the cover field also fills the property. Wanted: the field in the main part says it also fills that property; the opened "Document properties" group lists every property field, and one that copies another field shows that field's value, greyed out and read-only, with "takes its value from the field {cover field label}". Updating that greyed value live while the user types is wanted if possible; the minimum is the visibility and the read-only state.
