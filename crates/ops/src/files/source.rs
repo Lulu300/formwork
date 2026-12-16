@@ -191,10 +191,7 @@ fn writers_turn() -> Result<File, Error> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-
     use super::*;
-    use crate::files::attributes_warning;
 
     const SAVED: &[u8] = b"saved by another program";
 
@@ -260,6 +257,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn enc_06_a_save_into_the_file_after_the_last_comparison_is_reported() {
+        use std::io::Write;
+
+        use crate::files::attributes_warning;
+
         let dir = tempfile::Builder::new()
             .prefix("formwork-")
             .tempdir()
