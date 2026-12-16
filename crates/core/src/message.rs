@@ -1408,6 +1408,18 @@ catalog! {
         en: "field {field} is not read back: {key} holds one value, but Word shows several; the embedded value is kept",
         fr: "Le champ {field} n’est pas relu : {key} n’accepte qu’une valeur, mais Word en affiche plusieurs ; la valeur enregistrée est gardée",
     }
+    wrd_11_conflict(field, key, kept, other) "WRD-11.conflict" {
+        en: "field {field} was edited differently in Word at several places: {key} takes the first, {kept}, and not {other}",
+        fr: "Le champ {field} a été modifié différemment dans Word à plusieurs endroits : {key} prend le premier, {kept}, et non {other}",
+    }
+    wrd_11_split(field, key, text, count) "WRD-11.split" {
+        en: "field {field}: {text} was read as {count} values for {key}; if one value holds \", \", write one value per line",
+        fr: "Champ {field} : {text} a été lu comme {count} valeurs pour {key} ; si une valeur contient « , », écrivez une valeur par ligne",
+    }
+    wrd_11_toc_removed() "WRD-11.toc-removed" {
+        en: "the table of contents was deleted in Word: toc is removed",
+        fr: "La table des matières a été supprimée dans Word : toc est retiré",
+    }
     wrd_11_untraceable(field, target) "WRD-11.untraceable" {
         en: "field {field}: {target} cannot be found again in the generated document, so a change made to it in Word will not be read back",
         fr: "Champ {field} : {target} est introuvable dans le document généré ; une modification faite dans Word ne sera donc pas relue",

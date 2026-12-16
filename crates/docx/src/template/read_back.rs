@@ -229,18 +229,30 @@ pub(crate) fn read_back(
     };
     let history_table = metadata.history_table.as_ref().or(assumed.as_ref());
     let mut warnings = Vec::new();
-    let mut changed: Vec<&str> = Vec::new();
+    // The front matter as the document was written, to compare what each place gives.
+    let original = front_matter.clone();
+    // The key of each field that was read back, with the value it was given.
+    let mut changed: HashMap<&str, Option<String>> = HashMap::new();
     for record in &metadata.fields {
-        if changed.contains(&record.source.as_str()) {
+        let readings = document.read(record)?;
+        let differing: Vec<&String> = readings
+            .iter()
+            .filter_map(|r| r.as_ref().ok())
+            .filter(|text| text.trim() != record.text.trim())
+            .collect();
+        let several = profile.fields.get(&record.key).is_some_and(|f| f.multiple);
+        if let Some(kept) = changed.get(record.source.as_str()) {
+            // The key was read from another field: a different edit here is a conflict.
+            let other = differing.iter().find_map(|text| {
+                let value = applied(&original, record, several, text, lang.as_deref(), profile);
+                value.filter(|value| value != kept)
+            });
+            if let Some(other) = other {
+                warnings.push(conflict(record, kept.as_deref(), other.as_deref()));
+            }
             continue;
         }
-        let readings = document.read(record)?;
-        let differs = readings.iter().find_map(|r| {
-            r.as_ref()
-                .ok()
-                .filter(|text| text.trim() != record.text.trim())
-        });
-        let Some(text) = differs else {
+        let Some(&text) = differing.first() else {
             if let Some(Err(reason)) = readings.into_iter().find(Result::is_err) {
                 warnings.push(Warning::new(reason));
             }
@@ -254,11 +266,13 @@ pub(crate) fn read_back(
             }
         };
         let old = front_matter.text(&record.source, profile);
-        let several = profile.fields.get(&record.key).is_some_and(|f| f.multiple);
-        if let Err(reason) = set(front_matter, record, several, &value, lang.as_deref())? {
-            warnings.push(Warning::new(reason));
-            continue;
-        }
+        let note = match set(front_matter, record, several, &value, lang.as_deref())? {
+            Ok(note) => note,
+            Err(reason) => {
+                warnings.push(Warning::new(reason));
+                continue;
+            }
+        };
         let new = front_matter.text(&record.source, profile);
         if new == old {
             continue;
@@ -266,7 +280,7 @@ pub(crate) fn read_back(
         // Without a value of its own, the field showed its recorded text, e.g. a default.
         let shown = Some(record.text.trim().to_owned()).filter(|text| !text.is_empty());
         let (key, source) = (&record.key, &record.source);
-        warnings.push(Warning::new(match (old.or(shown), new) {
+        warnings.push(Warning::new(match (old.or(shown), &new) {
             (Some(old), Some(new)) => {
                 message::wrd_11_changed(key, source, format!("{old:?}"), format!("{new:?}"))
             }
@@ -275,7 +289,22 @@ pub(crate) fn read_back(
                 message::wrd_11_emptied(key, source, format!("{:?}", old.unwrap_or_default()))
             }
         }));
-        changed.push(&record.source);
+        warnings.extend(note.map(Warning::new));
+        // Another place of this field that was edited differently is a conflict too.
+        let other = differing[1..].iter().find_map(|text| {
+            let value = applied(&original, record, several, text, lang.as_deref(), profile);
+            value.filter(|value| *value != new)
+        });
+        if let Some(other) = other {
+            warnings.push(conflict(record, new.as_deref(), other.as_deref()));
+        }
+        changed.insert(&record.source, new);
+    }
+    // A table of contents deleted in Word does not come back with `toc: true`.
+    let main_part = &document.parts[0];
+    if front_matter.toc == Some(true) && toc::find(main_part.root()?, &main_part.xml).is_none() {
+        front_matter.remove("toc");
+        warnings.push(Warning::new(message::wrd_11_toc_removed()));
     }
     if let Some(table) = history_table {
         warnings.extend(version_table::read_back(
@@ -371,19 +400,21 @@ fn chosen(record: &FieldRecord, text: &str) -> Reading {
 /// else the variant's), and written ISO; anything else, a version included, is kept as
 /// written. `several` says the field has several values. The inner error is a date that
 /// cannot be read, or extra values on a single-value key (WRD-11): either leaves the front
-/// matter as it was.
+/// matter as it was. A list typed by hand with more values than the front matter held may
+/// have cut a value that holds its separator (TPL-41): the note says so.
 fn set(
     front_matter: &mut FrontMatter,
     record: &FieldRecord,
     several: bool,
     value: &str,
     lang: Option<&str>,
-) -> Result<Result<(), Text>, Error> {
+) -> Result<Result<Option<Text>, Text>, Error> {
     let key = &record.source;
     if value.is_empty() {
         front_matter.remove(key);
-        return Ok(Ok(()));
+        return Ok(Ok(None));
     }
+    let mut note = None;
     let separator = record.separator.as_deref();
     let date_format = record.format.as_deref().filter(|f| is_date_format(f));
     let items = if let Some(format) = date_format {
@@ -425,7 +456,18 @@ fn set(
             lenient(separator)
         };
         let parts = split_list(value, pattern);
-        rejoin_known(parts, separator, &front_matter.items(key))
+        let known = front_matter.items(key);
+        let items = rejoin_known(parts, separator, &known);
+        // Only a separator made of punctuation can sit inside a value ("Paris, France").
+        if lenient(separator) != separator && items.len() > known.len().max(1) {
+            note = Some(message::wrd_11_split(
+                &record.key,
+                key,
+                format!("{value:?}"),
+                items.len(),
+            ));
+        }
+        items
     } else {
         vec![value.to_owned()]
     };
@@ -433,7 +475,35 @@ fn set(
         (None, [item]) => front_matter.set(key, item)?,
         _ => front_matter.set_list(key, items)?,
     }
-    Ok(Ok(()))
+    Ok(Ok(note))
+}
+
+/// What `text`, read for `record`, makes the text of its key in `front_matter`: the value
+/// the field would give if it were the one read back. `None` when it would not be read
+/// back (a date that does not parse, extra values for one value) or the key ends up empty.
+fn applied(
+    front_matter: &FrontMatter,
+    record: &FieldRecord,
+    several: bool,
+    text: &str,
+    lang: Option<&str>,
+    profile: &Profile,
+) -> Option<Option<String>> {
+    let value = chosen(record, text).ok()?;
+    let mut copy = front_matter.clone();
+    set(&mut copy, record, several, &value, lang).ok()?.ok()?;
+    Some(copy.text(&record.source, profile))
+}
+
+/// The warning of a place whose edit differs from the one the field kept.
+fn conflict(record: &FieldRecord, kept: Option<&str>, other: Option<&str>) -> Warning {
+    let quoted = |value: Option<&str>| format!("{:?}", value.unwrap_or_default());
+    Warning::new(message::wrd_11_conflict(
+        &record.key,
+        &record.source,
+        quoted(kept),
+        quoted(other),
+    ))
 }
 
 /// The pattern that also splits a list typed by hand: a `separator` made of punctuation

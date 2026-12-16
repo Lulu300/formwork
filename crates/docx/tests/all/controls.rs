@@ -534,7 +534,17 @@ fn tpl_41_a_value_holding_a_comma_or_a_reserved_key_keeps_its_values() {
             .replace("Bravo<", "Charlie<"),
         _ => xml,
     });
-    let (back_markdown, _) = back(&edited, &profile);
+    let (back_markdown, warnings) = back(&edited, &profile);
+    // A value typed new with ", " inside is split, and the warning says what was read.
+    let split: Vec<&Warning> = warnings
+        .iter()
+        .filter(|w| w.text.key() == "WRD-11.split")
+        .collect();
+    assert_eq!(split.len(), 1, "{warnings:?}");
+    assert_eq!(
+        split[0].message,
+        r#"field code: "Rate 1,5, Costs, 2,5" was read as 3 values for code; if one value holds ", ", write one value per line"#
+    );
     for lines in [
         "code:\n  - Rate 1,5\n  - Costs\n  - 2,5\n",
         "subtitle: \"Alpha\\nCharlie\"\n",
@@ -569,11 +579,13 @@ fn tpl_41_a_comma_joined_value_holding_a_comma_survives_edits_of_its_neighbours(
         "word/document.xml" => xml.replace("Paris, France, Lyon<", "Paris, France, Nice<"),
         _ => xml,
     });
-    let (back_markdown, _) = back(&edited, &profile);
+    let (back_markdown, warnings) = back(&edited, &profile);
     assert!(
         back_markdown.contains("  - Paris, France\n  - Nice\n"),
         "{back_markdown}"
     );
+    // Two values read for two stored: nothing new to doubt.
+    assert!(warnings.iter().all(|w| w.text.key() != "WRD-11.split"));
     // An old file without the profile's setting reads as before.
     let mut single = profile;
     single.fields.get_mut("code").unwrap().multiple = false;
@@ -1206,4 +1218,45 @@ fn tpl_37_history_rows_are_never_filled_as_fields() {
     let (back, warnings) = back(&output, &profile);
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(back, markdown);
+}
+
+#[test]
+fn wrd_11_two_fields_of_one_key_edited_differently_warn_and_the_first_wins() {
+    let mut profile = inspect(&controls_template()).unwrap().value;
+    // `reviewer` shows the summary too: two controls read one key.
+    profile.fields.get_mut("reviewer").unwrap().source = Some("summary".into());
+    let (output, _) = convert(profile.clone(), controls_template(), MARKDOWN);
+    let edit = |first: &str, second: &str| {
+        edit_parts(&output, |name, xml| match name {
+            "word/document.xml" => xml
+                .replacen(">Short summary<", &format!(">{first}<"), 1)
+                .replacen(">Short summary<", &format!(">{second}<"), 1),
+            _ => xml,
+        })
+    };
+
+    let (markdown, warnings) = back(&edit("Summary A", "Summary B"), &profile);
+    let conflicts: Vec<&Warning> = warnings
+        .iter()
+        .filter(|w| w.text.key() == "WRD-11.conflict")
+        .collect();
+    assert_eq!(conflicts.len(), 1, "{warnings:?}");
+    let kept = if markdown.contains("summary: Summary A\n") {
+        ("Summary A", "Summary B")
+    } else {
+        assert!(markdown.contains("summary: Summary B\n"), "{markdown}");
+        ("Summary B", "Summary A")
+    };
+    assert_eq!(
+        conflicts[0].message,
+        format!(
+            r#"field reviewer was edited differently in Word at several places: summary takes the first, "{}", and not "{}""#,
+            kept.0, kept.1
+        )
+    );
+
+    // The same edit in both places is no conflict.
+    let (markdown, warnings) = back(&edit("Summary A", "Summary A"), &profile);
+    assert!(markdown.contains("summary: Summary A\n"), "{markdown}");
+    assert!(warnings.iter().all(|w| w.text.key() != "WRD-11.conflict"));
 }
