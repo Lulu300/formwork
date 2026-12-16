@@ -17,7 +17,7 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [FIX-80](FIX-80.md) | Opus | 1b | Mac PASS at `e2d553c2`; Windows tests run 3793 pending |
 | [FIX-81](FIX-81.md) | Sonnet | 1b | in progress (base `13fd5b37`) |
 | [FIX-79](FIX-79.md) | Opus | 1b | ready |
-| [WP-184](WP-184.md) | Sonnet | 2 (app) | review (tip `9bcfb397`) |
+| [WP-184](WP-184.md) | Sonnet | 2 (app) | done (PASS at `9bcfb397`, [report](WP-184-report.md)) |
 | [WP-163b](WP-163b.md) | Sonnet | 2 | done (PASS at `e90f2819`, [report](WP-163b-report.md)) |
 | [WP-164a](WP-164a.md) | Sonnet | 2 | review (tip `9383f4e5`) |
 | [WP-165](WP-165.md) | Opus | 2 | in progress (base `961a41f1`) |
