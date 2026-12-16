@@ -1,6 +1,6 @@
 # Release checklist
 
-Steps for the maintainer, in order. One release ships five files, each with its `.sha256` file, published on GitHub Releases, with the update files and `latest.json` (step 6):
+Steps for the maintainer, in order. One release ships five files, each with its `.sha256` file, published on GitHub Releases, with the update files and `latest.json` (step 6), 16 files in all (`release_names` in `scripts/package-paths.sh`):
 
 - `Formwork-<version>-macos-universal.pkg`;
 - `Formwork-<version>-windows-x64-setup.exe`;
@@ -126,11 +126,23 @@ Each file has a `.sha256` file next to it, and the `.deb` and the AppImage a `.s
 
 ### Check the update files
 
-Download the artifacts of the three `package` runs with the Forgejo API (`GET /repos/<owner>/<repo>/actions/runs/<run>/artifacts`, then each artifact's download URL) into one empty `formwork-` temporary folder, and check:
+Download the artifacts of the three `package` runs with the Forgejo API (`GET /repos/<owner>/<repo>/actions/runs/<run>/artifacts`, then each artifact's download URL) into one empty `formwork-` temporary folder, write `latest.json` there and check the folder offline:
 
-- **Signatures.** The macOS `.app.tar.gz`, the Windows setup file, the `.deb` and the AppImage each have a `.sig` file that verifies against `plugins.updater.pubkey` of `app/src-tauri/tauri.conf.json`. Both are base64 of a minisign file: decode them, and verify with `minisign -V` or any minisign library (`minisign-verify` is in Cargo's cache from the updater, so a throwaway Cargo project in a `formwork-` folder does it offline: `PublicKey::decode`, `Signature::decode`, `verify`). The trusted comment of each signature ends in `version:<version>`: it must name the release.
-- **`latest.json`.** `scripts/write-latest-json.sh <version> <folder>` on that folder gives a file where `jq` finds the version, the CHANGELOG entry as `notes`, one `url` and `signature` for each of `darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, `linux-x86_64` and `linux-x86_64-deb` (both the `.deb`; the first is for 4.7 apps) and `linux-x86_64-appimage` (the AppImage), and each `signature` equals its `.sig` file.
-- **The macOS update.** Unpack the `.app.tar.gz` in a `formwork-` folder: one `Formwork.app` at the top, with `lipo -archs Contents/MacOS/formwork-app` and `lipo -archs Contents/MacOS/formwork` both printing `x86_64 arm64`, and `Contents/MacOS/formwork --version` printing the release.
+```sh
+scripts/write-latest-json.sh <version> <folder>
+scripts/release-preflight.sh <version> <folder>
+```
+
+`write-latest-json.sh` gives the version, the CHANGELOG entry as `notes`, and one `url` and `signature` for each of `darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, `linux-x86_64` and `linux-x86_64-deb` (both the `.deb`; the first is for 4.7 apps) and `linux-x86_64-appimage` (the AppImage). It checks no signature. Both scripts read and write the JSON files with Node, and `release-preflight.sh` checks the signatures with Node's crypto, so they need no `jq` or OpenSSL. `release-preflight.sh` lists every problem it finds and exits 1, else 0:
+
+- **Files.** The folder holds exactly the 16 files the package rules name for this version, regular files only: a missing file, any other file (another version's, a folder, a link) fails.
+- **Checksums.** Each `.sha256` is one `<sha-256>  <file>` line that matches its package.
+- **Signatures.** The macOS `.app.tar.gz`, the Windows setup file, the `.deb` and the AppImage each have a `.sig` that verifies against `plugins.updater.pubkey` of `app/src-tauri/tauri.conf.json`. Both are base64 of a minisign file; the script checks the key ID, the Ed25519 signature of the file's BLAKE2b-512 ("ED") and of the trusted comment, which must end in `version:<version>`.
+- **`latest.json`.** It names this version and its CHANGELOG entry, has a `pub_date`, lists exactly the six platforms, and routes each to the download URL of its file with that file's `.sig` as `signature`.
+
+Without evidence the script says the folder alone was checked: the release is not ready to publish (see [Release evidence](#release-evidence)). It installs nothing and makes no network call.
+
+Also check **the macOS update** by hand: unpack the `.app.tar.gz` in a `formwork-` folder: one `Formwork.app` at the top, with `lipo -archs Contents/MacOS/formwork-app` and `lipo -archs Contents/MacOS/formwork` both printing `x86_64 arm64`, and `Contents/MacOS/formwork --version` printing the release.
 
 ## 5. Install on a clean account
 
@@ -220,25 +232,56 @@ On an Ubuntu 22.04 or Debian 12 machine that never had Formwork, run `sudo apt i
 - the update path (run by a person on 2026-12-11, CHECK-129: `.deb` dev.1 to dev.2 through `pkexec`, the administrator password asked, the app reopened as dev.2), with two debug builds `<version>-dev.1` and `.2` made with `FORMWORK_UPDATE_ENDPOINT`, a throwaway key and a local `latest.json`, as for the macOS root-owned app above (`--bundles deb,appimage`, each file signed; `latest.json` with `linux-x86_64-deb` and `linux-x86_64` on the dev.2 `.deb` and `linux-x86_64-appimage` on the dev.2 AppImage): with dev.1 installed from its `.deb`, "Install and restart" asks for the administrator password and the app opens again as dev.2; dev.1's AppImage replaces its own file with the dev.2 AppImage without a password and opens again;
 - installed over `formwork_3.0.4_amd64.deb`, `formwork_4.0.4_amd64.deb`, `formwork_4.1.1_amd64.deb` and `formwork_4.2.0_amd64.deb` and `formwork_4.3.0_amd64.deb`, `formwork --version` prints the new version and the 3.0.4, 4.0.4, 4.1.1, 4.2.0 or 4.3.0 profiles are still listed and convert.
 
+### Release evidence
+
+Before publication, write down what the steps above proved, for the release commit (the "release source", `release: <version>`), in a JSON file kept **outside** the release folder. Record only what was seen to pass: a package job, an uploaded artifact or a file in the folder proves no install.
+
+```json
+{
+  "version": "4.14.0",
+  "source": "<full SHA of the release commit>",
+  "tests": {
+    "ci-linux": {"status": "pass", "source": "<same SHA>", "report": "ci.yml run <n>: the six Linux jobs, app included"},
+    "ci-macos": {"status": "pass", "source": "<same SHA>", "report": "macos.yml run <n>, jobs=tests"},
+    "ci-windows": {"status": "pass", "source": "<same SHA>", "report": "windows.yml run <n>"},
+    "package-macos": {"status": "pass", "source": "<same SHA>", "report": "macos.yml run <n>, jobs=package, release=true"},
+    "package-windows": {"status": "pass", "source": "<same SHA>", "report": "windows.yml run <n>, jobs=package, release=true"},
+    "package-linux": {"status": "pass", "source": "<same SHA>", "report": "linux.yml run <n>, release=true"},
+    "word-macos": {"status": "pass", "source": "<same SHA>", "report": "step 3 in Word on the Mac: <check report>"},
+    "word-windows": {"status": "pass", "source": "<same SHA>", "report": "step 3 in Word on the Windows VM: <check report>"}
+  },
+  "installs": {
+    "Formwork-4.14.0-macos-universal.pkg": {"status": "pass", "source": "<same SHA>", "sha256": "<SHA-256 of the file installed>", "report": "step 5 macOS: clean account and upgrades"},
+    "Formwork-4.14.0-windows-x64-setup.exe": {"status": "pass", "source": "<same SHA>", "sha256": "<SHA-256 of the file installed>", "report": "step 5 Windows: clean account, update path and upgrades"},
+    "formwork_4.14.0_amd64.deb": {"status": "pass", "source": "<same SHA>", "sha256": "<SHA-256 of the file installed>", "report": "step 5 Linux: apt install, remove and upgrades"},
+    "Formwork-4.14.0-linux-x86_64.AppImage": {"status": "pass", "source": "<same SHA>", "sha256": "<SHA-256 of the file installed>", "report": "step 5 Linux: AppImage without libfuse2 and as formwork"},
+    "formwork-4.14.0-linux-x64.tar.gz": {"status": "pass", "source": "<same SHA>", "sha256": "<SHA-256 of the file installed>", "report": "step 5 Linux: the CLI on its own"}
+  }
+}
+```
+
+Every key above is required. `installs` has one record for each of the five packages, by file name, with the SHA-256 of the very file installed in step 5 (`shasum -a 256 <file>`). `scripts/release-preflight.sh <version> <folder> <evidence>` then also requires every record above with `status` `pass`, the release source as `source` and a non-empty `report`, each install's `sha256` equal to the package in the folder, the release source's `Cargo.toml` at this version, and the published commit (the tag `v<version>` when it exists, else `HEAD`) equal to the release source or adding to it only `CHANGELOG.md` (step 6). A failed, pending or missing record, or an install of another build, stops the release.
+
 ## 6. Tag and publish
 
-In `CHANGELOG.md`, replace `unreleased` with the release date, and commit it on top of the release commit (`docs: date the <version> changelog`). Tag that commit:
+In `CHANGELOG.md`, replace `unreleased` with the release date, and commit it on top of the release commit (`docs: date the <version> changelog`). This commit changes nothing else, so the evidence of the release commit still holds for it. Tag that commit:
 
 ```sh
 git tag -a v<version> -m "Formwork <version>"
 git push origin v<version>
 ```
 
-Push the tag, wait for the Forgejo push mirror to bring it to GitHub, then publish the release on GitHub Releases (`https://github.com/Lulu300/formwork/releases`), where users download Formwork. Collect the artifacts `formwork-macos-package`, `formwork-windows-package` and `formwork-linux-package` of the three `package` jobs (runs on the release commit) into one empty folder: the five packages (with the AppImage), their `.sha256` files, the macOS `.app.tar.gz` and the four `.sig` files. Then, on the Mac, write `latest.json`, the file the app's updater reads (version, CHANGELOG entry, date, and per platform the download URL under `https://github.com/Lulu300/formwork/releases/download/v<version>/` with its signature), and publish:
+Push the tag, wait for the Forgejo push mirror to bring it to GitHub, then publish the release on GitHub Releases (`https://github.com/Lulu300/formwork/releases`), where users download Formwork. Collect the artifacts `formwork-macos-package`, `formwork-windows-package` and `formwork-linux-package` of the three `package` jobs (runs on the release commit) into one empty folder: the five packages (with the AppImage), their `.sha256` files, the macOS `.app.tar.gz` and the four `.sig` files. Then, on the Mac, write `latest.json`, the file the app's updater reads (version, CHANGELOG entry, date, and per platform the download URL under `https://github.com/Lulu300/formwork/releases/download/v<version>/` with its signature), rehearse, and publish:
 
 ```sh
 scripts/write-latest-json.sh <version> <folder>
-scripts/publish-github-release.sh <version> <folder>
+scripts/publish-github-release.sh --dry-run <version> <folder> <evidence>
+scripts/publish-github-release.sh <version> <folder> <evidence>
 ```
 
 The apps find it at `https://github.com/Lulu300/formwork/releases/latest/download/latest.json`, so a release is offered as soon as it is the latest one on GitHub: publish only when its files are complete.
 
-The script waits until the tag is on GitHub, then creates the release `Formwork <version>` from it. The notes are the CHANGELOG entry and the SHA-256 of each file. It refuses to run when the folder holds any other file, when `latest.json` names another version or when the release already exists. It makes no network call besides `gh`.
+The script first runs `scripts/release-preflight.sh` on the folder and the evidence, and stops before any `gh` call when it fails. `--dry-run` stops after the checks, printing the files and the notes, and calls `gh` not at all. Otherwise it waits until the tag is on GitHub, then creates the release `Formwork <version>` from it. The notes are the CHANGELOG entry and the SHA-256 of each file. It refuses to run when the release already exists. It makes no network call besides `gh`.
 
 Releases up to 4.5.0 stay on Forgejo (only their tags are on GitHub); GitHub Releases start at 4.6.0.
 
