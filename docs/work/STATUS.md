@@ -6,7 +6,13 @@ Last release: **4.13.0 on 2026-12-15** (tag `v4.13.0`, GitHub Releases). Release
 
 ## Next phase
 
-Not chosen. The next coordinator session asks the user which phase to start. Candidates: the open points below; WP-177 (convert and preview through the CLI, carried forward from 4.13 because its Gate 1 was not met); the reserved engineering extensions WP-163a/b, WP-164a/b and WP-165; the `fw` limits from the 4.13 gate review (`fw verify` and `fw gate` cannot use a phase base without `phase.json` and refuse a detached checkout; per-package evidence and review records were replaced by the review reports). No brief is written before the user approves a phase. Phase 4.13 and WORKFLOW are summarized in `docs/work/archive/STATUS-history.md`.
+Not chosen by name, but the user set its direction on 2026-12-16: start with a **parity audit**, then fix its gaps. User request of 2026-12-16 (translated): every surface (CLI, MCP, app, the generated Markdown starter, and a DOCX edited in Word then converted back) must offer the same possibilities, easily, so that someone who never fills the Markdown starter loses nothing. The audit lists each capability, where it can be done, and how easily.
+
+Gaps the user named on 2026-12-16, to include:
+- **The key a field reads (`source`) from the app.** The profile editor keeps `source` but cannot set it, so linking a property field to a cover page field (TPL-40) needs YAML or renaming the cover field's key. The user: this choice must be possible from the app.
+- **The conversion form shows what a property field copies.** Today a property field that reads another field's key is left out of "Document properties" (`splitProperties` in `app/src/lib/convert.ts`), and nothing says the cover field also fills the property. Wanted: the field in the main part says it also fills that property; the opened "Document properties" group lists every property field, and one that copies another field shows that field's value, greyed out and read-only, with "takes its value from the field {cover field label}". Updating that greyed value live while the user types is wanted if possible; the minimum is the visibility and the read-only state.
+
+Other candidates: the open points below; WP-177 (convert and preview through the CLI, carried forward from 4.13 because its Gate 1 was not met); the reserved engineering extensions WP-163a/b, WP-164a/b and WP-165; the `fw` limits from the 4.13 gate review (`fw verify` and `fw gate` cannot use a phase base without `phase.json` and refuse a detached checkout; per-package evidence and review records were replaced by the review reports). No brief is written before the user approves a phase. Phase 4.13 and WORKFLOW are summarized in `docs/work/archive/STATUS-history.md`.
 
 ## Open points
 
