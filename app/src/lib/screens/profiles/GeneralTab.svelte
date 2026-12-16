@@ -5,6 +5,7 @@
      built-in theme. -->
 <script lang="ts">
   import { open, save } from "@tauri-apps/plugin-dialog";
+  import { tick } from "svelte";
 
   import * as api from "$lib/api";
   import { fileName } from "$lib/convert";
@@ -22,7 +23,7 @@
   import Switch from "$lib/ui/Switch.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
-  import { deleteProfile, exportProfileFile, newMarkdownDocument } from "./actions";
+  import { checkTemplateNow, deleteProfile, exportProfileFile, newMarkdownDocument } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
   import LanguageCard, { type CardActions } from "./LanguageCard.svelte";
   import LoadFailed from "$lib/ui/LoadFailed.svelte";
@@ -288,9 +289,18 @@
     bodyStart = editor.lang;
   });
 
+  /** Checks the language's template, then brings the check panel into view. */
+  const check = (lang: string) =>
+    attempt(async () => {
+      await checkTemplateNow(editor, lang);
+      await tick();
+      document.getElementById("check-title")?.scrollIntoView({ block: "nearest" });
+    });
+
   const actions: CardActions = {
     openInWord,
     replace,
+    check,
     mark: (lang) => (marking = lang),
     exportTemplate,
     bodyStart: (lang) => (bodyStart = lang),

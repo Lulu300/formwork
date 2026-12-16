@@ -8,6 +8,8 @@
     openInWord: (lang: string) => void;
     /** Gives the language a new Word template, or its first. */
     replace: (lang: string) => void;
+    /** Checks the language's Word template and shows the result (TPL-23). */
+    check: (lang: string) => void;
     mark: (lang: string) => void;
     /** Writes the template as marked, or as the user gave it (`original`). */
     exportTemplate: (lang: string, original: boolean) => void;
@@ -27,9 +29,6 @@
 </script>
 
 <script lang="ts">
-  import { tick } from "svelte";
-
-  import { commandError } from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
   import { LANGUAGES, languageName } from "$lib/profiles";
   import { languageInText, renderOf } from "$lib/profiles.svelte";
@@ -39,8 +38,6 @@
   import Menu, { type MenuItem } from "$lib/ui/Menu.svelte";
   import Select from "$lib/ui/Select.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
-  import { checkTemplateNow } from "./actions";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import { hasBuiltInWords, loadBuiltInWords } from "./theme-catalog.svelte";
   import { ownTexts, resetTexts, themeLine } from "./theme";
@@ -68,16 +65,6 @@
       ? [{ label: t("language.removeShort"), onselect: () => editor.removeDraftLanguage(lang), disabled: editor.languages.length === 1 }]
       : [{ label: t("language.removeShort"), onselect: () => actions.remove(lang), disabled: editor.languages.length === 1, tone: "danger" }],
   );
-  /** Checks the language's template and brings the check panel into view; a failure shows as a message. */
-  async function check() {
-    try {
-      await checkTemplateNow(editor, lang);
-      await tick();
-      document.getElementById("check-title")?.scrollIntoView({ block: "nearest" });
-    } catch (e) {
-      showToast({ tone: "error", message: t("card.checkFailed", { message: commandError(e).message }) });
-    }
-  }
   /**
    * The template's actions: its check, its texts, a copy of each other language's template, marking
    * and exporting, which need an installed one.
@@ -99,7 +86,7 @@
         ]
       : [{ label: t("export.button"), onselect: () => actions.exportTemplate(lang, false), disabled: !ready }];
     return [
-      { label: t("card.checkTemplate"), onselect: () => void check(), disabled: !ready },
+      { label: t("card.checkTemplate"), onselect: () => actions.check(lang), disabled: !ready },
       { label: t("card.templateTexts"), onselect: () => actions.templateTexts(lang), disabled: !ready },
       ...copies,
       ...(original ? [] : [{ label: t("mark.button"), onselect: () => actions.mark(lang), disabled: !ready }]),
