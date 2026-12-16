@@ -40,7 +40,8 @@ const RESTORED: [&str; 3] = ["QUO-01", "QUO-02", "TBL-04"];
 /// document, is read as DOCX → MD reads it with `metadata`, with images found in
 /// `base_dir`, and with the heading of `moved_title`, a title the leading heading gave, on
 /// top. Only the XML of the `written` blocks that may read back otherwise is read: the
-/// others stand for themselves ([`reads_back_as_written`]). Source blocks are paired with
+/// others stand for themselves ([`reads_back_as_written`]), unless the template's Normal
+/// style is numbered, which reads the whole body. Source blocks are paired with
 /// the blocks read back after the typography the body was written with, so a block that
 /// differs from its source only by typography still pairs (TYP-04).
 #[allow(
@@ -69,7 +70,12 @@ pub(crate) fn block_hashes(
     let shown = typography
         .as_ref()
         .map_or(blocks, |typeset| typeset.typeset.as_slice());
-    let pieces = pieces(document, shown, &ranges, &range, &profile.layout.rules());
+    let pieces = match crate::read::Styles::read(docx, profile)?.numbering_of("Normal") {
+        // A numbered Normal style numbers every plain paragraph: each reads back as a list
+        // item, so no block stands for itself.
+        Some(_) => vec![Piece::Xml(range.clone())],
+        None => pieces(document, shown, &ranges, &range, &profile.layout.rules()),
+    };
     // The full read-back the selective one must agree with, for the tests only.
     #[cfg(test)]
     let pieces = match tests::FULL_READ_BACK.get() {
@@ -1298,6 +1304,16 @@ Text Word cannot hold: \u{1}.
 
     /// The built-in default profile in `lang`, as `change` sets it.
     fn default_package(lang: &str, change: impl FnOnce(&mut Profile)) -> ProfilePackage {
+        package_with_template(lang, change, |_| {})
+    }
+
+    /// As [`default_package`], with the built-in Word template changed by `edit`, as a
+    /// company template differs from it.
+    fn package_with_template(
+        lang: &str,
+        change: impl FnOnce(&mut Profile),
+        edit: impl FnOnce(&mut Package),
+    ) -> ProfilePackage {
         let none = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-profiles");
         let built_in = ProfileStore::new(none)
             .load("default")
@@ -1307,11 +1323,22 @@ Text Word cannot hold: \u{1}.
             .value;
         let mut profile = built_in.profile;
         change(&mut profile);
-        let template = built_in.template.expect("built-in template");
+        let mut template = Package::open(&built_in.template.expect("built-in template"))
+            .expect("built-in template opens");
+        edit(&mut template);
+        let template = template.save().expect("edited template");
         FamilyPackage::single(profile, lang.into(), template)
             .resolve(None)
             .expect("variant")
             .value
+    }
+
+    /// Replaces `from` with `to` in the part `name` of the template, which must hold it.
+    fn replace_in(template: &mut Package, name: &str, from: &str, to: &str) {
+        let xml = template.part_str(name).expect("part");
+        assert!(xml.contains(from), "{name} lacks {from}");
+        let edited = xml.replacen(from, to, 1);
+        template.set_part(name, edited.into_bytes());
     }
 
     /// The `block_hashes` the conversion of `markdown` with `package` stores, with the
@@ -1660,6 +1687,45 @@ Text Word cannot hold: \u{1}.
                 "toc_levels": 1
             }));
         }));
+    }
+
+    #[test]
+    fn the_selective_read_back_agrees_with_a_numbered_normal_style() {
+        // A template whose Normal style carries a list: every plain paragraph is numbered.
+        assert_selective_hashes_are_full_ones(&package_with_template(
+            "en",
+            |profile| profile.options.first_h1 = Some(FirstH1::Keep),
+            |template| {
+                let normal = r#"<w:name w:val="Normal"/><w:qFormat/></w:style>"#;
+                let numbered = r#"<w:name w:val="Normal"/><w:qFormat/><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr></w:style>"#;
+                replace_in(template, "word/styles.xml", normal, numbered);
+            },
+        ));
+    }
+
+    #[test]
+    fn the_selective_read_back_agrees_with_lists_of_the_wrong_kind() {
+        // List Bullet is numbered with a decimal list and List Number with a bullet one.
+        assert_selective_hashes_are_full_ones(&package_with_template(
+            "en",
+            |profile| profile.options.first_h1 = Some(FirstH1::Keep),
+            |template| {
+                let (bullet, number) = (r#"<w:numId w:val="2"/>"#, r#"<w:numId w:val="3"/>"#);
+                replace_in(
+                    template,
+                    "word/styles.xml",
+                    bullet,
+                    "<w:numId w:val=\"9\"/>",
+                );
+                replace_in(template, "word/styles.xml", number, bullet);
+                replace_in(
+                    template,
+                    "word/styles.xml",
+                    "<w:numId w:val=\"9\"/>",
+                    number,
+                );
+            },
+        ));
     }
 
     /// The body emitted for the blocks `read` gives, against a source without block
