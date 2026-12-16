@@ -8,9 +8,10 @@ Product phase leading to 4.14.0: **parity across surfaces** and **every open poi
 - 2026-12-16, on a proposal that left some items out: "Pourquoi tu exclues encore des tâches qui sont dans les tâches non? Faudrait pas en profiter pour tout faire, pour une bonne fois pour toutes, ne plus rien avoir à faire sur l'application, parce que ça fait plusieurs fois qu'en démarrant une phase, je demande à faire tous les points qui sont ouverts Et il y en a toujours qui sont mis de côté."
 - 2026-12-16, CLI and MCP editing: "YAML suffit, + petites cmd (Recommandé) — Les agents et les scripts gèrent bien le YAML. On ajoute seulement « profile set » pour le nom, l'organisation, le type et le nom de sortie, avec les équivalents MCP."
 - 2026-12-16, version history in the app: "On pourrait imaginer avoir juste le bouton avec le choix de ce qu'on veut écrire, et de l'auteur aussi, potentiellement de la modification. Et ici besoin un petit bouton pour avoir l'éditeur complet pour éditer tout le tableau. Et ça me fait penser d'ailleurs que ça serait peut-être pas trop mal que quelque part dans l'application, ou par profil, on puisse indiquer le nom d'auteur par défaut. J'ai rien dit."
-- 2026-12-16 (STATUS, translated): the `source` key must be settable from the app; the conversion form shows what a property field copies, greyed and read-only, live if possible.
 
 Scope: every audit gap, every STATUS open point, WP-177 and the reserved WP-163a/b, WP-164a/b, WP-165. The default-author idea was withdrawn by the user ("J'ai rien dit"). Items under STATUS "Accepted, not fixed" stay settled. An open point that code cannot close (hardware, an OS limit) gets the closest check, and a report that says what stays. Models follow the table; a fresh Sonnet verifier on the Mac; no Astra 6.3. Publishing 4.14.0 is **not** pre-approved.
+
+The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app; the conversion form showing what a property field copies, greyed and read-only, live if possible) are WP-183 and WP-184.
 
 ## Schedule
 
