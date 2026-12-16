@@ -22,7 +22,9 @@ Close two STATUS open points from the 4.13 gate and WP-178.
     "crates/docx/src/reuse.rs",
     "crates/docx/tests/all/docx_round_trip.rs",
     "docs/spec/profile.md",
-    "docs/pitfalls/PRF.md"
+    "docs/pitfalls/PRF.md",
+    "docs/work/pitfall-evidence.json",
+    "crates/core/src/error.rs"
   ]
 }
 ```
