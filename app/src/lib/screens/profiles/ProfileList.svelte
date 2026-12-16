@@ -23,12 +23,15 @@
   import { deleteProfile, exportProfileFile, isProfileFile } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
   import { listView } from "./list-view.svelte";
+  import { pickTemplate, startFrom } from "./inspect";
   import ProfileCard from "./ProfileCard.svelte";
   import { plural } from "./shared";
 
   let previewing = $state<api.ProfileFamily | null>(null);
   let deleting = $state<api.ProfileFamily | null>(null);
   let error = $state<string | null>(null);
+  /** The template file being inspected. */
+  let inspecting = $state<string | null>(null);
 
   const profiles = $derived(listView.withOutputs(shownProfiles()));
   const [bannerBefore, bannerAfter] = $derived(
@@ -63,6 +66,19 @@
     }
   }
 
+  /** Asks for a template file and opens its inspection. */
+  async function inspect() {
+    const file = await pickTemplate();
+    if (file) inspecting = file;
+  }
+
+  /** Leaves the inspection for a new profile that starts from its file. */
+  function createFrom(file: string) {
+    inspecting = null;
+    startFrom(file);
+    void nav.push({ name: "profile", id: null }, "profiles");
+  }
+
   const edit = (profile: api.ProfileFamily) => nav.push({ name: "profile", id: profile.id }, "profiles");
 
   /** Leaves the preview window for the editor of the profile it shows. */
@@ -90,6 +106,7 @@
         </p>
       </div>
       <div class="buttons">
+        <Button onclick={() => attempt(inspect)}>{t("inspect.button")}</Button>
         <Button onclick={() => attempt(async () => void (await importProfileFile()))}>
           {t("profiles.import")}
         </Button>
@@ -196,6 +213,18 @@
       onedit={editPreviewed}
       onexport={() => attempt(() => exportProfileFile(profile))}
     />
+  {:catch}
+    <LoadFailed />
+  {/await}
+{/if}
+
+{#if inspecting}
+  {#await import("./InspectDialog.svelte")}
+    <Spinner label={t("editor.loading")} />
+  {:then { default: InspectDialog }}
+    {#key inspecting}
+      <InspectDialog file={inspecting} oncreate={createFrom} onclose={() => (inspecting = null)} />
+    {/key}
   {:catch}
     <LoadFailed />
   {/await}

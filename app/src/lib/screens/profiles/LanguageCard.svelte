@@ -8,6 +8,8 @@
     openInWord: (lang: string) => void;
     /** Gives the language a new Word template, or its first. */
     replace: (lang: string) => void;
+    /** Checks the language's Word template and shows the result (TPL-23). */
+    check: (lang: string) => void;
     mark: (lang: string) => void;
     /** Writes the template as marked, or as the user gave it (`original`). */
     exportTemplate: (lang: string, original: boolean) => void;
@@ -64,7 +66,7 @@
       : [{ label: t("language.removeShort"), onselect: () => actions.remove(lang), disabled: editor.languages.length === 1, tone: "danger" }],
   );
   /**
-   * The template's actions: its texts, a copy of each other language's template, marking
+   * The template's actions: its check, its texts, a copy of each other language's template, marking
    * and exporting, which need an installed one.
    */
   const wordItems = $derived.by<MenuItem[]>(() => {
@@ -84,6 +86,7 @@
         ]
       : [{ label: t("export.button"), onselect: () => actions.exportTemplate(lang, false), disabled: !ready }];
     return [
+      { label: t("card.checkTemplate"), onselect: () => actions.check(lang), disabled: !ready },
       { label: t("card.templateTexts"), onselect: () => actions.templateTexts(lang), disabled: !ready },
       ...copies,
       ...(original ? [] : [{ label: t("mark.button"), onselect: () => actions.mark(lang), disabled: !ready }]),

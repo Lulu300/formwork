@@ -27,6 +27,7 @@
   import { type PreviewPart, type Section, newThemeView, previewRule } from "./preview-state";
   import ReplaceCheck from "./ReplaceCheck.svelte";
   import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import { startFromHandedOver } from "./inspect";
   import { plural } from "./shared";
   import TemplateNote from "./TemplateNote.svelte";
   import TemplatePreview from "./TemplatePreview.svelte";
@@ -138,6 +139,9 @@
 
   // A template replaced earlier and not kept yet shows its check again (TPL-23).
   onMount(() => void attempt(() => editor.loadPending()));
+
+  // A new profile started from the inspection of a template starts from that file.
+  onMount(() => void attempt(() => startFromHandedOver(editor)));
 
   // The theme catalog and words are kept only while an editor shows them.
   onMount(() => releaseThemeData);

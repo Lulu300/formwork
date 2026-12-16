@@ -90,4 +90,12 @@ describe("replace check panel", () => {
     expect(on).not.toContain("Check every style in French");
     expect(on).toContain("On: saved with the profile");
   });
+
+  it("tpl_23 titles a check asked for later without calling the template new, and offers no choice", () => {
+    const check = { problems, matched: [], preview: true, pending: false };
+    const body = panel(pendingCheck("fr", check, { version: "Version" }, false));
+    expect(body).toContain("Check of the FR template");
+    expect(body).not.toContain("new FR template");
+    expect(body).not.toContain("Go back to the previous template");
+  });
 });
