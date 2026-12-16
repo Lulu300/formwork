@@ -21,11 +21,11 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [WP-163b](WP-163b.md) | Sonnet | 2 | done (PASS at `e90f2819`, [report](WP-163b-report.md)) |
 | [WP-164a](WP-164a.md) | Sonnet | 2 | done (PASS at `9383f4e5`, Linux manifest equal in run 3797, [report](WP-164a-report.md)) |
 | [WP-165](WP-165.md) | Opus | 2 | done (PASS at `193af372`, [report](WP-165-report.md)) |
-| [WP-190](WP-190.md) | Opus | 2 | ready (after WP-186, message catalog) |
-| [WP-186](WP-186.md) | Opus | 2 | in progress (review FIX: `PDF-10.options-unused`, rebased on FIX-79) |
+| [WP-190](WP-190.md) | Opus | 2 | in progress |
+| [WP-186](WP-186.md) | Opus | 2 | done (PASS at `f5cda4c3` after one FIX round, [report](WP-186-report.md)) |
 | [WP-188](WP-188.md) | Sonnet | 3 (app) | done (PASS at `390d71cf`, [report](WP-188-report.md)) |
 | [WP-164b](WP-164b.md) | Opus | 3 | done (PASS at `ca2a62bc`, shared corpus default, CI 3814, [report](WP-164b-report.md)) |
-| [WP-189](WP-189.md) | Sonnet | 3 | ready (after WP-186) |
+| [WP-189](WP-189.md) | Sonnet | 3 | in progress |
 | [WP-187b](WP-187b.md) | Opus | 4 (app) | done (PASS at `7d539cfe`, [report](WP-187b-report.md)) |
 | WP-187a, WP-163a | — | 5 | todo |
 | WP-194 | — | 5b (app) | todo |
