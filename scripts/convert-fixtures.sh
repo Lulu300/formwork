@@ -29,12 +29,12 @@
 #
 # With --corpus (WP-164b), <folder> must be new or empty and becomes a shared corpus: once
 # every document is written, a seal lists the source revision, the cargo profile and the
-# digest of each document, and the folder is made read-only. The LibreOffice, schema and PDF
+# digest of each file, and the folder is made read-only. The LibreOffice, schema and PDF
 # checks read it instead of converting when FORMWORK_CORPUS names it, and reject it when the
 # seal is missing (a partial generation), was made at another revision or profile, or a
-# document was changed, removed or added. Without FORMWORK_CORPUS each check converts its
-# own copy: the standalone mode, kept as the rollback. Remove the folder with
-# `chmod -R u+w` first.
+# file was changed, removed or added. Without FORMWORK_CORPUS each check converts its own
+# copy: the standalone mode, kept as the rollback. Remove the folder with `chmod -R u+w`
+# first.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
