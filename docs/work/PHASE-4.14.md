@@ -33,7 +33,7 @@ The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app
 | [WP-188](WP-188.md) | App profile settings with no UI: variant options, `pdf: default`, version table, styles, `typography.enabled` (gap 6) | Sonnet | 3 (app) | WP-184 |
 | [WP-189](WP-189.md) | CLI and MCP gaps: `profile set`, template styles list, MCP theme export, catalogue and words, default language, CLI import dry run, remove all, profile and previews folders (gap 9) | Sonnet | 3 | WP-186 |
 | WP-164b | Reserved: one corpus in the Linux job | Opus | 3 | WP-164a |
-| WP-187a | Work screen: PDF engine, layout, typography, math, Mermaid, output name per conversion (gap 5) | Sonnet | 5 (app) | WP-187b, WP-186, WP-189 |
+| [WP-187a](WP-187a.md) | Work screen: PDF engine, layout, typography, math, Mermaid, output name per conversion (gap 5) | Sonnet | 5 (app) | WP-187b, WP-186, WP-189 |
 | WP-194 | App template tools: check, accept and restore on demand, inspect a template without creating a profile (audit table B) | Sonnet | 5b (app) | WP-187a |
 | WP-163a | Reserved: published capabilities checked against the MCP registry, the parity guard | Sonnet | 4 | WP-189 |
 | [WP-187b](WP-187b.md) | Document tools in the app: "New version" with note and author, full history table editor, check, document info, `author`/`toc`/`lang` in the form (gaps 4, 8) | Opus | 4 (app) | WP-188 |
