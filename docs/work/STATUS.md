@@ -25,7 +25,7 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [WP-186](WP-186.md) | Opus | 2 | done (PASS at `f5cda4c3` after one FIX round, [report](WP-186-report.md)) |
 | [WP-188](WP-188.md) | Sonnet | 3 (app) | done (PASS at `390d71cf`, [report](WP-188-report.md)) |
 | [WP-164b](WP-164b.md) | Opus | 3 | done (PASS at `ca2a62bc`, shared corpus default, CI 3814, [report](WP-164b-report.md)) |
-| [WP-189](WP-189.md) | Sonnet | 3 | in progress |
+| [WP-189](WP-189.md) | Sonnet | 3 | done (PASS at `bda3b8f2` after one FIX round, [report](WP-189-report.md)) |
 | [WP-187b](WP-187b.md) | Opus | 4 (app) | done (PASS at `7d539cfe`, [report](WP-187b-report.md)) |
 | [WP-187a](WP-187a.md) | Sonnet | 5 (app) | ready (after WP-189) |
 | WP-163a | — | 5 | todo |

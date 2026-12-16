@@ -52,3 +52,19 @@ Branch `wp/189-cli-mcp-gaps`, rebased onto base `b43b7f3333f61e0e8630cb72722fe21
 ## Open points
 
 - No Word run and no Mac review.
+
+## Independent review
+
+## WP-189 review: PASS (4 minor notes, none blocking)
+Tip 06c95c1b, base ddd396f7. fw check: scope OK (15 paths). fw verify (base fw, 3 threads, temp FORMWORK_HOME): complete; cargo test 1953 ok (9 unavailable), node 74, npm 549, app 135 (2 unavailable). clippy -p formwork-app --all-targets -D warnings: clean. Not run: Word.
+Item 8: ops change_profiles_dir body equals the old app change_folder/replace_profiles except the default (Ask in the app, as the old unwrap_or_default). Move: kept ids stay in the source; replaced ids are deleted only after the bundle import succeeded; non-conflicting originals only after config save.
+Notes (see final message for file:line).
+1. crates/cli/src/mcp/mod.rs:1332 profile_folder: `choices` or `on_conflict` without `copy`/`move` are silently ignored; CLI errors (main.rs:1136). Scenario: a client sends set+choices but forgets copy; nothing is copied and no warning.
+2. crates/cli/src/mcp/mod.rs:1302 set_profile: a call with no value succeeds as a no-op save; CLI requires at least one flag.
+3. crates/ops/src/profiles.rs:489 output_name check applies only to profile set / set_profile; `profile save` and the app's save_profile still accept `{title`, so the rule is not uniform. PRF-02 is a conversion warning, not a refusal.
+4. main.rs:1132/1137 and mcp/mod.rs profile_folder usage refusals carry no pitfall ID (no pitfall applies; wording only).
+
+## Round 2: PASS
+Tip bda3b8f2, base b43b7f33. fw check scope OK (18 paths); fw verify complete (cargo 1960 ok, 9 unavailable; node 74; npm 549; app 135), 3 threads, temp FORMWORK_HOME; clippy formwork-app clean.
+F1 fixed (mcp/mod.rs profile_folder refuses choices/on_conflict without copy/move and without set/reset). F2 fixed (set_profile refuses no value). F3 fixed: PRF-02.malformed-pattern in message.rs EN+FR, English-text test, PRF.md row widened, warning in apply_mapping, profile set refuses; tests cover CLI and MCP. F4 accepted.
+Catalog: diff base..tip in crates/core is only the new key (+4 lines each in message.rs and tests.rs); WP-190 keys intact.
