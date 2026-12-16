@@ -555,12 +555,12 @@ See [Where profiles live](#where-profiles-live).
 formwork mcp
 ```
 
-Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its 27 tools call the same code as the commands above:
+Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its tools call the same code as the commands above:
 
 | Tool | Same as |
 |---|---|
-| `convert_markdown` | `convert` of a `.md` file. Takes `values` (embedded in the DOCX, not written to the Markdown), `lang`, `formats` (`docx`, `pdf`, `html`, alone or together), `pdf_engine` (including `theme`), `pdf` (`theme` or `word`: the PDF's source), `theme` (a built-in theme), `profile`, `on_existing`, `force`, `typography` and `layout` (`false` skips those rules). |
-| `convert_docx` | `convert` of a `.docx` file. Takes `lang`, `formats` (`["md"]`, `["pdf"]` or both), `pdf_engine`, `on_existing` and `force`; returns the `images` and the `review` file too. |
+| `convert_markdown` | `convert` of a `.md` file. Takes `values` (embedded in the DOCX, not written to the Markdown), `lang`, `formats` (`docx`, `pdf`, `html`, alone or together), `pdf_engine` (`auto`, `word`, `libreoffice` or `onlyoffice`, never `theme`), `pdf` (`theme` or `word`: the PDF's source; `theme` makes the PDF and the web page with no Word or LibreOffice), `theme` (a built-in theme), `profile`, `on_existing`, `force`, `typography`, `layout`, `math` and `mermaid` (`false` skips those rules), and `write_back` (also writes `values` into the front matter). |
+| `convert_docx` | `convert` of a `.docx` file. Takes `lang`, `formats` (`["md"]`, `["pdf"]` or both; `html` is an error), `pdf_engine`, `on_existing` and `force`; returns the `images` and the `review` file too. |
 | `document_info` | `info` |
 | `check_markdown` | `check`, on a file or a Markdown string (a string has no folder: its local images are not checked) |
 | `bump_version` | `version bump` |
@@ -581,6 +581,11 @@ Starts the MCP server on stdin and stdout, for AI agents. You do not run it by h
 | `remove_profile` | `profile remove` |
 | `template_texts`, `edit_template_texts` | `profile template texts`, and `profile template texts --apply` with `dry_run` |
 | `copy_template` | `profile template copy`, with `dry_run` |
+| `set_profile`, `set_default_language` | `profile set` (name, organization, kind, output file name); `profile variant default` |
+| `template_styles` | `profile template styles` |
+| `remove_all_profiles` | `profile remove --all --yes`, only with `confirm: true` |
+| `profile_folder` | `profile dir`: reads, sets or resets the profile folder, and copies or moves the profiles |
+| `export_theme`, `list_themes`, `theme_words` | `profile theme export`, `theme list`, `theme words` |
 
 The convert tools return `lang`, the variant used, and `pdf_error` when the document is written but its PDF fails. A tool replaces an existing output or profile only when the agent passes `force` (or `on_existing` for outputs). All paths must be absolute.
 

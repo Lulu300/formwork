@@ -1625,18 +1625,89 @@ fn code_words(cell: &str) -> Vec<&str> {
     cell.split('`').skip(1).step_by(2).collect()
 }
 
-/// The tool table of SPEC §13 lists the tools the server has, with their arguments, and the
-/// guide names each one.
+/// The rows of a Markdown table that start with a tool name in backticks.
+fn tool_rows(markdown: &str) -> Vec<Vec<&str>> {
+    markdown
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .map(cells)
+        .collect()
+}
+
+/// Compares the tools a document names, once per row, with the tools the server has.
+///
+/// The message names each tool without a row, each row that names no tool (a renamed or removed
+/// tool) and each tool with two rows, so a failure says what to edit.
+fn registry_gap(label: &str, served: &[String], documented: &[String]) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for name in served.iter().filter(|name| !documented.contains(name)) {
+        problems.push(format!("`{name}` is served but has no row"));
+    }
+    for (index, name) in documented.iter().enumerate() {
+        if !served.contains(name) {
+            problems.push(format!("the row of `{name}` names no served tool"));
+        } else if documented[..index].contains(name) {
+            problems.push(format!("`{name}` has more than one row"));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{label}: {}", problems.join("; ")))
+    }
+}
+
+/// The tool names of the first cell of each row, in order.
+fn row_names(rows: &[Vec<&str>]) -> Vec<String> {
+    rows.iter()
+        .flat_map(|cells| code_words(cells[0]))
+        .map(str::to_string)
+        .collect()
+}
+
+/// A missing, renamed or repeated row fails with the tool to fix.
+#[test]
+fn the_registry_check_names_a_missing_renamed_or_repeated_row() {
+    let served: Vec<String> = ["alpha", "beta", "gamma"].map(str::to_string).into();
+    let table = "| Tool | Does |\n|---|---|\n| `alpha`, `beta` | a |\n| `gamma` | c |\n";
+    let names = row_names(&tool_rows(table));
+    assert_eq!(registry_gap("T", &served, &names), Ok(()));
+
+    let missing = "| `alpha` | a |\n| `gamma` | c |\n";
+    let gap = registry_gap("T", &served, &row_names(&tool_rows(missing)));
+    assert_eq!(gap, Err("T: `beta` is served but has no row".into()));
+
+    let renamed = "| `alpha`, `beta_old` | a |\n| `gamma` | c |\n";
+    let gap = registry_gap("T", &served, &row_names(&tool_rows(renamed)));
+    assert_eq!(
+        gap,
+        Err(
+            "T: `beta` is served but has no row; the row of `beta_old` names no served tool".into()
+        )
+    );
+
+    let repeated = "| `alpha`, `beta` | a |\n| `gamma` | c |\n| `alpha` | again |\n";
+    let gap = registry_gap("T", &served, &row_names(&tool_rows(repeated)));
+    assert_eq!(gap, Err("T: `alpha` has more than one row".into()));
+}
+
+/// The tool tables of SPEC §13 and of the user guide list the tools the server has, once each,
+/// SPEC §13 with their arguments, and the embedded guide names each one.
 #[tokio::test]
-async fn the_tools_match_spec_13_and_the_guide() {
-    let section = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/spec/mcp.md"
-    ))
-    .expect("docs/spec/mcp.md");
+async fn the_tools_match_spec_13_the_user_guide_and_the_embedded_guide() {
+    let docs = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/");
+    let spec = std::fs::read_to_string(format!("{docs}spec/mcp.md")).expect("docs/spec/mcp.md");
+    let user_guide = std::fs::read_to_string(format!("{docs}GUIDE.md")).expect("docs/GUIDE.md");
+    // The tool table of the user guide is the only one in its "### mcp" section.
+    let section = user_guide
+        .split("\n### mcp\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("the mcp section of docs/GUIDE.md");
+
+    let spec_rows = tool_rows(&spec);
     let mut specified = BTreeMap::new();
-    for row in section.lines().filter(|line| line.starts_with("| `")) {
-        let cells = cells(row);
+    for cells in &spec_rows {
         let names = code_words(cells[0]);
         // A row for several tools has no arguments of its own to compare.
         let arguments = (names.len() == 1).then(|| {
@@ -1658,8 +1729,9 @@ async fn the_tools_match_spec_13_and_the_guide() {
     let guide = guide_text(&client).await;
     let mut served: Vec<String> = tools.iter().map(|tool| tool.name.to_string()).collect();
     served.sort();
-    let expected: Vec<String> = specified.keys().cloned().collect();
-    assert_eq!(served, expected, "the tools and SPEC §13 differ");
+    registry_gap("SPEC §13", &served, &row_names(&spec_rows)).unwrap_or_else(|gap| panic!("{gap}"));
+    registry_gap("docs/GUIDE.md", &served, &row_names(&tool_rows(section)))
+        .unwrap_or_else(|gap| panic!("{gap}"));
     for tool in &tools {
         assert!(
             guide.contains(&format!("`{}`", tool.name)),
