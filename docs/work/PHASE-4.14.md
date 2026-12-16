@@ -56,3 +56,4 @@ Briefs without links are written when their wave starts, from the merged result 
 - FIX-81 (2026-12-16): item 1 needs `crates/ops/src/convert.rs` (owned by FIX-80) and `crates/ops/tests/all/outputs.rs` to share the damaged-template error; Owns widen after FIX-80 merges, with a new PRF-13 row and key `PRF-13.template-damaged`. Item 2 proceeds first.
 - WP-184 review note for WP-188: a copy of a multi-value field whose own `multiple` flag is off renders as a one-line input and glues the values; pick the textarea from the source field's flag.
 - WP-188 item 4 (2026-12-16, coordinator): no command lists a template's styles, so the styles mapping takes typed names. WP-189 adds a styles list to ops, CLI, MCP and a Tauri command; WP-187a turns the field into a list.
+- WP-188 review notes for WP-187a: a whitespace-only `author_separator` (one space) cannot be written from the Advanced tab; dead `setThemePdf` call in `advanced.test.ts`.

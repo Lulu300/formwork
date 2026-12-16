@@ -14,3 +14,37 @@ Open points:
 - Accessing "Advanced" for a theme-only language edits options only.
 
 Cleanup: temporary `fw` archive removed. Retained: worktree `target/` 11 GB, scratch 376 KB (verify logs), `app/node_modules`.
+
+## Independent review
+
+# WP-188 review: PASS
+
+Revision: base 67819afbab713d35cd5768df6e04852a8e94fa8f, tip 390d71cf916e0f03da6750a480649378b0d823e0 (code cea1f3d6), tree bd871a81. Worktree clean. Reviewer fw archived from the base.
+
+## Evidence
+- `fw context WP-188`: ok. `fw check WP-188`: "scope OK (20 changed paths)".
+- `fw verify` complete (213 s, 3 threads): cargo test 1914 pass / 0 fail / 9 unavailable (Word, ONLYOFFICE, Typst, ECMA schemas: environment); node 59; cargo build ok; npm test 535 pass; app cargo test 134 pass / 2 unavailable (Word). Native app record: cliPresent true. JSON and logs: WP-188.json, WP-188.log, WP-188.txt, verify.log, check.txt, context.txt in this folder.
+- Vitest rerun of advanced.test.ts, fields-section.test.ts, profile-editor.test.ts: 52 pass.
+
+## Acceptance
+1. Options: advanced.test "options of the Advanced tab (WP-188 item 1)" (3 tests); AdvancedTab.svelte lists all eight, each with hint and "Default" that deletes the key. OK.
+2. theme.pdf: "theme PDF default (WP-188 item 2)"; switch in AppearanceTab.svelte, shown for a language with a Word template (a theme-only language already gets its PDF from the theme, spec pdf.md). Off with an emptied override is sent as `theme: {}` through the existing clearedTexts, so the save really removes it. OK.
+3. Version table: "version table (WP-188 item 3)" (3 tests); columns, date format, order, removal with undo; header via Template texts. Removal as an absent key is applied by VariantSettings::from (Some(None)). OK.
+4. Styles: typed names, accepted by the coordinator for now (listing needs Rust, WP-189 / WP-187a). Test "styles (WP-188 item 4)".
+5. typography.enabled: "typography switch (WP-188 item 5)"; fieldset disabled keeps rules; sample is typeset with `enabled`. OK.
+6. WP-184 note: "a copy of a multi-value field (WP-188)" (2 tests), box chosen from the source flag. OK.
+7. Byte-identical: "an untouched profile (WP-188) saves byte for byte as installed..." with every new key set. EN/FR key parity 1473/1473; UnsavedDialog lines for `advanced` and `themePdf`; spec app.md §14 and GUIDE updated. Report is a separate last commit.
+
+## Values against the reader (crates/core/src/profile.rs, theme.rs, typography.rs)
+- first_h1 title|heading|keep, thematic_break rule|hidden, pdf_engine auto|word|libreoffice (onlyoffice and theme correctly not offered, PRF-09): match enums.
+- HistoryColumn lowercase, HistoryOrder oldest-first|newest-first, 22 StyleRole snake_case names, ThemePdf `default`, typography `enabled` bool: match. Booleans written as booleans; strings for date_format/code_theme/author_separator.
+- code_theme list equals syntect ThemeSet::load_defaults (the engine's source, crates/docx/src/write/code.rs:14). date presets are the existing DATE_FORMATS.
+- Unset writes nothing: no default is written anywhere.
+
+## Findings (none blocking)
+- Note, advanced.ts `setOption` (blank check): a whitespace-only `author_separator` such as a single space counts as unset, so a space-only separator cannot be written from the app though the reader accepts it. Minor.
+- Note, advanced.test.ts (theme PDF test): a stray `setThemePdf(edited,"fr",true)` before the last reassignment is dead; harmless.
+- Item 1 and 3 tests cover the helper functions, not the rendered component; the Svelte tab itself is covered by svelte-check only (no GUI walk, as the author reported).
+
+Unavailable checks: Word/ONLYOFFICE/Typst/schema tests (as above); no GUI walk of the new tab.
+Temporary archive and scratch removed.
