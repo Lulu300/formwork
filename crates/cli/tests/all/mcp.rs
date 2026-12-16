@@ -318,8 +318,10 @@ async fn convert_markdown_takes_values_and_reports_missing_fields() {
         json!({ "path": path(&input), "values": { "title": "Given" }, "output": path(&out), "force": true }),
     )
     .await;
-    // The MCP has no write-back.
-    assert!(forced.get("input_updated").is_none(), "{forced}");
+    // Without `write_back`, the Markdown is left as it is.
+    assert_eq!(forced["input_updated"], false, "{forced}");
+    let unchanged = std::fs::read_to_string(&input).unwrap();
+    assert_eq!(unchanged, "---\nprofile: corp\n---\n\nBody\n");
 
     // The values are embedded: they come back without a write-back.
     let back = home.work().join("back.md");
@@ -332,6 +334,91 @@ async fn convert_markdown_takes_values_and_reports_missing_fields() {
     // The front matter keeps its layout: the new key goes at the end (FMT-09).
     let text = std::fs::read_to_string(&back).unwrap();
     assert_eq!(text, "---\nprofile: corp\ntitle: Given\n---\n\nBody\n");
+}
+
+/// `write_back` writes the values into the front matter as `--write-back` does, only when
+/// the file can still be written (ENC-06); the reply says so in `input_updated`.
+#[tokio::test]
+async fn enc_06_convert_markdown_writes_values_back() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("spec.md", SPEC);
+    let convert = |output: &str| {
+        json!({
+            "path": path(&input),
+            "values": { "title": "New title" },
+            "write_back": true,
+            "output": path(&home.work().join(output)),
+        })
+    };
+    let written = ok(&client, "convert_markdown", convert("out.docx")).await;
+    assert_eq!(written["input_updated"], true, "{written}");
+    let text = std::fs::read_to_string(&input).unwrap();
+    assert_eq!(text, SPEC.replace("title: Spec", "title: New title"));
+
+    // A file that cannot be written keeps its text and the output stays.
+    let mut permissions = std::fs::metadata(&input).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&input, permissions.clone()).unwrap();
+    let source = SPEC.replace("title: Spec", "title: New title");
+    // Running as root, permissions do not stop a write.
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .open(&input)
+        .is_err()
+    {
+        let mut refused = convert("read-only.docx");
+        refused["values"]["title"] = json!("Other");
+        let refused = ok(&client, "convert_markdown", refused).await;
+        assert_eq!(refused["input_updated"], false, "{refused}");
+        assert_eq!(refused["warnings"][0]["id"], "ENC-06", "{refused}");
+        assert!(home.work().join("read-only.docx").is_file());
+        assert_eq!(std::fs::read_to_string(&input).unwrap(), source);
+    }
+    #[allow(
+        clippy::permissions_set_readonly_false,
+        reason = "only the test's private temporary input becomes writable again"
+    )]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&input, permissions).unwrap();
+}
+
+/// A field with several values takes a list in `values`, as the CLI repeats `--set`, or
+/// one string with one value per line; a list for a field with one value is refused before
+/// anything is written (TPL-41).
+#[tokio::test]
+async fn tpl_41_convert_markdown_takes_a_list_for_a_multiple_field() {
+    let home = Home::new();
+    let mut corp = common::corp_profile();
+    corp.fields["access"].multiple = true;
+    home.store().save(&common::package(corp)).unwrap();
+    let client = connect(&home).await;
+    let input = home.write("spec.md", SPEC);
+    let convert = |values: Value, output: &str| {
+        json!({
+            "path": path(&input),
+            "values": values,
+            "output": path(&home.work().join(output)),
+        })
+    };
+    for (values, output) in [
+        (json!({ "access": ["Internal", "Public"] }), "list.docx"),
+        (json!({ "access": "Internal\nPublic" }), "lines.docx"),
+    ] {
+        ok(&client, "convert_markdown", convert(values, output)).await;
+        let xml = document_xml(&home, output);
+        let both = xml.contains("Internal</w:t><w:br/><w:t") && xml.contains(">Public<");
+        assert!(both, "{output}: {xml}");
+    }
+
+    let message = error(
+        &client,
+        "convert_markdown",
+        convert(json!({ "title": ["A", "B"] }), "twice.docx"),
+    )
+    .await;
+    assert!(message.contains("`title`"), "{message}");
+    assert!(!home.work().join("twice.docx").exists());
 }
 
 #[tokio::test]

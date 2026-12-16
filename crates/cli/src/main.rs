@@ -1312,8 +1312,7 @@ impl ConvertArgs {
     /// The ops request. A `--set` key given more than once must name a field with several
     /// values (TPL-41).
     fn request(self, store: &ProfileStore) -> Result<ConvertRequest, Error> {
-        let several = self.several_values(store)?;
-        Ok(ConvertRequest {
+        let mut request = ConvertRequest {
             input: self.file,
             output: self.output,
             output_dir: None,
@@ -1331,7 +1330,7 @@ impl ConvertArgs {
             theme: self.theme,
             lang: self.lang,
             pdf_engine: self.pdf_engine.map(PdfEngine::from),
-            values: explicit_values(self.values, &several)?,
+            values: IndexMap::new(),
             allow_missing: self.allow_missing,
             on_existing: match self.on_existing {
                 None | Some(Existing::Fail) => OnExisting::Fail,
@@ -1344,35 +1343,55 @@ impl ConvertArgs {
             skip_layout: self.layout == Switch::Off,
             diagram_cli: diagrams::helper(),
             cancel: Default::default(),
-        })
+        };
+        set_values(store, &mut request, self.values)?;
+        Ok(request)
     }
+}
 
-    /// The keys of the fields that take several values in this conversion, as the form
-    /// lists them (never on a key holding one value, such as `date`). Looked up only when
-    /// a `--set` key is given more than once; a built-in theme and a Word file have none.
-    fn several_values(&self, store: &ProfileStore) -> Result<Vec<String>, Error> {
-        let keys: Vec<&str> = self.values.iter().map(|(key, _)| key.as_str()).collect();
-        let repeated = (1..keys.len()).any(|i| keys[..i].contains(&keys[i]));
-        if !repeated
-            || self.theme.is_some()
-            || formwork_ops::format_of(&self.file)? != Format::Md
-            || formwork_ops::document_choice(&self.file)?.theme.is_some()
-        {
-            return Ok(Vec::new());
-        }
-        let form = formwork_ops::form(
-            store,
-            &self.file,
-            self.profile.as_deref(),
-            self.lang.as_deref(),
-        )?;
-        Ok(form
-            .fields
-            .into_iter()
-            .filter(|field| field.multiple)
-            .map(|field| field.key)
-            .collect())
+/// The keys of the fields that take several values when `request` converts, as the form
+/// lists them (never on a key holding one value, such as `date`). Looked up only when a
+/// key of `pairs` is given more than once; a built-in theme and a Word file have none.
+fn several_values(
+    store: &ProfileStore,
+    request: &ConvertRequest,
+    pairs: &[(String, String)],
+) -> Result<Vec<String>, Error> {
+    let keys: Vec<&str> = pairs.iter().map(|(key, _)| key.as_str()).collect();
+    let repeated = (1..keys.len()).any(|i| keys[..i].contains(&keys[i]));
+    if !repeated
+        || request.theme.is_some()
+        || formwork_ops::format_of(&request.input)? != Format::Md
+        || formwork_ops::document_choice(&request.input)?
+            .theme
+            .is_some()
+    {
+        return Ok(Vec::new());
     }
+    let form = formwork_ops::form(
+        store,
+        &request.input,
+        request.profile.as_deref(),
+        request.lang.as_deref(),
+    )?;
+    Ok(form
+        .fields
+        .into_iter()
+        .filter(|field| field.multiple)
+        .map(|field| field.key)
+        .collect())
+}
+
+/// Sets the explicit values of `request` from `pairs`, as [`explicit_values`] gathers
+/// them: a key given more than once must name a field with several values (TPL-41).
+fn set_values(
+    store: &ProfileStore,
+    request: &mut ConvertRequest,
+    pairs: Vec<(String, String)>,
+) -> Result<(), Error> {
+    let several = several_values(store, request, &pairs)?;
+    request.values = explicit_values(pairs, &several)?;
+    Ok(())
 }
 
 /// Prints `output`: as JSON, or as `text` on stdout and warnings on stderr.
