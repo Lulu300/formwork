@@ -30,6 +30,7 @@
     fileName,
     folderOf,
     folderOutputDir,
+    copiesOf,
     formValues,
     keptNames,
     inputFormat,
@@ -165,9 +166,13 @@
   const outputs = $derived(allowedOnly(wanted, allowed));
   /** The fields of the form the outputs use: those without a Word place only for a theme output. */
   const fields = $derived(form ? usedFields(form.fields, makesThemeOutput(outputs, source)) : []);
-  const missing = $derived(missingFields(fields, values));
+  const profileFields = $derived(family?.variants[session?.profile.lang ?? ""]?.fields);
+  /** The fields that copy another one: read-only, never sent (WP-184). */
+  const copies = $derived(copiesOf(fields, profileFields));
+  const typed = $derived(fields.filter((field) => !(field.key in copies)));
+  const missing = $derived(missingFields(typed, values));
   /** The form's main fields and its document properties group (4.10). */
-  const shown = $derived(splitProperties(fields, family?.variants[session?.profile.lang ?? ""]?.fields));
+  const shown = $derived(splitProperties(fields, profileFields));
   const labels = $derived(
     Object.fromEntries(
       fields.map((field) => [
@@ -221,7 +226,7 @@
           ...(session.profile.theme
             ? { theme: session.profile.id, lang: session.profile.lang || undefined }
             : { profile: session.profile.id, lang: session.profile.lang }),
-          values: markdown && form ? formValues(fields, values) : undefined,
+          values: markdown && form ? formValues(typed, values) : undefined,
           write_back: markdown && form !== null && writeBack,
           on_existing: settings.on_existing,
           ...outputTarget(chosenFolder, baseFolder),
@@ -629,6 +634,7 @@
             {input}
             fields={shown.main}
             properties={shown.properties}
+            {copies}
             {labels}
             bind:values
             {missing}

@@ -34,6 +34,7 @@ import {
   resultFiles,
   loadedValues,
   reloadValues,
+  copiesOf,
   splitProperties,
   switchValues,
   usedFields,
@@ -621,15 +622,42 @@ describe("the document properties group (4.10)", () => {
       "subtitle",
       "summary",
     ]);
-    expect(properties.map((field) => field.key)).toEqual(["company"]);
+    expect(properties.map((field) => field.key)).toEqual(["title-2", "company", "subject"]);
   });
 
-  it("leaves out a property field that reads the key of another form field", () => {
-    const { main, properties } = splitProperties(fields, profileFields);
-    expect([...main, ...properties].map((field) => field.key)).not.toContain(
-      "title-2",
-    );
-    expect(properties.map((field) => field.key)).not.toContain("subject");
+  it("lists a property field that copies another field in the group, no longer hides it", () => {
+    const { properties } = splitProperties(fields, profileFields);
+    expect(properties.map((field) => field.key)).toEqual(["title-2", "company", "subject"]);
+  });
+
+  it("names the field each copy takes its value from", () => {
+    expect(copiesOf(fields, profileFields)).toEqual({ "title-2": "title", subject: "subtitle" });
+  });
+
+  it("makes the second of two plain fields reading one key a copy of the first", () => {
+    const twins = {
+      date: { target: "cc:formwork:date" },
+      issued: { source: "date", target: "cc:formwork:issued" },
+    } as Record<string, ProfileField>;
+    expect(copiesOf([form("issued"), form("date")], twins)).toEqual({ issued: "date" });
+    const lone = { a: { source: "foo", target: "cc:a" }, b: { source: "foo", target: "cc:b" } } as Record<string, ProfileField>;
+    expect(copiesOf([form("a"), form("b")], lone)).toEqual({ b: "a" });
+  });
+
+  it("types in a plain field rather than in a property one that reads the same key", () => {
+    const both = {
+      a: { source: "x", target: "prop:Subject" },
+      b: { source: "x", target: "cc:b" },
+    } as Record<string, ProfileField>;
+    expect(copiesOf([form("a"), form("b")], both)).toEqual({ a: "b" });
+  });
+
+  it("sends nothing for a copy", () => {
+    const copies = copiesOf(fields, profileFields);
+    const typed = fields.filter((field) => !(field.key in copies));
+    const values = { title: "New", "title-2": "New", company: "ACME", subject: "S" };
+    expect(Object.keys(formValues(typed, values))).not.toContain("title-2");
+    expect(formValues(typed, values).title).toBe("New");
   });
 
   it("a file changed on disk updates untouched property fields and keeps typed ones", () => {

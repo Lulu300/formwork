@@ -573,6 +573,8 @@
   "field.company-email": "Company email",
   "form.properties": "Document properties",
   "form.propertiesHint": "Saved in the file’s properties, with the template’s values when the document has none.",
+  "form.alsoFills": "Also fills: {fields}",
+  "form.copiesField": "Takes its value from the field {field}",
   "form.propertiesFilled": "{filled} of {count} filled",
   "field.title": "Title",
   "field.subtitle": "Subtitle",

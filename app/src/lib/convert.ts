@@ -304,36 +304,43 @@ export function resultFiles(converted: Converted): ResultFile[] {
 // Form values
 
 /**
+ * The fields that only copy another one (WP-184, TPL-40): several fields reading one
+ * Markdown key (`source`, else their own key) have one that is typed, and the others show
+ * its value. The typed one is the field named like the key, else the first that is not a
+ * document property, else the first. Returns each copy's key mapped to the key of the field
+ * it copies.
+ */
+export function copiesOf(
+  fields: FormField[],
+  profileFields: Record<string, ProfileField> | undefined,
+): Record<string, string> {
+  const isProperty = (field: FormField) => profileFields?.[field.key]?.target?.startsWith("prop:") ?? false;
+  const reads = (field: FormField) => profileFields?.[field.key]?.source ?? field.key;
+  const groups = new Map<string, FormField[]>();
+  for (const field of fields) groups.set(reads(field), [...(groups.get(reads(field)) ?? []), field]);
+  const copies: Record<string, string> = {};
+  for (const [read, group] of groups) {
+    const typed =
+      group.find((field) => field.key === read) ?? group.find((field) => !isProperty(field)) ?? group[0];
+    for (const field of group) if (field !== typed) copies[field.key] = typed.key;
+  }
+  return copies;
+}
+
+/**
  * The fields the form shows in its main part and in its "Document properties" group (4.10).
- * The group takes the fields whose place is a document property; one that only repeats
- * another field's Markdown key (`title-2` reading `title`) is left out, since that field is
- * in the form already. The title and subtitle stay in the main part.
+ * The group takes the fields whose place is a document property, the ones that copy another
+ * field included (they show its value, read-only); the title and subtitle stay in the main part.
  */
 export function splitProperties(
   fields: FormField[],
   profileFields: Record<string, ProfileField> | undefined,
   main: string[] = ["title", "subtitle"],
 ): { main: FormField[]; properties: FormField[] } {
-  const keys = new Set(fields.map((field) => field.key));
-  const isProperty = (field: FormField) =>
-    profileFields?.[field.key]?.target?.startsWith("prop:") ?? false;
-  const repeats = (field: FormField) => {
-    const source = profileFields?.[field.key]?.source;
-    return (
-      isProperty(field) &&
-      source !== undefined &&
-      source !== field.key &&
-      keys.has(source)
-    );
-  };
+  const isProperty = (field: FormField) => profileFields?.[field.key]?.target?.startsWith("prop:") ?? false;
   return {
-    main: fields.filter(
-      (field) => main.includes(field.key) || !isProperty(field),
-    ),
-    properties: fields.filter(
-      (field) =>
-        !main.includes(field.key) && isProperty(field) && !repeats(field),
-    ),
+    main: fields.filter((field) => main.includes(field.key) || !isProperty(field)),
+    properties: fields.filter((field) => !main.includes(field.key) && isProperty(field)),
   };
 }
 
