@@ -28,3 +28,7 @@ Base `2051dd38078ed73e8397565fa3c420d63b1c496e`, implementation commit `67bfc01a
 - Two authors joined with `, ` always warn `WRD-09.split`, since they cannot be told apart from one author holding a comma.
 - A `version` equal to the highest `history` version is not written (FMT-10 gives it back).
 - Every `cc:` target is read, not only `formwork:` marks, so the default profile's `cc:title`-style controls are read too.
+
+## Independent review
+
+WP-190 review at 5e06bd9e: PASS. Notes: GUIDE.md ~116 and CHANGELOG stale (outside Owns, in report open points).
