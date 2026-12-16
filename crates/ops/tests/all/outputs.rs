@@ -593,7 +593,8 @@ fn a_plain_docx_gives_the_title_and_author_of_its_core_properties() {
 }
 
 /// Bytes that no longer match the CRC-32 of a template stored in the profile package fail
-/// only a whole read of it: the conversion's error names that template.
+/// only a whole read of it: the conversion's error names the profile, the language and
+/// that template (PRF-13).
 #[test]
 fn a_damaged_template_is_named_in_the_conversion_error() {
     let home = Home::new();
@@ -607,9 +608,22 @@ fn a_damaged_template_is_named_in_the_conversion_error() {
     crate::previews::damage(&package, &path);
     let input = home.write("doc.md", "---\nprofile: corp\n---\n\nBody\n");
     let error = convert(&store, &request(&input)).unwrap_err();
-    assert!(
-        matches!(&error, Error::Profile(detail) if detail.contains(&path)),
-        "{error:?}"
-    );
+    assert_damaged_template_error(&error, &path);
     assert!(!home.work().join("doc.docx").exists());
+}
+
+/// Checks that `error` is the PRF-13 error naming profile `corp`, language `en` and the
+/// template `path`, in English and in French.
+pub(crate) fn assert_damaged_template_error(error: &Error, path: &str) {
+    use formwork_core::message::Language;
+    let Error::Usage(text) = error else {
+        panic!("not a PRF-13 error: {error:?}");
+    };
+    assert_eq!(text.key(), "PRF-13.template-damaged");
+    let (en, fr) = (text.render(Language::En), text.render(Language::Fr));
+    for shown in [&en, &fr] {
+        assert!(shown.contains(CORP) && shown.contains(path), "{shown}");
+    }
+    assert!(en.contains("of its en variant is damaged"), "{en}");
+    assert!(fr.contains("de sa variante en est endommag"), "{fr}");
 }

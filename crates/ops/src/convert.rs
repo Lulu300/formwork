@@ -1522,7 +1522,7 @@ fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), 
 
 /// The variant of the profile `id` to convert with, read alone from its package
 /// ([`ProfileStore::load_variant`]) and chosen as [`choose_variant`] does. A template whose
-/// bytes are damaged is named in the error.
+/// bytes are damaged is named in the error (PRF-13).
 fn load_chosen(
     store: &ProfileStore,
     id: &str,
@@ -1544,24 +1544,28 @@ fn load_chosen(
     })
 }
 
-/// `error`, the failure to read the profile `id`, or the error that names its damaged
-/// template: bytes that no longer match the CRC-32 of a template stored in the package fail
-/// only a whole read of it, with an I/O error that names no entry.
-fn damaged_template(store: &ProfileStore, id: &str, error: Error) -> Error {
-    let (Error::Io(_), Ok(family)) = (&error, store.load_family(id)) else {
+/// `error`, the failure to read the profile `id`, or the PRF-13 error that names its
+/// damaged template and the first language that uses it: bytes that no longer match the
+/// CRC-32 of a template stored in the package fail only a whole read of it, with an I/O
+/// error that names no entry, or with a profile error that names the path only.
+pub(crate) fn damaged_template(store: &ProfileStore, id: &str, error: Error) -> Error {
+    let (Error::Io(_) | Error::Profile(_), Ok(family)) = (&error, store.load_family(id)) else {
         return error;
     };
-    let mut templates: Vec<&str> = (family.variants.values())
-        .filter_map(|variant| variant.template.as_deref())
-        .collect();
-    templates.dedup();
-    let damaged = templates
-        .into_iter()
-        .find(|path| matches!(store.read_entry(id, path), Err(Error::Io(_))));
-    match damaged {
-        Some(path) => Error::Profile(format!("template {path} in the package is damaged")),
-        None => error,
+    let mut seen = Vec::new();
+    for (lang, variant) in &family.variants {
+        let Some(path) = variant.template.as_deref() else {
+            continue;
+        };
+        if seen.contains(&path) {
+            continue;
+        }
+        seen.push(path);
+        if matches!(store.read_entry(id, path), Err(Error::Io(_))) {
+            return Error::Usage(message::prf_13_template_damaged(id, lang, path));
+        }
     }
+    error
 }
 
 /// The profile variant to read a DOCX with, which embeds `metadata`. The profile is the

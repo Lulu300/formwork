@@ -988,6 +988,10 @@ catalog! {
         en: "profile {id}: the field {key} of its {lang} variant has no place in the Word template and is disabled",
         fr: "Profil {id} : le champ {key} de sa variante {lang} n’a pas d’emplacement dans le modèle Word et est désactivé",
     }
+    prf_13_template_damaged(id, lang, path) "PRF-13.template-damaged" {
+        en: "profile {id}: the Word template {path} of its {lang} variant is damaged in the package; replace it (profile template replace) or import the profile again",
+        fr: "Profil {id} : le modèle Word {path} de sa variante {lang} est endommagé dans le paquet ; remplacez-le (profile template replace) ou importez de nouveau le profil",
+    }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",
         fr: "Les citations imbriquées ont été réunies en une seule citation",
