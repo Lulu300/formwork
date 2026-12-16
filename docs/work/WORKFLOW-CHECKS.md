@@ -48,7 +48,7 @@ The second-level `Owns and dependencies` heading introduces exactly one fenced J
 
 | Input or event | Expected evidence |
 |---|---|
-| Ordinary prose-only change | Lightweight checks still run. Expensive checks can be skipped only with a proven base and valid classifier. Route a changed capability table to the CLI tests and the registry check once WP-163a lands. |
+| Ordinary prose-only change | Lightweight checks still run. Expensive checks can be skipped only with a proven base and valid classifier. A changed capability table reaches the CLI tests, which hold the registry check (WP-163a). |
 | Embedded MCP guide, localized release note, fixture change or deletion | Required product or corpus suite even when every path ends in .md. |
 | App, shared engine, generated input, import or lockfile change | Real app job plus relevant engine, standalone and notices checks. Preserve dependency and MSRV checks. |
 | Cancelled code push followed by docs | Test the earlier code. Use the last successful ancestor per suite or conservatively run all. |

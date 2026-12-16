@@ -139,7 +139,7 @@ For macOS, ShellCheck also reads the shared Bash bodies referenced by `run: eval
 
 The Linux jobs use `./fw ci <suite>` on a clean checkout. This runs the named WP-157 suite with the checked-out HEAD as its evidence base, prints the summary and JSON (also the log on failure) and removes the private scratch directory. On older Ubuntu Git a temporary wrapper denies all transports for probes that request `--no-lazy-fetch`. It changes no Git configuration. A CI suite still supplies only partial evidence.
 
-The workflows select fixed jobs. They never use event text as shell input or infer success from a previous push. Even a shallow, detached checkout contains HEAD. No previous revision is required. Every automatic run covers the whole tree, including after cancellation, a force push, a rename or a deletion. This also covers the embedded MCP guide, translated release notes, fixtures and the capability table in `docs/spec/mcp.md` (CLI tests in the Rust suite). Add the registry check to the unconditional checks when WP-163a lands.
+The workflows select fixed jobs. They never use event text as shell input or infer success from a previous push. Even a shallow, detached checkout contains HEAD. No previous revision is required. Every automatic run covers the whole tree, including after cancellation, a force push, a rename or a deletion. This also covers the embedded MCP guide, translated release notes, fixtures and the capability table in `docs/spec/mcp.md` (CLI tests in the Rust suite). The registry check (WP-163a, `crates/cli/tests/all/mcp.rs`) runs with the CLI tests in the Rust suite, which every run includes.
 
 | Event or dispatch | Required jobs in these three workflows |
 |---|---|
