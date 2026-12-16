@@ -11,7 +11,7 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | Package | Model | Wave | State |
 |---|---|---|---|
 | [WP-183](WP-183.md) | Opus | 1 (app) | done (PASS at `43d4378f`, [report](WP-183-report.md)) |
-| [FIX-78](FIX-78.md) | Sonnet | 1 | in progress (base `d380f09d`) |
+| [FIX-78](FIX-78.md) | Sonnet | 1 | done (PASS at `8475c237` after one FIX round, [report](FIX-78-report.md)) |
 | [WP-185](WP-185.md) | Sonnet | 1 | done (PASS at `a38efbe9`, [report](WP-185-report.md)) |
 | [FIX-82](FIX-82.md) | Sonnet | 1 | done (PASS at `3fc6a9d0`, [report](FIX-82-report.md)) |
 | [FIX-80](FIX-80.md) | Opus | 1b | ready |
@@ -31,7 +31,7 @@ Every open point below is scheduled in this phase (see the schedule for which pa
 ## Open points
 
 - Remaining file-safety limits after FIX-73 (ENC-06): an external editor that saves between the comparison and the rename can still race; a target with other hard links is written in place, which is not atomic; Windows cannot detect hard links and always replaces the file.
-- Remaining `join: comma` limit after FIX-74 (TPL-41): a value newly typed in Word with ", " inside reads as two values. The 4.11 editor drops non-`choice:` field `options` when it saves a 4.12 profile, with no trace to repair (PRF-06).
+- `join: comma` (TPL-41): a value newly typed in Word with ", " inside still reads as two values, but since FIX-78 a `WRD-11.split` warning quotes the text read. The 4.11 editor drops non-`choice:` field `options` when it saves a 4.12 profile, with no trace to repair (PRF-06).
 - MCP after WP-173: a cancel does not stop a Word, LibreOffice or ONLYOFFICE PDF export (an ops/pdf limit, documented in `docs/spec/mcp.md`); the macOS heap trim (`malloc_zone_pressure_relief`) frees nothing on macOS 27.2.1.
 - Selective `block_hashes` after WP-178: a template whose Normal style is numbered, or whose list definitions disagree with the bullet or ordered kind, is not covered by the equality tests; a wrong hash only loses reuse of an unchanged block.
 - The 4.12 Appearance gap did not reproduce in CHECK-167: five visits vary by 23 MB between runs on the same build.
