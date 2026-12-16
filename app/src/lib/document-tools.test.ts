@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { FormField, HistoryEntry } from "./api";
+import type { FormField, HistoryEntry, VersionTable } from "./api";
 import {
   compareVersions,
   documentKeys,
@@ -41,8 +41,8 @@ describe("new version (WP-187b)", () => {
 
 describe("history editor (WP-187b, TPL-37)", () => {
   it("shows the keys of the version table, version and date always, every key without a table", () => {
-    const table = { header: ["Version", "Notes"], columns: ["version", "changes"], order: "oldest-first" } as const;
-    expect(historyColumns({ ...table, columns: [...table.columns] })).toEqual(["version", "date", "changes"]);
+    const table: VersionTable = { header: ["Version", "Notes"], columns: ["version", "changes"], order: "oldest-first" };
+    expect(historyColumns(table)).toEqual(["version", "date", "changes"]);
     expect(historyColumns(undefined)).toEqual(["version", "date", "author", "changes"]);
   });
 
