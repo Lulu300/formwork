@@ -19,3 +19,33 @@ Cleanup: retained the worktree `target/` (17 GB), `app/node_modules` (107 MB) an
 - `fw verify WP-187b` at `5a31d304`: complete, 419 s: fmt, clippy ok; `cargo test` 1926 passed, 0 failed, 9 unavailable (Word, ONLYOFFICE, Typst, ECMA schemas not set up); tooling 71 passed; CLI build ok; npm ci/check/build ok; Vitest 549 passed; app clippy ok; app tests 135 passed, 2 unavailable; `cliPresent: true`.
 - Earlier runs on base `9cd171a3`: `3bf6ca59` failed `npm run check` (readonly tuple in a test), fixed by `b92ba36f` (complete, 622 s); `8e47844d` passed every suite in 231 s but was stale from the FIX-79 overlap.
 - Logs: `$TMPDIR/formwork-187b-verify3-XXXX.IkMwKjCcWv/WP-187b.{json,txt,log}` (this tip); `$TMPDIR/formwork-187b-verify2-XXXX.SfZO3QDBZW/` (`8e47844d`); `$TMPDIR/formwork-187b-verify-XXXX.7uleYYTSYY/` (`b92ba36f`) and its `run1-failed/` (`3bf6ca59`).
+
+## Independent review
+
+# WP-187b verification: PASS
+
+Revision: tip 7d539cfe8f446ad554f0e48da81c15797850b60a (code 5a31d304), tree 081557481840932f0b3b493a939872140b0cf64e, base e1eed17dd2ddf986f76e4ff3d871e0b2b813498f, clean worktree before and after.
+
+## Evidence
+- fw archived from the base: `fw context` ok, `fw check` "scope OK (24 changed paths)".
+- `fw verify WP-187b` (RUST_TEST_THREADS=3), complete in 293 s: fmt, clippy ok; cargo test 1926 passed / 0 failed / 0 ignored / 9 unavailable (Word, ONLYOFFICE, Typst, ECMA schemas); tooling 71 passed; CLI build ok; npm check/build ok; Vitest 549 passed; app clippy ok; app tests 135 passed / 2 unavailable; cliPresent: true. Files: WP-187b.{json,txt,log}, verify.out here.
+- Criteria by test:
+  1 New version, ENC-06: app `commands::tests::a_markdown_file_is_checked_bumped_and_its_history_and_keys_edited` (bump to 2.00, form shows it), shared `rewrite_front_matter` with the loop on concurrent change.
+  2 History editor, TPL-37, FMT-10: ops `edit_document_sets_history_author_and_toc_and_the_form_reads_them` (comments, key order, unchanged entries byte-identical, version field reads 1.2 after edit), `enc_06_an_edit_from_an_older_reading_is_refused`, Vitest `document-tools.test.ts` (columns, kept keys, afterRefusal).
+  3 Check: same app test (FMT-03 with line 1); `CheckDialog`, `check_file` via ops `check_file`.
+  4 Info: `FileSection` summary + `InfoDialog` (document_summary).
+  5 author/toc/lang: core `fmt_06_an_explicit_author_of_several_lines_sets_a_list`, `fmt_06_an_empty_author_removes_the_key_unless_a_field_reads_it`, Vitest `fields-section.test.ts`, app test (author list, `toc: false`, cleared author removed).
+  6 EN and FR texts (48 keys each), spec §14/front-matter/app, GUIDE, report as last commit. No ignored tests added.
+- Probe with built CLI, synthetic Markdown (comments, flow history, custom key): `version bump -m Fix --author Zed` appended one flow entry in the same style, kept the `# v` comment and key order, set `date` at the end. `convert --set author= --set toc=false --write-back`: author kept (default profile has an author field, so empty = default), `toc: false` appended, nothing else touched. `--set site= --set title=`: custom `site` removed, `title` kept (profile field). Front matter stayed tidy.
+
+## Core change review
+- Empty value removes a key only when no profile field has that field name; a profile field (with or without default) is skipped as before, so `title`, `version`, `date` etc. keyed by fields are safe. `history` and `formwork` with an empty value now error instead of being ignored (documented; a profile field of that name is still skipped). `remove` handles reserved keys by typed slot and custom keys by name; unknown keys are removed only when explicitly named with an empty value (accepted parity decision, §6.2 updated). The app only sends empty values for profile fields or for `author` when no field reads it.
+- Author list: one line stays a scalar (`author: Eve` in the ops test; render uses the scalar form for a single item); several lines become a YAML list; FMT-06 read-back equal (the core test re-applies the same value and gets "no change"; resolve_fields joins with the separator).
+- `edit_document`: same `rewrite_front_matter` (guarded `Source::replace`, `front_matter::update` patch) as `bump_version`; comments and order kept (ops test byte comparison); `HistoryEntry` has exactly the four known keys and the editor resends unseen columns as read (TPL-37); FMT-10 applied (form version follows the newest history entry).
+
+## Findings
+None blocking.
+Minor notes (no fix required): ENC-06 reuse message says "during the conversion" for an edit (acknowledged in the report, needs message.rs); an empty value for a field of the form variant that the converting variant lacks would now remove that key (edge case, the app keeps both variants aligned).
+
+## Unavailable checks
+Word, ONLYOFFICE, Typst, ECMA schema tests (9) and 2 app tests are unavailable on this machine (counted by verify). No GUI check or screenshot was run.
