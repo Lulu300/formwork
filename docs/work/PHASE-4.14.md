@@ -27,7 +27,7 @@ The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app
 | [FIX-81](FIX-81.md) | Previews name a damaged template; `block_hashes` test gaps (open points) | Sonnet | 1b | FIX-78 |
 | [WP-184](WP-184.md) | Conversion form shows copied properties, read-only and live (gap 2) | Sonnet | 2 (app) | WP-183 |
 | WP-186 | Per-conversion options everywhere: math and Mermaid flags, MCP write-back, the same request for the app (gap 5, part of 9) | Opus | 2 | FIX-80 |
-| WP-190 | Plain mode reads fields through template marks (gap 11) | Opus | 2 | FIX-78 |
+| [WP-190](WP-190.md) | Plain mode reads fields through template marks (gap 11) | Opus | 2 | FIX-79 (message catalog) |
 | WP-163b, WP-164a, WP-165 | Reserved engineering extensions (existing briefs) | per brief | 2 | FIX-82 |
 | WP-188 | App profile settings with no UI: variant options, `pdf: default`, version table, styles, `typography.enabled` (gap 6) | Sonnet | 3 (app) | WP-184 |
 | WP-189 | CLI and MCP gaps: `profile set`, MCP theme export, catalogue and words, default language, CLI import dry run, remove all, previews folder (gap 9) | Sonnet | 3 | WP-186 |
@@ -46,7 +46,7 @@ Briefs without links are written when their wave starts, from the merged result 
 ## Running the phase
 
 - App packages own `app/src/**/*` (shared translations), so they run one after another (waves marked "app"). Rust and tooling packages run beside them with disjoint Owns.
-- At most two cold Rust builds at once, two or three test threads per worktree; adjust to the measured load. FIX-78, FIX-81 and FIX-79 each own the message catalog (`crates/core/src/message.rs`), so they run in that order. FIX-80 starts when a build slot frees up.
+- At most two cold Rust builds at once, two or three test threads per worktree; adjust to the measured load. FIX-78, FIX-81, FIX-79 and WP-190 each own the message catalog (`crates/core/src/message.rs`), so they run in that order. FIX-80 starts when a build slot frees up.
 - Worktrees are siblings of the main checkout, named `md2docx-<id>`. Verification uses `fw` archived from each package's own base ([FW.md](FW.md#bootstrap-and-review)).
 - After each Rust wave dispatch `windows.yml` with `jobs=lint`. After each app merge run the two native app checks on main. After app/src-tauri changes dispatch `linux.yml`.
 - Every new or changed capability is checked against the five surfaces of the audit, and the AUDIT-182 matrix is updated at merge.

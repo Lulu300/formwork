@@ -14,11 +14,14 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [FIX-78](FIX-78.md) | Sonnet | 1 | done (PASS at `8475c237` after one FIX round, [report](FIX-78-report.md)) |
 | [WP-185](WP-185.md) | Sonnet | 1 | done (PASS at `a38efbe9`, [report](WP-185-report.md)) |
 | [FIX-82](FIX-82.md) | Sonnet | 1 | done (PASS at `3fc6a9d0`, [report](FIX-82-report.md)) |
-| [FIX-80](FIX-80.md) | Opus | 1b | ready |
-| [FIX-81](FIX-81.md) | Sonnet | 1b | ready |
+| [FIX-80](FIX-80.md) | Opus | 1b | in progress (base `58f80b72`) |
+| [FIX-81](FIX-81.md) | Sonnet | 1b | in progress (base `13fd5b37`) |
 | [FIX-79](FIX-79.md) | Opus | 1b | ready |
-| [WP-184](WP-184.md) | Sonnet | 2 (app) | ready |
-| WP-186, WP-190, WP-163b, WP-164a, WP-165 | — | 2 | todo |
+| [WP-184](WP-184.md) | Sonnet | 2 (app) | in progress (base `961a41f1`) |
+| [WP-163b](WP-163b.md), [WP-164a](WP-164a.md) | Sonnet | 2 | in progress (base `961a41f1`) |
+| [WP-165](WP-165.md) | Opus | 2 | in progress (base `961a41f1`) |
+| [WP-190](WP-190.md) | Opus | 2 | ready (after FIX-79) |
+| WP-186 | — | 2 | todo (after FIX-80) |
 | WP-188, WP-189, WP-164b | — | 3 | todo |
 | WP-187a, WP-163a | — | 4 | todo |
 | WP-187b | — | 5 | todo |
