@@ -374,7 +374,8 @@ fn wrd_11_the_first_field_that_differs_wins_for_a_key() {
     );
     let (fm, warnings) = back(&docx, &package.profile);
     assert_eq!(fm.date.as_deref(), Some("2026-06-12"));
-    assert_eq!(keys(&warnings), ["WRD-11.changed"]);
+    // The other field was edited differently: a warning names both values.
+    assert_eq!(keys(&warnings), ["WRD-11.changed", "WRD-11.conflict"]);
 }
 
 #[test]
