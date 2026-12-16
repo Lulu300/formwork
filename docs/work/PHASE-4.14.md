@@ -34,10 +34,10 @@ The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app
 | [WP-189](WP-189.md) | CLI and MCP gaps: `profile set`, template styles list, MCP theme export, catalogue and words, default language, CLI import dry run, remove all, profile and previews folders (gap 9) | Sonnet | 3 | WP-186 |
 | WP-164b | Reserved: one corpus in the Linux job | Opus | 3 | WP-164a |
 | [WP-187a](WP-187a.md) | Work screen: PDF engine, layout, typography, math, Mermaid, output name per conversion (gap 5) | Sonnet | 5 (app) | WP-187b, WP-186, WP-189 |
-| WP-194 | App template tools: check, accept and restore on demand, inspect a template without creating a profile (audit table B) | Sonnet | 5b (app) | WP-187a |
+| [WP-194](WP-194.md) | App template tools: check, accept and restore on demand, inspect a template without creating a profile (audit table B) | Sonnet | 5b (app) | WP-187a |
 | WP-163a | Reserved: published capabilities checked against the MCP registry, the parity guard | Sonnet | 4 | WP-189 |
 | [WP-187b](WP-187b.md) | Document tools in the app: "New version" with note and author, full history table editor, check, document info, `author`/`toc`/`lang` in the form (gaps 4, 8) | Opus | 4 (app) | WP-188 |
-| WP-177 | App convert and preview through the bundled CLI (V4.13 point 6), measured | Opus | 6 (app) | WP-187b |
+| [WP-177](WP-177.md) | App convert and preview through the bundled CLI (V4.13 point 6), measured; the user decides on the numbers | Opus | 6 (app) | WP-187a |
 | CHECK-191 | Platform checks: Windows GUI (bake window and app walk), drive ejection on Windows, 4.9/4.10 reading settings saved by a real 4.11 app, five-visit Appearance measure | Sonnet | 7 | all code |
 | — | Integration review at the gate | Opus | 7 | all |
 | WP-192 | Version 4.14.0, docs, packages (publishing needs the user's go) | Sonnet | 8 | gate |
