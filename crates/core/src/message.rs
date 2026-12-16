@@ -880,6 +880,10 @@ catalog! {
         en: "the PDF engine {engine} has no effect: this conversion makes no PDF",
         fr: "Le moteur PDF {engine} n’a aucun effet : cette conversion ne fait pas de PDF",
     }
+    pdf_10_options_unused(options) "PDF-10.options-unused" {
+        en: "these options have no effect on a Word document, which converts as it is: {options}",
+        fr: "Ces options n’ont aucun effet sur un document Word, converti tel quel : {options}",
+    }
     pdf_14_variable_font(family) "PDF-14.variable-font" {
         en: "the font {family} is installed only as a variable font, whose bold ONLYOFFICE prints as regular; install its static fonts, or choose another PDF engine",
         fr: "La police {family} n’est installée qu’en police variable, dont ONLYOFFICE imprime le gras comme du normal ; installez ses polices statiques, ou choisissez un autre moteur PDF",

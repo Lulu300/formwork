@@ -441,6 +441,40 @@ fn pdf_10_an_engine_without_a_pdf_is_warned() {
     }
 }
 
+/// PDF-10: the Markdown options given for a Word document have no effect, and one warning
+/// names them; the same document converted without them gives none.
+#[test]
+fn pdf_10_markdown_options_for_a_docx_are_warned() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    let made = formwork(&home, &["convert", "spec.md", "-o", "spec.docx"]);
+    assert_ne!(made.code, 1, "{}", made.stderr);
+    let back = ["convert", "spec.docx", "-o", "back.md", "--force", "--json"];
+    let plain = formwork(&home, &back);
+    assert_eq!(plain.code, 0, "{}", plain.stderr);
+    let options = [
+        "--math",
+        "off",
+        "--mermaid",
+        "on",
+        "--layout",
+        "off",
+        "--typography",
+        "off",
+    ];
+    let run = formwork(&home, &[&back[..], &options].concat());
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    let json = run.json();
+    assert_eq!(json["warnings"].as_array().unwrap().len(), 1, "{json}");
+    let warning = &json["warnings"][0];
+    assert_eq!(warning["key"], "PDF-10.options-unused", "{json}");
+    assert_eq!(
+        warning["args"]["options"],
+        "math, mermaid, layout, typography"
+    );
+    assert!(home.work().join("back.md").is_file());
+}
+
 #[test]
 fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_document() {
     let home = Home::new();

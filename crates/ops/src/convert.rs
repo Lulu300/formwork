@@ -71,20 +71,21 @@ pub struct ConvertRequest {
     /// the file changed or is gone by then (ENC-06). Markdown input only.
     pub write_back: bool,
     /// Skip every typography rule of the profile variant for this conversion, hyphenation
-    /// included (SPEC §7.1). Markdown input only.
+    /// included (SPEC §7.1). Markdown input only: a DOCX input warns PDF-10.
     pub skip_typography: bool,
     /// Skip every layout rule of the profile variant for this conversion: the output is
-    /// laid out as in Formwork 3.0 (SPEC §6.1). Markdown input only.
+    /// laid out as in Formwork 3.0 (SPEC §6.1). Markdown input only: a DOCX input warns
+    /// PDF-10.
     pub skip_layout: bool,
     /// Read `$…$`, `$$…$$` and ```` ```math ```` as formulas (`true`) or keep `$` as text
     /// (`false`) for this conversion (MTH-01). By default the document's `formwork: math`,
     /// else the profile variant's, else on. The DOCX records the choice in its embedded
     /// front matter, so DOCX → MD reads it the same way and shows that `formwork:` key.
-    /// Markdown input only.
+    /// Markdown input only: a DOCX input warns PDF-10.
     pub math: Option<bool>,
     /// Draw ```` ```mermaid ```` fences as pictures (`true`) or keep them as code blocks
     /// (`false`) for this conversion (MER-01), with the same defaults and record as
-    /// `math`. Markdown input only.
+    /// `math`. Markdown input only: a DOCX input warns PDF-10.
     pub mermaid: Option<bool>,
     /// The `formwork` CLI that draws the Mermaid diagrams, through its hidden
     /// [`HELPER_COMMAND`](crate::diagram::HELPER_COMMAND), and compiles the theme PDF,
@@ -1393,6 +1394,7 @@ fn docx_to_markdown(
         value: package,
         mut warnings,
     } = docx_profile(store, request, metadata.as_ref())?;
+    warnings.extend(unused_options(request));
     let policy = request.on_existing();
     let paths = plan.paths(request, &markdown_output(request))?;
     let candidates = paths.preflight(request)?;
@@ -1451,6 +1453,22 @@ fn docx_to_markdown(
         value: converted,
         warnings,
     })
+}
+
+/// The warning that the Markdown options `request` gives have no effect on a DOCX input,
+/// which converts as it is (PDF-10): `math`, `mermaid`, layout off and typography off.
+fn unused_options(request: &ConvertRequest) -> Option<Warning> {
+    let given = [
+        ("math", request.math.is_some()),
+        ("mermaid", request.mermaid.is_some()),
+        ("layout", request.skip_layout),
+        ("typography", request.skip_typography),
+    ];
+    let names: Vec<&str> = given
+        .into_iter()
+        .filter_map(|(name, given)| given.then_some(name))
+        .collect();
+    (!names.is_empty()).then(|| Warning::new(message::pdf_10_options_unused(names.join(", "))))
 }
 
 /// Converts the DOCX `input` to Markdown, with its review file to write at `review_path`.
@@ -1899,6 +1917,19 @@ mod tests {
         unlinked.theme.as_mut().unwrap().typography = Some(Typography::default());
         skip_rules(&request, &mut unlinked);
         assert_eq!(unlinked.theme.unwrap().typography, Some(Typography::off()));
+    }
+
+    #[test]
+    fn pdf_10_names_the_markdown_options_a_docx_ignores() {
+        assert_eq!(unused_options(&ConvertRequest::default()), None);
+        let request = ConvertRequest {
+            math: Some(true),
+            skip_typography: true,
+            ..ConvertRequest::default()
+        };
+        let warning = unused_options(&request).expect("a warning");
+        assert_eq!(warning.text.key(), "PDF-10.options-unused");
+        assert_eq!(warning.text.arg("options"), Some("math, typography"));
     }
 
     /// The text of `word/document.xml` in the DOCX at `path`.
