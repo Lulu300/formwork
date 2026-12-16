@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use formwork_core::home::{Config, default_profiles_dir};
 use formwork_ops::{
     BUILT_IN_THEMES, BumpRequest, ConvertRequest, Converted, DetectedLanguage, DocumentChoice,
-    DocumentEdit, Error, FolderChange, FolderMode, Form, Format, ImportChoice, Language,
-    OnConflict, OnExisting, Output, PdfEngine, ProfileStore, Warning, message,
+    DocumentEdit, Error, FolderChange, FolderMode, Form, Format, Language, OnConflict, OnExisting,
+    Output, PdfEngine, ProfileStore, Warning, message,
 };
 use serde::Serialize;
 use tauri::State;
@@ -676,12 +676,13 @@ pub async fn change_profiles_dir(
         let _own = crate::watch::own_write(crate::watch::Writes::every_profile());
         // Nothing holds the old folder open while it moves; the new one is watched after.
         crate::watch::pause();
-        let changed = ui.output(change_folder(
+        let changed = ui.output(formwork_ops::change_profiles_dir(
             file.home(),
             &store,
             dir.as_deref(),
             mode,
             &choices,
+            OnConflict::Ask,
         ));
         crate::watch::retarget();
         changed
@@ -1043,75 +1044,6 @@ fn is_docx(path: &Path) -> bool {
         .is_some_and(|extension| {
             extension.eq_ignore_ascii_case("docx") || extension.eq_ignore_ascii_case("docm")
         })
-}
-
-/// [`change_profiles_dir`] for the Formwork folder `home`. `set_profiles_dir` takes one
-/// choice for every id in both folders, so when the choices differ, the new folder keeps
-/// its own profiles first, then the profiles to replace go over through a bundle.
-fn change_folder(
-    home: &Path,
-    store: &ProfileStore,
-    dir: Option<&Path>,
-    mode: FolderMode,
-    choices: &BTreeMap<String, OnConflict>,
-) -> Result<Output<FolderChange>, Error> {
-    let plain = |value| Output {
-        value,
-        warnings: Vec::new(),
-    };
-    let current = store.dir();
-    let ids = match formwork_ops::set_profiles_dir(home, dir, mode, OnConflict::Ask)? {
-        FolderChange::Conflicts { ids } => ids,
-        changed => return Ok(plain(changed)),
-    };
-    let choice = |id: &String| choices.get(id).copied().unwrap_or_default();
-    if ids.iter().any(|id| choice(id) == OnConflict::Ask) {
-        return Ok(plain(FolderChange::Conflicts { ids }));
-    }
-    let replaced: Vec<String> = ids
-        .iter()
-        .filter(|id| choice(id) == OnConflict::Replace)
-        .cloned()
-        .collect();
-    if replaced.is_empty() || replaced.len() == ids.len() {
-        let all = choice(&ids[0]);
-        return formwork_ops::set_profiles_dir(home, dir, mode, all).map(plain);
-    }
-    let current = ProfileStore::new(current?);
-    let mut change = formwork_ops::set_profiles_dir(home, dir, mode, OnConflict::Keep)?;
-    let warnings = replace_profiles(&current, store, &replaced, mode)?;
-    if let FolderChange::Changed { copied, .. } = &mut change {
-        copied.extend(replaced);
-        copied.sort();
-    }
-    Ok(Output {
-        value: change,
-        warnings,
-    })
-}
-
-/// Copies the profiles `ids` of `from` over those of `to` through a temporary bundle, and
-/// with [`FolderMode::Move`] deletes them from `from`. Returns the warnings of the bundle.
-fn replace_profiles(
-    from: &ProfileStore,
-    to: &ProfileStore,
-    ids: &[String],
-    mode: FolderMode,
-) -> Result<Vec<Warning>, Error> {
-    let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
-    let bundle = work.path().join("profiles.formwork-profiles");
-    let mut warnings = formwork_ops::export_profiles(from, Some(ids), &bundle, false)?.warnings;
-    let replace = ids
-        .iter()
-        .map(|id| (id.clone(), ImportChoice::Replace))
-        .collect();
-    warnings.extend(formwork_ops::import_profiles(to, &bundle, &replace)?.warnings);
-    if mode == FolderMode::Move {
-        for id in ids {
-            from.remove(id)?;
-        }
-    }
-    Ok(warnings)
 }
 
 #[cfg(test)]

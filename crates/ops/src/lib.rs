@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 pub use bundles::{
     BUNDLE_EXTENSION, BundleEntry, BundleStatus, ImportChoice, ImportOutcome, ImportedProfile,
-    export_profiles, import_profiles, read_bundle,
+    export_profiles, import_profiles, plan_import, read_bundle,
 };
 pub use convert::{
     ConvertRequest, Converted, DocumentChoice, OnExisting, PdfError, convert, document_choice,
@@ -78,10 +78,11 @@ pub use previews::{
     render_theme_page, render_theme_page_cached, render_theme_pages, render_theme_preview,
 };
 pub use profiles::{
-    FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, edit_profile, export_profile,
-    export_template, inspect_template, list_profiles, new_profile, profile_name, read_mapping,
-    remove_all_profiles, remove_profile, save_blank_profile, save_mapping, save_profile,
-    set_profiles_dir, template_language,
+    FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, ProfileInfoEdit,
+    change_profiles_dir, edit_profile, export_profile, export_template, inspect_template,
+    list_profiles, new_profile, profile_name, read_mapping, remove_all_profiles, remove_profile,
+    save_blank_profile, save_mapping, save_profile, set_profile_info, set_profiles_dir,
+    template_language,
 };
 pub use starter::{document_starter, new_document, write_starter};
 pub use summary::{
@@ -93,15 +94,16 @@ pub use template_check::{
 };
 pub use templates::{
     BakeOutcome, BakeRequest, EditedTexts, InspectedTemplate, LinkQuery, ProfilePlace, Replaced,
-    ReplacedField, TemplateReport, bake_template, copy_template, edit_template_texts,
-    inspect_template_file, package_suggestions, places_used_by, profile_links, profile_places,
-    profile_suggestions, replace_template, suggested_fields, template_file_layout, template_layout,
-    template_links, template_places, template_texts, variant_layout,
+    ReplacedField, StyleKind, TemplateReport, TemplateStyle, bake_template, copy_template,
+    edit_template_texts, inspect_template_file, package_suggestions, places_used_by, profile_links,
+    profile_places, profile_suggestions, replace_template, suggested_fields, template_file_layout,
+    template_layout, template_links, template_places, template_styles, template_texts,
+    variant_layout,
 };
 pub use themes::{
-    ProfileSummary, THEME_RECORD, ThemeEdit, ThemeLook, ThemeSlot, add_theme_variant, export_theme,
-    new_theme_profile, profile_summaries, read_theme, remove_theme, set_theme, set_theme_file,
-    set_typography_link, theme_words,
+    ListedTheme, ProfileSummary, THEME_RECORD, ThemeEdit, ThemeLook, ThemeSlot, add_theme_variant,
+    export_theme, list_themes, new_theme_profile, profile_summaries, read_theme, remove_theme,
+    set_theme, set_theme_file, set_typography_link, split_langs, theme_words,
 };
 pub use typography::{typeset_sample, typography_defaults};
 pub use variants::{AddedVariant, add_variant, remove_variant, set_default_lang};

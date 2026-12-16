@@ -1,6 +1,7 @@
 //! Template inspection, profile files (list, new, save, import, export, remove) and the
 //! profile folder (SPEC §6.1, §10, §12).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily, Warnin
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+use crate::bundles::ImportChoice;
 use crate::files::{ensure_absent, read, read_text, write};
 use crate::marking::{
     is_marked_variant, mark_variant, numbered_mark, remark_variant, set_original,
@@ -366,6 +368,9 @@ fn apply_mapping(
         }
     }
     package.family = family;
+    // An existing profile is never refused for its pattern: the conversion takes it as it is.
+    let malformed = (package.family.output_name.as_deref()).and_then(malformed_output_name);
+    package.warnings.extend(malformed);
     Ok(())
 }
 
@@ -426,6 +431,79 @@ pub fn remove_all_profiles(store: &ProfileStore) -> Result<Vec<String>, Error> {
         store.remove(id)?;
     }
     Ok(packages.into_iter().map(|(id, _)| id).collect())
+}
+
+/// New values for the four family data of an installed profile that have no settings of
+/// their own ([`set_profile_info`]). `None` leaves a value as it is; an empty text clears
+/// an optional one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProfileInfoEdit {
+    /// Display name; empty falls back to the id, as the app does.
+    pub name: Option<String>,
+    /// Organization; empty clears it.
+    pub organization: Option<String>,
+    /// Kind of document; empty clears it.
+    pub kind: Option<String>,
+    /// Output file name pattern, e.g. `{title}-V{version}`; empty clears it.
+    pub output_name: Option<String>,
+}
+
+/// Sets the name, organization, kind and output file name pattern of the installed profile
+/// `id` (`formwork profile set`, MCP `set_profile`); the rest of the profile is written back
+/// unchanged. Blank texts are trimmed. A pattern with an unclosed or empty `{}` key fails
+/// with [`Error::Profile`] before anything is saved (PRF-02 would warn at every
+/// conversion). Returns the saved family, with the PRF-05 warnings of previews that cannot
+/// be read.
+pub fn set_profile_info(
+    store: &ProfileStore,
+    id: &str,
+    edit: &ProfileInfoEdit,
+) -> Result<Output<ProfileFamily>, Error> {
+    let output_name = edit.output_name.as_deref().map(str::trim);
+    if let Some(warning) = output_name.and_then(malformed_output_name) {
+        return Err(Error::Profile(format!(
+            "{}: {}",
+            warning.id, warning.message
+        )));
+    }
+    let mut package = store.load(id)?;
+    let family = &mut package.family;
+    if let Some(name) = edit.name.as_deref().map(str::trim) {
+        family.name = match name.is_empty() {
+            true => profile_name(&family.id, None, &family.id),
+            false => name.to_owned(),
+        };
+    }
+    if edit.organization.is_some() {
+        family.organization = non_blank(&edit.organization);
+    }
+    if edit.kind.is_some() {
+        family.kind = non_blank(&edit.kind);
+    }
+    if let Some(pattern) = output_name {
+        family.output_name = (!pattern.is_empty()).then(|| pattern.to_owned());
+    }
+    Ok(Output {
+        value: store.save(&package)?,
+        warnings: package.warnings,
+    })
+}
+
+/// The PRF-02 warning for a pattern with a `{` without its `}` or a `{}` with no key, which
+/// a conversion takes literally; `None` for a sound one.
+fn malformed_output_name(pattern: &str) -> Option<Warning> {
+    let mut rest = pattern;
+    while let Some((_, after)) = rest.split_once('{') {
+        match after.split_once('}') {
+            Some((key, tail)) if !key.trim().is_empty() => rest = tail,
+            _ => {
+                let text = message::prf_02_malformed_pattern(format!("{pattern:?}"));
+                return Some(Warning::new(text));
+            }
+        }
+    }
+    None
 }
 
 /// The display name of a new profile: the given one, else `Default` for the built-in id
@@ -502,6 +580,81 @@ pub fn set_profiles_dir(
         dir: target,
         copied,
     })
+}
+
+/// [`set_profiles_dir`] with a choice per profile id that both folders hold (the app's
+/// folder change, CLI `profile dir`, MCP `profile_folder`). Until `choices` gives every such
+/// id [`OnConflict::Replace`] (the current profile replaces the other one) or
+/// [`OnConflict::Keep`] (the new folder keeps its own), nothing changes and the ids are
+/// returned as [`FolderChange::Conflicts`]. `set_profiles_dir` takes one choice for every
+/// id, so when the choices differ, the new folder keeps its own profiles first, then the
+/// profiles to replace go over through a bundle; an id without an entry in `choices` takes
+/// `default` (the app and `Ask` leave it to the caller). Returns the warnings of that bundle.
+pub fn change_profiles_dir(
+    home: &Path,
+    store: &ProfileStore,
+    dir: Option<&Path>,
+    mode: FolderMode,
+    choices: &BTreeMap<String, OnConflict>,
+    default: OnConflict,
+) -> Result<Output<FolderChange>, Error> {
+    let plain = |value| Output {
+        value,
+        warnings: Vec::new(),
+    };
+    let current = store.dir();
+    let ids = match set_profiles_dir(home, dir, mode, OnConflict::Ask)? {
+        FolderChange::Conflicts { ids } => ids,
+        changed => return Ok(plain(changed)),
+    };
+    let choice = |id: &String| choices.get(id).copied().unwrap_or(default);
+    if ids.iter().any(|id| choice(id) == OnConflict::Ask) {
+        return Ok(plain(FolderChange::Conflicts { ids }));
+    }
+    let replaced: Vec<String> = ids
+        .iter()
+        .filter(|id| choice(id) == OnConflict::Replace)
+        .cloned()
+        .collect();
+    if replaced.is_empty() || replaced.len() == ids.len() {
+        let all = choice(&ids[0]);
+        return set_profiles_dir(home, dir, mode, all).map(plain);
+    }
+    let current = ProfileStore::new(current?);
+    let mut change = set_profiles_dir(home, dir, mode, OnConflict::Keep)?;
+    let warnings = replace_profiles(&current, store, &replaced, mode)?;
+    if let FolderChange::Changed { copied, .. } = &mut change {
+        copied.extend(replaced);
+        copied.sort();
+    }
+    Ok(Output {
+        value: change,
+        warnings,
+    })
+}
+
+/// Copies the profiles `ids` of `from` over those of `to` through a temporary bundle, and
+/// with [`FolderMode::Move`] deletes them from `from`. Returns the warnings of the bundle.
+fn replace_profiles(
+    from: &ProfileStore,
+    to: &ProfileStore,
+    ids: &[String],
+    mode: FolderMode,
+) -> Result<Vec<Warning>, Error> {
+    let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
+    let bundle = work.path().join("profiles.formwork-profiles");
+    let mut warnings = crate::bundles::export_profiles(from, Some(ids), &bundle, false)?.warnings;
+    let replace = ids
+        .iter()
+        .map(|id| (id.clone(), ImportChoice::Replace))
+        .collect();
+    warnings.extend(crate::bundles::import_profiles(to, &bundle, &replace)?.warnings);
+    if mode == FolderMode::Move {
+        for id in ids {
+            from.remove(id)?;
+        }
+    }
+    Ok(warnings)
 }
 
 /// Creates the profile folder `dir` when missing and checks that a file can be written
@@ -693,4 +846,85 @@ fn copy_checked(from: &Path, to: &Path) -> Result<(), Error> {
         ))));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use formwork_core::family::built_in_default;
+
+    use super::*;
+
+    #[test]
+    fn an_output_name_needs_closed_keys_with_a_name() {
+        for good in ["", "plain", "{title}-V{version}", "{a}{b}"] {
+            assert!(malformed_output_name(good).is_none(), "{good}");
+        }
+        for bad in ["{title", "a-{}", "{ }", "{a}{"] {
+            let warning = malformed_output_name(bad).expect(bad);
+            assert_eq!(warning.id, "PRF-02", "{bad}");
+        }
+    }
+
+    /// A profile `id` named `name`, made from the built-in one.
+    fn package(id: &str, name: &str) -> FamilyPackage {
+        let mut package = built_in_default().unwrap();
+        package.family.id = id.into();
+        package.family.name = name.into();
+        package
+    }
+
+    #[test]
+    fn a_folder_change_takes_a_choice_per_conflicting_id() {
+        let home = tempfile::tempdir().unwrap();
+        let store = ProfileStore::in_home(home.path());
+        let other = tempfile::tempdir().unwrap();
+        let theirs = ProfileStore::new(other.path());
+        for id in ["a", "b", "c"] {
+            store.install(&package(id, "current")).unwrap();
+        }
+        for id in ["a", "b"] {
+            theirs.install(&package(id, "other")).unwrap();
+        }
+        let change = |choices: &[(&str, OnConflict)], default| {
+            let choices = choices.iter().map(|(id, c)| (id.to_string(), *c)).collect();
+            change_profiles_dir(
+                home.path(),
+                &store,
+                Some(other.path()),
+                FolderMode::Copy,
+                &choices,
+                default,
+            )
+            .unwrap()
+            .value
+        };
+        // A missing choice changes nothing.
+        let ask = change(&[("a", OnConflict::Replace)], OnConflict::Ask);
+        assert_eq!(
+            ask,
+            FolderChange::Conflicts {
+                ids: vec!["a".into(), "b".into()]
+            }
+        );
+        assert_eq!(
+            profiles_dir(home.path()).unwrap(),
+            home.path().join("profiles")
+        );
+
+        let done = change(
+            &[("a", OnConflict::Replace), ("b", OnConflict::Keep)],
+            OnConflict::Ask,
+        );
+        let FolderChange::Changed { copied, .. } = done else {
+            panic!("changed");
+        };
+        assert_eq!(copied, ["a", "c"]);
+        let name = |id: &str| store.load(id).unwrap().family.name;
+        assert_eq!(
+            (name("a"), name("b"), name("c")),
+            ("current".into(), "other".into(), "current".into())
+        );
+        // The old folder keeps its profiles on a copy.
+        assert!(home.path().join("profiles/b.formwork-profile").is_file());
+    }
 }

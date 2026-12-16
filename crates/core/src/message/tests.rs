@@ -640,6 +640,10 @@ fn english_texts_are_unchanged() {
             r#"output name pattern "{title}" gives an empty file name once cleaned; the output is named after the input"#,
         ),
         (
+            prf_02_malformed_pattern(r#""{title""#),
+            r#"output name pattern "{title" has a `{` without its `}` or an empty `{}` key; the text is used as it is"#,
+        ),
+        (
             prf_03_missing_lang("corp", "de", "fr"),
             "profile corp has no de variant; its fr variant is used",
         ),

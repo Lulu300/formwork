@@ -233,6 +233,26 @@ pub fn import_profiles(
     file: &Path,
     choices: &BTreeMap<String, ImportChoice>,
 ) -> Result<Output<Vec<ImportedProfile>>, Error> {
+    import(store, file, choices, true)
+}
+
+/// What [`import_profiles`] would do with the same `choices`, with the same outcomes,
+/// installed ids and warnings, and nothing written (`formwork profile import --dry-run`).
+pub fn plan_import(
+    store: &ProfileStore,
+    file: &Path,
+    choices: &BTreeMap<String, ImportChoice>,
+) -> Result<Output<Vec<ImportedProfile>>, Error> {
+    import(store, file, choices, false)
+}
+
+/// [`import_profiles`], writing the profiles only when `write_files` is set.
+fn import(
+    store: &ProfileStore,
+    file: &Path,
+    choices: &BTreeMap<String, ImportChoice>,
+    write_files: bool,
+) -> Result<Output<Vec<ImportedProfile>>, Error> {
     let Output {
         value: packages,
         mut warnings,
@@ -260,11 +280,13 @@ pub fn import_profiles(
             ImportOutcome::Added | ImportOutcome::Replaced | ImportOutcome::KeptBoth
         );
         if write {
-            // The profile it replaces, or one removed by an older Formwork, leaves no
-            // pending template behind (TPL-23).
-            store.drop_all_pending(&package.family.id)?;
             warnings.extend(disable_unplaced_fields(&mut package.family));
-            store.install(&package)?;
+            if write_files {
+                // The profile it replaces, or one removed by an older Formwork, leaves no
+                // pending template behind (TPL-23).
+                store.drop_all_pending(&package.family.id)?;
+                store.install(&package)?;
+            }
             warnings.append(&mut package.warnings);
         }
         imported.push(ImportedProfile {

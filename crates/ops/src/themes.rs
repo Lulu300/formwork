@@ -10,9 +10,10 @@ use formwork_core::family::{
     FamilyPackage, MAX_THEME_FILES, MAX_UNKNOWN_BYTES, UNDETERMINED, UnknownKeys, Variant,
     primary_subtag, theme_from_yaml, theme_to_yaml, variant_theme_from_yaml, variant_theme_to_yaml,
 };
+use formwork_core::message::Language;
 use formwork_core::profile::{Field, ProfileStore};
 use formwork_core::theme::{
-    CustomFiles, Parts, THEME_FOLDER, Theme, ThemeFile, ThemeId, VariantTheme,
+    BUILT_IN_THEMES, CustomFiles, Parts, THEME_FOLDER, Theme, ThemeFile, ThemeId, VariantTheme,
 };
 use formwork_core::{Error, Output, ProfileFamily, message};
 use formwork_docx::theme::words::{WordRow, Words};
@@ -40,6 +41,35 @@ pub struct ProfileSummary {
     pub family: ProfileFamily,
     /// What it can produce: `word`, `theme` or `word+theme`.
     pub parts: Parts,
+}
+
+/// A built-in theme as `theme list` and MCP `list_themes` give it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedTheme {
+    /// The id a profile's theme starts from, e.g. `paper`.
+    pub id: &'static str,
+    /// Its English name.
+    pub name: &'static str,
+    /// What it is for, in English.
+    pub purpose: &'static str,
+}
+
+/// The built-in themes, in catalogue order.
+pub fn list_themes() -> Vec<ListedTheme> {
+    BUILT_IN_THEMES
+        .iter()
+        .map(|theme| ListedTheme {
+            id: theme.id,
+            name: theme.name(Language::En),
+            purpose: theme.purpose(Language::En),
+        })
+        .collect()
+}
+
+/// The languages of a comma separated list (`fr, en`), trimmed, as `profile new --lang`
+/// and the MCP `lang` of a new theme profile take them.
+pub fn split_langs(text: &str) -> Vec<String> {
+    text.split(',').map(|lang| lang.trim().to_owned()).collect()
 }
 
 /// The 26 theme words of the variant `lang` of `family`, each with its source: the
