@@ -1728,12 +1728,30 @@ mod tests {
                 .contains("stopped without an answer")
         );
         assert!(!RUNNING_JOBS.lock().unwrap().contains(&helper));
-        let alive = std::process::Command::new("kill")
-            .args(["-0", &engine.to_string()])
+        // The kill reaches the engine a moment later, and a container without an init leaves
+        // it a zombie, which `kill -0` still finds: wait for it to be gone or a zombie.
+        let started = std::time::Instant::now();
+        while process_is_running(engine) {
+            assert!(
+                started.elapsed().as_secs() < 5,
+                "the engine {engine} outlived its helper"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// Whether the process `pid` runs: a process that is gone, or a zombie that only waits
+    /// for its parent to reap it, does not.
+    #[cfg(unix)]
+    fn process_is_running(pid: u32) -> bool {
+        let state = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
             .stderr(Stdio::null())
-            .status()
-            .expect("kill -0");
-        assert!(!alive.success(), "the engine {engine} outlived its helper");
+            .output()
+            .expect("ps");
+        let state = String::from_utf8_lossy(&state.stdout);
+        let state = state.trim();
+        !state.is_empty() && !state.starts_with('Z')
     }
 
     #[test]
