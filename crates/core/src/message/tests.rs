@@ -660,6 +660,10 @@ fn english_texts_are_unchanged() {
             "the PDF engine word has no effect: this conversion makes no PDF",
         ),
         (
+            pdf_10_options_unused("math, layout"),
+            "these options have no effect on a Word document, which converts as it is: math, layout",
+        ),
+        (
             pdf_14_variable_font("Inter"),
             "the font Inter is installed only as a variable font, whose bold ONLYOFFICE prints as regular; install its static fonts, or choose another PDF engine",
         ),

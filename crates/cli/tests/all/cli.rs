@@ -441,6 +441,40 @@ fn pdf_10_an_engine_without_a_pdf_is_warned() {
     }
 }
 
+/// PDF-10: the Markdown options given for a Word document have no effect, and one warning
+/// names them; the same document converted without them gives none.
+#[test]
+fn pdf_10_markdown_options_for_a_docx_are_warned() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    let made = formwork(&home, &["convert", "spec.md", "-o", "spec.docx"]);
+    assert_ne!(made.code, 1, "{}", made.stderr);
+    let back = ["convert", "spec.docx", "-o", "back.md", "--force", "--json"];
+    let plain = formwork(&home, &back);
+    assert_eq!(plain.code, 0, "{}", plain.stderr);
+    let options = [
+        "--math",
+        "off",
+        "--mermaid",
+        "on",
+        "--layout",
+        "off",
+        "--typography",
+        "off",
+    ];
+    let run = formwork(&home, &[&back[..], &options].concat());
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    let json = run.json();
+    assert_eq!(json["warnings"].as_array().unwrap().len(), 1, "{json}");
+    let warning = &json["warnings"][0];
+    assert_eq!(warning["key"], "PDF-10.options-unused", "{json}");
+    assert_eq!(
+        warning["args"]["options"],
+        "math, mermaid, layout, typography"
+    );
+    assert!(home.work().join("back.md").is_file());
+}
+
 #[test]
 fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_document() {
     let home = Home::new();
@@ -998,6 +1032,69 @@ fn typography_off_skips_every_rule_for_one_conversion() {
     assert_ne!(off.code, 1, "{}", off.stderr);
     let xml = document_xml(&home.work().join("off.docx"));
     assert!(xml.contains("&quot;Body&quot; isn&apos;t here..."), "{xml}");
+}
+
+/// `--math` and `--mermaid` win over the front matter for one conversion; the DOCX records
+/// them, so converting it back shows the `formwork:` keys (MTH-01, MER-01).
+#[test]
+fn mth_01_mer_01_math_and_mermaid_switch_for_one_conversion() {
+    let home = Home::new();
+    let source = "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\nformwork:\n  math: false\n---\n\n\
+                  Area $a^2$.\n\n```mermaid\ngraph TD\n  A-->B\n```\n";
+    let input = home.write("doc.md", source);
+    let args = ["convert", "doc.md", "-o", "out.docx", "--math", "on"];
+    let run = formwork(&home, &[&args[..], &["--mermaid", "off"]].concat());
+    // The code block warns TPL-15 only: no MER warning.
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert!(!run.stderr.contains("MER-"), "{}", run.stderr);
+    let xml = document_xml(&home.work().join("out.docx"));
+    assert!(xml.contains("<m:oMath"), "{xml}");
+    assert!(!xml.contains("<pic:pic"), "{xml}");
+    assert_eq!(fs::read_to_string(&input).unwrap(), source);
+
+    let back = formwork(&home, &["convert", "out.docx", "-o", "back.md"]);
+    assert_ne!(back.code, 1, "{}", back.stderr);
+    let markdown = fs::read_to_string(home.work().join("back.md")).unwrap();
+    let head = "formwork:\n  math: true\n  mermaid: false\n";
+    assert!(markdown.contains(head), "{markdown}");
+    assert!(markdown.contains("Area $a^2$."), "{markdown}");
+    assert!(
+        markdown.contains("```mermaid\ngraph TD\n  A-->B\n```"),
+        "{markdown}"
+    );
+
+    let wrong = formwork(&home, &["convert", "doc.md", "--math", "maybe"]);
+    assert_eq!(wrong.code, 1, "{}", wrong.stderr);
+    assert!(wrong.stderr.contains("--math"), "{}", wrong.stderr);
+}
+
+/// With a profile that turns math and Mermaid off, the request turns them on, and so does
+/// the front matter when the request leaves them unset (MTH-01, MER-01).
+#[test]
+fn mth_01_mer_01_the_request_and_the_front_matter_win_over_the_profile() {
+    let home = Home::new();
+    let mut corp = common::corp_profile();
+    corp.options.math = Some(false);
+    corp.options.mermaid = Some(false);
+    home.store().save(&common::package(corp)).unwrap();
+    let head = "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n";
+    let body = "---\n\nArea $a^2$.\n\n```mermaid\ngraph TD\n  A-->B\n```\n";
+    let convert = |name: &str, source: String, args: &[&str]| {
+        home.write(name, source);
+        let output = name.replace(".md", ".docx");
+        let run = formwork(&home, &[&["convert", name, "-o", &output], args].concat());
+        assert_ne!(run.code, 1, "{}", run.stderr);
+        document_xml(&home.work().join(output))
+    };
+
+    let profile = convert("profile.md", format!("{head}{body}"), &[]);
+    assert!(!profile.contains("<m:oMath") && !profile.contains("<pic:pic"));
+    let on = ["--math", "on", "--mermaid", "on"];
+    let request = convert("request.md", format!("{head}{body}"), &on);
+    assert!(request.contains("<m:oMath") && request.contains("<pic:pic"));
+    let document = format!("{head}formwork:\n  math: true\n  mermaid: true\n{body}");
+    let document = convert("document.md", document, &[]);
+    assert!(document.contains("<m:oMath") && document.contains("<pic:pic"));
 }
 
 #[test]

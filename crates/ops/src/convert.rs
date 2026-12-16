@@ -71,11 +71,22 @@ pub struct ConvertRequest {
     /// the file changed or is gone by then (ENC-06). Markdown input only.
     pub write_back: bool,
     /// Skip every typography rule of the profile variant for this conversion, hyphenation
-    /// included (SPEC §7.1). Markdown input only.
+    /// included (SPEC §7.1). Markdown input only: a DOCX input warns PDF-10.
     pub skip_typography: bool,
     /// Skip every layout rule of the profile variant for this conversion: the output is
-    /// laid out as in Formwork 3.0 (SPEC §6.1). Markdown input only.
+    /// laid out as in Formwork 3.0 (SPEC §6.1). Markdown input only: a DOCX input warns
+    /// PDF-10.
     pub skip_layout: bool,
+    /// Read `$…$`, `$$…$$` and ```` ```math ```` as formulas (`true`) or keep `$` as text
+    /// (`false`) for this conversion (MTH-01). By default the document's `formwork: math`,
+    /// else the profile variant's, else on. The DOCX records the choice in its embedded
+    /// front matter, so DOCX → MD reads it the same way and shows that `formwork:` key.
+    /// Markdown input only: a DOCX input warns PDF-10.
+    pub math: Option<bool>,
+    /// Draw ```` ```mermaid ```` fences as pictures (`true`) or keep them as code blocks
+    /// (`false`) for this conversion (MER-01), with the same defaults and record as
+    /// `math`. Markdown input only: a DOCX input warns PDF-10.
+    pub mermaid: Option<bool>,
     /// The `formwork` CLI that draws the Mermaid diagrams, through its hidden
     /// [`HELPER_COMMAND`](crate::diagram::HELPER_COMMAND), and compiles the theme PDF,
     /// through [`crate::theme_pdf::HELPER_COMMAND`]: the CLI and the MCP server set their
@@ -192,6 +203,8 @@ impl From<&Error> for PdfError {
 ///   template; the web page needs a theme. One PDF: from the Word template (exported with
 ///   the engine chain), or from the theme with [`PdfEngine::Theme`] or when the variant
 ///   has no Word template (PRF-08 when a Word engine was asked for).
+/// - **Math and Mermaid.** `math` and `mermaid`, else the front matter `formwork:`
+///   options, else the variant's; the DOCX metadata records the choice (MTH-01, MER-01).
 /// - **Values.** A field without a value takes its profile default; a date default is
 ///   the day of the conversion or the day the input was last modified (D8).
 /// - **Output.** See [`output_paths`].
@@ -1106,7 +1119,8 @@ fn from_markdown(
     let mut job = markdown_job(store, request, markdown, false)?;
     skip_rules(request, &mut job.package);
     // Front matter and body are parsed once for every output.
-    let prepared = job.prepared(markdown)?;
+    let mut prepared = job.prepared(markdown)?;
+    prepared.override_options(request.math, request.mermaid);
     let policy = request.on_existing();
     let paths = job.plan.paths(request, &job.output)?;
     let candidates = paths.preflight(request)?;
@@ -1380,6 +1394,7 @@ fn docx_to_markdown(
         value: package,
         mut warnings,
     } = docx_profile(store, request, metadata.as_ref())?;
+    warnings.extend(unused_options(request));
     let policy = request.on_existing();
     let paths = plan.paths(request, &markdown_output(request))?;
     let candidates = paths.preflight(request)?;
@@ -1438,6 +1453,22 @@ fn docx_to_markdown(
         value: converted,
         warnings,
     })
+}
+
+/// The warning that the Markdown options `request` gives have no effect on a DOCX input,
+/// which converts as it is (PDF-10): `math`, `mermaid`, layout off and typography off.
+fn unused_options(request: &ConvertRequest) -> Option<Warning> {
+    let given = [
+        ("math", request.math.is_some()),
+        ("mermaid", request.mermaid.is_some()),
+        ("layout", request.skip_layout),
+        ("typography", request.skip_typography),
+    ];
+    let names: Vec<&str> = given
+        .into_iter()
+        .filter_map(|(name, given)| given.then_some(name))
+        .collect();
+    (!names.is_empty()).then(|| Warning::new(message::pdf_10_options_unused(names.join(", "))))
 }
 
 /// Converts the DOCX `input` to Markdown, with its review file to write at `review_path`.
@@ -1886,5 +1917,87 @@ mod tests {
         unlinked.theme.as_mut().unwrap().typography = Some(Typography::default());
         skip_rules(&request, &mut unlinked);
         assert_eq!(unlinked.theme.unwrap().typography, Some(Typography::off()));
+    }
+
+    #[test]
+    fn pdf_10_names_the_markdown_options_a_docx_ignores() {
+        assert_eq!(unused_options(&ConvertRequest::default()), None);
+        let request = ConvertRequest {
+            math: Some(true),
+            skip_typography: true,
+            ..ConvertRequest::default()
+        };
+        let warning = unused_options(&request).expect("a warning");
+        assert_eq!(warning.text.key(), "PDF-10.options-unused");
+        assert_eq!(warning.text.arg("options"), Some("math, typography"));
+    }
+
+    /// The text of `word/document.xml` in the DOCX at `path`.
+    fn document_xml(path: &Path) -> String {
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut xml = String::new();
+        let mut part = archive.by_name("word/document.xml").unwrap();
+        std::io::Read::read_to_string(&mut part, &mut xml).unwrap();
+        xml
+    }
+
+    /// The request's `math` and `mermaid` win over the front matter, which wins over the
+    /// profile; the DOCX records them, so DOCX → MD reads the body as it was made and
+    /// shows the `formwork:` keys; the input is never changed (MTH-01, MER-01).
+    #[test]
+    fn mth_01_mer_01_the_request_wins_and_the_docx_records_it() {
+        let home = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(home.path().join("profiles"));
+        let source = "---\ntitle: Prices\nformwork:\n  math: true\n  mermaid: true\n---\n\n\
+                      From $x$ to $y$.\n\n```mermaid\ngraph TD\n  A-->B\n```\n";
+        let input = home.path().join("doc.md");
+        std::fs::write(&input, source).unwrap();
+        let to_docx = |name: &str, math, mermaid| {
+            let request = ConvertRequest {
+                input: input.clone(),
+                output: Some(home.path().join(name)),
+                math,
+                mermaid,
+                ..ConvertRequest::default()
+            };
+            let ids: Vec<_> = convert(&store, &request)
+                .unwrap()
+                .warnings
+                .iter()
+                .map(|w| w.id)
+                .collect();
+            let xml = document_xml(&home.path().join(name));
+            (ids, xml)
+        };
+
+        // Unset: the front matter's choice, formulas and a diagram that this test, with no
+        // CLI to draw it, keeps as code (MER-02).
+        let (ids, xml) = to_docx("asked.docx", None, None);
+        assert!(xml.contains("<m:oMath"), "{xml}");
+        assert!(ids.contains(&"MER-02"), "{ids:?}");
+
+        let (ids, xml) = to_docx("off.docx", Some(false), Some(false));
+        assert!(
+            !xml.contains("<m:oMath") && xml.contains("From $x$ to $y$."),
+            "{xml}"
+        );
+        assert!(!ids.contains(&"MER-02"), "{ids:?}");
+        assert_eq!(std::fs::read_to_string(&input).unwrap(), source);
+
+        let back = home.path().join("back.md");
+        let request = ConvertRequest {
+            input: home.path().join("off.docx"),
+            output: Some(back.clone()),
+            ..ConvertRequest::default()
+        };
+        convert(&store, &request).unwrap();
+        let markdown = std::fs::read_to_string(back).unwrap();
+        let head = "formwork:\n  math: false\n  mermaid: false\n";
+        assert!(markdown.contains(head), "{markdown}");
+        assert!(markdown.contains("From $x$ to $y$."), "{markdown}");
+        assert!(
+            markdown.contains("```mermaid\ngraph TD\n  A-->B\n```"),
+            "{markdown}"
+        );
     }
 }

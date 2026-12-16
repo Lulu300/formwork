@@ -135,8 +135,9 @@ struct ConvertMarkdownArgs {
     /// matter key, else the profile's default language.
     lang: Option<String>,
     /// Field values that win over the front matter, by profile field key. A field with
-    /// several values (`multiple`) takes one value per line.
-    values: Option<BTreeMap<String, String>>,
+    /// several values (`multiple`) takes a list, or one string with one value per line; a
+    /// list of more than one value for any other field is refused (TPL-41).
+    values: Option<BTreeMap<String, FieldValue>>,
     /// Absolute path of the first file to write: the DOCX, else the PDF, else the web page.
     /// The other files take its name. With a PDF or a web page the extension must match
     /// (`.docx`, `.pdf` or `.html`). Default: next to the Markdown, named by the profile.
@@ -150,8 +151,11 @@ struct ConvertMarkdownArgs {
     /// Files to write, any of `docx`, `pdf` and `html` (a web page, from a theme). Default:
     /// `["docx"]`, or `["pdf"]` for a language without a Word template. One PDF at most.
     formats: Option<Vec<MarkdownFormat>>,
-    /// PDF engine of a PDF made from the Word template. Default: the `formwork:
-    /// pdf_engine` front matter option, else the profile's, else `auto`.
+    /// PDF engine of a PDF made from the Word template; it makes the PDF from the Word
+    /// template even when the document or the language asks for the theme, as
+    /// `pdf: word` does. Default: the document's choice (`formwork: pdf: theme`, else its
+    /// `formwork: pdf_engine`), else the language's theme default, else the profile's,
+    /// else `auto`.
     pdf_engine: Option<EngineName>,
     /// The part that makes the PDF: `word` (the Word template, exported with `pdf_engine`)
     /// or `theme` (not with `pdf_engine`). Default: the `formwork: pdf` front matter option,
@@ -164,6 +168,28 @@ struct ConvertMarkdownArgs {
     /// Apply the layout rules of the profile variant (default `true`); `false` skips them
     /// all for this conversion, the table width included: tables then span the page.
     layout: Option<bool>,
+    /// Read `$…$`, `$$…$$` and math fences as formulas (`true`) or keep `$` as text
+    /// (`false`) for this conversion. Default: the `formwork: math` front matter option,
+    /// else the profile's, else `true`. The DOCX records it, so `convert_docx` gives it
+    /// back as a `formwork: math` key.
+    math: Option<bool>,
+    /// Draw Mermaid fences as pictures (`true`) or keep them as code blocks (`false`) for
+    /// this conversion. Default: the `formwork: mermaid` front matter option, else the
+    /// profile's, else `true`. Recorded in the DOCX like `math`.
+    mermaid: Option<bool>,
+    /// Write `values` into the Markdown front matter after converting (default `false`),
+    /// only if the file still holds what the conversion read (ENC-06). The reply's
+    /// `input_updated` says whether it was written.
+    write_back: Option<bool>,
+}
+
+/// The value of a field in `values`: one string, or a list for a field with several
+/// values (`multiple`).
+#[derive(Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum FieldValue {
+    One(String),
+    Several(Vec<String>),
 }
 
 /// A file `convert_markdown` writes.
@@ -613,37 +639,48 @@ struct BumpVersionArgs {
 #[tool_router]
 impl Formwork {
     #[tool(
-        description = "Convert a Markdown (.md) file to DOCX, PDF, a web page (html) or several (formats) with a profile, or with a built-in theme instead (theme). A DOCX needs a Word template in the profile language, a web page needs a theme; pdf picks the part that makes the PDF (word or theme). Returns output (the DOCX, else the PDF, else the web page), pdf and pdf_engine (word, libreoffice, onlyoffice or theme) when a PDF is written, html when a web page is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf, and pdf_engine names the engine it was asked of (word, libreoffice, onlyoffice, auto or theme): the DOCX exists. A theme PDF is compiled by the server itself, with no Word or LibreOffice. The web page is one self-contained, offline .html file with no script; it is written before the PDF, so a PDF that fails beside it gives pdf_error with output naming the web page."
+        description = "Convert a Markdown (.md) file to DOCX, PDF, a web page (html) or several (formats) with a profile, or with a built-in theme instead (theme). A DOCX needs a Word template in the profile language, a web page needs a theme; pdf picks the part that makes the PDF (word or theme). Returns output (the DOCX, else the PDF, else the web page), pdf and pdf_engine (word, libreoffice, onlyoffice or theme) when a PDF is written, html when a web page is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf, and pdf_engine names the engine it was asked of (word, libreoffice, onlyoffice, auto or theme): the DOCX exists. A theme PDF is compiled by the server itself, with no Word or LibreOffice. The web page is one self-contained, offline .html file with no script; it is written before the PDF, so a PDF that fails beside it gives pdf_error with output naming the web page. With write_back, values are written into the front matter after converting, only if the file did not change meanwhile; input_updated says whether it was (ENC-06 warns when not)."
     )]
     fn convert_markdown(
         &self,
         Parameters(args): Parameters<ConvertMarkdownArgs>,
         Extension(cancel): Extension<Cancel>,
     ) -> Result<CallToolResult, String> {
-        convert(
-            Format::Md,
-            cancel,
-            ConvertRequest {
-                input: absolute(&args.path)?,
-                output: args.output.as_deref().map(absolute).transpose()?,
-                to: formats(args.formats),
-                profile: args.profile,
-                theme: args
-                    .theme
-                    .as_deref()
-                    .map(str::parse)
-                    .transpose()
-                    .map_err(message)?,
-                lang: args.lang,
-                pdf_engine: pdf_choice(args.pdf, args.pdf_engine)?,
-                values: args.values.unwrap_or_default().into_iter().collect(),
-                allow_missing: args.allow_missing.unwrap_or(false),
-                on_existing: on_existing(args.force, args.on_existing)?,
-                skip_typography: args.typography == Some(false),
-                skip_layout: args.layout == Some(false),
-                ..ConvertRequest::default()
-            },
-        )
+        let mut request = ConvertRequest {
+            input: absolute(&args.path)?,
+            output: args.output.as_deref().map(absolute).transpose()?,
+            to: formats(args.formats),
+            profile: args.profile,
+            theme: args
+                .theme
+                .as_deref()
+                .map(str::parse)
+                .transpose()
+                .map_err(message)?,
+            lang: args.lang,
+            pdf_engine: pdf_choice(args.pdf, args.pdf_engine)?,
+            allow_missing: args.allow_missing.unwrap_or(false),
+            on_existing: on_existing(args.force, args.on_existing)?,
+            write_back: args.write_back.unwrap_or(false),
+            skip_typography: args.typography == Some(false),
+            skip_layout: args.layout == Some(false),
+            math: args.math,
+            mermaid: args.mermaid,
+            ..ConvertRequest::default()
+        };
+        let pairs = args
+            .values
+            .unwrap_or_default()
+            .into_iter()
+            .flat_map(|(key, value)| {
+                let values = match value {
+                    FieldValue::One(value) => vec![value],
+                    FieldValue::Several(values) => values,
+                };
+                values.into_iter().map(move |value| (key.clone(), value))
+            });
+        crate::set_values(&profile_store(), &mut request, pairs.collect()).map_err(message)?;
+        convert(Format::Md, cancel, request)
     }
 
     #[tool(
@@ -1461,7 +1498,7 @@ fn read_theme_file(path: &str) -> Result<ThemeLook, String> {
 
 /// Runs a conversion of a file of the tool's `format` (the other convert tool takes the
 /// other one), its diagrams drawn by this executable, until the call's `cancel` stops it.
-/// The reply leaves out `input_updated`: the MCP has no write-back.
+/// The reply of a DOCX conversion leaves out `input_updated`: only Markdown is written back.
 fn convert(
     format: Format,
     cancel: Cancel,
@@ -1488,7 +1525,7 @@ fn convert(
     formwork_ops::warn_unused_pdf_engine(&request, &mut converted);
     let Output { value, warnings } = converted;
     let mut value = serde_json::to_value(value).expect("results serialize to JSON");
-    if let Value::Object(fields) = &mut value {
+    if let (Format::Docx, Value::Object(fields)) = (format, &mut value) {
         fields.remove("input_updated");
     }
     Ok(reply(None, Output { value, warnings }))
