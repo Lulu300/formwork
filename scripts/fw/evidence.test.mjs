@@ -99,17 +99,17 @@ function fixture(t) {
   write("fw", "candidate launcher must not run");
   git("add", "fw");
   git("commit", "-qm", "test: change launcher");
-  function run(scenario, command = "verify", target = id) {
+  function run(scenario, command = "verify", target = id, from = base) {
     const env = { ...process.env, SCENARIO: scenario };
     delete env.NODE_TEST_CONTEXT;
     delete env.CARGO_BUILD_TARGET;
     delete env.CARGO_TARGET_DIR;
     const args = ["--import", "./fake.mjs", "--input-type=module", "-e",
       'await import("' + cli.href + '")', "fw", command, target];
-    if (command !== "gate") args.push("--base", base);
+    if (command !== "gate") args.push("--base", from);
     return spawnSync(process.execPath, [...args, "--scratch", scratch], { cwd, env, encoding: "utf8" });
   }
-  return { git, write, read, save, run, scratch };
+  return { git, write, read, save, run, scratch, base };
 }
 
 test("trusted tool on a historical checkout records only execution and isolates partial suites", t => {
@@ -258,4 +258,62 @@ test("gate requires all listed independent reports, integrated execution and cur
   assert.match(blocked.stdout, /pending: .*WP-161 checks.*PHASE-4.13 checks.*platform CI/);
   assert.match(blocked.stdout, /failed: .*FIX.*WP-159 checks/);
   assert.match(blocked.stdout, /stale: WP-158 checks/);
+});
+
+// Rewrite history so that the base predates the phase file, which the head still carries.
+function predatePhase({ git, base }) {
+  const head = git("rev-parse", "HEAD");
+  git("checkout", "-q", "-B", "main", base);
+  git("rm", "-q", "docs/work/phase.json");
+  git("commit", "-qm", "test: base without phase file");
+  const old = git("rev-parse", "HEAD");
+  git("checkout", "-q", head, "--", ".");
+  git("commit", "-qm", "test: add phase file");
+  return old;
+}
+
+test("integrated run reads the phase from HEAD for a base that predates it, on main or detached", t => {
+  const fx = fixture(t);
+  const { git, read, run, save } = fx;
+  const old = predatePhase(fx);
+  assert.equal(run("ok", "verify", phase, old).status, 0);
+  assert.equal(read("PHASE-4.13").branch, "main");
+  assert.equal(read("PHASE-4.13").base, old);
+  git("checkout", "-q", "--detach");
+  const detached = run("ok", "verify", phase, old);
+  assert.equal(detached.status, 0, detached.stderr + detached.stdout);
+  assert.equal(read("PHASE-4.13").branch, null);
+  assert.equal(read("PHASE-4.13").tip, git("rev-parse", "HEAD"));
+  // Ownership still comes from the base, which has no briefs, and packages keep the assigned branch.
+  const pkg = run("ok", "verify", id, old);
+  assert.equal(pkg.status, 1);
+  assert.match(pkg.stderr, /Missing or malformed|Unknown package/);
+  // The gate reads the phase the same way.
+  save("gate", { base: old, tip: git("rev-parse", "HEAD"), packages: {}, openFixes: [], requiredCI: [], ci: {} });
+  const gated = run("ok", "gate", phase);
+  assert.equal(gated.status, 1);
+  assert.equal(gated.stderr, "");
+  assert.match(gated.stdout, /pending: .*WP-157 assignment/);
+});
+
+test("integrated run still fails closed without a phase file, on a feature branch and for packages when detached", t => {
+  const fx = fixture(t);
+  const { git, run } = fx;
+  const old = predatePhase(fx);
+  git("checkout", "-q", "-b", "feature");
+  const feature = run("ok", "verify", phase);
+  assert.equal(feature.status, 1);
+  assert.match(feature.stderr + feature.stdout, /on main or a detached checkout/);
+  git("checkout", "-q", "main");
+  // A phase file present at the base is not replaced by the head.
+  assert.equal(run("ok", "verify", phase).status, 0);
+  git("rm", "-q", "docs/work/phase.json");
+  git("commit", "-qm", "test: drop phase file");
+  const missing = run("ok", "verify", phase, old);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /Missing or malformed docs\/work\/phase.json/);
+  git("checkout", "-q", "--detach");
+  const pkg = run("ok", "verify", id);
+  assert.equal(pkg.status, 1);
+  assert.match(pkg.stderr + pkg.stdout, /assigned worktree|clean/);
 });

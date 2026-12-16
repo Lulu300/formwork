@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { loadBriefs, references } from "./brief.mjs";
+import { loadBriefs, loadPhase, references } from "./brief.mjs";
+
+const phaseFile = "docs/work/phase.json";
 
 // A malformed UTF-8 name must never be confused with a literal replacement character.
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -104,19 +106,36 @@ function checkPath(path, { pattern = false, directories, regular = false, names 
   }
 }
 
-/** Validate the immutable base and read the active phase with its listed briefs from Git objects. */
-export function plan(base) {
+function validateBase(base) {
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base) ||
       git("rev-parse", "--verify", base + "^{commit}").trim() !== base) {
     throw new Error("Supply a full base commit SHA");
   }
   git("merge-base", "--is-ancestor", base, "HEAD");
+}
+
+const blob = (revision, path) => git("cat-file", "blob", revision + ":" + path).replaceAll("\r\n", "\n");
+
+/** Validate the immutable base and read the active phase with its listed briefs from Git objects. */
+export function plan(base) {
+  validateBase(base);
   const cache = new Map();
   function read(path) {
-    if (!cache.has(path)) cache.set(path, git("cat-file", "blob", base + ":" + path).replaceAll("\r\n", "\n"));
+    if (!cache.has(path)) cache.set(path, blob(base, path));
     return cache.get(path);
   }
   return { ...loadBriefs(read), read };
+}
+
+/**
+ * Read the phase and its package list for an integrated run or gate. A base that predates the
+ * phase file falls back to the committed HEAD. A phase file present at the base is never
+ * overridden, and a missing or malformed one at HEAD still fails closed.
+ */
+export function phaseOf(base) {
+  validateBase(base);
+  const atBase = git("ls-tree", "--name-only", base, "--", phaseFile).trim() !== "";
+  return loadPhase(path => blob(atBase ? base : "HEAD", path));
 }
 
 /** Validate the base, current worktree and assignment of one listed package before either command. */

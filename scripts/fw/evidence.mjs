@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { assignment, checkScope, plan } from "./scope.mjs";
+import { assignment, checkScope, phaseOf, plan } from "./scope.mjs";
 import { cargoMetadata, complete, requiredSuites, runChecks } from "./checks.mjs";
 
 const integrated = ["rust", "tooling", "cli", "app"];
@@ -25,7 +25,7 @@ function revision(base, tip = git("rev-parse", "HEAD")) {
 const stem = (id, main) => main ? "PHASE-" + id : id;
 
 /**
- * Require a clean worktree root. With `main` also require the main branch.
+ * Require a clean worktree root. With `main` also require main or a detached HEAD at an exact commit.
  * With a package ID and base, check its scope and return the changed paths.
  */
 function clean(id, base, main) {
@@ -34,8 +34,8 @@ function clean(id, base, main) {
       git("ls-files", "-v").split("\n").some(entry => !entry.startsWith("H "))) {
     throw new Error("Run at a clean worktree root");
   }
-  if (main && git("branch", "--show-current") !== "main") {
-    throw new Error("Verify the integrated revision on main");
+  if (main && !["main", ""].includes(git("branch", "--show-current"))) {
+    throw new Error("Verify the integrated revision on main or a detached checkout");
   }
   return id ? checkScope(assignment(id, base).brief, base) : [];
 }
@@ -68,16 +68,17 @@ function summary(result) {
 /** Run full worktree checks or one CI suite. Neither mode can issue a reviewer decision. */
 export function verify(id, base, scratch, selection) {
   // The listed packages and the phase itself (the integrated run) are the only valid IDs.
-  const { phase, briefs } = id === "CI" ? {} : plan(base);
+  const phase = id === "CI" ? null : phaseOf(base).phase;
   const main = id === phase;
-  if (id !== "CI" && !main && !briefs.has(id)) throw new Error("Unknown package");
+  if (id !== "CI" && !main && !plan(base).briefs.has(id)) throw new Error("Unknown package");
   const scoped = id === "CI" || main ? null : id;
   const dir = directory(scratch);
   const name = id === "CI" ? "CI-" + selection : stem(id, main);
   if (!/^\w+(?:[.-]\w+)*$/.test(name)) throw new Error("Invalid suite name");
   const file = join(dir, name);
   const start = performance.now();
-  const result = { id, integrated: main, ...revision(base), selection: selection ?? null, checks: [], status: "incomplete" };
+  const branch = git("branch", "--show-current") || null;
+  const result = { id, integrated: main, branch, ...revision(base), selection: selection ?? null, checks: [], status: "incomplete" };
   const save = () => writeFileSync(file + ".json", JSON.stringify(result, null, 2) + "\n");
   // Invalidate a previous run before invoking any candidate code.
   save();
@@ -178,7 +179,7 @@ export function gate(phaseId, scratch) {
   const head = git("rev-parse", "HEAD");
   const issues = { pending: [], failed: [], stale: [] };
   // The ledger's base fixes the phase and its package list, as for every other check.
-  const { phase, packages } = plan(ledger?.base ?? head);
+  const { phase, packages } = phaseOf(ledger?.base ?? head);
   if (phase !== phaseId) throw new Error("The phase file at the base names phase " + phase);
   if (!Array.isArray(ledger?.openFixes)) issues.pending.push("FIX register");
   else if (ledger.openFixes.length) issues.failed.push("unresolved FIX");
