@@ -85,6 +85,7 @@
     { id: "fields", icon: "lines", label: "editor.fields" },
     { id: "typography", icon: "letter", label: "editor.typography" },
     { id: "layout", icon: "file", label: "editor.layout", short: "editor.layoutShort", part: "word" },
+    { id: "advanced", icon: "control", label: "editor.advanced" },
     { id: "appearance", icon: "palette", label: "editor.appearance", part: "theme" },
   ];
   /** A profile that has a Word template, or a new one that has chosen one. */
@@ -293,6 +294,8 @@
               {t("editor.typographySummary")}
             {:else if item.id === "layout"}
               {t("editor.layoutSummary")}
+            {:else if item.id === "advanced"}
+              {t("editor.advancedSummary")}
             {:else}
               {t("editor.appearanceSummary")}
             {/if}
@@ -356,6 +359,14 @@
           <Spinner label={t("editor.loading")} />
         {:then { default: LayoutTab }}
           <LayoutTab {editor} {attempt} />
+        {:catch}
+          <Banner tone="error">{t("editor.loadFailed")}</Banner>
+        {/await}
+      {:else if section === "advanced"}
+        {#await import("./AdvancedTab.svelte")}
+          <Spinner label={t("editor.loading")} />
+        {:then { default: AdvancedTab }}
+          <AdvancedTab {editor} {attempt} />
         {:catch}
           <Banner tone="error">{t("editor.loadFailed")}</Banner>
         {/await}

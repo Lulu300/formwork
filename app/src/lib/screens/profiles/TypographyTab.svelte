@@ -28,6 +28,7 @@
     typographyDifferences,
     typographyLinked,
     unlinkTypography,
+    withTypographyEnabled,
   } from "./theme";
   import VariantSwitch from "./VariantSwitch.svelte";
 
@@ -71,6 +72,7 @@
   /** The relink question is open. */
   let relinking = $state(false);
   const text = $derived(SAMPLES[lang] ?? SAMPLES.en);
+  const enabled = $derived(typography.enabled !== false);
 
   $effect(() => {
     const current = lang;
@@ -112,6 +114,11 @@
     if (!variant) return;
     if (editsTheme) variant.theme = { ...variant.theme, typography: rules };
     else variant.typography = rules;
+  }
+
+  /** `false` skips every rule of the rules edited; on removes the key, the default, and keeps the rules. */
+  function setEnabled(on: boolean) {
+    write(withTypographyEnabled(typography, on));
   }
 
   /** Sets a rule of the rules edited. */
@@ -246,7 +253,16 @@
 {:else}
   <p class="sample" aria-live="polite">{sample}</p>
 
-  <div class="rules">
+  <div class="master">
+    <Switch checked={enabled} onchange={setEnabled} hint={t("typography.enabledHint")}>
+      {t("typography.enabled")}
+    </Switch>
+    {#if !enabled}<p class="off-note">{t("typography.disabledNote")}</p>{/if}
+  </div>
+
+  <!-- Turned off, the rules keep their values for later but cannot change. -->
+  <fieldset class="rules" disabled={!enabled}>
+    <legend class="sr-only">{t("editor.typography")}</legend>
     {#snippet origin(rule: Rule)}
       {#if typography[rule] === undefined}
         <span class="default">{t("typography.languageDefault")}</span>
@@ -368,7 +384,10 @@
       {@render origin("hyphenation")}
       {@render other("hyphenation")}
     </div>
+  </fieldset>
 
+  <!-- Not typography rules: the formulas and diagrams are written whatever the switch says. -->
+  <div class="rules">
     <div class="rule">
       <Switch checked={isOn(variant.options, "math")} onchange={(on) => setOn(variant, "math", on)} hint={t("typography.mathHint")}>
         {t("typography.math")}
@@ -458,6 +477,25 @@
   .rules {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .rules:disabled {
+    opacity: 0.55;
+  }
+
+  .master {
+    padding: 4px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .off-note {
+    margin: 0 0 6px;
+    color: var(--muted);
+    font-size: 12px;
   }
 
   .rules > :nth-child(odd) {

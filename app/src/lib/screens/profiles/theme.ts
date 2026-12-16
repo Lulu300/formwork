@@ -131,6 +131,17 @@ function setVariantTheme(variant: api.Variant, theme: api.VariantTheme): void {
   else delete variant.theme;
 }
 
+/**
+ * Makes the PDF of the language `lang` come from the theme (`pdf: default`) or back from
+ * the Word template: off removes the key, as the profile stores it.
+ */
+export function setThemePdf(family: api.ProfileFamily, lang: string, on: boolean): void {
+  const variant = family.variants[lang];
+  if (!variant) return;
+  const { pdf: _dropped, ...rest } = variant.theme ?? {};
+  setVariantTheme(variant, on ? { ...rest, pdf: "default" } : rest);
+}
+
 /** Drops the theme texts of the language `lang`: it takes the family's again. */
 export function resetTexts(family: api.ProfileFamily, lang: string): void {
   const variant = family.variants[lang];
@@ -266,6 +277,15 @@ export function clearedTexts(saved: api.ProfileFamily, edited: api.ProfileFamily
   }
 }
 
+/**
+ * `rules` with every rule turned off (`enabled: false`) or back on; on removes the key, the
+ * default. The individual rules stay as they are, so turning them on again loses nothing.
+ */
+export function withTypographyEnabled(rules: api.Typography, on: boolean): api.Typography {
+  const { enabled: _dropped, ...rest } = rules;
+  return on ? rest : { ...rest, enabled: false };
+}
+
 /** The typography rules the Typographie section edits, in its order. */
 export const TYPOGRAPHY_RULES = [
   "space_before",
@@ -324,7 +344,7 @@ export function typographyDifferences(
 }
 
 /** A theme change in the summary shown before leaving the editor. */
-export type ThemeChange = { kind: "theme" } | { kind: "themeText" | "themeWords" | "themeTypography"; lang: string };
+export type ThemeChange = { kind: "theme" } | { kind: "themeText" | "themeWords" | "themeTypography" | "themePdf"; lang: string };
 
 /** What differs in the theme part between the profile as saved and as edited. */
 export function themeChanges(saved: api.ProfileFamily, edited: api.ProfileFamily): ThemeChange[] {
@@ -338,6 +358,7 @@ export function themeChanges(saved: api.ProfileFamily, edited: api.ProfileFamily
     if (texts(before.theme) !== texts(after.theme)) out.push({ kind: "themeText", lang });
     if (json(before.theme?.words) !== json(after.theme?.words)) out.push({ kind: "themeWords", lang });
     if (json(before.theme?.typography) !== json(after.theme?.typography)) out.push({ kind: "themeTypography", lang });
+    if (before.theme?.pdf !== after.theme?.pdf) out.push({ kind: "themePdf", lang });
   }
   return out;
 }

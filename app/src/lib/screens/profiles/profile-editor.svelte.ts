@@ -44,6 +44,7 @@ import { fieldLabel, t } from "$lib/i18n/current.svelte";
 import { moveTag } from "$lib/ui/tags";
 import { showToast } from "$lib/ui/toasts.svelte";
 import { familyParts, type Parts } from "$lib/parts";
+import { advancedChanges } from "./advanced";
 import { type Rules, windowDraft } from "./bake";
 import { type EditorChange, layoutChanges } from "./layout";
 import { type MatchedField, type PendingCheck, type ReplaceSummary, pendingCheck, replaceSummary } from "./replace";
@@ -237,6 +238,7 @@ export class ProfileEditor {
     return [
       ...changes(this.saved, edited),
       ...layoutChanges(this.saved, edited),
+      ...advancedChanges(this.saved, edited),
       ...themeChanges(this.saved, edited),
       ...bakes,
     ];
