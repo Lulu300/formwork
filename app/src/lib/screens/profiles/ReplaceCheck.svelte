@@ -1,5 +1,7 @@
-<!-- The check of a variant's new template (TPL-23), after a replace and, while the previous
-     template is kept, on each visit of the editor: the fields that took the place at the
+<!-- The check of a variant's template (TPL-23): after a replace and, while the previous
+     template is kept, on each visit of the editor, and whenever the user asks for it from the
+     language card's "Check the template" (then without the two choices unless a replaced
+     template is pending): the fields that took the place at the
      same position, with Undo while the rows of before are known (TPL-22), each problem
      with its fix (place a field again, change where the body starts, check every style in
      the variant's language), then "Keep the new template" and "Go back to the previous
@@ -88,7 +90,7 @@
     <header>
       <span class="icon"><Icon name={count > 0 ? "warn" : "check"} size={16} /></span>
       <div class="head">
-        <h3 id="check-title">{t("check.title", { lang })}</h3>
+        <h3 id="check-title">{t(pending.check.pending ? "check.title" : "check.titleNow", { lang })}</h3>
         <p>
           {count === 0 ? t("check.clean") : plural(count, "check.problemsOne", "check.problemsOther")}
         </p>

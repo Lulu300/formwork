@@ -1,14 +1,17 @@
 // Profile actions shared by the list, the preview window, the editor and the Convert
-// screen: export to a file, start a Markdown document, and tell profile files apart.
+// screen: export to a file, start a Markdown document, tell profile files apart and check
+// a variant's template.
 
 import { save } from "@tauri-apps/plugin-dialog";
 
 import * as api from "$lib/api";
 import { fileName } from "$lib/convert";
-import { t } from "$lib/i18n/current.svelte";
+import { fieldLabel, t } from "$lib/i18n/current.svelte";
 import { PROFILE_EXTENSIONS } from "$lib/profiles";
 import { noteWarnings, reloadProfiles } from "$lib/profiles.svelte";
 import { showToast } from "$lib/ui/toasts.svelte";
+import type { ProfileEditor } from "./profile-editor.svelte";
+import { pendingCheck } from "./replace";
 import { revealLabel } from "$lib/work.svelte";
 
 /** Deletes the installed profile, refreshes the list and says so. A failure rejects with the command error. */
@@ -62,4 +65,25 @@ export async function newMarkdownDocument(id: string, lang: string, folder?: str
 /** Whether a dropped file is a profile file to import. */
 export function isProfileFile(path: string): boolean {
   return PROFILE_EXTENSIONS.some((extension) => path.toLowerCase().endsWith(`.${extension}`));
+}
+
+/**
+ * Checks the stored Word template of the variant `lang` of the open profile, at any
+ * time, and shows the result in the editor's check panel (TPL-23). Accept and Restore
+ * show only while a replaced template is pending (`check.pending`). A check of the
+ * same language already shown keeps its matched fields. A failure rejects with the
+ * command error.
+ */
+export async function checkTemplateNow(editor: ProfileEditor, lang: string): Promise<void> {
+  if (editor.id === null) return;
+  const check = await api.checkTemplate(editor.id, lang);
+  const shown = editor.checked;
+  if (shown?.lang === lang) {
+    editor.checked = { ...shown, check };
+    return;
+  }
+  const labels = Object.fromEntries(
+    (editor.rows[lang] ?? []).map((row) => [row.key, row.label.trim() || fieldLabel(row.key)]),
+  );
+  editor.checked = pendingCheck(lang, check, labels, false);
 }
