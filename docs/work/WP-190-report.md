@@ -32,3 +32,10 @@ Base `2051dd38078ed73e8397565fa3c420d63b1c496e`, implementation commit `67bfc01a
 ## Independent review
 
 WP-190 review at 5e06bd9e: PASS. Notes: GUIDE.md ~116 and CHANGELOG stale (outside Owns, in report open points).
+
+- Acceptance 1–3: `marks::wrd_09_plain_mode_reads_the_marked_fields`, `field_read_back::wrd_09_plain_mode_reads_the_content_controls_and_the_version_table`, `field_read_back::wrd_09_plain_mode_leaves_out_defaults_and_values_it_cannot_read` and `marks_libreoffice::wrd_09_a_document_saved_by_libreoffice_reads_its_fields_through_the_marks` pass; the LibreOffice test ran (not skipped) with `-env:UserInstallation` in a tempdir. §6.3, §8 and the WRD-09 row updated.
+- Plain mode only: the new code sits in the `else if metadata.is_none()` branch of `crates/docx/src/lib.rs`; the marked path is unchanged. `read_back.rs` only factors `record` into a shared `blank_record`.
+- Defaults not written: each reading is compared with the field's empty rendering; a fixed `status` default stays absent.
+- WRD-09: `in_plain_mode` maps every drop or guess to WRD-09 with its arguments (unit test covers all 8 cases); values read give no warning. 9 EN/FR catalog texts read correctly. No new pitfall ID.
+- Implementer claims hold: the LibreOffice test strips the part after the save; every `cc:` target is read; two authors joined with ", " warn `WRD-09.split`.
+- Commands: `fw check WP-190` scope OK (11 paths); `fw verify WP-190` (3 threads, temporary FORMWORK_HOME): cargo 1943 passed, 0 failed, 9 unavailable; node 74; CLI build ok; npm 549; app 135 passed, 2 unavailable.
