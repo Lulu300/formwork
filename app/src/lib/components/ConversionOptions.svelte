@@ -26,12 +26,14 @@
     engineDefault: string;
     /** What the profile does: layout and typography off, formulas and diagrams on. */
     profile: { layoutOff: boolean; typographyOff: boolean; math: boolean; mermaid: boolean };
+    /** The extensions that fit when the output name has another one, else `null`. */
+    wrongName: string[] | null;
     disabled: boolean;
     /** The user chose another engine. */
     onengine: (engine: PdfChoice | null) => void;
   }
 
-  let { choices = $bindable(), open = $bindable(false), markdown, pdf, engines, engineDefault, profile, disabled, onengine }: Props = $props();
+  let { choices = $bindable(), open = $bindable(false), markdown, pdf, engines, engineDefault, profile, wrongName, disabled, onengine }: Props = $props();
 
   const DEFAULT = "default";
   const bodyId = $props.id();
@@ -150,8 +152,11 @@
           <span class="hint">{t("options.outputHint")}</span>
         </div>
         <div class="control text">
-          <input id="options-output" type="text" class="mono" {disabled} placeholder={t("options.outputPlaceholder")} bind:value={choices.output} />
+          <input id="options-output" type="text" class="mono" {disabled} placeholder={t("options.outputPlaceholder")} bind:value={choices.output} aria-invalid={wrongName !== null} />
         </div>
+        {#if wrongName}
+          <p class="problem" role="alert">{t("options.outputExtension", { extensions: wrongName.map((extension) => `.${extension}`).join(", ") })}</p>
+        {/if}
       </div>
     </div>
   {/if}
@@ -246,6 +251,13 @@
 
   .control.text input {
     width: 100%;
+  }
+
+  .problem {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--err);
+    font-size: 11.5px;
   }
 
   .mono {

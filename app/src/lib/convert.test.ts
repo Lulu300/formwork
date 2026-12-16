@@ -21,8 +21,10 @@ import {
   outcomeOf,
   outputFormat,
   outputFormats,
-  NO_CHOICES,
   choiceFields,
+  freshChoices,
+  placedOutput,
+  wrongExtension,
   choicesSet,
   engineChoices,
   outputTarget,
@@ -704,16 +706,16 @@ describe("the values after a form is loaded", () => {
 });
 
 describe("options of one conversion (WP-187a)", () => {
-  const all = { ...NO_CHOICES, layoutOff: true, typographyOff: true, math: "off", mermaid: "on", output: " out/report.docx " } as const;
+  const all = { ...freshChoices(), layoutOff: true, typographyOff: true, math: "off", mermaid: "on", output: " out/report.docx " } as const;
 
   it("sends nothing for options left at the default", () => {
-    expect(choiceFields(NO_CHOICES, "md")).toEqual({});
-    expect(choiceFields(NO_CHOICES, "docx")).toEqual({});
-    expect(choicesSet(NO_CHOICES)).toBe(0);
+    expect(choiceFields(freshChoices(), "md", "/out")).toEqual({});
+    expect(choiceFields(freshChoices(), "docx", "/out")).toEqual({});
+    expect(choicesSet(freshChoices())).toBe(0);
   });
 
   it("sends each Markdown option for a Markdown input, the output trimmed", () => {
-    expect(choiceFields(all, "md")).toEqual({
+    expect(choiceFields(all, "md", "/out")).toEqual({
       output: "out/report.docx",
       skip_layout: true,
       skip_typography: true,
@@ -721,11 +723,11 @@ describe("options of one conversion (WP-187a)", () => {
       mermaid: true,
     });
     expect(choicesSet(all)).toBe(5);
-    expect(choicesSet({ ...NO_CHOICES, engine: "word" })).toBe(1);
+    expect(choicesSet({ ...freshChoices(), engine: "word" })).toBe(1);
   });
 
   it("sends only the output name for a Word input, which would warn PDF-10 for the others", () => {
-    expect(choiceFields(all, "docx")).toEqual({ output: "out/report.docx" });
+    expect(choiceFields(all, "docx", "/out")).toEqual({ output: "out/report.docx" });
   });
 
   it("offers `auto`, the engines found and the theme only where the screen can make it", () => {
@@ -746,5 +748,34 @@ describe("options of one conversion (WP-187a)", () => {
     expect(sourceOfChoice("theme")).toBe("theme");
     expect(sourceOfChoice("auto")).toBe("word");
     expect(sourceOfChoice("onlyoffice")).toBe("word");
+  });
+
+  it("writes a bare output name in the output folder, and keeps a path as typed", () => {
+    const bare = { ...freshChoices(), output: "report.docx" };
+    expect(choiceFields(bare, "md", "/work/out").output).toBe("/work/out/report.docx");
+    expect(choiceFields(bare, "md", "C:\\Work\\out").output).toBe("C:\\Work\\out\\report.docx");
+    expect(placedOutput("sub/report.docx", "/work/out")).toBe("sub/report.docx");
+    expect(placedOutput("/abs/report.docx", "/work/out")).toBe("/abs/report.docx");
+    expect(placedOutput("C:\\x\\r.docx", "/work/out")).toBe("C:\\x\\r.docx");
+  });
+
+  it("starts each file with no option set, never sharing the object", () => {
+    const first = freshChoices();
+    first.math = "off";
+    first.output = "a.docx";
+    expect(choicesSet(first)).toBe(2);
+    expect(freshChoices()).toEqual({ ...freshChoices(), math: "default", output: "" });
+    expect(choicesSet(freshChoices())).toBe(0);
+  });
+
+  it("names the extensions that fit the formats when the output name has another one", () => {
+    const word = { document: true, pdf: false, html: false };
+    expect(wrongExtension("a.txt", "md", word)).toBeNull(); // a document alone is not checked
+    expect(wrongExtension("a.pdf", "md", { ...word, pdf: true })).toEqual(["docx"]);
+    expect(wrongExtension("A.DOCX", "md", { ...word, pdf: true })).toBeNull();
+    expect(wrongExtension("a.docx", "md", { document: false, pdf: true, html: true })).toEqual(["pdf"]);
+    expect(wrongExtension("a.pdf", "docx", { document: true, pdf: true, html: false })).toEqual(["md", "markdown"]);
+    expect(wrongExtension("a.pdf", "md", { document: false, pdf: false, html: true })).toEqual(["html", "htm"]);
+    expect(wrongExtension("  ", "md", { ...word, pdf: true })).toBeNull();
   });
 });

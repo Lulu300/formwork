@@ -22,7 +22,6 @@
   import {
     type ConversionChoices,
     ENGINE_NAMES,
-    NO_CHOICES,
     type ExistingAnswer,
     INPUT_EXTENSIONS,
     type Outcome,
@@ -31,6 +30,8 @@
     allowedOnly,
     allowedOutputs,
     choiceFields,
+    freshChoices,
+    wrongExtension,
     conversionSteps,
     engineChoices,
     sourceOfChoice,
@@ -157,7 +158,7 @@
   /** The boxes the user wants; the variant may not allow them all. */
   let wanted = $state<Outputs>({ document: true, pdf: false, html: false });
   /** What the options area sets for this file's conversion; reset with each new file. */
-  let choices = $state<ConversionChoices>({ ...NO_CHOICES });
+  let choices = $state<ConversionChoices>(freshChoices());
   /** The PDF engines found on this computer; `null` until the look-up answers or when it fails. */
   let foundEngines = $state<api.PdfEngine[] | null>(null);
   /** The folder chosen with "Modify…" for this file; `null` for the Settings one. */
@@ -243,7 +244,8 @@
   const switchable = $derived(format === "md" && parts === "word+theme");
   /** What applies to the PDF engine when the options leave it alone, as a name. */
   const engineDefault = $derived.by(() => {
-    const own = settings.pdf_engine ?? variant?.options.pdf_engine;
+    // As the conversion decides: the Settings engine, the document's, the profile's.
+    const own = settings.pdf_engine ?? (markdown ? session?.file.pdfEngine : null) ?? variant?.options.pdf_engine;
     return own && own !== "auto" ? ENGINE_NAMES[own] : t("options.engineAuto");
   });
   /** The PDF can come from Word: the options area offers the Word engines. */
@@ -252,6 +254,8 @@
   const engineChosen = $derived(
     choices.engine && wordPdf && (!markdown || sourceOfChoice(choices.engine) === source) ? choices.engine : null,
   );
+  /** The extensions that fit the chosen formats, when the output name has another one. */
+  const wrongName = $derived(format ? wrongExtension(choices.output, format, outputs) : null);
   /** What the profile variant does without the options: its layout, typography, formulas and diagrams. */
   const profileDefaults = $derived({
     layoutOff: variant?.layout?.enabled === false,
@@ -292,7 +296,7 @@
           write_back: markdown && form !== null && writeBack,
           on_existing: settings.on_existing,
           ...outputTarget(chosenFolder, baseFolder),
-          ...choiceFields(choices, format),
+          ...choiceFields(choices, format, folder),
         }
       : null,
   );
@@ -313,7 +317,7 @@
         summary = null;
         tool = null;
         writeBack = true;
-        choices = { ...NO_CHOICES };
+        choices = freshChoices();
         wanted = wantedOutputs(current.rerun?.formats ?? settings.default_formats);
         sourceFor = "";
         // "Convert again" keeps the folder of its last output, chosen only when it is not
@@ -815,6 +819,7 @@
             pdf={outputs.pdf && wordPdf}
             engines={engineChoices(foundEngines, switchable)}
             {engineDefault}
+            {wrongName}
             profile={profileDefaults}
             disabled={busy}
             onengine={chooseEngine}

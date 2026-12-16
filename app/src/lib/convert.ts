@@ -219,8 +219,7 @@ export interface ConversionChoices {
   output: string;
 }
 
-/** No option set: what a newly opened file starts with. */
-export const NO_CHOICES: ConversionChoices = {
+const NO_CHOICES: ConversionChoices = {
   engine: null,
   layoutOff: false,
   typographyOff: false,
@@ -228,6 +227,9 @@ export const NO_CHOICES: ConversionChoices = {
   mermaid: "default",
   output: "",
 };
+
+/** The options of a newly chosen file: none set. */
+export const freshChoices = (): ConversionChoices => ({ ...NO_CHOICES });
 
 /** How many options are set, for the closed area to say so. */
 export function choicesSet(choices: ConversionChoices): number {
@@ -242,16 +244,42 @@ export function choicesSet(choices: ConversionChoices): number {
 }
 
 /**
+ * The extensions the output name may have with these outputs, as the conversion checks
+ * them (`ensure_extension`): only with a PDF or a web page the name is checked, against
+ * the first output it names (the document, else the PDF, else the page). `null`: any.
+ */
+export function outputExtensions(format: DocumentFormat, outputs: Outputs): string[] | null {
+  if (!outputs.pdf && !outputs.html) return null;
+  if (outputs.document) return format === "md" ? ["docx"] : ["md", "markdown"];
+  return outputs.pdf ? ["pdf"] : ["html", "htm"];
+}
+
+/** The extensions that fit when the output name has another one, else `null`. */
+export function wrongExtension(name: string, format: DocumentFormat, outputs: Outputs): string[] | null {
+  const accepted = outputExtensions(format, outputs);
+  const trimmed = name.trim();
+  if (!accepted || !trimmed) return null;
+  return accepted.includes(extensionOf(trimmed).toLowerCase()) ? null : accepted;
+}
+
+/** A name with no folder part is written in the output folder, not where the app runs. */
+export function placedOutput(name: string, folder: string): string {
+  if (/[\\/]/.test(name) || !folder) return name;
+  return `${folder}${folder.includes("\\") && !folder.includes("/") ? "\\" : "/"}${name}`;
+}
+
+/**
  * The request fields the options set. The Markdown options go with a Markdown input
  * only, so that a Word input never gets the `PDF-10.options-unused` warning; the output
- * name goes with both. A value left at the default is not sent.
+ * name goes with both, a bare name placed in `folder`. A value left at the default is not sent.
  */
 export function choiceFields(
   choices: ConversionChoices,
   format: DocumentFormat,
+  folder: string,
 ): Pick<ConvertRequest, "output" | "skip_layout" | "skip_typography" | "math" | "mermaid"> {
   const output = choices.output.trim();
-  const fields: ReturnType<typeof choiceFields> = output ? { output } : {};
+  const fields: ReturnType<typeof choiceFields> = output ? { output: placedOutput(output, folder) } : {};
   if (format !== "md") return fields;
   if (choices.layoutOff) fields.skip_layout = true;
   if (choices.typographyOff) fields.skip_typography = true;
