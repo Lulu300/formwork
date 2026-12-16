@@ -596,7 +596,7 @@ fn a_plain_docx_gives_the_title_and_author_of_its_core_properties() {
 /// only a whole read of it: the conversion's error names the profile, the language and
 /// that template (PRF-13).
 #[test]
-fn a_damaged_template_is_named_in_the_conversion_error() {
+fn prf_13_a_damaged_template_is_named_in_the_conversion_error() {
     let home = Home::new();
     let store = home.store();
     let family = store.load_family(CORP).unwrap();

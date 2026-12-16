@@ -172,7 +172,7 @@ fn previews_shown_before_show_again_without_reading_the_template_or_the_images()
 /// are not current with the PRF-13 error, which names the profile, the language and the
 /// template.
 #[test]
-fn a_damaged_template_is_named_in_the_preview_errors() {
+fn prf_13_a_damaged_template_is_named_in_the_preview_errors() {
     let home = Home::new();
     let store = home.store();
     let path = store.load_family(CORP).unwrap().variants["en"]
