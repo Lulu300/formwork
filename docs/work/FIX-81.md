@@ -8,11 +8,13 @@ Close two STATUS open points from the 4.13 gate and WP-178.
 {
   "id": "FIX-81",
   "branch": "fix/81-previews-hashes",
-  "dependsOn": ["FIX-78"],
+  "dependsOn": ["FIX-78", "FIX-80"],
   "spec": ["§6.1", "§8"],
   "pitfalls": ["PRF-04"],
   "owns": [
     "crates/ops/src/previews.rs",
+    "crates/ops/src/convert.rs",
+    "crates/ops/tests/all/outputs.rs",
     "crates/ops/tests/all/previews.rs",
     "crates/core/src/family.rs",
     "crates/core/src/message.rs",
