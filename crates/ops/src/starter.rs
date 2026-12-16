@@ -197,7 +197,8 @@ fn starter_markdown(variant: &ProfilePackage, today: &str) -> Result<String, Err
             comment.push_str(&format!(". {}", help.multiple));
         }
         if source == "title" {
-            comment.push_str(&format!(". {}", help.title_heading));
+            // On a line of its own: the first line stays the name of the field.
+            comment.push_str(&format!("\n# {}", help.title_heading));
         }
         // The other fields of the line that fill a document property (TPL-40).
         for other in &group[1..] {

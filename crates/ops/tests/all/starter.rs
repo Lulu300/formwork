@@ -211,7 +211,8 @@ const FRENCH_STARTER: &str = r#"---
 # Le profil et sa langue qui convertissent ce document : gardez-les, ou changez-les pour utiliser une autre variante
 lang: fr
 profile: acme-note
-# Titre du document (obligatoire). Sans cette ligne, le premier `# Titre` du texte est le titre
+# Titre du document (obligatoire)
+# Sans cette ligne, le premier `# Titre` du texte est le titre
 title: Titre du document
 # Client (facultatif)
 client: Client
@@ -277,7 +278,7 @@ fn the_starter_lists_every_field_with_a_comment_in_the_variant_language() {
     let english = starter(&home, "en");
     for line in [
         "# The profile and its language that convert this document: keep them, or change them to use another variant\nlang: en\n",
-        "# Titre du document (required). Without this line, the first `# Heading` of the text is the title\n",
+        "# Titre du document (required)\n# Without this line, the first `# Heading` of the text is the title\n",
         "# toc: true\n# Options of this document, each overriding the profile's: remove the `#` of `formwork:` and of the lines you keep\n# formwork:\n#   first_h1: title  # a leading `# Heading`: `title` (default), `heading` or `keep`\n",
         "# Émis le (optional). Dates: 2026-12-31, 31 December 2026, December 31, 2026, December 31 2026, 31 Dec 2026\n",
         "# Revue (optional). Free text: no date formatting\n",
