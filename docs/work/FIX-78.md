@@ -15,6 +15,7 @@ No silent loss when a DOCX edited in Word comes back. [AUDIT-182](AUDIT-182-repo
     "crates/docx/src/template/read_back.rs",
     "crates/docx/src/lib.rs",
     "crates/docx/src/read/**/*",
+    "crates/docx/src/template/synthetic/read_back.rs",
     "crates/core/src/message.rs",
     "crates/core/src/message/**/*",
     "crates/docx/tests/all/field_read_back.rs",

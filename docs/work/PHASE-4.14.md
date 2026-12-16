@@ -50,3 +50,4 @@ Briefs without links are written when their wave starts, from the merged result 
 - Worktrees are siblings of the main checkout, named `md2docx-<id>`. Verification uses `fw` archived from each package's own base ([FW.md](FW.md#bootstrap-and-review)).
 - After each Rust wave dispatch `windows.yml` with `jobs=lint`. After each app merge run the two native app checks on main. After app/src-tauri changes dispatch `linux.yml`.
 - Every new or changed capability is checked against the five surfaces of the audit, and the AUDIT-182 matrix is updated at merge.
+- FIX-78 Owns widened with `crates/docx/src/template/synthetic/read_back.rs` (2026-12-16): an in-crate test expects the first-wins case, which now also warns `WRD-11.conflict`. The `WRD-11.split` warning fires only when more values come back than were stored (coordinator decision: fewer or equal is unambiguous).
