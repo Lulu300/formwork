@@ -2,7 +2,7 @@
 
 use std::env;
 use std::fs;
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
@@ -108,39 +108,69 @@ pub fn profiles_dir(home: &Path) -> Result<PathBuf, Error> {
 /// On Unix the file keeps the permissions of the file it replaces; a new file gets the
 /// usual ones (`0666` minus the umask), as `fs::write` gives.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    write_through_temp(path, &mut &*bytes, false).map(|_| ())
+    let (temp, _) = stage(path, &mut &*bytes, false)?;
+    temp.persist(path).map_err(|e| Error::Io(e.error))?;
+    Ok(())
 }
 
 /// Replaces the existing file `path` with what `data` reads, keeping what makes it that
-/// file (ENC-06). Returns the names of the extended attributes that could not be kept.
+/// file (ENC-06). Returns the names of the extended attributes that could not be kept, or
+/// `None` when `ready` said no and the file was left alone.
 ///
-/// Atomic, as [`write_atomic`], with the permissions and extended attributes (Finder
-/// tags) of the old file copied onto the new one. A file with other hard links (Unix) is
-/// written in place instead, so that the other names see the new content: that one case
-/// is not atomic, and a crash in the middle leaves the file half written. Hard links
-/// are not detected on Windows, where the file is replaced.
-pub fn write_keeping(path: &Path, mut data: impl Read) -> Result<Vec<String>, Error> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.nlink() > 1) {
-            let mut file = fs::OpenOptions::new().write(true).open(path)?;
-            let length = io::copy(&mut data, &mut file)?;
-            file.set_len(length)?;
-            file.sync_all()?;
-            return Ok(Vec::new());
-        }
+/// The new bytes are first written in full beside the file and flushed to disk. Then
+/// `ready` runs, just before they take its place, e.g. to check that nobody saved the
+/// file meanwhile. The file is then replaced atomically, as by [`write_atomic`], with
+/// its permissions and extended attributes (Finder tags) copied onto the new one. A file
+/// with other hard links (macOS, Linux and Windows) is written in place instead, so that
+/// the other names see the new content: the new bytes are copied over it in one pass. A
+/// crash during that copy leaves it half written, but the new bytes stay complete in the
+/// `.formwork-*.tmp` file beside it, as they do when the copy fails.
+pub fn write_keeping(
+    path: &Path,
+    mut data: impl Read,
+    ready: impl FnOnce() -> io::Result<bool>,
+) -> Result<Option<Vec<String>>, Error> {
+    let linked = other_names(path);
+    let (temp, lost) = stage(path, &mut data, !linked)?;
+    if !ready()? {
+        return Ok(None);
     }
-    write_through_temp(path, &mut data, true)
+    if linked {
+        copy_over(temp, path)?;
+    } else {
+        temp.persist(path).map_err(|e| Error::Io(e.error))?;
+    }
+    Ok(Some(lost))
 }
 
-/// [`write_atomic`] for any reader; with `attributes` the extended attributes of the
-/// replaced file are copied too, and those that cannot be are returned.
-fn write_through_temp(
+/// Whether `path` is a file with other names (hard links).
+fn other_names(path: &Path) -> bool {
+    links(path).is_ok_and(|count| count > 1)
+}
+
+/// The number of names of the file `path`.
+#[cfg(unix)]
+fn links(path: &Path) -> io::Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::metadata(path)?;
+    Ok(if meta.is_file() { meta.nlink() } else { 1 })
+}
+
+/// The number of names of the file `path`, as `GetFileInformationByHandle` gives it.
+#[cfg(windows)]
+fn links(path: &Path) -> io::Result<u64> {
+    let file = fs::File::open(path)?;
+    Ok(winapi_util::file::information(&file)?.number_of_links())
+}
+
+/// Writes what `data` reads to a new temporary file beside `path`, flushed to disk, with
+/// the permissions of `path` on Unix; with `attributes` its extended attributes are copied
+/// too, and the names of those that cannot be are returned.
+fn stage(
     path: &Path,
     data: &mut dyn Read,
     attributes: bool,
-) -> Result<Vec<String>, Error> {
+) -> Result<(tempfile::NamedTempFile, Vec<String>), Error> {
     let folder = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(folder)?;
     let mut builder = tempfile::Builder::new();
@@ -169,8 +199,26 @@ fn write_through_temp(
         let _ = attributes;
         Vec::new()
     };
-    temp.persist(path).map_err(|e| Error::Io(e.error))?;
-    Ok(lost)
+    Ok((temp, lost))
+}
+
+/// Copies the staged bytes of `temp` over the file `path` in one pass and flushes them.
+/// When the copy fails after it started, `temp` is kept, and the error names it.
+fn copy_over(mut temp: tempfile::NamedTempFile, path: &Path) -> Result<(), Error> {
+    let mut file = fs::OpenOptions::new().write(true).open(path)?;
+    let mut copy = || -> io::Result<()> {
+        temp.rewind()?;
+        let length = io::copy(&mut temp, &mut file)?;
+        file.set_len(length)?;
+        file.sync_all()
+    };
+    copy().map_err(|error| match temp.into_temp_path().keep() {
+        Ok(kept) => Error::Io(io::Error::new(
+            error.kind(),
+            format!("{error}; the new content is kept in {}", kept.display()),
+        )),
+        Err(_) => Error::Io(error),
+    })
 }
 
 /// Copies the extended attributes of `from` onto `to`; the names of those that failed.
@@ -297,5 +345,57 @@ mod tests {
         write_atomic(&kept, b"new").unwrap();
         assert_eq!(mode(&kept), 0o640);
         assert_eq!(fs::read(&kept).unwrap(), b"new");
+    }
+
+    /// The names in `dir`, sorted.
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The new bytes are complete beside the file before `ready` runs and before the file
+    /// is touched. A file with another name, on every platform (link count from
+    /// `GetFileInformationByHandle` on Windows), is then written in place, so both names
+    /// see them; a file alone is replaced. `ready` saying no leaves either alone.
+    #[test]
+    fn enc_06_guarded_writes_stage_beside_then_replace_or_copy_over_hard_links() {
+        for linked in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("doc.md");
+            let other = dir.path().join("other.md");
+            fs::write(&path, b"old and longer").unwrap();
+            if linked {
+                fs::hard_link(&path, &other).unwrap();
+            }
+            let before = names(dir.path());
+
+            let refused = write_keeping(&path, &b"new"[..], || Ok(false)).unwrap();
+            assert!(refused.is_none());
+            assert_eq!(fs::read(&path).unwrap(), b"old and longer");
+            assert_eq!(names(dir.path()), before);
+
+            let mut staged = None;
+            let kept = write_keeping(&path, &b"new"[..], || {
+                let temp = names(dir.path())
+                    .into_iter()
+                    .find(|name| name.starts_with(".formwork-"))
+                    .expect("the new bytes are staged beside the file");
+                staged = Some(fs::read(dir.path().join(temp)).unwrap());
+                assert_eq!(fs::read(&path).unwrap(), b"old and longer");
+                Ok(true)
+            })
+            .unwrap();
+            assert_eq!(kept, Some(Vec::new()));
+            assert_eq!(staged.as_deref(), Some(&b"new"[..]));
+            assert_eq!(fs::read(&path).unwrap(), b"new");
+            if linked {
+                assert_eq!(fs::read(&other).unwrap(), b"new");
+            }
+            assert_eq!(names(dir.path()), before);
+        }
     }
 }

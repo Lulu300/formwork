@@ -2,15 +2,16 @@
 //! (SPEC §6.2, ENC-06).
 
 use std::env;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use formwork_core::front_matter::lone_cr_as_lf;
 use formwork_core::home::write_keeping;
 use formwork_core::{Error, message};
 
-use super::{named, read, user_name};
+use super::{Kept, named, read, user_name};
 
 /// A Markdown file as it was read.
 pub(crate) struct Source {
@@ -32,24 +33,28 @@ impl Source {
         })
     }
 
-    /// Replaces the file with `data`, atomically, when it still holds what was read: the
-    /// names of the extended attributes that could not be kept (ENC-06). `None`, leaving
-    /// it alone, when it changed or is gone. A file that cannot be
-    /// written, e.g. held by another program, is an error.
-    pub(crate) fn replace(&self, data: &[u8]) -> Result<Option<Vec<String>>, Error> {
+    /// Replaces the file with `data`, atomically, when it still holds what was read: what
+    /// could not be kept of it (ENC-06). `None`, leaving it alone, when it changed or is
+    /// gone. A file that cannot be written, e.g. held by another program, is an error.
+    pub(crate) fn replace(&self, data: impl Read) -> Result<Option<Kept>, Error> {
         match self.write_back(data)? {
-            Replaced::Done(lost) => Ok(Some(lost)),
+            Replaced::Done(kept) => Ok(Some(kept)),
             Replaced::Changed => Ok(None),
             Replaced::Refused(error) => Err(refusal(&self.path, &error)),
         }
     }
 
     /// [`replace`](Self::replace), but a file that cannot be written, because another
-    /// program holds it or it is read-only, is left alone and reported (ENC-06). Formwork
-    /// writers take turns; another program that saves between the comparison and the
-    /// rename is not seen. A file with other hard links is written in place instead, and
-    /// a crash in the middle of that write leaves it half written.
-    pub(crate) fn write_back(&self, data: &[u8]) -> Result<Replaced, Error> {
+    /// program holds it or it is read-only, is left alone and reported (ENC-06).
+    ///
+    /// Formwork writers take turns. The file is compared with what was read, then again
+    /// once the new bytes are ready beside it, just before they replace it: bytes, size,
+    /// modification time and, on macOS and Linux, identity. A save by another program in
+    /// between leaves the file alone. On macOS and Linux the compared file stays open, so
+    /// a save written into it after that last comparison is still seen once it is
+    /// replaced, and reported as overwritten. A file with other hard links is written in
+    /// place (see [`write_keeping`]).
+    pub(crate) fn write_back(&self, data: impl Read) -> Result<Replaced, Error> {
         let _turn = writers_turn()?;
         // The file a link points to is rewritten, and the link stays.
         let target = match fs::canonicalize(&self.path) {
@@ -58,12 +63,26 @@ impl Source {
             Err(e) => return Err(named(e, &self.path)),
         };
         let attempt = || -> Result<Replaced, Error> {
-            if fs::read(&target)? != self.bytes {
+            let mut compared = match File::open(&target) {
+                Ok(file) => file,
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Replaced::Changed),
+                Err(e) => return Err(e.into()),
+            };
+            let stamp = Stamp::of(&compared.metadata()?);
+            let mut bytes = Vec::with_capacity(self.bytes.len());
+            compared.read_to_end(&mut bytes)?;
+            if bytes != self.bytes {
                 return Ok(Replaced::Changed);
             }
             // The rename alone would also replace a read-only file.
             OpenOptions::new().write(true).open(&target)?;
-            Ok(Replaced::Done(write_keeping(&target, data)?))
+            // Windows cannot rename over a file that is open.
+            let compared = cfg!(unix).then_some(compared);
+            let Some(lost) = write_keeping(&target, data, || self.holds(&target, &stamp))? else {
+                return Ok(Replaced::Changed);
+            };
+            let overwritten = compared.is_some_and(|file| saved_since(&file, &target, &stamp));
+            Ok(Replaced::Done(Kept { lost, overwritten }))
         };
         match attempt() {
             Err(Error::Io(error)) if refused(&error) => Ok(Replaced::Refused(error)),
@@ -71,12 +90,58 @@ impl Source {
             other => other,
         }
     }
+
+    /// Whether `target` still holds what was read, untouched since `stamp` was taken.
+    fn holds(&self, target: &Path, stamp: &Stamp) -> io::Result<bool> {
+        match fs::metadata(target) {
+            Ok(meta) if Stamp::of(&meta) == *stamp => Ok(fs::read(target)? == self.bytes),
+            Ok(_) => Ok(false),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// What tells a save apart without reading the file: size, modification time and, on
+/// macOS and Linux, the device and file number.
+#[derive(Debug, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    id: Option<(u64, u64)>,
+}
+
+impl Stamp {
+    fn of(meta: &Metadata) -> Self {
+        #[cfg(unix)]
+        let id = {
+            use std::os::unix::fs::MetadataExt;
+            Some((meta.dev(), meta.ino()))
+        };
+        #[cfg(not(unix))]
+        let id = None;
+        Self {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            id,
+        }
+    }
+}
+
+/// Whether another program wrote into `compared` after `stamp` was taken, once `target`
+/// was replaced; never when `target` was written in place, as it then holds the new bytes.
+fn saved_since(compared: &File, target: &Path, stamp: &Stamp) -> bool {
+    let in_place = fs::metadata(target).is_ok_and(|meta| Stamp::of(&meta).id == stamp.id);
+    !in_place
+        && compared
+            .metadata()
+            .is_ok_and(|meta| Stamp::of(&meta) != *stamp)
 }
 
 /// What [`Source::write_back`] did.
 pub(crate) enum Replaced {
-    /// The file holds the new data; the extended attributes that could not be kept.
-    Done(Vec<String>),
+    /// The file holds the new data; what could not be kept of the old one.
+    Done(Kept),
     /// The file changed or is gone since it was read: it is left alone.
     Changed,
     /// The file cannot be written: it is left alone.
@@ -122,4 +187,113 @@ fn writers_turn() -> Result<File, Error> {
         .map_err(|e| named(e, &path))?;
     file.lock().map_err(|e| named(e, &path))?;
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAVED: &[u8] = b"saved by another program";
+
+    /// New bytes that another program saves `path` over the first time they are read,
+    /// while Formwork writes them beside the file; `atomic` saves through a rename.
+    struct SavedMeanwhile<'a> {
+        path: &'a Path,
+        data: &'a [u8],
+        atomic: bool,
+        saved: bool,
+    }
+
+    impl Read for SavedMeanwhile<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if !self.saved {
+                self.saved = true;
+                if self.atomic {
+                    let temp = self.path.with_extension("saving");
+                    fs::write(&temp, SAVED)?;
+                    fs::rename(temp, self.path)?;
+                } else {
+                    fs::write(self.path, SAVED)?;
+                }
+            }
+            self.data.read(buf)
+        }
+    }
+
+    /// The comparison just before the replacement sees a save made while the new bytes
+    /// were written, in place or through a rename, with or without other hard links.
+    #[test]
+    fn enc_06_a_save_while_the_new_bytes_are_written_leaves_the_file_alone() {
+        for (linked, atomic) in [(false, false), (false, true), (true, false), (true, true)] {
+            let dir = tempfile::Builder::new()
+                .prefix("formwork-")
+                .tempdir()
+                .unwrap();
+            let path = dir.path().join("doc.md");
+            let other = dir.path().join("other.md");
+            fs::write(&path, "---\ntitle: Old\n---\n").unwrap();
+            if linked {
+                fs::hard_link(&path, &other).unwrap();
+            }
+            let source = Source::read(&path).unwrap();
+            let data = SavedMeanwhile {
+                path: &path,
+                data: b"---\ntitle: New\n---\n",
+                atomic,
+                saved: false,
+            };
+            assert!(matches!(source.write_back(data), Ok(Replaced::Changed)));
+            assert_eq!(fs::read(&path).unwrap(), SAVED);
+            if linked && !atomic {
+                assert_eq!(fs::read(&other).unwrap(), SAVED);
+            }
+            let left = fs::read_dir(dir.path()).unwrap().count();
+            assert_eq!(left, if linked { 2 } else { 1 });
+        }
+    }
+
+    /// A program that still holds the replaced file and writes its save into it after the
+    /// last comparison has its save overwritten: that is seen and reported.
+    #[cfg(unix)]
+    #[test]
+    fn enc_06_a_save_into_the_file_after_the_last_comparison_is_reported() {
+        use std::io::Write;
+
+        use crate::files::attributes_warning;
+
+        let dir = tempfile::Builder::new()
+            .prefix("formwork-")
+            .tempdir()
+            .unwrap();
+        let target = dir.path().join("doc.md");
+        fs::write(&target, "read").unwrap();
+        let compared = File::open(&target).unwrap();
+        let stamp = Stamp::of(&compared.metadata().unwrap());
+        let mut editor = OpenOptions::new().write(true).open(&target).unwrap();
+        let new = dir.path().join("new.md");
+        fs::write(&new, "new").unwrap();
+        fs::rename(&new, &target).unwrap();
+        assert!(!saved_since(&compared, &target, &stamp));
+        editor.write_all(b"saved late").unwrap();
+        assert!(saved_since(&compared, &target, &stamp));
+
+        // A file written in place holds the new bytes: nothing was overwritten.
+        let compared = File::open(&target).unwrap();
+        let stamp = Stamp::of(&compared.metadata().unwrap());
+        fs::write(&target, "written in place").unwrap();
+        assert!(!saved_since(&compared, &target, &stamp));
+
+        let kept = Kept {
+            lost: vec!["user.tag".into()],
+            overwritten: true,
+        };
+        let keys: Vec<_> = attributes_warning("doc.md", &kept)
+            .iter()
+            .map(|warning| warning.text.key())
+            .collect();
+        assert_eq!(
+            keys,
+            ["ENC-06.source-overwritten", "ENC-06.attributes-lost"]
+        );
+    }
 }

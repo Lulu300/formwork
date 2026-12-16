@@ -25,3 +25,8 @@ zip.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 xattr = "1.7"
+
+[target.'cfg(windows)'.dependencies]
+# The link count of a file (`GetFileInformationByHandle`), which std keeps unstable;
+# already in the tree through `same-file`.
+winapi-util = "0.1"

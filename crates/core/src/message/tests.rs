@@ -378,6 +378,10 @@ fn english_texts_are_unchanged() {
             "doc.md cannot be written, as another program holds it or it is read-only (access denied); it is left as it is, without the new values",
         ),
         (
+            enc_06_source_overwritten("doc.md"),
+            "doc.md was saved by another program while Formwork replaced it, and that save was overwritten; save it again from that program",
+        ),
+        (
             ftn_01_nested(),
             "A footnote inside a footnote is written in parentheses",
         ),
