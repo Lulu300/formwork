@@ -2470,6 +2470,8 @@ async fn set_profile_changes_the_four_values_and_keeps_the_rest() {
     )
     .await;
     assert!(bad.contains("PRF-02"), "{bad}");
+    let none = error(&client, "set_profile", json!({ "id": "corp" })).await;
+    assert!(none.contains("at least one"), "{none}");
     let unknown = error(&client, "set_profile", json!({ "id": "nope", "kind": "x" })).await;
     assert!(unknown.contains("nope"), "{unknown}");
 }
@@ -2718,6 +2720,15 @@ async fn profile_folder_copies_or_moves_the_profiles_with_a_conflict_choice() {
             "not both",
         ),
         (json!({ "copy": true }), "need `set` or `reset`"),
+        (
+            json!({ "set": path(&shared), "on_conflict": "keep" }),
+            "need `copy` or `move`",
+        ),
+        (
+            json!({ "set": path(&shared), "choices": { "corp": "keep" } }),
+            "need `copy` or `move`",
+        ),
+        (json!({ "on_conflict": "keep" }), "need `set` or `reset`"),
     ] {
         let message = error(&client, "profile_folder", arguments).await;
         assert!(message.contains(needle), "{message}");

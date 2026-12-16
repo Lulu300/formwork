@@ -1303,6 +1303,19 @@ impl Formwork {
         &self,
         Parameters(args): Parameters<SetProfileArgs>,
     ) -> Result<CallToolResult, String> {
+        if [
+            &args.name,
+            &args.organization,
+            &args.kind,
+            &args.output_name,
+        ]
+        .iter()
+        .all(|value| value.is_none())
+        {
+            return Err(
+                "give at least one of `name`, `organization`, `kind` and `output_name`".into(),
+            );
+        }
         let edit = formwork_ops::ProfileInfoEdit {
             name: args.name,
             organization: args.organization,
@@ -1345,8 +1358,12 @@ impl Formwork {
             (false, true) => formwork_ops::FolderMode::Move,
             (false, false) => formwork_ops::FolderMode::UseAsIs,
         };
-        if mode != formwork_ops::FolderMode::UseAsIs && folder.is_none() && !reset {
-            return Err("`copy` and `move` need `set` or `reset`".into());
+        let choosing = args.on_conflict.is_some() || args.choices.is_some();
+        if (mode != formwork_ops::FolderMode::UseAsIs || choosing) && folder.is_none() && !reset {
+            return Err("`copy`, `move`, `choices` and `on_conflict` need `set` or `reset`".into());
+        }
+        if choosing && mode == formwork_ops::FolderMode::UseAsIs {
+            return Err("`choices` and `on_conflict` need `copy` or `move`".into());
         }
         let default = args
             .on_conflict
