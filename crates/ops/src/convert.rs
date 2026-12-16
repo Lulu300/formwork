@@ -346,10 +346,12 @@ pub struct DocumentChoice {
     /// `libreoffice`), which a PDF from Word uses. Markdown only.
     pub pdf_engine: Option<PdfEngine>,
     /// Whether its front matter turns formulas on or off (`formwork: math`), which wins
-    /// over the profile's choice (MTH-01). Markdown only.
+    /// over the profile's choice (MTH-01). Markdown only. Left out of the JSON when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub math: Option<bool>,
     /// Whether its front matter turns Mermaid diagrams on or off (`formwork: mermaid`),
     /// as `math` (MER-01). Markdown only.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mermaid: Option<bool>,
 }
 
