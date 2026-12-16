@@ -627,3 +627,42 @@ pub(crate) fn assert_damaged_template_error(error: &Error, path: &str) {
     assert!(en.contains("of its en variant is damaged"), "{en}");
     assert!(fr.contains("de sa variante en est endommag"), "{fr}");
 }
+
+/// A Markdown file and an existing output with other hard links are written in place on
+/// every platform (on Windows from the link count), so the other names see the new
+/// content, and no staged copy stays beside them (ENC-06).
+#[test]
+fn enc_06_hard_linked_sources_and_outputs_keep_their_other_names() {
+    let home = Home::new();
+    let input = home.write("spec.md", "---\ntitle: Spec\nprofile: corp\n---\nBody\n");
+    let output = home.write("out.docx", "old output");
+    let input_link = home.work().join("spec-link.md");
+    let output_link = home.work().join("out-link.docx");
+    fs::hard_link(&input, &input_link).unwrap();
+    fs::hard_link(&output, &output_link).unwrap();
+    let mut asked = ConvertRequest {
+        output: Some(output.clone()),
+        on_existing: OnExisting::Replace,
+        write_back: true,
+        ..request(&input)
+    };
+    asked.values.insert("client".into(), "ACME".into());
+
+    let out = convert(&home.store(), &asked).unwrap();
+
+    assert!(out.value.input_updated);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(fs::read_to_string(&input_link).unwrap().contains("ACME"));
+    assert_eq!(fs::read(&input_link).unwrap(), fs::read(&input).unwrap());
+    let written = fs::read(&output_link).unwrap();
+    assert!(written.starts_with(b"PK"));
+    assert_eq!(written, fs::read(&output).unwrap());
+    let staged = fs::read_dir(home.work())
+        .unwrap()
+        .filter(|entry| {
+            let name = entry.as_ref().unwrap().file_name();
+            name.to_string_lossy().starts_with(".formwork-")
+        })
+        .count();
+    assert_eq!(staged, 0);
+}

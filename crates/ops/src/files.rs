@@ -114,8 +114,27 @@ fn named(error: io::Error, path: &Path) -> Error {
     ))
 }
 
-/// The ENC-06 warning for the extended attributes `lost` when replacing `path`; none when
-/// all were kept.
-pub(crate) fn attributes_warning(path: impl Display, lost: &[String]) -> Option<Warning> {
-    (!lost.is_empty()).then(|| Warning::new(message::enc_06_attributes_lost(path, lost.join(", "))))
+/// What a guarded write could not keep of the file it replaced (ENC-06).
+#[derive(Debug, Default)]
+pub(crate) struct Kept {
+    /// The extended attributes that could not be copied onto the new file.
+    pub(crate) lost: Vec<String>,
+    /// Another program saved the file after the last comparison, and the new file
+    /// replaced that save.
+    pub(crate) overwritten: bool,
+}
+
+/// The ENC-06 warnings of a replaced file `path`: the extended attributes it lost and a
+/// save by another program that it overwrote; none when all was kept.
+pub(crate) fn attributes_warning(path: impl Display, kept: &Kept) -> Vec<Warning> {
+    let path = path.to_string();
+    let mut warnings = Vec::new();
+    if kept.overwritten {
+        warnings.push(Warning::new(message::enc_06_source_overwritten(&path)));
+    }
+    if !kept.lost.is_empty() {
+        let names = kept.lost.join(", ");
+        warnings.push(Warning::new(message::enc_06_attributes_lost(path, names)));
+    }
+    warnings
 }

@@ -520,6 +520,10 @@ catalog! {
         en: "{path} cannot be written, as another program holds it or it is read-only ({reason}); it is left as it is, without the new values",
         fr: "{path} ne peut pas être écrit, car un autre programme le tient ou il est en lecture seule ({reason}) ; il est laissé tel quel, sans les nouvelles valeurs",
     }
+    enc_06_source_overwritten(path) "ENC-06.source-overwritten" {
+        en: "{path} was saved by another program while Formwork replaced it, and that save was overwritten; save it again from that program",
+        fr: "{path} a été enregistré par un autre programme pendant que Formwork le remplaçait, et cet enregistrement a été écrasé ; enregistrez-le de nouveau depuis ce programme",
+    }
     enc_06_attributes_lost(path, names) "ENC-06.attributes-lost" {
         en: "{path} was replaced, but these extended attributes could not be kept: {names}",
         fr: "{path} a été remplacé, mais ces attributs étendus n’ont pas pu être conservés : {names}",

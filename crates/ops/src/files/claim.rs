@@ -13,7 +13,7 @@ use formwork_core::{Error, Warning};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
-use super::{attributes_warning, create_folder, create_new, named, user_name, write};
+use super::{Kept, attributes_warning, create_folder, create_new, named, user_name, write};
 
 /// The output names a conversion holds with empty files until it fills them. Dropping the
 /// claim removes the ones left empty, e.g. a PDF that failed, and the folders it made
@@ -52,12 +52,19 @@ impl Claim {
         if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
             return Ok(false);
         }
-        let lost = write_keeping(path, data).map_err(|e| match e {
-            Error::Io(e) => named(e, path),
-            other => other,
-        })?;
+        // An output replaced on request needs no comparison.
+        let lost = write_keeping(path, data, || Ok(true))
+            .map_err(|e| match e {
+                Error::Io(e) => named(e, path),
+                other => other,
+            })?
+            .unwrap_or_default();
+        let kept = Kept {
+            lost,
+            ..Kept::default()
+        };
         self.warnings
-            .extend(attributes_warning(path.display(), &lost));
+            .extend(attributes_warning(path.display(), &kept));
         Ok(true)
     }
 
