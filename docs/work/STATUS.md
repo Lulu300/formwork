@@ -32,7 +32,8 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [WP-194](WP-194.md) | Sonnet | 5b (app) | done (PASS at `c5831fda`, [report](WP-194-report.md); inspect window and card check on screen pending, CHECK-191) |
 | [WP-177](WP-177.md) | Opus | 6 (app) | done (PASS at `73a0d795` after one FIX round, Windows 3850/3851, merged on the user's decision, [report](WP-177-report.md)) |
 | [CHECK-191](CHECK-191.md) | Sonnet | 7 | in progress |
-| Gate integration review | Opus | 7 | todo |
+| [FIX-83](FIX-83.md) | Sonnet | 7 | in progress (gate review D1: Linux stop test) |
+| Gate integration review | Opus | 7 | FAIL on push run 3853 (D1, test only); rerun after FIX-83 |
 | WP-192, CHECK-193 | — | 8 | todo |
 
 Every open point below is scheduled in this phase (see the schedule for which package closes it).
