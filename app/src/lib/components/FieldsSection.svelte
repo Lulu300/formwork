@@ -7,7 +7,7 @@
      (4.10) are in a group of their own, closed until the document or a missing field needs it. -->
 <script lang="ts">
   import type { FormField } from "$lib/api";
-  import { fileName, filledCount, isDefaultShown, valueLines } from "$lib/convert";
+  import { fileName, filledCount, isDefaultShown, shownValue, valueLines } from "$lib/convert";
   import { dateFormatOf } from "$lib/form-dates";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -23,6 +23,8 @@
     properties?: FormField[];
     /** The label of each field, by key. */
     labels: Record<string, string>;
+    /** The fields that copy another field, by key: each shows the value of the field it names, read-only. */
+    copies?: Record<string, string>;
     /** Field values by key, as the user sees them. */
     values: Record<string, string>;
     /** Keys of the required fields still empty. */
@@ -32,7 +34,7 @@
     lang?: string;
   }
 
-  let { input, fields, properties = [], labels, values = $bindable(), missing, writeBack = $bindable(), lang = "" }: Props = $props();
+  let { input, fields, properties = [], copies = {}, labels, values = $bindable(), missing, writeBack = $bindable(), lang = "" }: Props = $props();
 
   const id = (key: string) => `field-${key}`;
   /** The card's width in CSS pixels: below 600, columns would wrap long labels on several lines. */
@@ -42,11 +44,21 @@
   const wide = $derived(fields.filter((field) => WIDE.includes(field.key)));
   const rest = $derived(fields.filter((field) => !WIDE.includes(field.key)));
   const everything = $derived([...fields, ...properties]);
-  const filled = $derived(filledCount(everything, values));
+  const typed = $derived(everything.filter((field) => !(field.key in copies)));
+  const filled = $derived(filledCount(typed, values));
   /** The group is open when asked, and while a required property field is empty. */
   let open = $state(false);
   const shown = $derived(open || properties.some((field) => missing.includes(field.key)));
-  const groupFilled = $derived(filledCount(properties, values));
+  /** The labels of the property fields that copy each field, by the key of the field they copy. */
+  const alsoFills = $derived.by(() => {
+    const byKey: Record<string, string[]> = {};
+    for (const field of properties) {
+      const source = copies[field.key];
+      if (source) (byKey[source] ??= []).push(labels[field.key]);
+    }
+    return byKey;
+  });
+  const groupFilled = $derived(filledCount(properties.filter((field) => !(field.key in copies)), values));
 
   /**
    * The choices of a single-choice list: the options, and the value shown when it is none of
@@ -58,8 +70,24 @@
   }
 </script>
 
+{#snippet copy(field: FormField, source: string)}
+  {@const value = values[source] || shownValue(field)}
+  <div class="cell">
+    <label class="label" for={id(field.key)}>{labels[field.key]}</label>
+    {#if field.multiple}
+      <textarea id={id(field.key)} rows="3" readonly aria-describedby={`${id(field.key)}-copy`} {value}></textarea>
+    {:else}
+      <input id={id(field.key)} type="text" readonly aria-describedby={`${id(field.key)}-copy`} {value} />
+    {/if}
+    <p class="note" id={`${id(field.key)}-copy`}>{t("form.copiesField", { field: labels[source] ?? source })}</p>
+  </div>
+{/snippet}
+
 {#snippet cell(field: FormField)}
   {@const date = dateFormatOf(field)}
+  {#if field.key in copies}
+    {@render copy(field, copies[field.key])}
+  {:else}
   <div class="cell">
     <label class="label" for={id(field.key)}>
       {labels[field.key]}
@@ -108,7 +136,11 @@
         aria-invalid={missing.includes(field.key)}
       />
     {/if}
+    {#if alsoFills[field.key]}
+      <p class="note">{t("form.alsoFills", { fields: alsoFills[field.key].join(", ") })}</p>
+    {/if}
   </div>
+  {/if}
 {/snippet}
 
 <section class="fields" class:narrow={width > 0 && width < 600} bind:clientWidth={width} aria-labelledby="fields-title">
@@ -239,6 +271,18 @@
     font-size: 20px;
     font-weight: 600;
     letter-spacing: -0.015em;
+  }
+
+  .note {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  input[readonly],
+  textarea[readonly] {
+    opacity: 0.65;
+    cursor: default;
   }
 
   .muted {

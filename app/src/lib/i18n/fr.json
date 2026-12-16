@@ -573,6 +573,8 @@
   "field.company-email": "E-mail de la société",
   "form.properties": "Propriétés du document",
   "form.propertiesHint": "Enregistrées dans les propriétés du fichier, avec les valeurs du modèle quand le document n’en a pas.",
+  "form.alsoFills": "Renseigne aussi : {fields}",
+  "form.copiesField": "Prend sa valeur du champ {field}",
   "form.propertiesFilled": "{filled} sur {count} renseignées",
   "field.title": "Titre",
   "field.subtitle": "Sous-titre",
