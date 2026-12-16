@@ -102,6 +102,18 @@
           "name": "fmt_07_an_ambiguous_english_date_is_kept_with_a_warning_naming_the_forms"
         }
       ]
+    },
+    "PRF-13": {
+      "tests": [
+        {
+          "file": "crates/ops/tests/all/outputs.rs",
+          "name": "prf_13_a_damaged_template_is_named_in_the_conversion_error"
+        },
+        {
+          "file": "crates/ops/tests/all/previews.rs",
+          "name": "prf_13_a_damaged_template_is_named_in_the_preview_errors"
+        }
+      ]
     }
   }
 }

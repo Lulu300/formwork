@@ -26,7 +26,7 @@ use formwork_typst_writer::{Render, Rendered, TypstCompiler, TypstJob, compile_w
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::convert::{add_once, export_docx, local_time};
+use crate::convert::{add_once, damaged_template, export_docx, local_time};
 use crate::document::today;
 use crate::files::{ensure_absent, read, write};
 use crate::helper::Cancel;
@@ -90,7 +90,9 @@ pub fn render_preview(
         false => Some(package_bytes(store, id)?),
     };
     let mut package = match &original {
-        Some(bytes) => FamilyPackage::from_bytes(bytes)?,
+        Some(bytes) => {
+            FamilyPackage::from_bytes(bytes).map_err(|error| damaged_template(store, id, error))?
+        }
         None => store.load(id)?,
     };
     let key = variant_key(&package.family, lang)?;
@@ -139,7 +141,8 @@ pub fn render_preview(
         // The render takes seconds: store the images only in the profile they show.
         let now = package_bytes(store, id)?;
         if now != before {
-            let current = FamilyPackage::from_bytes(&now)?;
+            let current = FamilyPackage::from_bytes(&now)
+                .map_err(|error| damaged_template(store, id, error))?;
             if current.word_hash()? != word_hash {
                 return Err(Error::Profile(format!(
                     "profile {id} changed while its preview was rendered; render it again"
@@ -374,7 +377,9 @@ fn installed_previews(
         });
     }
     // The whole images may tell what their signatures did not (PRF-05).
-    let read = store.load_previews(id, Some(lang))?.value;
+    let read = (store.load_previews(id, Some(lang)))
+        .map_err(|error| damaged_template(store, id, error))?
+        .value;
     let Some(previews) = read.previews else {
         remove_entries(&variant_dir, |_| true)?;
         return Ok(Output {
@@ -708,7 +713,11 @@ impl ThemeSample {
     /// The variant, merged with the family data, read from `store` without the other
     /// languages ([`ProfileStore::load_variant`]): what a render needs.
     fn variant(&self, store: &ProfileStore) -> Result<ProfilePackage, Error> {
-        Ok(store.load_variant(&self.id, Some(&self.key))?.value.variant)
+        let loaded = store.load_variant(&self.id, Some(&self.key));
+        Ok(loaded
+            .map_err(|error| damaged_template(store, &self.id, error))?
+            .value
+            .variant)
     }
 
     /// The Markdown of the sample of `variant`, dated today.

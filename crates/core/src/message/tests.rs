@@ -892,6 +892,10 @@ fn english_texts_are_unchanged() {
             "skipped profile team.formwork-profiles: a.formwork-profile: its package is larger than 100 MB",
         ),
         (
+            prf_13_template_damaged("acme", "fr", "templates/fr.docx"),
+            "profile acme: the Word template templates/fr.docx of its fr variant is damaged in the package; replace it (profile template replace) or import the profile again",
+        ),
+        (
             prf_12_field_unplaced("acme", "fr", "title"),
             "profile acme: the field title of its fr variant has no place in the Word template and is disabled",
         ),

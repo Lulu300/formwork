@@ -168,6 +168,27 @@ fn previews_shown_before_show_again_without_reading_the_template_or_the_images()
     assert_eq!(files.value, first.value.map(|current| current.preview));
 }
 
+/// A stored template whose bytes are damaged fails a render and a read of previews that
+/// are not current with the PRF-13 error, which names the profile, the language and the
+/// template.
+#[test]
+fn prf_13_a_damaged_template_is_named_in_the_preview_errors() {
+    let home = Home::new();
+    let store = home.store();
+    let path = store.load_family(CORP).unwrap().variants["en"]
+        .template
+        .clone()
+        .unwrap();
+    // Previews made for other pages than the template draws: the next read checks them.
+    store_previews(&store, CORP, previews(2, "a"));
+    damage(&store.dir().unwrap().join("corp.formwork-profile"), &path);
+
+    let error = render_preview(&store, home.root(), CORP, None, None).unwrap_err();
+    crate::outputs::assert_damaged_template_error(&error, &path);
+    let error = preview_files(&store, home.root(), CORP, Some("en")).unwrap_err();
+    crate::outputs::assert_damaged_template_error(&error, &path);
+}
+
 #[test]
 fn libreoffice_renders_and_stores_the_previews() {
     if libreoffice_available() {

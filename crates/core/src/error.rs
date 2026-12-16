@@ -44,8 +44,9 @@ pub enum Error {
 
     /// The request cannot run as asked: the output is the input file, the input is already
     /// in the requested format, the format comes in a later release, a tool got the wrong
-    /// input type, or the template lacks where the profile starts the body (TPL-21).
-    /// Nothing was written. The message is a `usage.*` catalog entry.
+    /// input type, the template lacks where the profile starts the body (TPL-21), or a
+    /// stored template is damaged (PRF-13). Nothing was written. The message is a `usage.*`
+    /// catalog entry, or a `PRF-13.*` one.
     Usage(Text),
 
     /// A PDF engine is missing, is not allowed to run, timed out or failed (SPEC §11).
