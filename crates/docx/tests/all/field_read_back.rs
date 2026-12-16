@@ -236,3 +236,25 @@ fn wrd_11_a_deleted_table_of_contents_drops_toc() {
         "the table of contents was deleted in Word: toc is removed"
     );
 }
+
+#[test]
+fn wrd_11_a_table_of_contents_held_by_the_template_keeps_toc() {
+    let package = common::default_package();
+    let markdown = MARKDOWN.replace("status: Draft\n", "status: Draft\ntoc: true\n");
+    let docx = generated(&markdown, &package);
+    // The TOC is the template's: the body holds none, yet the document has one.
+    let (unedited, warnings) = back(&docx, &package);
+    assert_eq!(unedited, markdown);
+    assert!(!unedited.contains("<!-- toc -->"), "{unedited}");
+    assert_eq!(warnings, []);
+
+    // Other edits leave `toc` alone too.
+    let edited = edited(&docx, &[("word/document.xml", ">1.2<", ">1.3<")]);
+    let (back_markdown, warnings) = back(&edited, &package);
+    assert!(back_markdown.contains("toc: true\n"), "{back_markdown}");
+    assert!(
+        warnings
+            .iter()
+            .all(|w| w.text.key() != "WRD-11.toc-removed")
+    );
+}
