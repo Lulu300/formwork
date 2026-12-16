@@ -31,7 +31,8 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [WP-163a](WP-163a.md) | Sonnet | 5 | done (PASS at `dbbf4bae`, [report](WP-163a-report.md)) |
 | [WP-194](WP-194.md) | Sonnet | 5b (app) | in progress |
 | [WP-177](WP-177.md) | Opus | 6 (app) | in progress |
-| CHECK-191, gate review | — | 7 | todo |
+| [CHECK-191](CHECK-191.md) | Sonnet | 7 | ready (after WP-194, WP-177) |
+| Gate integration review | Opus | 7 | todo |
 | WP-192, CHECK-193 | — | 8 | todo |
 
 Every open point below is scheduled in this phase (see the schedule for which package closes it).
