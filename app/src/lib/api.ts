@@ -67,9 +67,16 @@ export interface Typography {
   hyphenation?: boolean;
 }
 
+/** What a leading `# Heading` becomes (HDG-05). */
+export type FirstH1 = "title" | "heading" | "keep";
+/** How thematic breaks show in Word (BRK-01). */
+export type ThematicBreak = "rule" | "hidden";
+/** The PDF engine a profile may name; never the theme, never ONLYOFFICE (PRF-09). */
+export type ProfilePdfEngine = "auto" | "word" | "libreoffice";
+
 /**
- * The tool options of a variant; the window edits `clean_file_names`,
- * `page_break_after_toc`, `toc_update_on_open`, `math` and `mermaid`, and keeps the others.
+ * The tool options of a variant; the window edits every one of them (the Advanced tab
+ * the ones below `mermaid`) and keeps the keys it does not know.
  */
 export interface VariantOptions {
   /** Names built from the output name pattern lose accents, spaces and symbols (D16); on when absent. */
@@ -82,6 +89,19 @@ export interface VariantOptions {
   math?: boolean;
   /** ```` ```mermaid ```` fences are drawn as pictures of their diagrams (MER-01); on when absent. */
   mermaid?: boolean;
+  first_h1?: FirstH1;
+  /** Remove manual numbers like `1.2` from headings (HDG-04); unset: removed when the template numbers its headings. */
+  strip_heading_numbers?: boolean;
+  /** Default date format in LDML letters (FMT-07). */
+  date_format?: string;
+  /** A syntax highlighting theme of the code blocks (COD-11). */
+  code_theme?: string;
+  thematic_break?: ThematicBreak;
+  /** `false`: the template's own sample paragraphs no longer teach Formwork its styles (TPL-16). */
+  styles_from_samples?: boolean;
+  /** Joins a list of authors into one field value (FMT-06). */
+  author_separator?: string;
+  pdf_engine?: ProfilePdfEngine;
   [option: string]: unknown;
 }
 
@@ -343,7 +363,7 @@ export type BodyStart = "marker" | "after-toc" | "first-heading" | "replace-all"
 /**
  * One language variant of a profile (`formwork_core::family::Variant`). The window edits
  * the fields, the options, the typography, the layout, the page numbers and where the body
- * starts; the template path, version table and styles travel back unchanged.
+ * starts, the version table and the styles; the template path travels back unchanged.
  */
 export interface Variant {
   /** Path of the Word template inside the package, e.g. `templates/fr.docx`; absent for a language that has the theme only. */
@@ -354,8 +374,10 @@ export interface Variant {
   body?: { start: BodyStart } | null;
   /** In `profile.yaml` order. */
   fields: Record<string, ProfileField>;
-  version_table?: unknown;
-  styles?: unknown;
+  /** The template's version table (TPL-07); absent when it has none or it was removed. */
+  version_table?: VersionTable;
+  /** Style name overrides by role (§7); a role left out uses its default name. */
+  styles?: Partial<Record<StyleRole, string>>;
   options: VariantOptions;
   typography?: Typography;
   layout?: Layout;
@@ -372,6 +394,45 @@ export interface Variant {
   /** The option labels of other languages of the check box fields, by field key: label → option (TPL-22). */
   option_aliases?: OptionAliases;
 }
+
+/** A key of a front matter `history` entry: a column of the version table. */
+export type HistoryColumn = "version" | "date" | "author" | "changes";
+
+/** The template's version table (`formwork_core::profile::VersionTable`). */
+export interface VersionTable {
+  /** The header row cells, as the template has them; renamed through the template texts. */
+  header: string[];
+  /** The history key shown in each column, in column order. */
+  columns: HistoryColumn[];
+  /** The date format of the date column, e.g. `MM/yy`. */
+  date_format?: string;
+  order: "oldest-first" | "newest-first";
+}
+
+/** A role of a Word style Formwork uses (`formwork_core::profile::StyleRole`, SPEC §7). */
+export type StyleRole =
+  | "heading1"
+  | "heading2"
+  | "heading3"
+  | "heading4"
+  | "heading5"
+  | "heading6"
+  | "body"
+  | "code_char"
+  | "code_block"
+  | "list_bullet"
+  | "list_number"
+  | "quote"
+  | "callout_note"
+  | "callout_tip"
+  | "callout_important"
+  | "callout_warning"
+  | "callout_caution"
+  | "table"
+  | "table_text"
+  | "hyperlink"
+  | "footnote_text"
+  | "horizontal_rule";
 
 /** When a theme shows its table of contents: as the document's `toc` key says, always or never. */
 export type TocShow = "auto" | "always" | "never";

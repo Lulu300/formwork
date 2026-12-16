@@ -1,0 +1,130 @@
+// What the Advanced tab edits: the tool options with no other home (HDG-04, HDG-05, FMT-06,
+// FMT-07, COD-11, BRK-01, TPL-16, PRF-09), the template's version table (TPL-07) and the
+// style names of the roles (SPEC §7). Every setting is unset until the user sets it, and
+// "back to the default" removes the key, so an untouched profile saves byte for byte.
+
+import type * as api from "$lib/api";
+
+/** The options of the Advanced tab, in the order they show. */
+export const ADVANCED_OPTIONS = [
+  "first_h1",
+  "strip_heading_numbers",
+  "date_format",
+  "code_theme",
+  "thematic_break",
+  "styles_from_samples",
+  "author_separator",
+  "pdf_engine",
+] as const satisfies readonly (keyof api.VariantOptions)[];
+
+/** One of `ADVANCED_OPTIONS`. */
+export type AdvancedOption = (typeof ADVANCED_OPTIONS)[number];
+
+/** The color themes shipped with the engine (`syntect`'s defaults); another name falls back with COD-11. */
+export const CODE_THEMES = [
+  "InspiredGitHub",
+  "base16-ocean.light",
+  "base16-ocean.dark",
+  "base16-eighties.dark",
+  "base16-mocha.dark",
+  "Solarized (light)",
+  "Solarized (dark)",
+];
+
+/** The values of the profile's `pdf_engine`; a value written by hand outside this list is kept as it is. */
+export const PDF_ENGINES: api.ProfilePdfEngine[] = ["auto", "word", "libreoffice"];
+
+/** The values of `first_h1`, `thematic_break` and the history columns, in the order they show. */
+export const FIRST_H1S: api.FirstH1[] = ["title", "heading", "keep"];
+export const THEMATIC_BREAKS: api.ThematicBreak[] = ["rule", "hidden"];
+export const HISTORY_COLUMNS: api.HistoryColumn[] = ["version", "date", "author", "changes"];
+
+/**
+ * Sets an option of a variant, or unsets it when `value` is `undefined`, an empty text or
+ * a text of spaces: the key goes, so the default applies and nothing is written.
+ */
+export function setOption<K extends AdvancedOption>(variant: api.Variant, key: K, value: api.VariantOptions[K] | undefined): void {
+  const blank = typeof value === "string" && value.trim() === "";
+  if (value === undefined || blank) delete variant.options[key];
+  else variant.options[key] = value;
+}
+
+/** A style role with the name Formwork gives it when the profile names none (SPEC §7). */
+export interface RoleRow {
+  role: api.StyleRole;
+  /** The name of the style in the default template. */
+  fallback: string;
+}
+
+/** The style roles, in the order SPEC §7 lists them. */
+export const STYLE_ROLES: RoleRow[] = [
+  { role: "heading1", fallback: "Heading 1" },
+  { role: "heading2", fallback: "Heading 2" },
+  { role: "heading3", fallback: "Heading 3" },
+  { role: "heading4", fallback: "Heading 4" },
+  { role: "heading5", fallback: "Heading 5" },
+  { role: "heading6", fallback: "Heading 6" },
+  { role: "body", fallback: "Normal" },
+  { role: "code_char", fallback: "Code Char" },
+  { role: "code_block", fallback: "Code Block" },
+  { role: "list_bullet", fallback: "List Bullet" },
+  { role: "list_number", fallback: "List Number" },
+  { role: "quote", fallback: "Quote" },
+  { role: "callout_note", fallback: "Callout Note" },
+  { role: "callout_tip", fallback: "Callout Tip" },
+  { role: "callout_important", fallback: "Callout Important" },
+  { role: "callout_warning", fallback: "Callout Warning" },
+  { role: "callout_caution", fallback: "Callout Caution" },
+  { role: "table", fallback: "Table Grid" },
+  { role: "table_text", fallback: "Normal" },
+  { role: "hyperlink", fallback: "Hyperlink" },
+  { role: "footnote_text", fallback: "Footnote Text" },
+  { role: "horizontal_rule", fallback: "Horizontal Rule" },
+];
+
+/** Names the style of a role, or unsets it (an empty name); `styles` goes once it holds nothing. */
+export function setStyle(variant: api.Variant, role: api.StyleRole, name: string): void {
+  const styles = { ...variant.styles };
+  const trimmed = name.trim();
+  if (trimmed) styles[role] = trimmed;
+  else delete styles[role];
+  if (Object.keys(styles).length > 0) variant.styles = styles;
+  else delete variant.styles;
+}
+
+/** Sets a setting of the version table; a date format left empty is unset. */
+export function setTable(variant: api.Variant, change: Partial<Omit<api.VersionTable, "header">>): void {
+  if (!variant.version_table) return;
+  const table = { ...variant.version_table, ...change };
+  if (!table.date_format?.trim()) delete table.date_format;
+  variant.version_table = table;
+}
+
+/**
+ * Shows `key` in column `index`. A key another column already shows trades places with
+ * it, since each history key has one column (TPL-07).
+ */
+export function setColumn(variant: api.Variant, index: number, key: api.HistoryColumn): void {
+  const table = variant.version_table;
+  if (!table) return;
+  const columns = [...table.columns];
+  const other = columns.indexOf(key);
+  if (other >= 0) columns[other] = columns[index];
+  columns[index] = key;
+  setTable(variant, { columns });
+}
+
+/** The settings of a variant the Advanced tab edits, as one comparable value. */
+const settings = (variant: api.Variant) =>
+  JSON.stringify([ADVANCED_OPTIONS.map((key) => variant.options[key] ?? null), variant.version_table ?? null, variant.styles ?? {}]);
+
+/** A line of the summary of unsaved changes: the Advanced settings of a variant differ. */
+export type AdvancedChange = { kind: "advanced"; lang: string };
+
+/** The variants, both in `saved` and `edited`, whose Advanced settings differ. */
+export function advancedChanges(saved: api.ProfileFamily, edited: api.ProfileFamily): AdvancedChange[] {
+  return Object.entries(edited.variants).flatMap(([lang, after]) => {
+    const before = saved.variants[lang];
+    return before && settings(before) !== settings(after) ? [{ kind: "advanced" as const, lang }] : [];
+  });
+}

@@ -29,7 +29,7 @@ export function previewState(preview: api.Preview | null | undefined, render: Re
 export type PreviewPart = "word" | "theme";
 
 /** A section of the profile editor. */
-export type Section = "general" | "fields" | "typography" | "layout" | "appearance";
+export type Section = "general" | "fields" | "typography" | "layout" | "advanced" | "appearance";
 
 /**
  * What the editor's preview column shows on `section` of a profile with `parts`, and

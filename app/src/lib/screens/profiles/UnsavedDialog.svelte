@@ -57,6 +57,8 @@
       case "themeText":
       case "themeWords":
       case "themeTypography":
+      case "themePdf":
+      case "advanced":
         return t(`changes.${change.kind}`, { lang: change.lang.toUpperCase() });
       default:
         return t(`changes.${change.kind}`);

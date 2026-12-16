@@ -58,3 +58,28 @@ describe("fields that copy another field (WP-184)", () => {
     expect(body).not.toMatch(/<input[^>]*id="field-date"[^>]*readonly/);
   });
 });
+
+describe("a copy of a multi-value field (WP-188)", () => {
+  /** `related` holds several values; its copy `related-2` has no `multiple` flag of its own. */
+  const body = render(FieldsSection, {
+    props: {
+      input: "/tmp/a.md",
+      fields: [{ ...form("related"), multiple: true }, form("related-2")],
+      copies: { "related-2": "related" },
+      labels: { related: "Related", "related-2": "Related copy" },
+      values: { related: "A\nB", "related-2": "" },
+      missing: [],
+      writeBack: true,
+    },
+  }).body;
+
+  it("shows a multi-line read-only box chosen from the source field's flag", () => {
+    expect(body).toMatch(/<textarea[^>]*id="field-related-2"[^>]*readonly/);
+    expect(body).toContain("A\nB");
+  });
+
+  it("keeps a one-line input for the copy of a single-value field", () => {
+    const single = page({ title: "T", date: "D", issued: "", "title-2": "", company: "" });
+    expect(single).not.toMatch(/<textarea[^>]*id="field-title-2"/);
+  });
+});

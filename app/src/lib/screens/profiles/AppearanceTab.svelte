@@ -39,6 +39,7 @@
     PROSE_TEXTS,
     same,
     setText,
+    setThemePdf,
     swatches,
     textOf,
     textPlaceholder,
@@ -480,6 +481,17 @@
   {#each THEME_TEXTS as which (which)}
     {@render tokens(which)}
   {/each}
+  {#if editor.family.variants[shownLang]?.template}
+    <div class="rule">
+      <Switch
+        checked={editor.family.variants[shownLang]?.theme?.pdf === "default"}
+        onchange={(on) => setThemePdf(editor.family, shownLang, on)}
+        hint={t("appearance.pdfDefaultHint")}
+      >
+        {t("appearance.pdfDefault")}
+      </Switch>
+    </div>
+  {/if}
   <div class="rule">
     {@render about(t("appearance.wordsHeading"), t("appearance.wordsHint"))}
     <Button size="small" onclick={() => (editor.wordsFor = shownLang)}>{t("card.words")}</Button>

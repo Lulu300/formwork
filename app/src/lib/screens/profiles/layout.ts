@@ -7,6 +7,7 @@ import type * as api from "$lib/api";
 import type { Language, MessageKey } from "$lib/i18n";
 import { formatNumber, rounded } from "$lib/ui/number";
 import type { Change } from "$lib/profiles";
+import type { AdvancedChange } from "./advanced";
 import type { ThemeChange } from "./theme";
 
 /** A translation function, as `t` of the UI. */
@@ -278,7 +279,7 @@ function layoutChanged(before: api.Variant, after: api.Variant): boolean {
 }
 
 /** One line of the summary of unsaved changes: one of `changes`, a variant's layout, or a bake into its template. */
-export type EditorChange = Change | ThemeChange | { kind: "layout" | "bake"; lang: string };
+export type EditorChange = Change | ThemeChange | AdvancedChange | { kind: "layout" | "bake"; lang: string };
 
 /**
  * The variants whose layout differs between the profile as saved and as edited, for the

@@ -74,7 +74,8 @@
   {@const value = values[source] || shownValue(field)}
   <div class="cell">
     <label class="label" for={id(field.key)}>{labels[field.key]}</label>
-    {#if field.multiple}
+    <!-- The box follows the source field: a copy keeps the values of a multi-value source on their lines. -->
+    {#if everything.find((other) => other.key === source)?.multiple}
       <textarea id={id(field.key)} rows="3" readonly aria-describedby={`${id(field.key)}-copy`} {value}></textarea>
     {:else}
       <input id={id(field.key)} type="text" readonly aria-describedby={`${id(field.key)}-copy`} {value} />

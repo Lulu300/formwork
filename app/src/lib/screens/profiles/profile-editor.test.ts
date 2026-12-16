@@ -400,7 +400,7 @@ describe("the check of a replaced template", () => {
     const stored = structuredClone(installed);
     stored.variants.fr.fields.access = { target: "choice:Access", options: ["Libre", "Restricted"] };
     stored.variants.fr.option_aliases = { access: { Limitée: "Restricted" } };
-    stored.variants.fr.version_table = { header: ["Version", "Date"] };
+    stored.variants.fr.version_table = { header: ["Version", "Date"], columns: ["version", "date"], order: "oldest-first" };
     const edited: api.EditedTexts = { changed: ["document:1"], texts: [], profile: stored };
     vi.mocked(api.editTemplateTexts).mockResolvedValue({ value: edited, warnings: [] });
     await editor.editTemplateTexts("fr", [{ id: "document:1", text: "Access: {checkbox} Libre {checkbox} Restricted" }]);
@@ -409,7 +409,7 @@ describe("the check of a replaced template", () => {
     expect(editor.rows.fr[1].label).toBe("Révision");
     expect(editor.family.name).toBe("Edited");
     expect(editor.family.variants.fr.option_aliases).toEqual({ access: { Limitée: "Restricted" } });
-    expect(editor.family.variants.fr.version_table).toEqual({ header: ["Version", "Date"] });
+    expect(editor.family.variants.fr.version_table).toEqual(stored.variants.fr.version_table);
   });
 
   describe("marking the fields (TPL-28)", () => {
@@ -670,5 +670,40 @@ describe("field order and option aliases", () => {
     const saved = vi.mocked(api.saveProfile).mock.calls[0][0];
     expect(saved.variants.fr.fields["title-2"]).toEqual({ source: "title", target: "prop:Title" });
     expect(saved.variants.fr.linked_properties).toEqual(["Title"]);
+  });
+});
+
+describe("an untouched profile (WP-188)", () => {
+  it("saves byte for byte as installed, with every setting of the Advanced tab set", () => {
+    installed = {
+      id: "acme",
+      name: "Acme report",
+      default_lang: "fr",
+      variants: {
+        fr: {
+          template: "templates/fr.docx",
+          body: { start: "marker" },
+          fields: {},
+          options: {
+            first_h1: "keep",
+            strip_heading_numbers: false,
+            date_format: "dd/MM/yyyy",
+            code_theme: "Solarized (dark)",
+            thematic_break: "hidden",
+            styles_from_samples: false,
+            author_separator: " ; ",
+            pdf_engine: "libreoffice",
+          },
+          version_table: { header: ["Version", "Date", "Suivi"], columns: ["version", "date", "changes"], date_format: "MM/yy", order: "newest-first" },
+          styles: { code_block: "Code Block", table: "Table Grid Light" },
+          typography: { enabled: false, quotes: "french" },
+          theme: { pdf: "default" },
+        },
+      },
+    } as api.ProfileFamily;
+    const editor = new ProfileEditor("acme");
+    expect(JSON.stringify(editor.edited)).toBe(JSON.stringify(installed));
+    expect(editor.changes).toEqual([]);
+    installed = acme();
   });
 });
