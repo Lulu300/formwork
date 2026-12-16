@@ -44,6 +44,7 @@ fn acme_template() -> Vec<u8> {
         p("Version : x.yz"),
         p("Accessibilité : [X] Libre [ ] Groupe [ ] Limitée"),
         p("Confidentiel : [ ] Oui [ ] Non"),
+        p("Liées : [LIEES]"),
         history,
         p("{{body}}"),
     ];
@@ -207,9 +208,11 @@ fn starter(home: &Home, lang: &str) -> String {
 }
 
 const FRENCH_STARTER: &str = r#"---
+# Le profil et sa langue qui convertissent ce document : gardez-les, ou changez-les pour utiliser une autre variante
 lang: fr
 profile: acme-note
 # Titre du document (obligatoire)
+# Sans cette ligne, le premier `# Titre` du texte est le titre
 title: Titre du document
 # Client (facultatif)
 client: Client
@@ -241,6 +244,25 @@ history:
     date: TODAY
     author: Auteur
     changes: Mises à jour
+# Table des matières : retirez le `#` pour en demander une (`true`) ou la retirer (`false`)
+# toc: true
+# Options de ce document, qui remplacent celles du profil : retirez le `#` de `formwork:` et des lignes à garder
+# formwork:
+#   first_h1: title  # un `# Titre` en tête : `title` (par défaut), `heading` ou `keep`
+#   strip_heading_numbers: true  # retirer les numéros manuels comme `1.2` des titres
+#   date_format: dd/MM/yyyy  # format de date quand un champ n’en a pas
+#   code_theme: InspiredGitHub  # thème de coloration des blocs de code
+#   pdf_engine: auto  # moteur du PDF : `auto`, `word` ou `libreoffice`
+#   author_separator: ", "  # texte entre plusieurs auteurs
+#   styles_from_samples: true  # apprendre les styles des paragraphes d’exemple du modèle
+#   thematic_break: rule  # aspect de `---` dans Word : `rule` ou `hidden`
+#   page_break_after_toc: true  # commencer le texte sur une nouvelle page après la table des matières
+#   toc_update_on_open: false  # Word propose de remplir les numéros de page de la table des matières à l’ouverture
+#   clean_file_names: true  # nettoyer les noms des fichiers produits
+#   math: true  # lire `$…$` et `$$…$$` comme des formules
+#   mermaid: true  # dessiner les blocs de code `mermaid` en images
+#   theme: paper  # convertir avec un thème intégré (paper, article, report, memo, spec, docs, handout) au lieu du modèle
+#   pdf: word  # ce qui fait le PDF : `word` ou `theme`
 ---
 
 # Introduction
@@ -255,8 +277,9 @@ fn the_starter_lists_every_field_with_a_comment_in_the_variant_language() {
     assert_eq!(starter(&home, "fr"), FRENCH_STARTER);
     let english = starter(&home, "en");
     for line in [
-        "lang: en\n",
-        "# Titre du document (required)\n",
+        "# The profile and its language that convert this document: keep them, or change them to use another variant\nlang: en\n",
+        "# Titre du document (required)\n# Without this line, the first `# Heading` of the text is the title\n",
+        "# toc: true\n# Options of this document, each overriding the profile's: remove the `#` of `formwork:` and of the lines you keep\n# formwork:\n#   first_h1: title  # a leading `# Heading`: `title` (default), `heading` or `keep`\n",
         "# Émis le (optional). Dates: 2026-12-31, 31 December 2026, December 31, 2026, December 31 2026, 31 Dec 2026\n",
         "# Revue (optional). Free text: no date formatting\n",
         "Without this line, the date of the conversion. Remove the `#` to give a date\n# due: TODAY\n",
@@ -484,4 +507,140 @@ fn a_language_without_a_word_template_starts_with_title_date_and_version() {
         let ids: Vec<&str> = page.warnings.iter().map(|w| w.id).collect();
         assert_eq!(ids, ["SMP-07"], "MD → HTML {id}: {:?}", page.warnings);
     }
+}
+
+/// Adds to [`ACME`] a `multiple` text field with a default of two lines, a `multiple`
+/// author field, and two fields that read `client` and fill a property.
+fn add_list_and_property_fields(profile: &mut Profile) {
+    let fields = [
+        (
+            "related",
+            Field {
+                target: text("[LIEES]"),
+                multiple: true,
+                default: Some(FieldDefault::Fixed("Spec A\nSpec B".into())),
+                label: Some("Documents liés".into()),
+                ..Field::default()
+            },
+        ),
+        (
+            "writers",
+            Field {
+                source: Some("author".into()),
+                target: Some(Target::Property("Author".into())),
+                multiple: true,
+                label: Some("Rédacteurs".into()),
+                ..Field::default()
+            },
+        ),
+        (
+            "client_property",
+            Field {
+                source: Some("client".into()),
+                target: Some(Target::Property("Company".into())),
+                ..Field::default()
+            },
+        ),
+        (
+            "client_custom",
+            Field {
+                source: Some("client".into()),
+                target: Some(Target::Property("Customer".into())),
+                ..Field::default()
+            },
+        ),
+    ];
+    for (key, field) in fields {
+        profile.fields.insert(key.into(), field);
+    }
+}
+
+#[test]
+fn tpl_41_a_multiple_field_is_a_list_with_a_comment_and_converts_without_a_warning() {
+    let home = Home::new();
+    install_acme_with(&home, add_list_and_property_fields);
+    let text = starter(&home, "fr");
+    for expected in [
+        "# Documents liés (facultatif). Plusieurs valeurs : une liste, une valeur par élément\nrelated:\n  - Spec A\n  - Spec B\n",
+        // A single sample is still a list.
+        "# Rédacteurs (facultatif). Un nom, ou une liste avec un nom par élément",
+    ] {
+        assert!(text.contains(expected), "{expected:?} in {text}");
+    }
+    let en = starter(&home, "en");
+    assert!(en.contains("Several values: a list, one value per item\nrelated:\n  - Spec A\n"));
+    assert!(en.contains("One name, or a list with one name per item; the names are joined"));
+    assert!(!en.contains("related: Spec A"), "{en}");
+
+    let input = home.work().join("lists.md");
+    new_document(&home.store(), &input, ACME, Some("fr"), false).unwrap();
+    assert_eq!(check_file(&home.store(), &input, None).unwrap(), []);
+    let request = ConvertRequest {
+        input,
+        ..ConvertRequest::default()
+    };
+    let docx = convert(&home.store(), &request).unwrap();
+    assert_eq!(docx.warnings, []);
+    // The two values are two lines of one paragraph, which the text helper runs together.
+    let shown = docx_text(&docx.value.output);
+    assert!(shown.contains("Liées : Spec ASpec B"), "{shown}");
+}
+
+#[test]
+fn tpl_40_a_line_read_by_several_fields_names_the_properties_it_also_fills() {
+    let home = Home::new();
+    install_acme_with(&home, add_list_and_property_fields);
+    let fr = starter(&home, "fr");
+    assert!(
+        fr.contains("# Client (facultatif). Remplit aussi la propriété du document Company. Remplit aussi la propriété du document Customer\nclient: Client\n"),
+        "{fr}"
+    );
+    // The first field of the line is no "also".
+    assert!(
+        !fr.contains("Remplit aussi la propriété du document Author"),
+        "{fr}"
+    );
+}
+
+#[test]
+fn the_starter_shows_every_front_matter_option_and_it_parses_when_uncommented() {
+    let home = Home::new();
+    install_acme(&home);
+    let text = starter(&home, "en");
+    let (front, _) = text
+        .strip_prefix("---\n")
+        .unwrap()
+        .split_once("\n---\n")
+        .unwrap();
+    // Remove the `#` of the block and of `toc` only, as the comments tell.
+    let block = front.split("# formwork:\n").nth(1).unwrap();
+    let uncommented = format!(
+        "---\nprofile: acme-note\ntoc: true\nformwork:\n{}\n---\n",
+        block
+            .lines()
+            .map(|l| l.strip_prefix("# ").unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let parsed = formwork_core::front_matter::parse(&uncommented).unwrap();
+    assert_eq!(parsed.warnings, [], "{uncommented}");
+    let fm = parsed.value.0;
+    assert_eq!(fm.toc, Some(true));
+    assert!(fm.theme.is_some() && fm.pdf.is_some());
+    // Every option of the document is set, so none is missing from the starter.
+    let options = serde_json::to_value(&fm.formwork).unwrap();
+    assert_eq!(options.as_object().unwrap().len(), 13, "{options}");
+}
+
+#[test]
+fn the_starter_of_the_built_in_profile_converts_without_a_warning() {
+    let home = Home::new();
+    let input = home.work().join("default.md");
+    new_document(&home.store(), &input, "default", None, false).unwrap();
+    assert_eq!(check_file(&home.store(), &input, None).unwrap(), []);
+    let request = ConvertRequest {
+        input,
+        ..ConvertRequest::default()
+    };
+    assert_eq!(convert(&home.store(), &request).unwrap().warnings, []);
 }

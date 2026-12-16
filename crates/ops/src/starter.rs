@@ -34,7 +34,10 @@ use crate::previews::{Words, record_first_version, sample_value};
 /// commented out, so that the default applies, and so does an optional document property
 /// (`prop:`) without a default, which then keeps the template's value. A variant with a version table gets a
 /// `history` list of two entries with the keys of its columns, and a comment on each key;
-/// without one, the version is the first one. A variant with a theme also lists the fields
+/// without one, the version is the first one. A `multiple` field is a list (TPL-41), and
+/// comments explain `lang` and `profile`, the author list (FMT-06), the title taken from
+/// the first heading (HDG-05) and the properties a shared line also fills (TPL-40). The
+/// commented-out `toc` and `formwork:` lines show every option of the document. A variant with a theme also lists the fields
 /// only its theme outputs show, and one without a Word template has at least `title`,
 /// `date` and `version`. A short body says where to write.
 pub fn document_starter(
@@ -101,11 +104,12 @@ fn starter_markdown(variant: &ProfilePackage, today: &str) -> Result<String, Err
     let words = Words::of(lang);
     let help = Help::of(lang);
     let date_lang = front_matter::date_lang(None, lang);
-    let mut yaml = lines(&FrontMatter {
+    let mut yaml = format!("# {}\n", help.profile_lang);
+    yaml.push_str(&lines(&FrontMatter {
         profile: Some(profile.id.clone()),
         lang: (lang != UNDETERMINED).then(|| lang.to_owned()),
         ..FrontMatter::default()
-    });
+    }));
 
     let dates = DefaultDates {
         conversion: today.to_owned(),
@@ -147,9 +151,20 @@ fn starter_markdown(variant: &ProfilePackage, today: &str) -> Result<String, Err
             "version" => history.version.clone().unwrap_or_default(),
             _ => field_value(profile, item, today, words),
         };
+        let group: Vec<&crate::FormField> = fields
+            .iter()
+            .filter(|other| profile.source_of(&other.key) == source)
+            .collect();
+        // A `multiple` field is a list, one item per value (TPL-41).
+        let multiple = group.iter().any(|other| other.multiple);
         let mut line = FrontMatter::default();
+        let set = if multiple {
+            line.set_list(source, listed_values(item, value))
+        } else {
+            line.set(source, &value)
+        };
         // `toc`, `history` and `formwork` hold no text: such a field gets no line.
-        if line.set(source, &value).is_err() {
+        if set.is_err() {
             continue;
         }
         let date_default = match &field.default {
@@ -175,6 +190,21 @@ fn starter_markdown(variant: &ProfilePackage, today: &str) -> Result<String, Err
             comment.push_str(&format!(". {} {}", help.options, item.options.join(", ")));
         } else if source == "version" {
             comment.push_str(&format!(". {}", help.version));
+        }
+        if source == "author" {
+            comment.push_str(&format!(". {}", help.author_list));
+        } else if multiple {
+            comment.push_str(&format!(". {}", help.multiple));
+        }
+        if source == "title" {
+            // On a line of its own: the first line stays the name of the field.
+            comment.push_str(&format!("\n# {}", help.title_heading));
+        }
+        // The other fields of the line that fill a document property (TPL-40).
+        for other in &group[1..] {
+            if let Some(Target::Property(name)) = &profile.fields[&other.key].target {
+                comment.push_str(&format!(". {} {name}", help.also_property));
+            }
         }
         // Commented out, so that the date of the conversion or of the file applies, or the
         // property keeps the template's value rather than the sample's.
@@ -208,6 +238,11 @@ fn starter_markdown(variant: &ProfilePackage, today: &str) -> Result<String, Err
             ..FrontMatter::default()
         }));
     }
+
+    if !sources.contains("toc") {
+        yaml.push_str(&format!("# {}\n# toc: true\n", help.toc));
+    }
+    yaml.push_str(&switches_comment(help));
 
     Ok(format!(
         "---\n{yaml}---\n\n# {}\n\n{}\n",
@@ -286,6 +321,51 @@ fn history_rows(
     entries
 }
 
+/// The values of a `multiple` field: the lines of its default, else its `sample`.
+fn listed_values(item: &crate::FormField, sample: String) -> Vec<String> {
+    let defaults = item.default.as_deref().unwrap_or_default();
+    let defaults: Vec<String> = (defaults.lines())
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if defaults.is_empty() {
+        vec![sample]
+    } else {
+        defaults
+    }
+}
+
+/// The `formwork:` options and document choices with a sample value, valid as written;
+/// [`Help::switches`] comments them in this order.
+const SWITCHES: [(&str, &str); 15] = [
+    ("first_h1", "title"),
+    ("strip_heading_numbers", "true"),
+    ("date_format", "dd/MM/yyyy"),
+    ("code_theme", "InspiredGitHub"),
+    ("pdf_engine", "auto"),
+    ("author_separator", "\", \""),
+    ("styles_from_samples", "true"),
+    ("thematic_break", "rule"),
+    ("page_break_after_toc", "true"),
+    ("toc_update_on_open", "false"),
+    ("clean_file_names", "true"),
+    ("math", "true"),
+    ("mermaid", "true"),
+    ("theme", "paper"),
+    ("pdf", "word"),
+];
+
+/// The commented-out `formwork:` block: every option of the document, each line with a
+/// short comment, so that removing the `#` turns it on.
+fn switches_comment(help: &Help) -> String {
+    let mut block = format!("# {}\n# formwork:\n", help.formwork);
+    for ((key, value), note) in SWITCHES.iter().zip(help.switches) {
+        block.push_str(&format!("#   {key}: {value}  # {note}\n"));
+    }
+    block
+}
+
 /// The comment lines above `history`: what the list is, which version is the document's, and
 /// what each key of the columns of `table` holds, the date with its accepted `forms`.
 fn history_comment(table: &VersionTable, forms: Option<String>, help: &Help) -> String {
@@ -349,6 +429,22 @@ struct Help {
     date_key: &'static str,
     author_key: &'static str,
     changes_key: &'static str,
+    /// Above `lang` and `profile`.
+    profile_lang: &'static str,
+    /// After the name of a `multiple` field.
+    multiple: &'static str,
+    /// After the name of the author field (FMT-06).
+    author_list: &'static str,
+    /// After the name of the title field (HDG-05).
+    title_heading: &'static str,
+    /// Before the name of a document property the same line also fills (TPL-40).
+    also_property: &'static str,
+    /// Above the commented-out `toc`.
+    toc: &'static str,
+    /// Above the commented-out `formwork:` block.
+    formwork: &'static str,
+    /// The comment of each line of that block, in the order of [`SWITCHES`].
+    switches: [&'static str; 15],
     /// The first heading of the body.
     heading: &'static str,
     /// The paragraph of the body.
@@ -376,6 +472,34 @@ const ENGLISH_HELP: Help = Help {
     date_key: "day of the version.",
     author_key: "who made the version",
     changes_key: "what changed",
+    profile_lang: "The profile and its language that convert this document: keep them, or \
+                   change them to use another variant",
+    multiple: "Several values: a list, one value per item",
+    author_list: "One name, or a list with one name per item; the names are joined with the \
+                  author separator",
+    title_heading: "Without this line, the first `# Heading` of the text is the title",
+    also_property: "Also fills the document property",
+    toc: "Table of contents: remove the `#` to ask for one (`true`) or leave it out (`false`)",
+    formwork: "Options of this document, each overriding the profile's: remove the `#` of \
+               `formwork:` and of the lines you keep",
+    switches: [
+        "a leading `# Heading`: `title` (default), `heading` or `keep`",
+        "remove manual numbers such as `1.2` from headings",
+        "date format used when a field has none",
+        "syntax highlighting theme of the code blocks",
+        "engine making the PDF: `auto`, `word` or `libreoffice`",
+        "text between several authors",
+        "learn the styles from the template's sample paragraphs",
+        "how `---` shows in Word: `rule` or `hidden`",
+        "start the text on a new page after the table of contents",
+        "Word asks to fill the table of contents page numbers when it opens the file",
+        "clean the names of the output files",
+        "read `$…$` and `$$…$$` as formulas",
+        "draw `mermaid` code blocks as pictures",
+        "convert with a built-in theme (paper, article, report, memo, spec, docs, handout) \
+         instead of the template",
+        "what makes the PDF: `word` or `theme`",
+    ],
     heading: "Introduction",
     body: "Write your document here, below the front matter. Markdown headings become \
            the template's headings, and the values above fill its fields.",
@@ -403,6 +527,35 @@ const FRENCH_HELP: Help = Help {
     date_key: "jour de la version.",
     author_key: "auteur de la version",
     changes_key: "ce qui a changé",
+    profile_lang: "Le profil et sa langue qui convertissent ce document : gardez-les, ou \
+                   changez-les pour utiliser une autre variante",
+    multiple: "Plusieurs valeurs : une liste, une valeur par élément",
+    author_list: "Un nom, ou une liste avec un nom par élément ; les noms sont joints par le \
+                  séparateur d’auteurs",
+    title_heading: "Sans cette ligne, le premier `# Titre` du texte est le titre",
+    also_property: "Remplit aussi la propriété du document",
+    toc: "Table des matières : retirez le `#` pour en demander une (`true`) ou la retirer \
+          (`false`)",
+    formwork: "Options de ce document, qui remplacent celles du profil : retirez le `#` de \
+               `formwork:` et des lignes à garder",
+    switches: [
+        "un `# Titre` en tête : `title` (par défaut), `heading` ou `keep`",
+        "retirer les numéros manuels comme `1.2` des titres",
+        "format de date quand un champ n’en a pas",
+        "thème de coloration des blocs de code",
+        "moteur du PDF : `auto`, `word` ou `libreoffice`",
+        "texte entre plusieurs auteurs",
+        "apprendre les styles des paragraphes d’exemple du modèle",
+        "aspect de `---` dans Word : `rule` ou `hidden`",
+        "commencer le texte sur une nouvelle page après la table des matières",
+        "Word propose de remplir les numéros de page de la table des matières à l’ouverture",
+        "nettoyer les noms des fichiers produits",
+        "lire `$…$` et `$$…$$` comme des formules",
+        "dessiner les blocs de code `mermaid` en images",
+        "convertir avec un thème intégré (paper, article, report, memo, spec, docs, handout) \
+         au lieu du modèle",
+        "ce qui fait le PDF : `word` ou `theme`",
+    ],
     heading: "Introduction",
     body: "Écrivez votre document ici, sous l’en-tête YAML. Les titres Markdown deviennent \
            les titres du modèle, et les valeurs ci-dessus remplissent ses champs.",
