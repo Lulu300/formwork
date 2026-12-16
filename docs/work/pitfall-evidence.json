@@ -1,0 +1,107 @@
+{
+  "comment": "Evidence per pitfall ID. baseline lists the IDs that existed before WP-163b: advisory until they gain evidence. Any other active ID needs a passing test or a dated manual check, or an exception with a reason and an until date. manual entries: {date, note, until?}. A fixture folder name is a name match only.",
+  "baseline": ["BRK-01","BRK-02","BRK-03","COD-01","COD-02","COD-03","COD-04","COD-05","COD-06","COD-07","COD-08","COD-09","COD-10","COD-11","COD-12","ENC-01","ENC-02","ENC-03","ENC-04","ENC-05","ENC-06","FLD-01","FLD-02","FLD-03","FLD-04","FMT-01","FMT-02","FMT-03","FMT-04","FMT-05","FMT-06","FMT-07","FMT-08","FMT-09","FMT-10","FMT-11","FMT-12","FTN-01","FTN-02","FTN-03","HDG-01","HDG-02","HDG-03","HDG-04","HDG-05","HDG-06","HDG-07","HDG-08","HTM-01","HTM-02","IMG-01","IMG-02","IMG-03","IMG-04","IMG-05","IMG-06","IMG-07","IMG-08","IMG-09","IMG-10","INL-01","INL-02","INL-03","INL-04","INL-05","INL-06","INL-07","INL-08","INL-09","INL-10","INL-11","INL-12","LAY-01","LAY-02","LAY-03","LAY-04","LAY-05","LAY-06","LAY-07","LAY-08","LAY-09","LAY-10","LAY-11","LAY-12","LAY-13","LAY-14","LAY-15","LAY-16","LAY-17","LAY-18","LAY-19","LAY-20","LAY-21","LNK-01","LNK-02","LNK-03","LNK-04","LNK-05","LNK-06","LNK-07","LNK-08","LNK-09","LNK-10","LST-01","LST-02","LST-03","LST-04","LST-05","LST-06","LST-07","LST-08","LST-09","LST-10","MER-01","MER-02","MER-03","MTH-01","MTH-02","MTH-03","MTH-04","MTH-05","PDF-01","PDF-02","PDF-03","PDF-04","PDF-05","PDF-06","PDF-07","PDF-08","PDF-09","PDF-10","PDF-11","PDF-12","PDF-13","PDF-14","PDF-15","PDF-16","PDF-17","PRF-01","PRF-02","PRF-03","PRF-04","PRF-05","PRF-06","PRF-07","PRF-08","PRF-09","PRF-10","PRF-11","PRF-12","QUO-01","QUO-02","QUO-03","QUO-04","QUO-05","SMP-01","SMP-02","SMP-03","SMP-04","SMP-05","SMP-06","SMP-07","SMP-08","SMP-09","SMP-10","SMP-11","SMP-12","SMP-13","SMP-14","SMP-15","SMP-16","SMP-17","SMP-18","SMP-19","SMP-20","SMP-21","TBL-01","TBL-02","TBL-03","TBL-04","TBL-05","TBL-06","TBL-07","TBL-08","TBL-09","TBL-10","TBL-11","TPL-01","TPL-02","TPL-03","TPL-04","TPL-05","TPL-06","TPL-07","TPL-08","TPL-09","TPL-10","TPL-11","TPL-12","TPL-13","TPL-14","TPL-15","TPL-16","TPL-17","TPL-18","TPL-19","TPL-20","TPL-21","TPL-22","TPL-23","TPL-24","TPL-25","TPL-26","TPL-27","TPL-28","TPL-29","TPL-30","TPL-31","TPL-32","TPL-33","TPL-34","TPL-35","TPL-36","TPL-37","TPL-38","TPL-39","TPL-40","TPL-41","TXT-01","TXT-02","TXT-03","TXT-04","TXT-05","TXT-06","TXT-07","TXT-08","TXT-09","TXT-10","TXT-11","TXT-12","TYP-01","TYP-02","TYP-03","TYP-04","TYP-05","WRD-01","WRD-02","WRD-03","WRD-04","WRD-05","WRD-06","WRD-07","WRD-08","WRD-09","WRD-10","WRD-11"],
+  "exceptions": {},
+  "evidence": {
+    "ENC-06": {
+      "tests": [
+        {
+          "file": "crates/ops/tests/all/ops.rs",
+          "name": "enc_06_concurrent_version_bumps_lose_none"
+        },
+        {
+          "file": "crates/ops/tests/all/ops.rs",
+          "name": "enc_06_a_read_only_source_fails_the_bump_with_the_reason"
+        },
+        {
+          "file": "crates/ops/tests/all/ops.rs",
+          "name": "enc_06_guarded_writes_keep_permissions_hard_links_and_attributes"
+        },
+        {
+          "file": "crates/ops/tests/all/pdf.rs",
+          "name": "enc_06_a_source_changed_or_removed_during_the_pdf_is_not_written_back"
+        },
+        {
+          "file": "crates/cli/tests/all/cli.rs",
+          "name": "enc_06_a_source_that_cannot_be_written_keeps_the_outputs"
+        }
+      ]
+    },
+    "TPL-41": {
+      "tests": [
+        {
+          "file": "crates/core/src/front_matter.rs",
+          "name": "tpl_41_several_values_come_from_a_list_lines_or_a_default"
+        },
+        {
+          "file": "crates/core/src/front_matter.rs",
+          "name": "tpl_41_a_single_value_source_refuses_multiple_values_only_when_used"
+        },
+        {
+          "file": "crates/docx/tests/all/controls.rs",
+          "name": "tpl_41_several_values_fill_and_read_back_as_a_list"
+        },
+        {
+          "file": "crates/docx/tests/all/controls.rs",
+          "name": "tpl_41_a_checkbox_group_checks_and_reads_back_each_value"
+        },
+        {
+          "file": "crates/docx/tests/all/controls.rs",
+          "name": "tpl_41_a_value_outside_the_options_of_a_text_place_warns"
+        },
+        {
+          "file": "crates/docx/tests/all/marks.rs",
+          "name": "tpl_41_a_field_of_several_values_with_options_is_marked_as_multi_line_text"
+        },
+        {
+          "file": "crates/ops/tests/all/ops.rs",
+          "name": "tpl_41_several_values_of_a_reserved_key_survive_a_write_back"
+        }
+      ]
+    },
+    "WRD-11": {
+      "tests": [
+        {
+          "file": "crates/docx/src/template/synthetic/read_back.rs",
+          "name": "wrd_11_the_record_holds_each_field_and_the_text_around_it"
+        },
+        {
+          "file": "crates/docx/src/template/synthetic/read_back.rs",
+          "name": "wrd_11_text_values_edited_in_word_go_to_the_front_matter"
+        },
+        {
+          "file": "crates/docx/src/template/synthetic/read_back.rs",
+          "name": "wrd_11_fields_that_cannot_be_read_back_keep_their_value_and_warn"
+        },
+        {
+          "file": "crates/docx/tests/all/title_and_history.rs",
+          "name": "wrd_11_a_date_without_a_day_comes_back_as_the_table_shows_it"
+        }
+      ]
+    },
+    "FMT-07": {
+      "tests": [
+        {
+          "file": "crates/core/src/front_matter.rs",
+          "name": "fmt_07_dates_are_read_in_every_accepted_form"
+        },
+        {
+          "file": "crates/core/src/front_matter.rs",
+          "name": "fmt_07_an_ambiguous_or_impossible_date_is_kept_with_the_accepted_forms"
+        },
+        {
+          "file": "crates/core/src/front_matter.rs",
+          "name": "fmt_07_word_date_formats_format_and_parse"
+        },
+        {
+          "file": "crates/docx/tests/all/title_and_history.rs",
+          "name": "fmt_07_wrd_11_natural_history_dates_sort_and_read_back"
+        },
+        {
+          "file": "crates/ops/tests/all/starter.rs",
+          "name": "fmt_07_an_ambiguous_english_date_is_kept_with_a_warning_naming_the_forms"
+        }
+      ]
+    }
+  }
+}
