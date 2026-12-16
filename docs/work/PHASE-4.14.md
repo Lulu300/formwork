@@ -25,7 +25,7 @@ The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app
 | [FIX-79](FIX-79.md) | File safety leftovers: Windows hard links, in-place writes, late-save race (open point) | Opus | 1b | FIX-81 |
 | [FIX-80](FIX-80.md) | MCP cancel stops a PDF export; macOS heap trim (open point) | Opus | 1b | — |
 | [FIX-81](FIX-81.md) | Previews name a damaged template; `block_hashes` test gaps (open points) | Sonnet | 1b | FIX-78 |
-| WP-184 | Conversion form shows copied properties, read-only and live (gap 2) | Sonnet | 2 (app) | WP-183 |
+| [WP-184](WP-184.md) | Conversion form shows copied properties, read-only and live (gap 2) | Sonnet | 2 (app) | WP-183 |
 | WP-186 | Per-conversion options everywhere: math and Mermaid flags, MCP write-back, the same request for the app (gap 5, part of 9) | Opus | 2 | FIX-80 |
 | WP-190 | Plain mode reads fields through template marks (gap 11) | Opus | 2 | FIX-78 |
 | WP-163b, WP-164a, WP-165 | Reserved engineering extensions (existing briefs) | per brief | 2 | FIX-82 |
@@ -52,3 +52,4 @@ Briefs without links are written when their wave starts, from the merged result 
 - Every new or changed capability is checked against the five surfaces of the audit, and the AUDIT-182 matrix is updated at merge.
 - FIX-78 Owns widened with `crates/docx/src/template/synthetic/read_back.rs` (2026-12-16): an in-crate test expects the first-wins case, which now also warns `WRD-11.conflict`. The `WRD-11.split` warning fires only when more values come back than were stored (coordinator decision: fewer or equal is unambiguous).
 - Package and review reports live in scratch until merge; the coordinator copies them to `docs/work/<id>-report.md`, with home and temporary paths masked. Later briefs may list the report file in Owns.
+- WP-183 review notes (2026-12-16): the `source` picker lists the key each other field reads, so a key that differs from its field's source must be typed; no test pins a byte-identical untouched save; `typography.enabled` moves to WP-188.
