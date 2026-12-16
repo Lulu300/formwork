@@ -2,17 +2,21 @@
 # Checks that Formwork documents open in LibreOffice (SPEC §15, DOCX validity).
 #
 # Converts every fixture and writes the synthetic test templates
-# (scripts/convert-fixtures.sh), then opens each DOCX with
-# `soffice --headless --convert-to pdf`. A file fails on a conversion error, a non-zero
-# soffice exit, a missing or empty PDF, or a timeout. Every failure is named; the script
-# exits with 1 when there is at least one.
+# (scripts/convert-fixtures.sh), or reads the shared corpus of FORMWORK_CORPUS, then opens
+# each DOCX with `soffice --headless --convert-to pdf`, with a LibreOffice profile and PDF
+# folder of its own. A file fails on a conversion error, a non-zero soffice exit, a missing
+# or empty PDF, or a timeout. Every failure is named; the script exits with 1 when there
+# is at least one.
 #
 # Usage: scripts/libreoffice-check.sh
 # Environment: SOFFICE (path of soffice, else found on PATH or in the macOS app bundle),
-# LIBREOFFICE_TIMEOUT (seconds per document, default 120).
+# LIBREOFFICE_TIMEOUT (seconds per document, default 120), FORMWORK_CORPUS (a corpus
+# sealed by `scripts/convert-fixtures.sh --corpus`, read instead of converting).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=/dev/null
+source "$root/scripts/convert-fixtures.sh"
 limit=${LIBREOFFICE_TIMEOUT:-120}
 
 soffice=${SOFFICE:-}
@@ -43,7 +47,7 @@ with_timeout() {
 }
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'finish_check $? "LibreOffice check" "$work"' EXIT
 mkdir -p "$work/pdf"
 
 failures=0
@@ -52,14 +56,20 @@ fail() {
     failures=$((failures + 1))
 }
 
-# A failed conversion is named by the script; the documents it wrote are still opened.
-if ! "$root/scripts/convert-fixtures.sh" "$work/docx"; then
-    failures=$((failures + 1))
+docx_folder=${FORMWORK_CORPUS:-}
+if [[ -n $docx_folder ]]; then
+    open_corpus
+else
+    docx_folder=$work/docx
+    # A failed conversion is named by the script; the documents it wrote are still opened.
+    if ! "$root/scripts/convert-fixtures.sh" "$docx_folder"; then
+        failures=$((failures + 1))
+    fi
 fi
 
 count=0
 opened=0
-for docx in "$work"/docx/*.docx; do
+for docx in "$docx_folder"/*.docx; do
     name=$(basename "$docx" .docx)
     count=$((count + 1))
     status=0

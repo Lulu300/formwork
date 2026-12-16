@@ -1,18 +1,22 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync,
+  writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
 
-// WP-164a: the corpus scripts account for every document. These tests use synthetic
-// archives and logs; no conversion runs, no schema is downloaded and no private sample is read.
+// WP-164a: the corpus scripts account for every document. WP-164b: a shared corpus is
+// sealed, checked before and after each check reads it, and rejected when partial, made at
+// another revision or changed. These tests use synthetic archives, logs and stand-ins for
+// cargo and soffice; no conversion runs, no schema is downloaded and no private sample is read.
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const convert = join(root, "scripts/convert-fixtures.sh");
 const schema = join(root, "scripts/schema-check.sh");
+const libreoffice = join(root, "scripts/libreoffice-check.sh");
 const unix = { skip: process.platform === "win32" && "Requires a POSIX host" };
 const tools = ["unzip", "xmllint", "xsltproc", "curl"];
 const withTools = {
@@ -20,9 +24,13 @@ const withTools = {
     && "Requires a POSIX host with unzip, xmllint, xsltproc and curl",
 };
 
+/** A private folder, removed after the test even when a sealed corpus made it read-only. */
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "formwork-corpus-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => {
+    spawnSync("chmod", ["-R", "u+w", dir]);
+    rmSync(dir, { recursive: true, force: true });
+  });
   return dir;
 }
 
@@ -68,8 +76,47 @@ function zip(entries) {
 const valid = zip({ "word/document.xml": "<w:document/>", "[Content_Types].xml": "<Types/>" });
 
 /** Runs `body` with the functions of convert-fixtures.sh loaded. */
-function bash(body) {
-  return spawnSync("bash", ["-c", `set -euo pipefail\nsource "$1"\n${body}`, "bash", convert], { encoding: "utf8" });
+function bash(body, env = process.env) {
+  return spawnSync("bash", ["-c", `set -euo pipefail\nsource "$1"\n${body}`, "bash", convert], { encoding: "utf8", env });
+}
+
+/** A corpus of synthetic documents sealed at the current revision, as `--corpus` leaves it. */
+function sealedCorpus(t, documents) {
+  const folder = join(scratch(t), "corpus");
+  mkdirSync(folder);
+  for (const [name, bytes] of Object.entries(documents)) writeFileSync(join(folder, `${name}.docx`), bytes);
+  const sealed = bash(`seal_corpus ${JSON.stringify(folder)} "$(corpus_revision)"`);
+  assert.equal(sealed.status, 0, sealed.stderr);
+  return folder;
+}
+
+/** Makes <path> writable again, as root could write it anyway. */
+function writable(path) {
+  chmodSync(path, 0o755);
+  return path;
+}
+
+/** Runs the LibreOffice check on <corpus> with a stand-in soffice and its own temp folder. */
+function libreofficeCheck(t, corpus, mode) {
+  const dir = scratch(t);
+  const soffice = join(dir, "soffice");
+  writeFileSync(soffice, `#!/usr/bin/env bash
+# Stands in for soffice --convert-to pdf --outdir <out> <docx>.
+while [[ $# -gt 1 ]]; do [[ $1 == --outdir ]] && out=$2; shift; done
+name=$(basename "$1" .docx)
+case "$FAKE_SOFFICE:$name" in
+  halfway:second) exit 1 ;;
+  tamper:first) chmod u+w "$1"; echo changed >>"$1" ;;
+esac
+echo %PDF >"$out/$name.pdf"
+`, { mode: 0o755 });
+  const temp = join(dir, "temp");
+  mkdirSync(temp);
+  const result = spawnSync("bash", [libreoffice], {
+    encoding: "utf8",
+    env: { ...process.env, FORMWORK_CORPUS: corpus, SOFFICE: soffice, FAKE_SOFFICE: mode, TMPDIR: temp },
+  });
+  return { ...result, leftovers: readdirSync(temp) };
 }
 
 test("an invalid archive among valid documents fails and is named", withTools, t => {
@@ -164,17 +211,119 @@ test("the conversion script keeps its standalone usage", unix, () => {
 });
 
 test("the schema check stops on an incomplete corpus before reading any schema", withTools, t => {
-  const folder = scratch(t);
-  writeFileSync(join(folder, "valid-document.docx"), valid);
-  writeFileSync(join(folder, "corrupt-document.docx"), "not a zip");
-  writeFileSync(join(folder, "headless-document.docx"), zip({ "word/styles.xml": "<w:styles/>" }));
+  const folder = sealedCorpus(t, {
+    "valid-document": valid,
+    "corrupt-document": "not a zip",
+    "headless-document": zip({ "word/styles.xml": "<w:styles/>" }),
+  });
   const result = spawnSync("bash", [schema], {
     encoding: "utf8",
-    env: { ...process.env, FORMWORK_DOCX_FOLDER: folder },
+    env: { ...process.env, FORMWORK_CORPUS: folder },
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /^FAIL corrupt-document: not a readable ZIP archive$/m);
   assert.match(result.stderr, /^FAIL headless-document: the archive has no word\/document\.xml$/m);
   assert.doesNotMatch(result.stderr, /valid-document/);
   assert.doesNotMatch(result.stdout, /Downloading/);
+});
+
+test("a sealed corpus is read-only and rejects another revision or profile and changed, missing or added files", unix, t => {
+  const folder = sealedCorpus(t, { first: valid, second: valid, third: valid });
+  const verify = env => bash(`verify_corpus ${JSON.stringify(folder)}`, { ...process.env, ...env });
+  assert.equal(verify().status, 0, verify().stderr);
+  // Root writes a read-only file anyway: the digests are what the checks rely on.
+  if (process.getuid?.() !== 0) assert.throws(() => writeFileSync(join(folder, "first.docx"), "x"), /EACCES/);
+
+  const profile = verify({ FORMWORK_CARGO_PROFILE: "other" });
+  assert.notEqual(profile.status, 0);
+  assert.match(profile.stderr, /^FAIL corpus: made with the cargo profile release, not other$/m);
+
+  const seal = writable(join(folder, "formwork-corpus.seal"));
+  const text = readFileSync(seal, "utf8");
+  writeFileSync(seal, text.replace(/^revision .*$/m, "revision 0000000000000000000000000000000000000000"));
+  const revision = verify();
+  assert.notEqual(revision.status, 0);
+  assert.match(revision.stderr, /^FAIL corpus: made at revision 0{40}, not at the checked-out [0-9a-f]{40}/m);
+  writeFileSync(seal, text);
+  assert.equal(verify().status, 0);
+
+  writable(folder);
+  appendFileSync(writable(join(folder, "first.docx")), "tampered");
+  rmSync(join(folder, "second.docx"));
+  writeFileSync(join(folder, "added.docx"), valid);
+  writeFileSync(join(folder, "notes.txt"), "x");
+  const changed = verify();
+  assert.notEqual(changed.status, 0);
+  assert.match(changed.stderr, /^FAIL first: changed since the corpus was sealed$/m);
+  assert.match(changed.stderr, /^FAIL second: missing from the sealed corpus$/m);
+  assert.match(changed.stderr, /^FAIL added: not in the sealed corpus$/m);
+  assert.match(changed.stderr, /^FAIL notes\.txt: not in the sealed corpus$/m);
+  assert.doesNotMatch(changed.stderr, /third/);
+
+  rmSync(seal);
+  const unsealed = verify();
+  assert.notEqual(unsealed.status, 0);
+  assert.match(unsealed.stderr, /^FAIL corpus: .* has no seal: a partial generation/m);
+});
+
+test("a generation that fails halfway leaves its documents unsealed, and a used folder is refused", unix, t => {
+  const dir = scratch(t);
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(dir, "synthetic.docx"), valid);
+  // Builds succeed and each example writes a document; the torture test fails.
+  writeFileSync(join(bin, "cargo"), `#!/usr/bin/env bash
+case $1 in
+  build) exit 0 ;;
+  run) for last; do :; done; cp "$SYNTHETIC_DOCX" "$last/synthetic-$$.docx" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  const folder = join(dir, "corpus");
+  const run = () => spawnSync("bash", [convert, "--corpus", folder], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      FORMWORK_CARGO_PROFILE: "synthetic",
+      SYNTHETIC_DOCX: join(dir, "synthetic.docx"),
+    },
+  });
+  const partial = run();
+  assert.notEqual(partial.status, 0);
+  assert.match(partial.stderr, /^Shared corpus: the generation failed; the corpus is not sealed\.$/m);
+  const written = readdirSync(folder);
+  assert.equal(written.filter(name => name.startsWith("synthetic-")).length, 4);
+  assert.ok(!existsSync(join(folder, "formwork-corpus.seal")));
+  const rejected = spawnSync("bash", [libreoffice], {
+    encoding: "utf8",
+    env: { ...process.env, FORMWORK_CORPUS: folder, SOFFICE: "/bin/false" },
+  });
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.stderr, /has no seal: a partial generation/);
+  assert.match(rejected.stderr, /is rejected; nothing was checked/);
+
+  const used = run();
+  assert.notEqual(used.status, 0);
+  assert.match(used.stderr, /^FAIL corpus: .* is not empty$/m);
+  assert.deepEqual(readdirSync(folder).sort(), written.sort());
+});
+
+test("a check failing halfway removes its work and leaves the corpus intact; one that changes it fails", unix, t => {
+  const corpus = sealedCorpus(t, { first: valid, second: valid, third: valid });
+  const halfway = libreofficeCheck(t, corpus, "halfway");
+  assert.equal(halfway.status, 1);
+  assert.match(halfway.stdout, /^Shared corpus: 3 sealed documents in /m);
+  assert.match(halfway.stderr, /^FAIL second: soffice exited with 1$/m);
+  assert.match(halfway.stdout, /^LibreOffice opened 2 of 3 documents; 1 failures\.$/m);
+  assert.match(halfway.stdout, /^LibreOffice check: \d+ s, \d+ KiB in its work folder\.$/m);
+  assert.deepEqual(halfway.leftovers, []);
+  assert.equal(bash(`verify_corpus ${JSON.stringify(corpus)}`).status, 0);
+
+  const tamper = libreofficeCheck(t, corpus, "tamper");
+  assert.equal(tamper.status, 1);
+  assert.match(tamper.stdout, /^LibreOffice opened 3 of 3 documents; 0 failures\.$/m);
+  assert.match(tamper.stderr, /^FAIL first: changed since the corpus was sealed$/m);
+  assert.match(tamper.stderr, /^LibreOffice check: the shared corpus changed during the check\.$/m);
+  assert.deepEqual(tamper.leftovers, []);
 });
