@@ -225,6 +225,25 @@ enum ConflictArg {
     Keep,
 }
 
+impl From<ConflictArg> for OnConflict {
+    fn from(choice: ConflictArg) -> OnConflict {
+        match choice {
+            ConflictArg::Replace => OnConflict::Replace,
+            ConflictArg::Keep => OnConflict::Keep,
+        }
+    }
+}
+
+/// Parses a `--conflict ID=replace|keep` value.
+fn conflict_choice(text: &str) -> Result<(String, ConflictArg), String> {
+    let (id, choice) = text
+        .split_once('=')
+        .ok_or("expected ID=replace or ID=keep")?;
+    let choice =
+        ConflictArg::from_str(choice, true).map_err(|_| "the choice is replace or keep")?;
+    Ok((id.to_owned(), choice))
+}
+
 impl From<PartArg> for Part {
     fn from(part: PartArg) -> Part {
         match part {
@@ -394,11 +413,15 @@ enum ProfileCommand {
         /// Copy them, check each copy, then delete the originals.
         #[arg(long = "move", id = "move_profiles")]
         move_profiles: bool,
-        /// With --copy or --move, for an id both folders hold: replace (the current
+        /// With --copy or --move, for every id both folders hold: replace (the current
         /// profile wins) or keep (the new folder's stays). Default: change nothing and
         /// list the ids.
         #[arg(long, value_enum)]
         on_conflict: Option<ConflictArg>,
+        /// With --copy or --move, the choice for one id both folders hold, `ID=replace` or
+        /// `ID=keep`; it wins over --on-conflict. Repeat it for several ids.
+        #[arg(long = "conflict", value_name = "ID=CHOICE", value_parser = conflict_choice)]
+        conflicts: Vec<(String, ConflictArg)>,
     },
     /// Install the profiles of a .formwork-profile or .formwork-profiles file. An installed
     /// profile with the same id stops the import, unless a flag says what to do.
@@ -1095,6 +1118,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 copy,
                 move_profiles,
                 on_conflict,
+                conflicts,
             } => {
                 let mode = match (copy, move_profiles) {
                     (true, _) => FolderMode::Copy,
@@ -1102,31 +1126,34 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                     _ => FolderMode::UseAsIs,
                 };
                 let changing = set.is_some() || reset;
-                if (mode != FolderMode::UseAsIs || on_conflict.is_some()) && !changing {
+                let choosing = on_conflict.is_some() || !conflicts.is_empty();
+                if (mode != FolderMode::UseAsIs || choosing) && !changing {
                     return Err(Error::Profile(
-                        "--copy, --move and --on-conflict need --set or --reset".into(),
+                        "--copy, --move and the conflict choices need --set or --reset".into(),
                     ));
                 }
-                if on_conflict.is_some() && mode == FolderMode::UseAsIs {
+                if choosing && mode == FolderMode::UseAsIs {
                     return Err(Error::Profile(
-                        "--on-conflict needs --copy or --move".into(),
+                        "the conflict choices need --copy or --move".into(),
                     ));
                 }
                 if changing {
-                    let on_conflict = match on_conflict {
-                        None => OnConflict::Ask,
-                        Some(ConflictArg::Replace) => OnConflict::Replace,
-                        Some(ConflictArg::Keep) => OnConflict::Keep,
-                    };
-                    let change = formwork_ops::set_profiles_dir(
+                    let all = on_conflict.map_or(OnConflict::Ask, OnConflict::from);
+                    let choices = conflicts
+                        .into_iter()
+                        .map(|(id, choice)| (id, choice.into()))
+                        .collect();
+                    let changed = formwork_ops::change_profiles_dir(
                         &formwork_ops::formwork_home(),
+                        &store,
                         set.as_deref(),
                         mode,
-                        on_conflict,
+                        &choices,
+                        all,
                     )?;
-                    if let formwork_ops::FolderChange::Conflicts { ids } = change {
+                    if let formwork_ops::FolderChange::Conflicts { ids } = changed.value {
                         return Err(Error::Profile(format!(
-                            "both folders hold {}: nothing was changed; add --on-conflict replace (the current profile wins) or keep (the new folder's stays)",
+                            "both folders hold {}: nothing was changed; choose each with --conflict ID=replace (the current profile wins) or ID=keep (the new folder's stays), or all with --on-conflict",
                             ids.join(", ")
                         )));
                     }

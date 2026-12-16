@@ -565,8 +565,8 @@ struct ImportProfilesArgs {
     /// (imported as `<id>-2`, named `<name> (2)`) or `skip`. A conflicting profile without
     /// a choice is not imported.
     choices: Option<BTreeMap<String, Choice>>,
-    /// Write nothing: return the outcome each profile would have with `choices`, and the
-    /// profiles of the file, each `new` or `installed` with both dates.
+    /// Write nothing: return the profiles of the file, each `new` or `installed` with both
+    /// dates, and the outcome each would have with `choices`.
     dry_run: Option<bool>,
 }
 
@@ -640,10 +640,13 @@ struct ProfileFolderArgs {
     /// With `set` or `reset`: copy them, check each copy, then delete the originals (not
     /// with `copy`).
     r#move: Option<bool>,
-    /// With `copy` or `move`, for an id both folders hold: `replace` (the current profile
-    /// wins) or `keep` (the new folder's stays). Without it, such an id changes nothing and
-    /// is returned in `conflicts`.
+    /// With `copy` or `move`, for every id both folders hold that `choices` does not name:
+    /// `replace` (the current profile wins) or `keep` (the new folder's stays). Without a
+    /// choice, such ids change nothing and are returned in `conflicts`.
     on_conflict: Option<ConflictChoice>,
+    /// With `copy` or `move`, the choice for each id both folders hold, by id: `replace` or
+    /// `keep`, as `choices` of `import_profiles`.
+    choices: Option<BTreeMap<String, ConflictChoice>>,
 }
 
 /// What `profile_folder` does with a profile id that both folders hold.
@@ -652,6 +655,15 @@ struct ProfileFolderArgs {
 enum ConflictChoice {
     Replace,
     Keep,
+}
+
+impl From<ConflictChoice> for formwork_ops::OnConflict {
+    fn from(choice: ConflictChoice) -> formwork_ops::OnConflict {
+        match choice {
+            ConflictChoice::Replace => formwork_ops::OnConflict::Replace,
+            ConflictChoice::Keep => formwork_ops::OnConflict::Keep,
+        }
+    }
 }
 
 /// Arguments of `export_theme`.
@@ -1143,7 +1155,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Install the profiles of a .formwork-profiles bundle or a .formwork-profile package. A profile whose id is installed follows its choice (replace, keep_both, skip); without one it is not imported. Returns each profile with installed_as and its outcome (added, replaced, kept_both, skipped, conflict). With dry_run, writes nothing: profiles gives what the import would do with the same choices (id, installed_as, outcome, custom_theme), as CLI profile import --dry-run, and entries lists the profiles of the file with their status (new or installed) and both modification dates."
+        description = "Install the profiles of a .formwork-profiles bundle or a .formwork-profile package. A profile whose id is installed follows its choice (replace, keep_both, skip); without one it is not imported. Returns each profile with installed_as and its outcome (added, replaced, kept_both, skipped, conflict). With dry_run, writes nothing: profiles lists the profiles of the file with their status (new or installed) and both modification dates, and planned gives what the import would do with the same choices (id, installed_as, outcome, custom_theme), as CLI profile import --dry-run."
     )]
     fn import_profiles(
         &self,
@@ -1160,7 +1172,7 @@ impl Formwork {
         if args.dry_run.unwrap_or(false) {
             let entries = formwork_ops::read_bundle(&store, &file).map_err(message)?;
             let planned = formwork_ops::plan_import(&store, &file, &choices).map_err(message)?;
-            let value = serde_json::json!({ "profiles": planned.value, "entries": entries.value });
+            let value = serde_json::json!({ "profiles": entries.value, "planned": planned.value });
             let warnings = [entries.warnings, planned.warnings].concat();
             return Ok(reply(None, Output { value, warnings }));
         }
@@ -1315,12 +1327,13 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Read, change or reset the profile folder, as `formwork profile dir`. Without arguments, returns dir, the folder in use. With set (an absolute path), uses that folder from now on, as it is; it is created when missing, and the profiles of the current folder stay where they are. With reset: true, goes back to the default folder. With copy (or move, which deletes the originals once each copy is checked), the profiles of the current folder go to the new one first; an id both folders hold changes nothing and is returned in conflicts unless on_conflict is replace (the current profile wins) or keep (the new folder's stays). Returns dir, copied and conflicts."
+        description = "Read, change or reset the profile folder, as `formwork profile dir`. Without arguments, returns dir, the folder in use. With set (an absolute path), uses that folder from now on, as it is; it is created when missing, and the profiles of the current folder stay where they are. With reset: true, goes back to the default folder. With copy (or move, which deletes the originals once each copy is checked), the profiles of the current folder go to the new one first; an id both folders hold changes nothing and is returned in conflicts unless choices gives each id replace (the current profile wins) or keep (the new folder's stays), as import_profiles does, or on_conflict does for every id left. Returns dir, copied and conflicts."
     )]
     fn profile_folder(
         &self,
         Parameters(args): Parameters<ProfileFolderArgs>,
     ) -> Result<CallToolResult, String> {
+        let mut warnings = Vec::new();
         let reset = args.reset.unwrap_or(false);
         let folder = args.set.as_deref().map(absolute).transpose()?;
         if folder.is_some() && reset {
@@ -1335,29 +1348,37 @@ impl Formwork {
         if mode != formwork_ops::FolderMode::UseAsIs && folder.is_none() && !reset {
             return Err("`copy` and `move` need `set` or `reset`".into());
         }
-        let on_conflict = match args.on_conflict {
-            None => formwork_ops::OnConflict::Ask,
-            Some(ConflictChoice::Replace) => formwork_ops::OnConflict::Replace,
-            Some(ConflictChoice::Keep) => formwork_ops::OnConflict::Keep,
-        };
+        let default = args
+            .on_conflict
+            .map_or(formwork_ops::OnConflict::Ask, Into::into);
+        let choices = args
+            .choices
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, choice)| (id, choice.into()))
+            .collect();
         let mut copied = Vec::new();
         let mut conflicts = Vec::new();
         if folder.is_some() || reset {
-            match formwork_ops::set_profiles_dir(
+            let store = profile_store();
+            let changed = formwork_ops::change_profiles_dir(
                 &formwork_ops::formwork_home(),
+                &store,
                 folder.as_deref(),
                 mode,
-                on_conflict,
+                &choices,
+                default,
             )
-            .map_err(message)?
-            {
+            .map_err(message)?;
+            match changed.value {
                 formwork_ops::FolderChange::Changed { copied: ids, .. } => copied = ids,
                 formwork_ops::FolderChange::Conflicts { ids } => conflicts = ids,
             }
+            warnings = changed.warnings;
         }
         let dir = profile_store().dir().map_err(message)?;
         let value = serde_json::json!({ "dir": dir, "copied": copied, "conflicts": conflicts });
-        Ok(reply(None, plain(value)))
+        Ok(reply(None, Output { value, warnings }))
     }
 
     #[tool(

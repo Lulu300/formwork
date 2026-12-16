@@ -1,6 +1,7 @@
 //! Template inspection, profile files (list, new, save, import, export, remove) and the
 //! profile folder (SPEC §6.1, §10, §12).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily, Warnin
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+use crate::bundles::ImportChoice;
 use crate::files::{ensure_absent, read, read_text, write};
 use crate::marking::{
     is_marked_variant, mark_variant, numbered_mark, remark_variant, set_original,
@@ -580,6 +582,81 @@ pub fn set_profiles_dir(
     })
 }
 
+/// [`set_profiles_dir`] with a choice per profile id that both folders hold (the app's
+/// folder change, CLI `profile dir`, MCP `profile_folder`). Until `choices` gives every such
+/// id [`OnConflict::Replace`] (the current profile replaces the other one) or
+/// [`OnConflict::Keep`] (the new folder keeps its own), nothing changes and the ids are
+/// returned as [`FolderChange::Conflicts`]. `set_profiles_dir` takes one choice for every
+/// id, so when the choices differ, the new folder keeps its own profiles first, then the
+/// profiles to replace go over through a bundle; an id without an entry in `choices` takes
+/// `default` (the app and `Ask` leave it to the caller). Returns the warnings of that bundle.
+pub fn change_profiles_dir(
+    home: &Path,
+    store: &ProfileStore,
+    dir: Option<&Path>,
+    mode: FolderMode,
+    choices: &BTreeMap<String, OnConflict>,
+    default: OnConflict,
+) -> Result<Output<FolderChange>, Error> {
+    let plain = |value| Output {
+        value,
+        warnings: Vec::new(),
+    };
+    let current = store.dir();
+    let ids = match set_profiles_dir(home, dir, mode, OnConflict::Ask)? {
+        FolderChange::Conflicts { ids } => ids,
+        changed => return Ok(plain(changed)),
+    };
+    let choice = |id: &String| choices.get(id).copied().unwrap_or(default);
+    if ids.iter().any(|id| choice(id) == OnConflict::Ask) {
+        return Ok(plain(FolderChange::Conflicts { ids }));
+    }
+    let replaced: Vec<String> = ids
+        .iter()
+        .filter(|id| choice(id) == OnConflict::Replace)
+        .cloned()
+        .collect();
+    if replaced.is_empty() || replaced.len() == ids.len() {
+        let all = choice(&ids[0]);
+        return set_profiles_dir(home, dir, mode, all).map(plain);
+    }
+    let current = ProfileStore::new(current?);
+    let mut change = set_profiles_dir(home, dir, mode, OnConflict::Keep)?;
+    let warnings = replace_profiles(&current, store, &replaced, mode)?;
+    if let FolderChange::Changed { copied, .. } = &mut change {
+        copied.extend(replaced);
+        copied.sort();
+    }
+    Ok(Output {
+        value: change,
+        warnings,
+    })
+}
+
+/// Copies the profiles `ids` of `from` over those of `to` through a temporary bundle, and
+/// with [`FolderMode::Move`] deletes them from `from`. Returns the warnings of the bundle.
+fn replace_profiles(
+    from: &ProfileStore,
+    to: &ProfileStore,
+    ids: &[String],
+    mode: FolderMode,
+) -> Result<Vec<Warning>, Error> {
+    let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
+    let bundle = work.path().join("profiles.formwork-profiles");
+    let mut warnings = crate::bundles::export_profiles(from, Some(ids), &bundle, false)?.warnings;
+    let replace = ids
+        .iter()
+        .map(|id| (id.clone(), ImportChoice::Replace))
+        .collect();
+    warnings.extend(crate::bundles::import_profiles(to, &bundle, &replace)?.warnings);
+    if mode == FolderMode::Move {
+        for id in ids {
+            from.remove(id)?;
+        }
+    }
+    Ok(warnings)
+}
+
 /// Creates the profile folder `dir` when missing and checks that a file can be written
 /// there; either failure is an [`Error::Usage`] that names the folder.
 fn ensure_writable(dir: &Path) -> Result<(), Error> {
@@ -773,6 +850,8 @@ fn copy_checked(from: &Path, to: &Path) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    use formwork_core::family::built_in_default;
+
     use super::*;
 
     #[test]
@@ -784,5 +863,68 @@ mod tests {
             let error = check_output_name(bad).unwrap_err().to_string();
             assert!(error.contains("PRF-02"), "{bad}: {error}");
         }
+    }
+
+    /// A profile `id` named `name`, made from the built-in one.
+    fn package(id: &str, name: &str) -> FamilyPackage {
+        let mut package = built_in_default().unwrap();
+        package.family.id = id.into();
+        package.family.name = name.into();
+        package
+    }
+
+    #[test]
+    fn a_folder_change_takes_a_choice_per_conflicting_id() {
+        let home = tempfile::tempdir().unwrap();
+        let store = ProfileStore::in_home(home.path());
+        let other = tempfile::tempdir().unwrap();
+        let theirs = ProfileStore::new(other.path());
+        for id in ["a", "b", "c"] {
+            store.install(&package(id, "current")).unwrap();
+        }
+        for id in ["a", "b"] {
+            theirs.install(&package(id, "other")).unwrap();
+        }
+        let change = |choices: &[(&str, OnConflict)], default| {
+            let choices = choices.iter().map(|(id, c)| (id.to_string(), *c)).collect();
+            change_profiles_dir(
+                home.path(),
+                &store,
+                Some(other.path()),
+                FolderMode::Copy,
+                &choices,
+                default,
+            )
+            .unwrap()
+            .value
+        };
+        // A missing choice changes nothing.
+        let ask = change(&[("a", OnConflict::Replace)], OnConflict::Ask);
+        assert_eq!(
+            ask,
+            FolderChange::Conflicts {
+                ids: vec!["a".into(), "b".into()]
+            }
+        );
+        assert_eq!(
+            profiles_dir(home.path()).unwrap(),
+            home.path().join("profiles")
+        );
+
+        let done = change(
+            &[("a", OnConflict::Replace), ("b", OnConflict::Keep)],
+            OnConflict::Ask,
+        );
+        let FolderChange::Changed { copied, .. } = done else {
+            panic!("changed");
+        };
+        assert_eq!(copied, ["a", "c"]);
+        let name = |id: &str| store.load(id).unwrap().family.name;
+        assert_eq!(
+            (name("a"), name("b"), name("c")),
+            ("current".into(), "other".into(), "current".into())
+        );
+        // The old folder keeps its profiles on a copy.
+        assert!(home.path().join("profiles/b.formwork-profile").is_file());
     }
 }

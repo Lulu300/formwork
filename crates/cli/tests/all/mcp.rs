@@ -1510,18 +1510,19 @@ async fn exports_and_imports_profiles() {
         json!({ "path": path(&bundle), "dry_run": true }),
     )
     .await;
-    assert_eq!(listed["entries"][0]["status"], "installed");
-    assert!(listed["entries"][0]["installed_modified"].is_string());
+    assert_eq!(listed["profiles"][0]["status"], "installed");
+    assert!(listed["profiles"][0]["installed_modified"].is_string());
     // The same outcomes as the import, nothing written.
-    assert_eq!(listed["profiles"][0]["outcome"], "conflict");
+    assert_eq!(listed["planned"][0]["outcome"], "conflict");
     let planned = ok(
         &client,
         "import_profiles",
         json!({ "path": path(&bundle), "dry_run": true, "choices": { "corp": "keep_both" } }),
     )
     .await;
-    assert_eq!(planned["profiles"][0]["outcome"], "kept_both");
-    assert_eq!(planned["profiles"][0]["installed_as"], "corp-2");
+    assert_eq!(planned["planned"][0]["outcome"], "kept_both");
+    assert_eq!(planned["planned"][0]["installed_as"], "corp-2");
+    assert_eq!(planned["profiles"][0]["status"], "installed");
     assert!(
         !home
             .root()
@@ -2702,11 +2703,14 @@ async fn profile_folder_copies_or_moves_the_profiles_with_a_conflict_choice() {
     let moved = ok(
         &client,
         "profile_folder",
-        json!({ "reset": true, "move": true, "on_conflict": "keep" }),
+        json!({ "reset": true, "move": true, "choices": { "corp": "replace" }, "on_conflict": "keep" }),
     )
     .await;
     assert_eq!(moved["dir"], path(&old));
     assert_eq!(moved["conflicts"], json!([]));
+    // One choice per id: corp moved over, default (the fallback `keep`) stayed.
+    assert!(!shared.join("corp.formwork-profile").exists());
+    assert!(shared.join("default.formwork-profile").is_file());
 
     for (arguments, needle) in [
         (

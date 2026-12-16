@@ -78,10 +78,11 @@ pub use previews::{
     render_theme_page, render_theme_page_cached, render_theme_pages, render_theme_preview,
 };
 pub use profiles::{
-    FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, ProfileInfoEdit, edit_profile,
-    export_profile, export_template, inspect_template, list_profiles, new_profile, profile_name,
-    read_mapping, remove_all_profiles, remove_profile, save_blank_profile, save_mapping,
-    save_profile, set_profile_info, set_profiles_dir, template_language,
+    FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, ProfileInfoEdit,
+    change_profiles_dir, edit_profile, export_profile, export_template, inspect_template,
+    list_profiles, new_profile, profile_name, read_mapping, remove_all_profiles, remove_profile,
+    save_blank_profile, save_mapping, save_profile, set_profile_info, set_profiles_dir,
+    template_language,
 };
 pub use starter::{document_starter, new_document, write_starter};
 pub use summary::{

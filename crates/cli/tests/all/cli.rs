@@ -3013,13 +3013,30 @@ fn profile_dir_copies_or_moves_the_profiles_with_a_conflict_choice() {
             "dir",
             "--reset",
             "--move",
-            "--on-conflict",
-            "replace",
+            "--conflict",
+            "corp=replace",
+            "--conflict",
+            "default=keep",
         ],
     );
     assert_eq!(moved.code, 0, "{}", moved.stderr);
+    // One choice per id: corp moved over, default stayed where it was.
     assert!(old.join("corp.formwork-profile").is_file());
     assert!(!shared.join("corp.formwork-profile").exists());
+    assert!(shared.join("default.formwork-profile").is_file());
+    let bad = formwork(
+        &home,
+        &[
+            "profile",
+            "dir",
+            "--set",
+            shared_arg,
+            "--copy",
+            "--conflict",
+            "corp",
+        ],
+    );
+    assert_eq!(bad.code, 1);
 
     for args in [
         &["profile", "dir", "--copy"][..],
