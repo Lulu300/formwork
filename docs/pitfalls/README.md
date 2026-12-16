@@ -1,6 +1,10 @@
 # Markdown ⇄ Word pitfalls
 
-Each pitfall has an ID. Tests in `tests/fixtures/` use the same ID, and `formwork check` reports it.
+Each pitfall has an ID, and `formwork check` reports it. Fixture folders and tests in `tests/` name the ID they cover.
+
+## Evidence
+
+[`docs/work/pitfall-evidence.json`](../work/pitfall-evidence.json) links an ID to its tests (file and test name) and to dated manual checks. A fixture folder name is only a name match. It is not coverage. `node scripts/fw/pitfalls.mjs` prints the counts and `node --test scripts/fw/*.test.mjs` runs the check. It fails on a missing file or test name, an unresolved ID, an expired manual check or exception, and on an ID added after the index with no passing test or dated manual check. The older IDs listed under `baseline` stay advisory until they gain evidence. A skipped test (`#[ignore]` or a printed `skipped:`) is not evidence. A moved or retired row keeps its ID and gets no new evidence.
 Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 
 ## Files

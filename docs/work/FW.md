@@ -131,6 +131,10 @@ For macOS, ShellCheck also reads the shared Bash bodies referenced by `run: eval
 
 `ci/actionlint.yaml` registers the self-hosted `macos-arm64` label and exempts only the GitHub runner retirement message for `actions/upload-artifact@v3` in the three packaging workflows. Forgejo requires the v3 artifact protocol. Linux installer tests substitute shell functions for installation and producers, including a filename with spaces, large output under pipefail and a producer that fails after a match. They install no package.
 
+## Pitfall evidence
+
+`scripts/fw/pitfalls.mjs` reads the pitfall rows in `docs/pitfalls` and the index `docs/work/pitfall-evidence.json`. It runs in the tooling suite through `pitfalls.test.mjs` and alone as `node scripts/fw/pitfalls.mjs`, which prints the inventory (active, moved, retired), the evidence classes (test, manual, skipped only, fixture name only, unknown) and the size of the advisory historical backlog. Errors: an unresolved ID, a missing test file, a test name not found in its file, an expired or future manual check, an expired exception, and a new ID (absent from `baseline`) with no executable test and no valid manual check. A skipped test is a warning and gives no evidence. The check reads the working tree and never infers coverage from a directory name.
+
 ## CI routing
 
 The Linux jobs use `./fw ci <suite>` on a clean checkout. This runs the named WP-157 suite with the checked-out HEAD as its evidence base, prints the summary and JSON (also the log on failure) and removes the private scratch directory. On older Ubuntu Git a temporary wrapper denies all transports for probes that request `--no-lazy-fetch`. It changes no Git configuration. A CI suite still supplies only partial evidence.
