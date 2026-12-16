@@ -56,7 +56,7 @@ Each generated DOCX carries a hidden custom XML part (namespace `urn:formwork:v1
 | Mermaid diagrams (V4): each diagram drawn as a picture, in document order, with its source and the SHA-256 of its SVG part. Files from 3.x have none | Give back the fence of a picture left unchanged in Word (MER-01) |
 | Equations (V4): each formula of the body in document order, refused ones included, with its LaTeX, the fingerprint of its Word equation and whether it was refused. Files from 3.x have none | Give back the LaTeX of an equation left unchanged in Word (MTH-02) |
 
-If the part is missing (plain Word file, or a file saved by LibreOffice or Google Docs), DOCX → MD runs in **plain mode**: default profile mapping, images to `<name>_assets/`, no source reuse. The title comes back as a `# Heading` at the top of the body, unless the body already starts with it: what the profile's title field shows when its target is a content control or a property, else the `Title` document property. When the profile's body start (marker, TOC) cannot be found, the whole body is read, with a warning (WRD-09).
+If the part is missing (plain Word file, or a file saved by LibreOffice or Google Docs), DOCX → MD runs in **plain mode**: default profile mapping, images to `<name>_assets/`, no source reuse. The title comes back as a `# Heading` at the top of the body, unless the body already starts with it: what the profile's title field shows when its target is a content control or a property, else the `Title` document property. The other fields and the version table are read through the places of the profile (§8, WRD-09). When the profile's body start (marker, TOC) cannot be found, the whole body is read, with a warning (WRD-09).
 
 ### 6.4 Review file (V2)
 

@@ -325,6 +325,8 @@ pub fn repaired_properties(template: &[u8]) -> Result<Option<Vec<u8>>, Error> {
 /// Markdown has the line endings of the embedded source, else LF (ENC-02). The front
 /// matter keeps the layout it was embedded with, values edited in Word patched in
 /// (FMT-09, WRD-11), and a title the leading heading gave goes back there (HDG-05).
+/// Without the embedded metadata (plain mode, WRD-09), the fields and the version table
+/// are read through the places of `profile`.
 pub fn docx_to_markdown(
     docx: &[u8],
     profile: &Profile,
@@ -399,19 +401,24 @@ pub fn docx_to_markdown_opened(
             warnings.extend(updated.warnings);
             markdown = updated.value;
         }
-    } else if metadata.is_none()
-        && let Some(title) = template::read_back::plain_title(package, profile, range)?
-    {
-        // Plain mode: the title goes to the top of the body, unless a heading there
-        // already shows it (WRD-09, HDG-05).
-        let shown = match body.value.first() {
-            Some(model::Block::Heading { level: 1, content }) => {
-                write::plain_text(content).trim() == title
+    } else if metadata.is_none() {
+        // Plain mode (WRD-09): the fields and the version table are read through the
+        // places of the profile.
+        let plain = template::read_back::plain_read_back(package, profile, range.clone())?;
+        warnings.extend(plain.warnings);
+        markdown = plain.value.render();
+        // The title goes to the top of the body, unless a heading there already shows it
+        // (HDG-05).
+        if let Some(title) = template::read_back::plain_title(package, profile, range)? {
+            let shown = match body.value.first() {
+                Some(model::Block::Heading { level: 1, content }) => {
+                    write::plain_text(content).trim() == title
+                }
+                _ => false,
+            };
+            if !shown {
+                body.value.insert(0, reuse::title_heading(&title));
             }
-            _ => false,
-        };
-        if !shown {
-            body.value.insert(0, reuse::title_heading(&title));
         }
     }
     let Output {

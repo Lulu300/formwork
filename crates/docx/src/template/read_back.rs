@@ -3,7 +3,8 @@
 //! value that differs from the recorded one into the front matter.
 //!
 //! The same readers run on the generated document, to record what it shows, and on the
-//! document back from Word: an unedited document always reads as recorded.
+//! document back from Word: an unedited document always reads as recorded. A document
+//! without the record (plain mode, WRD-09) is read through the places of the profile.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -12,10 +13,11 @@ use std::ops::Range;
 use formwork_core::EmbeddedMetadata;
 use formwork_core::front_matter::{
     ResolvedField, Value, date_lang, field_date_format, holds_several, is_date_format, read_date,
+    resolve_fields,
 };
 use formwork_core::message::{self, Text};
-use formwork_core::metadata::{FieldRecord, TextOccurrence};
-use formwork_core::profile::Target;
+use formwork_core::metadata::{FieldRecord, ProfileRef, TextOccurrence};
+use formwork_core::profile::{Field, Target};
 use formwork_core::version::{highest_in_history, is_higher, shown_version};
 use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 
@@ -25,7 +27,7 @@ use super::xml::{
     Element, Paragraph, collapse, control_name, is_checkbox, paragraphs, parse, shows_placeholder,
 };
 use super::{checkbox, props, toc, version_table};
-use crate::package::Package;
+use crate::package::{Package, REL_STYLES};
 
 /// A `text:` occurrence as filling leaves it, before its surroundings are recorded.
 pub(super) struct Placed {
@@ -135,29 +137,24 @@ pub(crate) fn record(
         let Some(config) = profile.fields.get(&field.key) else {
             continue;
         };
-        let source = config.source_or(&field.key).to_owned();
+        let source = config.source_or(&field.key);
         let list = source == "author"
             || front_matter
                 .custom
                 .iter()
-                .any(|(key, value)| *key == source && matches!(value, Value::List(_)));
-        let format = field_date_format(profile, front_matter, config, &source)
-            .or(config.format.as_deref())
-            .map(str::to_owned);
+                .any(|(key, value)| key == source && matches!(value, Value::List(_)));
         let mine: Vec<&Occurrence> = occurrences.iter().filter(|o| o.key == field.key).collect();
         let placed: Vec<&Occurrence> = mine.iter().copied().filter(|o| o.place.is_some()).collect();
         let mut record = FieldRecord {
-            key: field.key.clone(),
-            source,
-            target: field.target.clone(),
             text: placed.first().map(|o| o.shown.clone()).unwrap_or_default(),
-            format,
-            separator: match (config.multiple, &field.target) {
-                (true, Target::Choice(_)) => Some("\n".to_owned()),
-                (true, _) => Some(config.separator().to_owned()),
-                (false, _) => list.then(|| separator.to_owned()),
-            },
             occurrences: placed.iter().filter_map(|o| o.place.clone()).collect(),
+            ..blank_record(
+                profile,
+                front_matter,
+                field,
+                config,
+                list.then_some(separator),
+            )
         };
         let readings = document.read(&record)?;
         if let Target::Text { .. } = record.target {
@@ -377,6 +374,139 @@ pub(crate) fn plain_title(
         }
     }
     Ok(None)
+}
+
+/// Reads the fields and the version table of a document without a field record (plain
+/// mode, SPEC §6.3, WRD-09) through the places of `profile`. Each `cc:`, `prop:` and
+/// `choice:` field is read as [`read_back`] reads a recorded one, against what the field
+/// shows without a value, so a value equal to its profile default is not written; the
+/// version table is read when the profile has one. Title fields are left to
+/// [`plain_title`]. A `text:` field cannot be found without its recorded surroundings:
+/// one WRD-09 warning lists them. Dates are read in the proofing language of the
+/// document, which conversion sets to the document language (TPL-14). A place the
+/// document lacks gives nothing; a value left out or guessed warns with WRD-09.
+pub(crate) fn plain_read_back(
+    package: &Package,
+    profile: &Profile,
+    body: Range<usize>,
+) -> Result<Output<FrontMatter>, Error> {
+    let lang = proofing_lang(package)?;
+    let blank = FrontMatter::default();
+    let variant = lang.as_deref().unwrap_or("");
+    let defaults = resolve_fields(profile, &blank, &[], true, variant)?.value;
+    let separator = profile.options.author_separator.as_deref().unwrap_or(", ");
+    let mut fields = Vec::new();
+    let mut unread = Vec::new();
+    for field in &defaults {
+        let config = &profile.fields[&field.key];
+        let source = config.source_or(&field.key);
+        if source == "title" {
+            continue;
+        }
+        if let Target::Text { .. } = field.target {
+            unread.push(field.key.as_str());
+            continue;
+        }
+        let list = (source == "author").then_some(separator);
+        fields.push(FieldRecord {
+            // A `choice:` group reads its checked options one per line.
+            text: match field.target {
+                Target::Choice(_) => field.values.join("\n"),
+                _ => field.text.clone(),
+            },
+            ..blank_record(profile, &blank, field, config, list)
+        });
+    }
+    let metadata = EmbeddedMetadata {
+        profile: Some(ProfileRef {
+            id: profile.id.clone(),
+            hash: String::new(),
+            lang,
+        }),
+        fields,
+        ..EmbeddedMetadata::default()
+    };
+    let mut front_matter = FrontMatter::default();
+    let read = read_back(package, &metadata, body, &mut front_matter, profile)?;
+    let mut warnings: Vec<Warning> = read.into_iter().filter_map(in_plain_mode).collect();
+    if !unread.is_empty() {
+        warnings.push(Warning::new(message::wrd_09_text_fields(unread.join(", "))));
+    }
+    Ok(Output {
+        value: front_matter,
+        warnings,
+    })
+}
+
+/// The record of `field` before what the document shows is known: its key, source and
+/// target, the date or version format it shows its value with, and the separator its
+/// values are joined with: a `multiple` field's `join` (one per line in a `choice:`
+/// group, TPL-41), else `list`, the separator of a list value (FMT-06).
+fn blank_record(
+    profile: &Profile,
+    front_matter: &FrontMatter,
+    field: &ResolvedField,
+    config: &Field,
+    list: Option<&str>,
+) -> FieldRecord {
+    let source = config.source_or(&field.key);
+    let format = field_date_format(profile, front_matter, config, source)
+        .or(config.format.as_deref())
+        .map(str::to_owned);
+    FieldRecord {
+        key: field.key.clone(),
+        source: source.to_owned(),
+        target: field.target.clone(),
+        text: String::new(),
+        format,
+        separator: match (config.multiple, &field.target) {
+            (true, Target::Choice(_)) => Some("\n".to_owned()),
+            (true, _) => Some(config.separator().to_owned()),
+            (false, _) => list.map(str::to_owned),
+        },
+        occurrences: Vec::new(),
+    }
+}
+
+/// The proofing language of a document's styles, `Normal` first (TPL-14): conversion
+/// writes the document `lang` there, else the variant's. `None` when it has none.
+fn proofing_lang(package: &Package) -> Result<Option<String>, Error> {
+    let Some((_, xml)) = props::related_part(package, REL_STYLES)? else {
+        return Ok(None);
+    };
+    let root = parse(&xml)?;
+    let styles = root.child("w:styles");
+    Ok(styles.and_then(|styles| props::proofing_tags(styles, &xml).into_iter().next()))
+}
+
+/// A warning of [`read_back`] as plain mode gives it (WRD-09), or `None`. Reading a field
+/// is what plain mode is for, so a value read (WRD-11 `set`, `changed`), a place the
+/// document lacks and the rows the version table gives warn nothing. A value left out or
+/// guessed warns with WRD-09, as no embedded value stands in for it. Other warnings stay.
+fn in_plain_mode(warning: Warning) -> Option<Warning> {
+    let text = &warning.text;
+    let arg = |name: &str| text.arg(name).unwrap_or_default().to_owned();
+    let plain = match text.key() {
+        "WRD-11.set" | "WRD-11.changed" | "WRD-11.not-found" | "WRD-11.history-added" => {
+            return None;
+        }
+        "WRD-11.bad-date" => message::wrd_09_bad_date(arg("field"), arg("value"), arg("format")),
+        "WRD-11.no-option" => message::wrd_09_no_option(arg("field"), arg("target")),
+        "WRD-11.several-options" => message::wrd_09_several_options(arg("field"), arg("target")),
+        "WRD-11.several-values" => message::wrd_09_several_values(arg("field"), arg("key")),
+        "WRD-11.conflict" => {
+            message::wrd_09_conflict(arg("field"), arg("key"), arg("kept"), arg("other"))
+        }
+        "WRD-11.split" => {
+            message::wrd_09_split(arg("field"), arg("key"), arg("text"), arg("count"))
+        }
+        "WRD-11.history-row" => message::wrd_09_history_row(arg("row")),
+        "WRD-11.history-date" => {
+            message::wrd_09_history_date(arg("row"), arg("value"), arg("format"))
+        }
+        _ => return Some(warning),
+    };
+    Some(Warning::new(plain))
 }
 
 /// The value a differing reading gives: for a `choice:` target, its only checked option,
@@ -786,7 +916,41 @@ fn label_of(
 
 #[cfg(test)]
 mod tests {
-    use super::{lenient, read_dates, split_list};
+    use formwork_core::Warning;
+    use formwork_core::message;
+
+    use super::{in_plain_mode, lenient, read_dates, split_list};
+
+    #[test]
+    fn wrd_09_plain_mode_warns_what_it_leaves_out_or_guesses() {
+        let cases = [
+            message::wrd_11_bad_date("date", "\"soon\"", "dd/MM/yyyy"),
+            message::wrd_11_no_option("access", "choice:Access"),
+            message::wrd_11_several_options("access", "choice:Access"),
+            message::wrd_11_several_values("release", "version"),
+            message::wrd_11_conflict("client", "client", "\"A\"", "\"B\""),
+            message::wrd_11_split("tags", "tags", "\"Paris, France\"", 2),
+            message::wrd_11_history_row(2),
+            message::wrd_11_history_date(2, "\"soon\"", "MM/yyyy"),
+        ];
+        for text in cases {
+            let plain = in_plain_mode(Warning::new(text.clone())).expect("a warning");
+            assert_eq!(plain.id, "WRD-09", "{}", text.key());
+            // The same arguments, so none is lost on the way.
+            let names = [
+                "field", "key", "target", "value", "format", "kept", "other", "text", "count",
+                "row",
+            ];
+            for name in names {
+                assert_eq!(plain.text.arg(name), text.arg(name), "{}", text.key());
+            }
+        }
+        // A value read is what plain mode is for, so it warns nothing.
+        let read = message::wrd_11_set("status", "status", "\"Final\"");
+        assert_eq!(in_plain_mode(Warning::new(read)), None);
+        let added = message::wrd_11_history_added("\"1.1\"");
+        assert_eq!(in_plain_mode(Warning::new(added)), None);
+    }
 
     #[test]
     fn fmt_06_lists_split_with_their_separator() {
