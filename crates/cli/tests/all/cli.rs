@@ -2792,3 +2792,193 @@ fn profile_template_texts_round_trip_and_copy_reports_like_replace() {
         copied.stderr
     );
 }
+
+#[test]
+fn profile_set_changes_the_four_values_and_keeps_the_rest() {
+    let home = Home::new();
+    let before = formwork(&home, &["profile", "show", "corp", "--json"]).json();
+    let set = formwork(
+        &home,
+        &[
+            "profile",
+            "set",
+            "corp",
+            "--name",
+            "Corporate 2",
+            "--organization",
+            "ACME",
+            "--kind",
+            "Report",
+            "--output-name",
+            "{title}-V{version}",
+        ],
+    );
+    assert_eq!(
+        (set.code, set.stdout.as_str()),
+        (0, "corp\tCorporate 2\tACME\tReport\ten\tword\n"),
+        "{}",
+        set.stderr
+    );
+    let after = formwork(&home, &["profile", "show", "corp", "--json"]).json();
+    assert_eq!(after["value"]["output_name"], "{title}-V{version}");
+    // Nothing but the four values and the save date changed.
+    let strip = |mut json: Value| {
+        for key in ["name", "organization", "kind", "output_name", "modified"] {
+            json["value"].as_object_mut().unwrap().remove(key);
+        }
+        json
+    };
+    assert_eq!(strip(before), strip(after));
+
+    // An empty value clears an optional one; an empty name is the id.
+    let cleared = formwork(
+        &home,
+        &[
+            "profile",
+            "set",
+            "corp",
+            "--name",
+            "",
+            "--organization",
+            "",
+            "--output-name",
+            "",
+        ],
+    );
+    assert_eq!(
+        (cleared.code, cleared.stdout.as_str()),
+        (0, "corp\tcorp\t-\tReport\ten\tword\n"),
+        "{}",
+        cleared.stderr
+    );
+    let shown = formwork(&home, &["profile", "show", "corp"]).stdout;
+    assert!(!shown.contains("output_name"), "{shown}");
+
+    // PRF-02: a pattern that cannot name a file is refused, nothing is saved.
+    for pattern in ["{title", "{}-V"] {
+        let bad = formwork(&home, &["profile", "set", "corp", "--output-name", pattern]);
+        assert_eq!(bad.code, 1, "{pattern}");
+        assert!(bad.stderr.contains("PRF-02"), "{}", bad.stderr);
+    }
+    let none = formwork(&home, &["profile", "set", "corp"]);
+    assert_eq!(none.code, 1, "a change is required");
+    let unknown = formwork(&home, &["profile", "set", "nope", "--kind", "x"]);
+    assert_eq!(unknown.code, 1);
+}
+
+#[test]
+fn profile_template_styles_lists_the_styles_of_a_variant() {
+    let home = Home::new();
+    let run = formwork(&home, &["profile", "template", "styles", "corp", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let styles = run.json()["value"].clone();
+    let styles = styles.as_array().unwrap();
+    assert!(!styles.is_empty());
+    let heading = styles
+        .iter()
+        .find(|style| style["kind"] == "paragraph")
+        .expect("a paragraph style");
+    for key in ["id", "name", "kind", "built_in"] {
+        assert!(heading.get(key).is_some(), "{key}: {heading}");
+    }
+    let plain = formwork(
+        &home,
+        &["profile", "template", "styles", "corp", "--lang", "en"],
+    );
+    let first = plain.stdout.lines().next().unwrap();
+    assert_eq!(first.split('\t').count(), 4, "{first}");
+    assert!(
+        first.ends_with("built-in") || first.ends_with("custom"),
+        "{first}"
+    );
+
+    let missing = formwork(
+        &home,
+        &["profile", "template", "styles", "corp", "--lang", "fr"],
+    );
+    assert_eq!(missing.code, 1);
+}
+
+#[test]
+fn profile_import_dry_run_lists_the_outcomes_and_writes_nothing() {
+    let other = Home::new();
+    other.write("model.docx", template());
+    let args = ["profile", "new", "--from", "model.docx", "--id", "extra"];
+    assert_eq!(formwork(&other, &args).code, 0);
+    let args = [
+        "profile",
+        "export",
+        "corp",
+        "extra",
+        "-o",
+        "mixed.formwork-profiles",
+    ];
+    assert_eq!(formwork(&other, &args).code, 0);
+    let home = Home::new();
+    fs::copy(
+        other.work().join("mixed.formwork-profiles"),
+        home.work().join("mixed.formwork-profiles"),
+    )
+    .unwrap();
+    let listed = |extra: &[&str]| {
+        let args = [
+            &["profile", "import", "mixed.formwork-profiles", "--dry-run"],
+            extra,
+        ]
+        .concat();
+        formwork(&home, &args).stdout
+    };
+    // No flag: the installed profile is a conflict, the new one would be added.
+    assert_eq!(
+        listed(&[]),
+        "corp\tconflict\t-\t-\nextra\tadded\textra\t-\n"
+    );
+    assert_eq!(
+        listed(&["--force"]),
+        "corp\treplaced\tcorp\t-\nextra\tadded\textra\t-\n"
+    );
+    assert_eq!(
+        listed(&["--keep-both"]),
+        "corp\tkept_both\tcorp-2\t-\nextra\tadded\textra\t-\n"
+    );
+    assert_eq!(
+        listed(&["--skip-existing"]),
+        "corp\tskipped\t-\t-\nextra\tadded\textra\t-\n"
+    );
+    let json = formwork(
+        &home,
+        &[
+            "profile",
+            "import",
+            "mixed.formwork-profiles",
+            "--dry-run",
+            "--json",
+        ],
+    )
+    .json();
+    assert_eq!(json["value"][1]["installed_as"], "extra");
+
+    // Nothing was installed or changed.
+    assert_eq!(
+        formwork(&home, &["profile", "list"]).stdout.lines().count(),
+        2
+    );
+    assert!(!home.root().join("profiles/extra.formwork-profile").exists());
+}
+
+#[test]
+fn theme_list_and_new_theme_profiles_in_several_languages() {
+    let home = Home::new();
+    let themes = formwork(&home, &["theme", "list", "--json"]).json();
+    assert!(themes["value"].as_array().unwrap().len() > 1);
+    let created = formwork(
+        &home,
+        &[
+            "profile", "new", "--theme", "paper", "--id", "look", "--lang", "fr, en",
+        ],
+    );
+    assert_eq!(created.code, 0, "{}", created.stderr);
+    let listed = formwork(&home, &["profile", "list", "--lang", "fr"]).stdout;
+    assert!(listed.contains("look\t"), "{listed}");
+    assert!(listed.contains("fr,en"), "{listed}");
+}

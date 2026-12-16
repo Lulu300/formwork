@@ -428,6 +428,82 @@ pub fn remove_all_profiles(store: &ProfileStore) -> Result<Vec<String>, Error> {
     Ok(packages.into_iter().map(|(id, _)| id).collect())
 }
 
+/// New values for the four family data of an installed profile that have no settings of
+/// their own ([`set_profile_info`]). `None` leaves a value as it is; an empty text clears
+/// an optional one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProfileInfoEdit {
+    /// Display name; empty falls back to the id, as the app does.
+    pub name: Option<String>,
+    /// Organization; empty clears it.
+    pub organization: Option<String>,
+    /// Kind of document; empty clears it.
+    pub kind: Option<String>,
+    /// Output file name pattern, e.g. `{title}-V{version}`; empty clears it.
+    pub output_name: Option<String>,
+}
+
+/// Sets the name, organization, kind and output file name pattern of the installed profile
+/// `id` (`formwork profile set`, MCP `set_profile`); the rest of the profile is written back
+/// unchanged. Blank texts are trimmed. A pattern with an unclosed or empty `{}` key fails
+/// with [`Error::Profile`] before anything is saved (PRF-02 would warn at every
+/// conversion). Returns the saved family, with the PRF-05 warnings of previews that cannot
+/// be read.
+pub fn set_profile_info(
+    store: &ProfileStore,
+    id: &str,
+    edit: &ProfileInfoEdit,
+) -> Result<Output<ProfileFamily>, Error> {
+    let output_name = edit.output_name.as_deref().map(str::trim);
+    if let Some(pattern) = output_name {
+        check_output_name(pattern)?;
+    }
+    let mut package = store.load(id)?;
+    let family = &mut package.family;
+    if let Some(name) = edit.name.as_deref().map(str::trim) {
+        family.name = match name.is_empty() {
+            true => profile_name(&family.id, None, &family.id),
+            false => name.to_owned(),
+        };
+    }
+    if edit.organization.is_some() {
+        family.organization = non_blank(&edit.organization);
+    }
+    if edit.kind.is_some() {
+        family.kind = non_blank(&edit.kind);
+    }
+    if let Some(pattern) = output_name {
+        family.output_name = (!pattern.is_empty()).then(|| pattern.to_owned());
+    }
+    Ok(Output {
+        value: store.save(&package)?,
+        warnings: package.warnings,
+    })
+}
+
+/// Fails with [`Error::Profile`] when `pattern` has a `{` without its `}` or a `{}` with no
+/// key: the conversion would take the text literally (PRF-02).
+fn check_output_name(pattern: &str) -> Result<(), Error> {
+    let mut rest = pattern;
+    while let Some((_, after)) = rest.split_once('{') {
+        match after.split_once('}') {
+            Some((key, _)) if key.trim().is_empty() => {
+                return Err(Error::Profile(format!(
+                    "output_name {pattern:?} has an empty {{}} key; write a field key such as {{title}} (PRF-02)"
+                )));
+            }
+            Some((_, after)) => rest = after,
+            None => {
+                return Err(Error::Profile(format!(
+                    "output_name {pattern:?} has a {{ without its }} (PRF-02)"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The display name of a new profile: the given one, else `Default` for the built-in id
 /// (a replacement keeps the name), else `stem`, the template file name without its extension.
 pub fn profile_name(id: &str, name: Option<String>, stem: &str) -> String {
@@ -693,4 +769,20 @@ fn copy_checked(from: &Path, to: &Path) -> Result<(), Error> {
         ))));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_output_name_needs_closed_keys_with_a_name() {
+        for good in ["", "plain", "{title}-V{version}", "{a}{b}"] {
+            assert!(check_output_name(good).is_ok(), "{good}");
+        }
+        for bad in ["{title", "a-{}", "{ }", "{a}{"] {
+            let error = check_output_name(bad).unwrap_err().to_string();
+            assert!(error.contains("PRF-02"), "{bad}: {error}");
+        }
+    }
 }

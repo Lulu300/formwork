@@ -399,7 +399,7 @@ struct SaveProfileArgs {
     /// files (each language's texts and words) are read from beside it; it adds or changes the theme of
     /// profile `id`; `null` removes it, which a language without a Word
     /// template refuses. Without `template` and `mapping` and with no installed `id`, it
-    /// creates a profile with this theme and no Word template, in `lang` (default `en`),
+    /// creates a profile with this theme and no Word template, in `lang` (default `en`; several languages, comma separated, as `fr,en`, make one variant each),
     /// named `name`, with `organization` and `kind`.
     #[serde(default, deserialize_with = "present")]
     #[schemars(with = "Option<Value>")]
@@ -595,6 +595,72 @@ struct RemoveProfileArgs {
     id: String,
 }
 
+/// Arguments of `remove_all_profiles`.
+#[derive(Deserialize, JsonSchema)]
+struct RemoveAllProfilesArgs {
+    /// Must be `true`: it confirms that every installed profile is deleted.
+    confirm: bool,
+}
+
+/// Arguments of `set_profile`: each given value replaces the profile's.
+#[derive(Deserialize, JsonSchema)]
+struct SetProfileArgs {
+    /// Id of the installed profile.
+    id: String,
+    /// Display name. Empty: the id.
+    name: Option<String>,
+    /// Organization the profile belongs to. Empty: none.
+    organization: Option<String>,
+    /// Kind of document, e.g. `Report`. Empty: none.
+    kind: Option<String>,
+    /// Output file name pattern, e.g. `{title}-V{version}`. Empty: none.
+    output_name: Option<String>,
+}
+
+/// Arguments of `set_default_language`.
+#[derive(Deserialize, JsonSchema)]
+struct SetDefaultLanguageArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant that becomes the default, e.g. `fr`.
+    lang: String,
+}
+
+/// Arguments of `profile_folder`.
+#[derive(Deserialize, JsonSchema)]
+struct ProfileFolderArgs {
+    /// Absolute path of the folder to use from now on, as it is; it is created when
+    /// missing. The profiles of the current folder stay where they are.
+    set: Option<String>,
+    /// Go back to the default folder (not with `set`).
+    reset: Option<bool>,
+}
+
+/// Arguments of `export_theme`.
+#[derive(Deserialize, JsonSchema)]
+struct ExportThemeArgs {
+    /// Profile id.
+    id: String,
+    /// Absolute path of the folder to write the theme files to.
+    output: String,
+    /// Overwrite existing files.
+    force: Option<bool>,
+}
+
+/// Arguments of `list_themes`: none.
+#[derive(Deserialize, JsonSchema)]
+struct ListThemesArgs {}
+
+/// Arguments of `theme_words`.
+#[derive(Deserialize, JsonSchema)]
+struct ThemeWordsArgs {
+    /// The document's language, a primary subtag such as `fr`. Default: the profile's
+    /// default language, else `en`.
+    lang: Option<String>,
+    /// Take the words this installed profile sets for that language.
+    profile: Option<String>,
+}
+
 /// Arguments of `render_profile_preview`.
 #[derive(Deserialize, JsonSchema)]
 struct RenderProfilePreviewArgs {
@@ -608,6 +674,11 @@ struct RenderProfilePreviewArgs {
     /// the pages of the theme, rendered at once and kept in the cache (not with
     /// `pdf_engine`).
     part: Option<PartName>,
+    /// Absolute path of a folder to also write the images to, as `<id>-<lang>-<n>.png`
+    /// (`<id>-<lang>-theme-<n>.png` for the theme); `files` then lists these copies.
+    output: Option<String>,
+    /// Overwrite existing images in `output`.
+    force: Option<bool>,
 }
 
 /// Arguments of `document_starter`.
@@ -1119,14 +1190,13 @@ impl Formwork {
                     let Some(look) = theme.into_theme(None) else {
                         return Err(message(Error::ProfileNotFound(args.id)));
                     };
+                    let langs = info
+                        .lang
+                        .as_deref()
+                        .map(formwork_ops::split_langs)
+                        .unwrap_or_default();
                     let created = formwork_ops::new_theme_profile(
-                        &store,
-                        &args.id,
-                        &name,
-                        look,
-                        &info,
-                        &[],
-                        false,
+                        &store, &args.id, &name, look, &info, &langs, false,
                     );
                     created.map_err(message)?
                 }
@@ -1177,6 +1247,134 @@ impl Formwork {
     }
 
     #[tool(
+        description = "Delete every installed profile in one call, as `formwork profile remove --all --yes`; the built-in default stays. Needs confirm: true, otherwise nothing is deleted. Returns the ids removed."
+    )]
+    fn remove_all_profiles(
+        &self,
+        Parameters(args): Parameters<RemoveAllProfilesArgs>,
+    ) -> Result<CallToolResult, String> {
+        if !args.confirm {
+            return Err("nothing was deleted: give `confirm: true` to delete every profile".into());
+        }
+        let store = profile_store();
+        let removed = formwork_ops::remove_all_profiles(&store).map_err(message)?;
+        formwork_ops::prune_stale_previews(&store, &formwork_ops::formwork_home())
+            .map_err(message)?;
+        Ok(reply(Some("removed"), plain(removed)))
+    }
+
+    #[tool(
+        description = "Set the name, organization, kind or output_name (the output file name pattern) of an installed profile, as `formwork profile set`; the rest of the profile stays as it is. A value that is given replaces the profile's; an empty organization, kind or output_name clears it, an empty name becomes the id. An output_name with a { without its } or an empty {} is refused (PRF-02). Returns the saved profile."
+    )]
+    fn set_profile(
+        &self,
+        Parameters(args): Parameters<SetProfileArgs>,
+    ) -> Result<CallToolResult, String> {
+        let edit = formwork_ops::ProfileInfoEdit {
+            name: args.name,
+            organization: args.organization,
+            kind: args.kind,
+            output_name: args.output_name,
+        };
+        let saved =
+            formwork_ops::set_profile_info(&profile_store(), &args.id, &edit).map_err(message)?;
+        Ok(reply(Some("profile"), saved))
+    }
+
+    #[tool(
+        description = "Make a language variant the default of an installed profile, the one used when no language is asked for, as `formwork profile variant default`. An unknown language is an error. Returns the saved profile."
+    )]
+    fn set_default_language(
+        &self,
+        Parameters(args): Parameters<SetDefaultLanguageArgs>,
+    ) -> Result<CallToolResult, String> {
+        let saved = formwork_ops::set_default_lang(&profile_store(), &args.id, &args.lang)
+            .map_err(message)?;
+        Ok(reply(Some("profile"), saved))
+    }
+
+    #[tool(
+        description = "Read, change or reset the profile folder, as `formwork profile dir`. Without arguments, returns dir, the folder in use. With set (an absolute path), uses that folder from now on, as it is; it is created when missing, and the profiles of the current folder stay where they are. With reset: true, goes back to the default folder."
+    )]
+    fn profile_folder(
+        &self,
+        Parameters(args): Parameters<ProfileFolderArgs>,
+    ) -> Result<CallToolResult, String> {
+        let reset = args.reset.unwrap_or(false);
+        let folder = args.set.as_deref().map(absolute).transpose()?;
+        if folder.is_some() && reset {
+            return Err("give `set` or `reset`, not both".into());
+        }
+        if folder.is_some() || reset {
+            formwork_ops::set_profiles_dir(
+                &formwork_ops::formwork_home(),
+                folder.as_deref(),
+                formwork_ops::FolderMode::UseAsIs,
+                formwork_ops::OnConflict::Ask,
+            )
+            .map_err(message)?;
+        }
+        let dir = profile_store().dir().map_err(message)?;
+        Ok(reply(Some("dir"), plain(dir)))
+    }
+
+    #[tool(
+        description = "List the paragraph, character and table styles of a variant's Word template, as the profile's styles mapping can name them (TPL-15): id (w:styleId), name (the name Word shows), kind (paragraph, character or table) and built_in (false for a style the template's author made). A language without a Word template is an error (PRF-08)."
+    )]
+    fn template_styles(
+        &self,
+        Parameters(args): Parameters<TemplateVariantArgs>,
+    ) -> Result<CallToolResult, String> {
+        let styles =
+            formwork_ops::template_styles(&profile_store(), &args.id, args.lang.as_deref())
+                .map_err(message)?;
+        Ok(reply(Some("styles"), plain(styles)))
+    }
+
+    #[tool(
+        description = "Write the theme of an installed profile to a folder, to edit it, as `formwork profile theme export`: theme.yaml, the profile's theme/ files, commented starters theme/custom.typ and theme/custom.css when it has none, and texts/<lang>.yaml for each language (texts and words). save_profile with theme set to the path of theme.yaml reads it back. A profile without a theme is an error; an existing file is overwritten only with force. Returns the files written."
+    )]
+    fn export_theme(
+        &self,
+        Parameters(args): Parameters<ExportThemeArgs>,
+    ) -> Result<CallToolResult, String> {
+        let files = formwork_ops::export_theme(
+            &profile_store(),
+            &args.id,
+            &absolute(&args.output)?,
+            args.force.unwrap_or(false),
+        )
+        .map_err(message_without_on_existing)?;
+        Ok(reply(Some("files"), plain(files)))
+    }
+
+    #[tool(
+        description = "List the built-in themes a profile's theme starts from, as `formwork theme list`: id, name and what each is for."
+    )]
+    fn list_themes(
+        &self,
+        Parameters(_): Parameters<ListThemesArgs>,
+    ) -> Result<CallToolResult, String> {
+        Ok(reply(Some("themes"), plain(formwork_ops::list_themes())))
+    }
+
+    #[tool(
+        description = "List the 26 words a theme writes on its own (Contents, Version, Table of figures…), each with its text and source (built-in, profile or english, for a language without built-in words), as `formwork theme words`. lang is the document's language; profile takes the words that installed profile sets for it."
+    )]
+    fn theme_words(
+        &self,
+        Parameters(args): Parameters<ThemeWordsArgs>,
+    ) -> Result<CallToolResult, String> {
+        let family = args
+            .profile
+            .map(|id| profile_store().load(&id).map(|package| package.family))
+            .transpose()
+            .map_err(message)?;
+        let words = formwork_ops::theme_words(family.as_ref(), args.lang.as_deref());
+        Ok(reply(Some("words"), plain(words)))
+    }
+
+    #[tool(
         description = "Delete an installed profile. Removing default brings back the built-in one; the built-in profile itself cannot be removed."
     )]
     fn remove_profile(
@@ -1191,20 +1389,26 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Render the preview images of a profile variant: a sample document made from the variant, exported to PDF through Word or LibreOffice, whose first pages become PNG images stored in the profile. Takes several seconds; Word may open. Returns lang (the variant), pages (of the sample), engine, date, files (absolute paths of the PNG images, first pages in order) and the warnings. With part theme, the theme's pages instead, rendered at once without Word or LibreOffice and kept in the cache, not in the profile (engine theme)."
+        description = "Render the preview images of a profile variant: a sample document made from the variant, exported to PDF through Word or LibreOffice, whose first pages become PNG images stored in the profile. Takes several seconds; Word may open. Returns lang (the variant), pages (of the sample), engine, date, files (absolute paths of the PNG images, first pages in order) and the warnings. With part theme, the theme's pages instead, rendered at once without Word or LibreOffice and kept in the cache, not in the profile (engine theme). With output (an absolute folder), also writes the images there as <id>-<lang>-<n>.png (<id>-<lang>-theme-<n>.png for the theme), nothing being rendered when one exists, unless force; files then lists these copies."
     )]
     fn render_profile_preview(
         &self,
         Parameters(args): Parameters<RenderProfilePreviewArgs>,
         Extension(cancel): Extension<Cancel>,
     ) -> Result<CallToolResult, String> {
+        let store = profile_store();
+        let folder = args.output.as_deref().map(absolute).transpose()?;
+        let force = args.force.unwrap_or(false);
+        if folder.is_none() && force {
+            return Err("`force` needs `output`".into());
+        }
         if let Some(PartName::Theme) = args.part {
             if args.pdf_engine.is_some() {
                 return Err("give `pdf_engine` or `part: theme`, not both".into());
             }
             let helper = crate::diagrams::helper();
-            let rendered = formwork_ops::render_theme_pages(
-                &profile_store(),
+            let mut rendered = formwork_ops::render_theme_pages(
+                &store,
                 &formwork_ops::formwork_home(),
                 &args.id,
                 args.lang.as_deref(),
@@ -1213,17 +1417,38 @@ impl Formwork {
                 &cancel,
             )
             .map_err(message)?;
+            if let Some(folder) = folder {
+                rendered.value.files =
+                    formwork_ops::export_theme_previews(&rendered.value, &args.id, &folder, force)
+                        .map_err(message_without_on_existing)?;
+            }
             return Ok(reply(None, rendered));
         }
+        // Nothing is rendered when the images cannot be written (SPEC §12).
+        if let Some(folder) = &folder {
+            formwork_ops::check_preview_outputs(
+                &store,
+                &args.id,
+                args.lang.as_deref(),
+                folder,
+                force,
+            )
+            .map_err(message_without_on_existing)?;
+        }
         let engine = args.pdf_engine.map(PdfEngine::from);
-        let rendered = formwork_ops::render_preview(
-            &profile_store(),
+        let mut rendered = formwork_ops::render_preview(
+            &store,
             &formwork_ops::formwork_home(),
             &args.id,
             args.lang.as_deref(),
             engine,
         )
         .map_err(message)?;
+        if let Some(folder) = folder {
+            rendered.value.files =
+                formwork_ops::export_previews(&rendered.value, &args.id, &folder, force)
+                    .map_err(message_without_on_existing)?;
+        }
         Ok(reply(None, rendered))
     }
 

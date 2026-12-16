@@ -15,12 +15,11 @@ use std::process::ExitCode;
 
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
-    BUILT_IN_THEMES, BUNDLE_EXTENSION, BumpRequest, BundleStatus, ConvertRequest, Converted,
-    DocumentSummary, Error, FamilyInfo, FamilyPackage, FolderMode, Format, ImportChoice,
-    ImportedProfile, Language, LanguageSource, LayoutReport, Location, OnConflict, OnExisting,
-    Output, Part, PdfEngine, ProfileFamily, ProfileFilter, ProfilePlace, ProfileStore,
-    ProfileSummary, RuleReport, RuleSource, TemplateState, ThemeId, Warning, message,
-    profile_store,
+    BUNDLE_EXTENSION, BumpRequest, BundleStatus, ConvertRequest, Converted, DocumentSummary, Error,
+    FamilyInfo, FamilyPackage, FolderMode, Format, ImportChoice, ImportedProfile, LanguageSource,
+    LayoutReport, Location, OnConflict, OnExisting, Output, Part, PdfEngine, ProfileFamily,
+    ProfileFilter, ProfilePlace, ProfileStore, ProfileSummary, RuleReport, RuleSource,
+    TemplateState, TemplateStyle, ThemeId, Warning, message, profile_store,
 };
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -303,6 +302,26 @@ enum ProfileCommand {
         #[arg(long)]
         lang: Option<String>,
     },
+    /// Change the name, organization, kind or output file name of an installed profile; the
+    /// rest of the profile stays as it is. An empty value clears an optional one.
+    #[command(group(ArgGroup::new("changes").required(true).multiple(true)
+        .args(["name", "organization", "kind", "output_name"])))]
+    Set {
+        /// Profile id.
+        id: String,
+        /// Display name. Empty: the id.
+        #[arg(long)]
+        name: Option<String>,
+        /// Organization the profile belongs to.
+        #[arg(long)]
+        organization: Option<String>,
+        /// Kind of document, e.g. Report.
+        #[arg(long)]
+        kind: Option<String>,
+        /// Output file name pattern, e.g. `{title}-V{version}`.
+        #[arg(long)]
+        output_name: Option<String>,
+    },
     /// Link or unlink the typography of a language's theme outputs (PDF and web page) from
     /// the variant's typography.
     Typography {
@@ -377,6 +396,10 @@ enum ProfileCommand {
         /// Keep installed profiles and skip the ones with the same id.
         #[arg(long, group = "existing")]
         skip_existing: bool,
+        /// List what would be installed, replaced, kept or skipped, with the same flags,
+        /// and write nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Delete an installed profile. Removing `default` brings back the built-in one.
     Remove {
@@ -535,6 +558,9 @@ enum TemplateCommand {
     /// width, split rows, cell padding and borders into its table style); they then leave
     /// the profile. The others stay. Lists the styles in another proofing language.
     Bake(bake::BakeArgs),
+    /// List the paragraph, character and table styles of a variant's template, as the
+    /// profile's `styles` mapping can name them: id, name, kind and built-in or custom.
+    Styles(VariantArgs),
     /// List the fixed texts of a variant's template (cover, TOC title, version table
     /// header, headers and footers) as YAML that `--apply` reads back, each field, Word
     /// field, checkbox or picture as a `{…}` token; or write edited texts (TPL-31 to TPL-35).
@@ -660,14 +686,6 @@ enum ThemeCommand {
     },
 }
 
-/// A built-in theme as `theme list --json` prints it.
-#[derive(Serialize)]
-struct ListedTheme {
-    id: &'static str,
-    name: &'static str,
-    purpose: &'static str,
-}
-
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -775,14 +793,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
         Command::Theme {
             command: ThemeCommand::List,
         } => {
-            let themes: Vec<ListedTheme> = BUILT_IN_THEMES
-                .iter()
-                .map(|theme| ListedTheme {
-                    id: theme.id,
-                    name: theme.name(Language::En),
-                    purpose: theme.purpose(Language::En),
-                })
-                .collect();
+            let themes = formwork_ops::list_themes();
             report(json, plain(themes), |themes| {
                 themes
                     .iter()
@@ -850,6 +861,22 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 let mapping = formwork_ops::read_mapping(&mapping)?;
                 let saved = formwork_ops::save_mapping(&store, &id, mapping, lang.as_deref())?;
                 report(json, saved, |p| format!("{}\n", p.id))
+            }
+            ProfileCommand::Set {
+                id,
+                name,
+                organization,
+                kind,
+                output_name,
+            } => {
+                let edit = formwork_ops::ProfileInfoEdit {
+                    name,
+                    organization,
+                    kind,
+                    output_name,
+                };
+                let saved = formwork_ops::set_profile_info(&store, &id, &edit)?;
+                report(json, summary(saved), row)
             }
             ProfileCommand::Typography { command } => {
                 let (id, lang, unlink) = match command {
@@ -968,6 +995,15 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 report(json, written, |()| format!("{}\n", output.display()))
             }
             ProfileCommand::Template {
+                command: TemplateCommand::Styles(variant),
+            } => {
+                let styles =
+                    formwork_ops::template_styles(&store, &variant.id, variant.lang.as_deref())?;
+                report(json, plain(styles), |styles| {
+                    styles.iter().map(style_row).collect()
+                })
+            }
+            ProfileCommand::Template {
                 command: TemplateCommand::Check(variant),
             } => {
                 let check =
@@ -1016,11 +1052,8 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                         formwork_ops::new_profile(&store, &from, &id, &name, &info, force)?
                     }
                     (None, Some(theme)) => {
-                        let langs: Vec<String> = info
-                            .lang
-                            .iter()
-                            .flat_map(|langs| langs.split(','))
-                            .map(|lang| lang.trim().to_owned())
+                        let langs: Vec<String> = (info.lang.iter())
+                            .flat_map(|langs| formwork_ops::split_langs(langs))
                             .collect();
                         let theme = formwork_ops::Theme::from_base(theme);
                         formwork_ops::new_theme_profile(
@@ -1069,6 +1102,20 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 force,
                 keep_both,
                 skip_existing,
+                dry_run: true,
+            } => {
+                let choice = import_choice(force, keep_both, skip_existing);
+                let planned = import_planned(&store, &file, choice)?;
+                report(json, planned, |planned| {
+                    planned.iter().map(planned_row).collect()
+                })
+            }
+            ProfileCommand::Import {
+                file,
+                force,
+                keep_both,
+                skip_existing,
+                dry_run: false,
             } => {
                 let imported = import(&store, &file, force, keep_both, skip_existing)?;
                 // A custom theme can change what a document shows: say which profiles have one.
@@ -1237,6 +1284,35 @@ fn summary(saved: Output<ProfileFamily>) -> Output<ProfileSummary> {
     }
 }
 
+/// What the `profile import` flags choose for each installed profile of the file.
+fn import_choice(force: bool, keep_both: bool, skip_existing: bool) -> Option<ImportChoice> {
+    match (force, keep_both, skip_existing) {
+        (true, _, _) => Some(ImportChoice::Replace),
+        (_, true, _) => Some(ImportChoice::KeepBoth),
+        (_, _, true) => Some(ImportChoice::Skip),
+        _ => None,
+    }
+}
+
+/// `profile import --dry-run`: what the import would do with the same flags, nothing
+/// written. Without a flag an installed profile is a conflict, as the real import stops.
+fn import_planned(
+    store: &ProfileStore,
+    file: &Path,
+    choice: Option<ImportChoice>,
+) -> Result<Output<Vec<ImportedProfile>>, Error> {
+    let choices = match choice {
+        Some(choice) => formwork_ops::read_bundle(store, file)?
+            .value
+            .into_iter()
+            .filter(|entry| entry.status == BundleStatus::Installed)
+            .map(|entry| (entry.id, choice))
+            .collect(),
+        None => BTreeMap::new(),
+    };
+    formwork_ops::plan_import(store, file, &choices)
+}
+
 /// `profile import`: an installed profile with the same id stops the import before
 /// anything is written, unless a flag gives the choice for every such profile.
 fn import(
@@ -1246,12 +1322,7 @@ fn import(
     keep_both: bool,
     skip_existing: bool,
 ) -> Result<Output<Vec<ImportedProfile>>, Error> {
-    let choice = match (force, keep_both, skip_existing) {
-        (true, _, _) => Some(ImportChoice::Replace),
-        (_, true, _) => Some(ImportChoice::KeepBoth),
-        (_, _, true) => Some(ImportChoice::Skip),
-        _ => None,
-    };
+    let choice = import_choice(force, keep_both, skip_existing);
     let installed: Vec<String> = formwork_ops::read_bundle(store, file)?
         .value
         .into_iter()
@@ -1833,6 +1904,42 @@ fn place_row(place: &ProfilePlace) -> String {
         or_dash(place.place.label.clone()),
         or_dash(place.used_by.join(","))
     )
+}
+
+/// One line of `profile import --dry-run`: id, outcome, the id it would be installed as
+/// (`-` when it is not imported) and `custom-theme` when its theme has custom files.
+fn planned_row(planned: &ImportedProfile) -> String {
+    format!(
+        "{}\t{}\t{}\t{}\n",
+        planned.id,
+        snake_case(&planned.outcome),
+        planned.installed_as.as_deref().unwrap_or("-"),
+        if planned.custom_theme {
+            "custom-theme"
+        } else {
+            "-"
+        }
+    )
+}
+
+/// One line of `profile template styles`: id, name, kind and `built-in` or `custom`, tab
+/// separated.
+fn style_row(style: &TemplateStyle) -> String {
+    format!(
+        "{}\t{}\t{}\t{}\n",
+        style.id,
+        style.name,
+        snake_case(&style.kind),
+        if style.built_in { "built-in" } else { "custom" }
+    )
+}
+
+/// The name of a unit enum value as it serializes (`kept_both`).
+fn snake_case(value: &impl Serialize) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 fn file_stem(path: &Path) -> String {

@@ -108,19 +108,27 @@ async fn lists_the_tools_with_schemas() {
             "edit_template_texts",
             "export_profiles",
             "export_template",
+            "export_theme",
             "get_profile",
             "import_profiles",
             "inspect_template",
             "list_profiles",
+            "list_themes",
             "mark_template",
+            "profile_folder",
+            "remove_all_profiles",
             "remove_profile",
             "remove_variant",
             "render_profile_preview",
             "replace_template",
             "restore_template",
             "save_profile",
+            "set_default_language",
+            "set_profile",
             "template_places",
-            "template_texts"
+            "template_styles",
+            "template_texts",
+            "theme_words"
         ]
     );
     for tool in &tools {
@@ -986,7 +994,7 @@ fn the_server_answers_initialize_and_tools_list() {
     let tools = session.receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(27),
+        Some(35),
         "{tools}"
     );
     session.close();
@@ -2054,7 +2062,7 @@ async fn the_guide_covers_every_layout_key() {
     }
 }
 
-/// The theme arguments (V4-D12): 22 tools since the bake (L5), the starter (4.0.4) and the
+/// The theme arguments (V4-D12): 35 tools since the bake (L5), the starter (4.0.4) and the
 /// template check (TPL-23), with `html`, the `theme` engine, a
 /// built-in `theme`, the `part` filter and `no_template`. A theme profile is made and
 /// edited; its PDF comes from its theme, its web page stops until the HTML writer comes.
@@ -2064,7 +2072,7 @@ async fn the_theme_arguments_shape_the_tools() {
     let home = Home::new();
     let client = connect(&home).await;
     let tools = client.list_all_tools().await.expect("tools");
-    assert_eq!(tools.len(), 27);
+    assert_eq!(tools.len(), 35);
     let schema = |name: &str| {
         let tool = tools.iter().find(|t| t.name == name).expect(name);
         Value::Object(tool.input_schema.as_ref().clone()).to_string()
@@ -2403,4 +2411,249 @@ async fn remove_profile_removes_its_preview_cache() {
     ok(&client, "remove_profile", json!({ "id": "corp" })).await;
     assert!(!cache.join("corp").exists());
     assert!(cache.join("default/en").is_dir());
+}
+
+#[tokio::test]
+async fn set_profile_changes_the_four_values_and_keeps_the_rest() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let before = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    let set = ok(
+        &client,
+        "set_profile",
+        json!({
+            "id": "corp", "name": "Corporate 2", "organization": "ACME", "kind": "Report",
+            "output_name": "{title}-V{version}"
+        }),
+    )
+    .await;
+    let profile = &set["profile"];
+    assert_eq!(profile["name"], "Corporate 2");
+    assert_eq!(profile["organization"], "ACME");
+    assert_eq!(profile["kind"], "Report");
+    assert_eq!(profile["output_name"], "{title}-V{version}");
+    assert_eq!(profile["variants"], before["profile"]["variants"]);
+
+    let cleared = ok(
+        &client,
+        "set_profile",
+        json!({ "id": "corp", "name": "", "organization": "", "output_name": "" }),
+    )
+    .await;
+    assert_eq!(cleared["profile"]["name"], "corp");
+    assert!(cleared["profile"].get("organization").is_none());
+    assert!(cleared["profile"].get("output_name").is_none());
+    assert_eq!(cleared["profile"]["kind"], "Report");
+
+    // PRF-02: a pattern that cannot name a file is refused.
+    let bad = error(
+        &client,
+        "set_profile",
+        json!({ "id": "corp", "output_name": "{title" }),
+    )
+    .await;
+    assert!(bad.contains("PRF-02"), "{bad}");
+    let unknown = error(&client, "set_profile", json!({ "id": "nope", "kind": "x" })).await;
+    assert!(unknown.contains("nope"), "{unknown}");
+}
+
+#[tokio::test]
+async fn lists_template_styles_and_sets_the_default_language() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let listed = ok(&client, "template_styles", json!({ "id": "corp" })).await;
+    let styles = listed["styles"].as_array().unwrap();
+    let first = &styles[0];
+    for key in ["id", "name", "kind", "built_in"] {
+        assert!(first.get(key).is_some(), "{key}: {first}");
+    }
+    let missing = error(
+        &client,
+        "template_styles",
+        json!({ "id": "corp", "lang": "fr" }),
+    )
+    .await;
+    assert!(missing.contains("fr"), "{missing}");
+
+    ok(
+        &client,
+        "add_variant",
+        json!({ "id": "corp", "lang": "fr" }),
+    )
+    .await;
+    let set = ok(
+        &client,
+        "set_default_language",
+        json!({ "id": "corp", "lang": "fr" }),
+    )
+    .await;
+    assert_eq!(set["profile"]["default_lang"], "fr");
+    // PRF-04: the default variant goes, the first remaining one takes over with a warning.
+    let removed = ok(
+        &client,
+        "remove_variant",
+        json!({ "id": "corp", "lang": "fr" }),
+    )
+    .await;
+    assert_eq!(removed["profile"]["default_lang"], "en");
+    assert_eq!(removed["warnings"][0]["id"], "PRF-04");
+    let unknown = error(
+        &client,
+        "set_default_language",
+        json!({ "id": "corp", "lang": "de" }),
+    )
+    .await;
+    assert!(unknown.contains("de"), "{unknown}");
+}
+
+#[tokio::test]
+async fn theme_tools_list_the_catalogue_the_words_and_export_a_theme() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let themes = ok(&client, "list_themes", json!({})).await;
+    let themes = themes["themes"].as_array().unwrap();
+    assert!(
+        themes
+            .iter()
+            .any(|t| t["id"] == "paper" && t["purpose"].is_string())
+    );
+
+    let words = ok(&client, "theme_words", json!({ "lang": "fr" })).await;
+    let words = words["words"].as_array().unwrap();
+    assert_eq!(words.len(), 26);
+    assert!(words.iter().all(|w| w["source"] == "built-in"), "{words:?}");
+
+    // One call makes a theme-only profile in two languages; its words are readable.
+    let created = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "look", "theme": "paper", "lang": "fr, en" }),
+    )
+    .await;
+    let variants = created["profile"]["variants"].as_object().unwrap();
+    assert_eq!(variants.keys().collect::<Vec<_>>(), ["fr", "en"]);
+    let own = ok(
+        &client,
+        "theme_words",
+        json!({ "profile": "look", "lang": "en" }),
+    )
+    .await;
+    assert_eq!(own["words"].as_array().unwrap().len(), 26);
+
+    let folder = home.work().join("exported");
+    let exported = ok(
+        &client,
+        "export_theme",
+        json!({ "id": "look", "output": path(&folder) }),
+    )
+    .await;
+    let files = exported["files"].as_array().unwrap();
+    assert!(folder.join("theme.yaml").is_file());
+    assert!(folder.join("texts/fr.yaml").is_file());
+    assert!(
+        files
+            .iter()
+            .any(|f| f.as_str().unwrap().ends_with("theme.yaml"))
+    );
+    let again = error(
+        &client,
+        "export_theme",
+        json!({ "id": "look", "output": path(&folder) }),
+    )
+    .await;
+    assert!(again.contains("already exists"), "{again}");
+    ok(
+        &client,
+        "export_theme",
+        json!({ "id": "look", "output": path(&folder), "force": true }),
+    )
+    .await;
+    let no_theme = error(
+        &client,
+        "export_theme",
+        json!({ "id": "corp", "output": path(&folder) }),
+    )
+    .await;
+    assert!(no_theme.contains("corp"), "{no_theme}");
+}
+
+#[tokio::test]
+async fn removes_every_profile_only_when_confirmed_and_reads_the_profile_folder() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let refused = error(&client, "remove_all_profiles", json!({ "confirm": false })).await;
+    assert!(refused.contains("confirm"), "{refused}");
+    assert!(home.root().join("profiles/corp.formwork-profile").exists());
+    let removed = ok(&client, "remove_all_profiles", json!({ "confirm": true })).await;
+    assert_eq!(removed["removed"], json!(["corp", "default"]));
+    let listed = ok(&client, "list_profiles", json!({})).await;
+    assert_eq!(listed["profiles"].as_array().unwrap().len(), 1);
+
+    let default = home.root().join("profiles");
+    let read = ok(&client, "profile_folder", json!({})).await;
+    assert_eq!(read["dir"], path(&default));
+    let shared = home.root().join("shared");
+    let set = ok(&client, "profile_folder", json!({ "set": path(&shared) })).await;
+    assert_eq!(set["dir"], path(&shared));
+    assert!(shared.is_dir());
+    let listed = ok(&client, "list_profiles", json!({})).await;
+    assert_eq!(listed["dir"], path(&shared));
+    let both = error(
+        &client,
+        "profile_folder",
+        json!({ "set": path(&shared), "reset": true }),
+    )
+    .await;
+    assert!(both.contains("not both"), "{both}");
+    let relative = error(&client, "profile_folder", json!({ "set": "shared" })).await;
+    assert!(relative.contains("absolute"), "{relative}");
+    let reset = ok(&client, "profile_folder", json!({ "reset": true })).await;
+    assert_eq!(reset["dir"], path(&default));
+}
+
+#[tokio::test]
+async fn a_theme_preview_is_written_to_an_output_folder() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    ok(
+        &client,
+        "save_profile",
+        json!({ "id": "look", "theme": "paper" }),
+    )
+    .await;
+    let folder = home.work().join("shots");
+    let args = json!({ "id": "look", "part": "theme", "output": path(&folder) });
+    let rendered = ok(&client, "render_profile_preview", args.clone()).await;
+    let files = rendered["files"].as_array().unwrap();
+    assert!(!files.is_empty(), "{rendered}");
+    for file in files {
+        let file = std::path::Path::new(file.as_str().unwrap());
+        assert_eq!(file.parent().unwrap(), folder);
+        assert!(
+            file.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("look-en-theme-")
+        );
+        assert!(std::fs::read(file).unwrap().starts_with(b"\x89PNG"));
+    }
+    let again = error(&client, "render_profile_preview", args).await;
+    assert!(again.contains("already exists"), "{again}");
+    let force = error(
+        &client,
+        "render_profile_preview",
+        json!({ "id": "look", "force": true }),
+    )
+    .await;
+    assert!(force.contains("output"), "{force}");
+    // A Word preview checks the folder first: nothing is rendered over an existing image.
+    home.write("shots/corp-en-1.png", "old");
+    let word = error(
+        &client,
+        "render_profile_preview",
+        json!({ "id": "corp", "output": path(&folder) }),
+    )
+    .await;
+    assert!(word.contains("corp-en-1.png already exists"), "{word}");
 }
