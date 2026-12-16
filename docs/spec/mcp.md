@@ -76,4 +76,6 @@ V4 changes: `convert_markdown` takes `layout?` (`false` skips the layout rules o
 
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
 
+WP-163a: the tool tables of this section and of `docs/GUIDE.md` ("mcp") list each tool the server registers exactly once, and the embedded guide names each one; a CLI test compares them with `tools/list`, so a published capability list carries no tool count. A tool added, renamed or removed fails that test until both tables and the guide follow.
+
 All paths are local and must be absolute: a relative path is a tool error asking for an absolute one. Tools read and write only the paths they are given, and the files those reference (images next to the Markdown).
