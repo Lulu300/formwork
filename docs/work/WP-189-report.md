@@ -1,6 +1,6 @@
 # WP-189 report: CLI and MCP gaps
 
-Branch `wp/189-cli-mcp-gaps`, base `2051dd38078ed73e8397565fa3c420d63b1c496e`, first code commit `2125e6fc`, follow-up code commit below the report.
+Branch `wp/189-cli-mcp-gaps`, rebased onto base `ddd396f741be7f83514e53d2645bb1cd33cbec0c` (first built on `2051dd38`), first code commit `2125e6fc`, follow-up code commit below the report.
 
 ## Already there (not rebuilt)
 
@@ -37,13 +37,12 @@ Branch `wp/189-cli-mcp-gaps`, base `2051dd38078ed73e8397565fa3c420d63b1c496e`, f
 - `fw check WP-189` scope OK (13 paths). `fw verify WP-189` from the base's `fw`: status complete, all suites ok (rust 1950 passed, tooling 74, app 549 + 135), `RUST_TEST_THREADS=3`, temporary FORMWORK_HOME. Skips: Word, ONLYOFFICE, schemas, Typst render dir.
 - Not run: Word, Mac review.
 
-## Follow-up (coordinator request)
+## Follow-up (coordinator requests)
 
-- MCP `import_profiles` with `dry_run` now returns `profiles` (the per-choice outcome from `plan_import`, as the CLI dry run: id, installed_as, outcome, custom_theme) and `entries` (the former status and dates list).
-- Profile folder copy and move: the copy, move and conflict code is in the ops `set_profiles_dir` (`FolderMode`, `OnConflict`), which the app calls through `change_folder` in `app/src-tauri/src/commands.rs`. CLI `profile dir --set|--reset --copy|--move [--on-conflict replace|keep]` and MCP `profile_folder` with `copy`, `move`, `on_conflict` use it, and return `copied` and `conflicts` (MCP). Not moved: the app's per-id mixed choices (`change_folder` and `replace_profiles` live only in `app/src-tauri`, outside Owns); CLI and MCP take one choice for every conflicting id. Without a choice a conflict changes nothing and is reported.
-- Tests: 1 CLI, 1 MCP, the MCP import test extended. `fw check` scope OK (14 paths); `fw verify` complete, all ok (rust 1952 passed), 3 test threads, temporary FORMWORK_HOME.
+- **Dry run, backward compatible.** MCP `import_profiles` with `dry_run` keeps `profiles` in its old shape (status and both dates, from `read_bundle`) and returns the per-choice outcome under the new key `planned` (id, installed_as, outcome, custom_theme; from `plan_import`, as CLI `profile import --dry-run`).
+- **Item 8, per-id folder conflicts.** `change_folder` and `replace_profiles` moved from `app/src-tauri/src/commands.rs` into ops as `change_profiles_dir(home, store, dir, mode, &choices, default)`; the app command calls it with `OnConflict::Ask` as default, so its behaviour is unchanged (no app test covered the command; the ops unit test covers mixed choices). CLI `profile dir --set|--reset --copy|--move` takes `--conflict ID=replace|keep` (repeatable) and `--on-conflict` for the ids left out; MCP `profile_folder` takes `choices` (by id) and `on_conflict`, and returns `dir`, `copied`, `conflicts`. Without a choice for every conflicting id nothing changes and the ids are named.
+- **Checks.** Tests: ops unit test (mixed per-id choices, nothing changes without a choice), CLI and MCP mixed-choice tests, MCP import dry-run keys. `fw check` scope OK (15 paths); `fw verify` from the base's `fw`: complete, all ok (rust 1953 passed, tooling 74, app 549 + 135), 3 test threads, temporary FORMWORK_HOME.
 
 ## Open points
 
-- The app's per-id conflict choices when changing the profile folder stay app-only (see above); everything else is on all three surfaces.
 - No Word run and no Mac review.
