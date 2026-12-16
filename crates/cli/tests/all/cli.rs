@@ -2104,7 +2104,7 @@ fn app_job(home: &Home, request: &str) -> Vec<Value> {
     use std::process::Stdio;
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_formwork"))
-        .arg("app-job")
+        .arg(formwork_ops::app_job::HELPER_COMMAND)
         .current_dir(home.work())
         .env("FORMWORK_HOME", home.root())
         .stdin(Stdio::piped())
@@ -2125,7 +2125,8 @@ fn app_job(home: &Home, request: &str) -> Vec<Value> {
 
 /// A request of the `app-job` helper for `job`.
 fn app_job_request(job: Value) -> String {
-    serde_json::json!({ "protocol": 1, "version": env!("CARGO_PKG_VERSION"), "job": job })
+    let protocol = formwork_ops::app_job::PROTOCOL;
+    serde_json::json!({ "protocol": protocol, "version": env!("CARGO_PKG_VERSION"), "job": job })
         .to_string()
 }
 
@@ -2144,7 +2145,7 @@ fn the_app_job_helper_answers_a_conversion_and_a_preview_as_the_app_reads_them()
     }));
     let lines = app_job(&home, &convert);
     assert_eq!(lines.len(), 2, "{lines:?}");
-    let header = serde_json::json!({ "protocol": 1, "version": env!("CARGO_PKG_VERSION") });
+    let header = serde_json::json!({ "protocol": formwork_ops::app_job::PROTOCOL, "version": env!("CARGO_PKG_VERSION") });
     assert_eq!(lines[0], header);
     let done = &lines[1]["done"];
     assert_eq!(done["value"]["profile"], "corp");
@@ -2183,7 +2184,7 @@ fn the_app_job_helper_refuses_what_it_cannot_read() {
     let refusal = |request: &str| {
         let lines = app_job(&home, request);
         assert_eq!(lines.len(), 1, "{lines:?}");
-        assert_eq!(lines[0]["protocol"], 1);
+        assert_eq!(lines[0]["protocol"], formwork_ops::app_job::PROTOCOL);
         lines[0]["error"].as_str().expect("a reason").to_owned()
     };
     assert!(refusal("not JSON").starts_with("unreadable request"));

@@ -12,6 +12,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use formwork_core::home::{Config, default_profiles_dir};
+use formwork_ops::app_job::{HELPER_COMMAND, PROTOCOL};
 use formwork_ops::{
     BUILT_IN_THEMES, BumpRequest, ConvertRequest, Converted, DetectedLanguage, DocumentChoice,
     DocumentEdit, Error, FolderChange, FolderMode, Form, Format, Language, OnConflict, OnExisting,
@@ -163,15 +164,6 @@ impl UiLanguage {
     }
 }
 
-/// The hidden subcommand of the app's CLI that runs the app's conversions and preview
-/// renders (V4.13 point 6): the long-lived app process never loads the conversion engines,
-/// whose memory goes with the CLI's process. The CLI (`crates/cli/src/main.rs`) names the
-/// same command, protocol and version, and documents the protocol.
-const JOB_COMMAND: &str = "app-job";
-
-/// The version of the [`JOB_COMMAND`] protocol.
-const JOB_PROTOCOL: u32 = 1;
-
 /// The Formwork version on both sides of the protocol.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -238,7 +230,8 @@ impl JobFailure {
     }
 }
 
-/// Runs `job` in the app's CLI `cli` on the Formwork folder `home`, which the CLI takes as
+/// Runs `job` in the hidden [`formwork_ops::app_job`] helper of the app's CLI `cli`, so the app
+/// process never loads the conversion engines, on the Formwork folder `home`, which the CLI takes as
 /// its `FORMWORK_HOME`, so its profiles, previews and font watch are the app's. Waits as
 /// long as the job takes, as the app did running it in process. A CLI that is missing,
 /// cannot start, crashes, answers for another version or answers what cannot be read is a
@@ -255,13 +248,13 @@ pub(crate) fn run_job<T: DeserializeOwned>(
         ));
     };
     let request = JobRequest {
-        protocol: JOB_PROTOCOL,
+        protocol: PROTOCOL,
         version: VERSION,
         job,
     };
     let input = serde_json::to_vec(&request).expect("a job serializes");
     let mut child = formwork_ops::diagram::cli_command(cli)
-        .arg(JOB_COMMAND)
+        .arg(HELPER_COMMAND)
         .env(formwork_ops::HOME_VARIABLE, home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -296,9 +289,9 @@ pub(crate) fn run_job<T: DeserializeOwned>(
     let unreadable = || JobFailure::helper(format!("{} gave an unreadable answer", cli.display()));
     let header: JobHeader =
         serde_json::from_str(lines.next().ok_or_else(stopped)?).map_err(|_| unreadable())?;
-    if header.protocol != JOB_PROTOCOL || header.version != VERSION {
+    if header.protocol != PROTOCOL || header.version != VERSION {
         return Err(JobFailure::helper(format!(
-            "{} is Formwork {} (protocol {}), not {VERSION} (protocol {JOB_PROTOCOL})",
+            "{} is Formwork {} (protocol {}), not {VERSION} (protocol {PROTOCOL})",
             cli.display(),
             header.version,
             header.protocol
@@ -1536,7 +1529,7 @@ mod tests {
             let old = script("old", r#"echo '{"protocol":1,"version":"0.1.0"}'"#);
             let old = refused(Some(old));
             assert!(old.contains("is Formwork 0.1.0 (protocol 1)"), "{old}");
-            let header = format!(r#"{{"protocol":{JOB_PROTOCOL},"version":"{VERSION}"}}"#);
+            let header = format!(r#"{{"protocol":{PROTOCOL},"version":"{VERSION}"}}"#);
             let garbled = script("garbled", &format!("echo '{header}'; echo 'not JSON'"));
             let garbled = refused(Some(garbled));
             assert!(garbled.contains("gave an unreadable answer"), "{garbled}");

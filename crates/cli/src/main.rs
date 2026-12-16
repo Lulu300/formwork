@@ -98,7 +98,7 @@ enum Command {
     #[command(name = formwork_ops::web_page::HELPER_COMMAND, hide = true)]
     RenderPage,
     /// Run a conversion or a preview render for the app: JSON on stdin and stdout.
-    #[command(name = APP_JOB_COMMAND, hide = true)]
+    #[command(name = formwork_ops::app_job::HELPER_COMMAND, hide = true)]
     AppJob,
 }
 
@@ -1606,20 +1606,7 @@ fn fail(error: &Error, json: bool, on_existing: bool) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// The hidden subcommand that runs the app's conversions and preview renders, so that the
-/// long-lived app process never loads the conversion engines (V4.13 point 6). The app
-/// (`app/src-tauri/src/commands.rs`) names the same command, protocol and version.
-///
-/// The protocol: one [`AppJobRequest`] on stdin, of at most [`MAX_APP_JOB_BYTES`]; on
-/// stdout an [`AppJobHeader`] line, which says why the helper read no job if so, then one
-/// [`AppJobAnswer`] line. The Formwork folder is the `FORMWORK_HOME` the app sets, so the
-/// profiles, the previews and the font watch are the app's.
-const APP_JOB_COMMAND: &str = "app-job";
-
-/// The version of the [`APP_JOB_COMMAND`] protocol.
-const APP_JOB_PROTOCOL: u32 = 1;
-
-/// The most the [`APP_JOB_COMMAND`] helper reads: a request is a few kilobytes.
+/// The most the [`formwork_ops::app_job`] helper reads: a request is a few kilobytes.
 const MAX_APP_JOB_BYTES: u64 = 16 * 1024 * 1024;
 
 /// What the app writes on the helper's stdin.
@@ -1706,10 +1693,17 @@ impl<T> From<Result<Output<T>, Error>> for AppJobAnswer<T> {
     }
 }
 
-/// Answers the app's job on stdin with the profiles of `store`. Only an I/O failure is an
-/// error: a request the helper cannot read still gets a header that says why.
+/// Answers the app's job on stdin with the profiles of `store`, as the hidden
+/// [`formwork_ops::app_job`] helper that runs the app's conversions and preview renders:
+/// one [`AppJobRequest`] on stdin, of at most [`MAX_APP_JOB_BYTES`]; on stdout an
+/// [`AppJobHeader`] line, then one [`AppJobAnswer`] line. The Formwork folder is the
+/// `FORMWORK_HOME` the app sets, so the profiles, the previews and the font watch are the
+/// app's. Only an I/O failure is an error: a request the helper cannot read still gets a
+/// header that says why.
 fn serve_app_job(store: &ProfileStore) -> std::io::Result<()> {
     use std::io::Read;
+
+    use formwork_ops::app_job::PROTOCOL;
 
     const VERSION: &str = env!("CARGO_PKG_VERSION");
     let mut input = Vec::new();
@@ -1723,11 +1717,11 @@ fn serve_app_job(store: &ProfileStore) -> std::io::Result<()> {
         serde_json::from_slice::<AppJobRequest>(&input)
             .map_err(|e| format!("unreadable request: {e}"))
             .and_then(|request| {
-                if request.protocol == APP_JOB_PROTOCOL && request.version == VERSION {
+                if request.protocol == PROTOCOL && request.version == VERSION {
                     Ok(request.job)
                 } else {
                     Err(format!(
-                        "Formwork {} (protocol {}) asked, this helper is {VERSION} (protocol {APP_JOB_PROTOCOL})",
+                        "Formwork {} (protocol {}) asked, this helper is {VERSION} (protocol {PROTOCOL})",
                         request.version, request.protocol
                     ))
                 }
@@ -1735,7 +1729,7 @@ fn serve_app_job(store: &ProfileStore) -> std::io::Result<()> {
     };
     let mut stdout = std::io::stdout().lock();
     let header = AppJobHeader {
-        protocol: APP_JOB_PROTOCOL,
+        protocol: PROTOCOL,
         version: VERSION,
         error: job.as_ref().err().cloned(),
     };
