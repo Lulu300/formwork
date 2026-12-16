@@ -18,7 +18,7 @@ Close the remaining file-safety limits after FIX-73 (STATUS "Open points", ENC-0
     "crates/core/src/message.rs",
     "crates/core/src/message/**/*",
     "docs/pitfalls/ENC.md",
-    "docs/GUIDE.md"
+    "docs/work/FIX-79-report.md"
   ]
 }
 ```
@@ -32,6 +32,6 @@ Close the remaining file-safety limits after FIX-73 (STATUS "Open points", ENC-0
 1. **Windows hard links.** Detect a file with other hard links on Windows (`GetFileInformationByHandle` link count) and treat it as on Unix.
 2. **In-place writes.** For a hard-linked target, make a crash leave either the old or the new content: write the new bytes beside it, then copy them over in one pass after a fresh comparison, or explain with evidence why that cannot be safer, in the report.
 3. **Late saves.** Narrow the window between the comparison and the rename: compare again just before the rename, and after it check that the replaced file is the one compared (size, time, identity), warning with ENC-06 if another program saved in between. State in ENC-06 what still cannot be seen.
-4. Tests on macOS and Linux; the Windows path checked by the Windows lint and test jobs. ENC-06 and the GUIDE updated.
+4. Tests on macOS and Linux; the Windows path checked by the Windows lint and test jobs. ENC-06 updated; list in the report the GUIDE lines to change (WP-187b owns the GUIDE now; WP-192 applies them).
 
 Out of scope — New write paths, the app.
