@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "$lib/api";
-import { inspectFile, namedStyles, startFrom, takeStartFile } from "./inspect";
+import { inspectFile, namedStyles, startFrom, startFromHandedOver, takeStartFile } from "./inspect";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("$lib/api", async (original) => ({
@@ -69,6 +69,23 @@ describe("inspecting a template", () => {
     expect(takeStartFile()).toBeNull();
     startFrom("/tmp/model.docx");
     expect(takeStartFile()).toBe("/tmp/model.docx");
+    expect(takeStartFile()).toBeNull();
+  });
+
+  it("starts a new profile from the handed-over file, and an installed one from nothing", async () => {
+    const chooseTemplate = vi.fn(async () => {});
+    startFrom("/tmp/model.docx");
+    await startFromHandedOver({ isNew: true, chooseTemplate });
+    expect(chooseTemplate).toHaveBeenCalledExactlyOnceWith("/tmp/model.docx");
+
+    // Nothing handed over: nothing started.
+    await startFromHandedOver({ isNew: true, chooseTemplate });
+    expect(chooseTemplate).toHaveBeenCalledTimes(1);
+
+    // An installed profile ignores the file, which is spent all the same.
+    startFrom("/tmp/other.docx");
+    await startFromHandedOver({ isNew: false, chooseTemplate });
+    expect(chooseTemplate).toHaveBeenCalledTimes(1);
     expect(takeStartFile()).toBeNull();
   });
 });

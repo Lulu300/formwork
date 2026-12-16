@@ -54,3 +54,12 @@ export function takeStartFile(): string | null {
 export function namedStyles(variant: Pick<api.Variant, "styles">): [api.StyleRole, string][] {
   return Object.entries(variant.styles ?? {}) as [api.StyleRole, string][];
 }
+
+/**
+ * Starts the editor of a new profile from the file `startFrom` handed over, if any. An
+ * editor of an installed profile leaves it alone, but the hand-over is spent either way.
+ */
+export async function startFromHandedOver(editor: { isNew: boolean; chooseTemplate(file: string): Promise<void> }): Promise<void> {
+  const file = takeStartFile();
+  if (file && editor.isNew) await editor.chooseTemplate(file);
+}
