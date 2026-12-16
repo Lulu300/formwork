@@ -24,7 +24,7 @@ mod watch;
 mod watch_windows;
 mod webview;
 
-pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
+pub use commands::{DiagramCli, JobCli, OpenablePaths, UiLanguage};
 pub use profiles::{FormworkHome, ProfileListCache};
 pub use settings::{LoadedSettings, Settings, SettingsFile};
 pub use themes::ThemeRequests;
@@ -239,7 +239,14 @@ pub fn run() {
         .manage(themes::ThemeRequests::default())
         .manage(PendingUpdate::default())
         .manage(DiagramCli(formwork_ops::diagram::installed_cli()))
+        .manage(JobCli(formwork_ops::diagram::installed_cli()))
         .invoke_handler(handler())
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_, event| {
+            // A conversion or a preview render still running stops with the app.
+            if let tauri::RunEvent::Exit = event {
+                commands::stop_jobs();
+            }
+        });
 }

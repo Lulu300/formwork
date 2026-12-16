@@ -6,16 +6,20 @@
 //! shared handles, cloned into the work.
 
 use std::collections::{BTreeMap, HashSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use formwork_core::home::{Config, default_profiles_dir};
+use formwork_ops::app_job::{HELPER_COMMAND, PROTOCOL};
 use formwork_ops::{
     BUILT_IN_THEMES, BumpRequest, ConvertRequest, Converted, DetectedLanguage, DocumentChoice,
     DocumentEdit, Error, FolderChange, FolderMode, Form, Format, Language, OnConflict, OnExisting,
     Output, PdfEngine, ProfileStore, TemplateStyle, Warning, message,
 };
-use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::FormworkHome;
@@ -42,7 +46,7 @@ pub struct CommandError {
 }
 
 /// The failures the window handles itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorKind {
     /// The output file exists: the window asks before converting again with `force`.
@@ -132,14 +136,185 @@ impl UiLanguage {
         &self,
         result: Result<Output<Converted>, Error>,
     ) -> Result<Output<Converted>, CommandError> {
-        let mut converted = self.output(result)?;
+        let converted = self.output(result)?;
+        Ok(self.pdf_failure(converted))
+    }
+
+    /// `converted` with the failure of its PDF in the UI language.
+    fn pdf_failure(&self, mut converted: Output<Converted>) -> Output<Converted> {
         if let Some(failure) = &mut converted.value.pdf_error {
             // The window shows the detail apart; without one, it shows the message alone.
             let (summary, detail) = failure.text.render_apart(self.get());
             failure.detail = detail.unwrap_or_else(|| summary.clone());
             failure.message = summary;
         }
-        Ok(converted)
+        converted
+    }
+
+    /// The result of a job of the app's CLI ([`run_job`]) as the window receives it: its
+    /// warnings and error in the UI language, as [`UiLanguage::output`] gives them.
+    pub(crate) fn job<T>(
+        &self,
+        result: Result<Output<T>, JobFailure>,
+    ) -> Result<Output<T>, CommandError> {
+        let output = result.map_err(|failure| {
+            CommandError::with_text(&failure.text, self.get(), failure.kind, failure.subject)
+        })?;
+        Ok(output.in_language(self.get()))
+    }
+}
+
+/// The Formwork version on both sides of the protocol.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The work the app hands to its CLI.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Job<'a> {
+    /// A conversion, as `formwork_ops::convert` runs it, with the [`DiagramCli`] as its
+    /// `diagram_cli`, which a request never carries in its JSON.
+    Convert {
+        request: &'a ConvertRequest,
+        diagram_cli: Option<&'a Path>,
+    },
+    /// The preview images of a variant, as `formwork_ops::render_preview` renders them.
+    RenderPreview {
+        id: &'a str,
+        lang: &'a str,
+        engine: Option<PdfEngine>,
+    },
+}
+
+/// What the app writes on the helper's stdin.
+#[derive(Serialize)]
+struct JobRequest<'a> {
+    protocol: u32,
+    version: &'static str,
+    job: Job<'a>,
+}
+
+/// The first line of the helper: who answers, and why it read no job if so.
+#[derive(Deserialize)]
+struct JobHeader {
+    protocol: u32,
+    version: String,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+/// The second line of the helper: the job's result, or its error.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum JobAnswer<T> {
+    Done(Output<T>),
+    Failed(JobFailure),
+}
+
+/// A job that failed, as the window receives an error: its kind, its subject and its
+/// catalog text, the same as a [`CommandError`] made from the error of `formwork_ops`.
+#[derive(Debug, Deserialize)]
+pub(crate) struct JobFailure {
+    kind: ErrorKind,
+    subject: Option<String>,
+    text: message::Text,
+}
+
+impl JobFailure {
+    /// The CLI could not run the job, for the reason `detail` (`error.helper`).
+    fn helper(detail: String) -> Self {
+        Self {
+            kind: ErrorKind::Other,
+            subject: None,
+            text: message::error_helper(detail),
+        }
+    }
+}
+
+/// Runs `job` in the hidden [`formwork_ops::app_job`] helper of the app's CLI `cli`, so the app
+/// process never loads the conversion engines, on the Formwork folder `home`, which the CLI takes as
+/// its `FORMWORK_HOME`, so its profiles, previews and font watch are the app's. Waits as
+/// long as the job takes, as the app did running it in process. A CLI that is missing,
+/// cannot start, crashes, answers for another version or answers what cannot be read is a
+/// [`JobFailure::helper`] that says which; nothing runs the job in its place.
+pub(crate) fn run_job<T: DeserializeOwned>(
+    cli: Option<&Path>,
+    home: &Path,
+    job: Job,
+) -> Result<Output<T>, JobFailure> {
+    let Some(cli) = cli else {
+        return Err(JobFailure::helper(
+            "the app cannot tell the folder it is installed in, where its formwork command line is"
+                .to_owned(),
+        ));
+    };
+    let request = JobRequest {
+        protocol: PROTOCOL,
+        version: VERSION,
+        job,
+    };
+    // JSON holds UTF-8 text only: a path that is not, e.g. the diagram CLI's, cannot go.
+    let input = serde_json::to_vec(&request)
+        .map_err(|e| JobFailure::helper(format!("cannot write the request: {e}")))?;
+    let mut command = formwork_ops::diagram::cli_command(cli);
+    command
+        .arg(HELPER_COMMAND)
+        .env(formwork_ops::HOME_VARIABLE, home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Its own process group, which the engines it starts join, so that the app can stop
+    // them all when it quits ([`stop_jobs`]).
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command
+        .spawn()
+        .map_err(|e| JobFailure::helper(format!("cannot run {}: {e}", cli.display())))?;
+    let _running = RunningJob::new(child.id());
+    // Written beside the reading, so that neither pipe fills up; the stdin closes once
+    // written.
+    let mut stdin = child.stdin.take().expect("stdin is piped");
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+    let finished = child.wait_with_output();
+    let _ = writer.join();
+    let finished = finished
+        .map_err(|e| JobFailure::helper(format!("{} did not finish: {e}", cli.display())))?;
+    let stdout = String::from_utf8_lossy(&finished.stdout);
+    let mut lines = stdout.lines();
+    // Without an answer, what the CLI said on stderr, e.g. a panic, tells why.
+    let stopped = || {
+        let said = String::from_utf8_lossy(&finished.stderr);
+        let said = said.trim();
+        let mut reason = format!(
+            "{} stopped without an answer ({})",
+            cli.display(),
+            finished.status
+        );
+        if !said.is_empty() {
+            reason.push_str(": ");
+            reason.push_str(said);
+        }
+        JobFailure::helper(reason)
+    };
+    let unreadable = || JobFailure::helper(format!("{} gave an unreadable answer", cli.display()));
+    let header: JobHeader =
+        serde_json::from_str(lines.next().ok_or_else(stopped)?).map_err(|_| unreadable())?;
+    if header.protocol != PROTOCOL || header.version != VERSION {
+        return Err(JobFailure::helper(format!(
+            "{} is Formwork {} (protocol {}), not {VERSION} (protocol {PROTOCOL})",
+            cli.display(),
+            header.version,
+            header.protocol
+        )));
+    }
+    if let Some(error) = header.error {
+        return Err(JobFailure::helper(format!(
+            "{} refused the request: {error}",
+            cli.display()
+        )));
+    }
+    match serde_json::from_str(lines.next().ok_or_else(stopped)?).map_err(|_| unreadable())? {
+        JobAnswer::Done(output) => Ok(output),
+        JobAnswer::Failed(failure) => Err(failure),
     }
 }
 
@@ -148,6 +323,14 @@ impl UiLanguage {
 /// on `PATH`. `None` leaves each diagram as code, with a warning (MER-02).
 #[derive(Debug, Clone, Default)]
 pub struct DiagramCli(pub Option<PathBuf>);
+
+/// The `formwork` CLI that runs the app's conversions and preview renders ([`run_job`]):
+/// the one installed with the app ([`formwork_ops::diagram::installed_cli`]), never one
+/// found on `PATH`. The conversion still draws its diagrams and compiles its theme PDF with
+/// the [`DiagramCli`]; both are the same program in the app. `None`, when the OS cannot say
+/// where the app is, fails the conversions and renders with a message.
+#[derive(Debug, Clone, Default)]
+pub struct JobCli(pub Option<PathBuf>);
 
 /// The files the window may open or reveal, so a compromised webview cannot launch
 /// arbitrary files: those of the last conversion, the newest template copied or inspected,
@@ -762,10 +945,76 @@ pub async fn remove_all_profiles(
     .await
 }
 
+/// The process ids of the helpers [`run_job`] waits for, which [`stop_jobs`] stops.
+static RUNNING_JOBS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// A helper listed in [`RUNNING_JOBS`] while its job runs.
+struct RunningJob(u32);
+
+impl RunningJob {
+    fn new(pid: u32) -> Self {
+        RUNNING_JOBS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(pid);
+        Self(pid)
+    }
+}
+
+impl Drop for RunningJob {
+    fn drop(&mut self) {
+        RUNNING_JOBS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|pid| *pid != self.0);
+    }
+}
+
+/// Stops the helpers of the jobs still running and every process they started (a PDF
+/// engine): the app calls it when it quits, so that none outlives it, as they died with
+/// the app when it ran them in process. On macOS and Linux each helper leads its own
+/// process group, which its engines join; on Windows its process tree goes. The job's
+/// command then fails, which no window sees any more.
+pub fn stop_jobs() {
+    let pids = RUNNING_JOBS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    stop(&pids);
+}
+
+/// Stops the helpers `pids` with the processes they started, as [`stop_jobs`] says.
+fn stop(pids: &[u32]) {
+    for pid in pids {
+        #[cfg(unix)]
+        let mut command = {
+            let mut command = std::process::Command::new("kill");
+            command.args(["-s", "KILL", "--", &format!("-{pid}")]);
+            command
+        };
+        #[cfg(windows)]
+        let mut command = {
+            use std::os::windows::process::CommandExt;
+            /// `CREATE_NO_WINDOW`, from the Windows process creation flags.
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let mut command = std::process::Command::new("taskkill");
+            command
+                .args(["/T", "/F", "/PID", &pid.to_string()])
+                .creation_flags(CREATE_NO_WINDOW);
+            command
+        };
+        let _ = formwork_core::appimage::user_environment(&mut command)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 /// Converts a file and writes the result, then adds the conversion to the history. A PDF
 /// that failed after the document was written comes back in `pdf_error`, its message in
-/// the UI language (D18). The app's CLI draws the Mermaid diagrams of a Markdown input,
-/// renders its theme PDF and embeds the fonts of its web page: the app links no Typst.
+/// the UI language (D18). The conversion runs in the app's CLI ([`run_job`]), which also
+/// draws the Mermaid diagrams of a Markdown input, renders its theme PDF and embeds the
+/// fonts of its web page: the app process never loads the conversion engines.
 #[tauri::command]
 pub async fn convert(
     ui: State<'_, UiLanguage>,
@@ -773,22 +1022,27 @@ pub async fn convert(
     openable: State<'_, OpenablePaths>,
     file: State<'_, SettingsFile>,
     cli: State<'_, DiagramCli>,
-    mut request: ConvertRequest,
+    job_cli: State<'_, JobCli>,
+    request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
     let (ui, store, openable) = (
         ui.inner().clone(),
         store.inner().clone(),
         openable.inner().clone(),
     );
-    let file = file.inner().clone();
-    request.diagram_cli = cli.0.clone();
+    let (file, cli, job_cli) = (file.inner().clone(), cli.0.clone(), job_cli.0.clone());
     blocking(move || {
         // The input too: its front matter may be written back.
         let outputs = formwork_ops::output_paths(&store, &request).unwrap_or_default();
         let written = outputs.into_iter().chain([request.input.clone()]);
         let _own = crate::watch::own_write(crate::watch::Writes::files(written));
         let _job = crate::memory::track_job(true);
-        let converted = ui.converted(formwork_ops::convert(&store, &request))?;
+        let job = Job::Convert {
+            request: &request,
+            diagram_cli: cli.as_deref(),
+        };
+        let converted = run_job(job_cli.as_deref(), file.home(), job);
+        let converted = ui.pdf_failure(ui.job(converted)?);
         // The history is a convenience of the home page: the files are written either way.
         let _ = history::record(file.home(), &request, &converted.value);
         openable.remember(request.input, &converted.value);
@@ -1077,12 +1331,36 @@ mod tests {
         window: WebviewWindow<MockRuntime>,
     }
 
+    /// The CLI built beside this test binary (`cargo build -p formwork`), which runs the
+    /// conversions and preview renders of the app.
+    fn built_cli() -> PathBuf {
+        let exe = std::env::current_exe().expect("test binary");
+        // The test binary is in a folder under `target/<profile>`, the CLI in that folder.
+        exe.ancestors()
+            .skip(1)
+            .filter_map(|dir| formwork_ops::diagram::cli_beside(&dir.join("app")))
+            .find(|cli| cli.is_file())
+            .unwrap_or_else(|| {
+                panic!(
+                    "build the CLI first, `cargo build -p formwork`, for {}",
+                    exe.display()
+                )
+            })
+    }
+
     impl MockApp {
         fn new(home: &Path) -> Self {
+            Self::with_cli(home, Some(built_cli()))
+        }
+
+        /// The app whose conversions and preview renders run in the CLI `cli`.
+        fn with_cli(home: &Path, cli: Option<PathBuf>) -> Self {
             let app = mock_builder()
                 .manage(ProfileStore::in_home(home))
                 .manage(OpenablePaths::default())
                 .manage(UiLanguage::default())
+                .manage(FormworkHome(home.to_path_buf()))
+                .manage(JobCli(cli))
                 .manage(DiagramCli(None))
                 .manage(SettingsFile::in_folder(home))
                 .invoke_handler(crate::handler())
@@ -1236,6 +1514,226 @@ mod tests {
         app.invoke("convert", json!({ "request": request }));
         let text = std::fs::read_to_string(&input).expect("input");
         assert_eq!(text, "---\nprofile: plain\ntoc: false\n---\nBody\n");
+    }
+
+    /// The conversion and the preview render run in the CLI and come back as they did in
+    /// process: an existing output is `output_exists` with its path, so the window asks
+    /// before replacing it, and the messages are in the UI language.
+    #[test]
+    fn a_conversion_and_a_preview_in_the_cli_fail_as_they_did_in_process() {
+        let home = tempfile::tempdir().expect("home");
+        let app = MockApp::new(home.path());
+        let input = home.path().join("doc.md");
+        std::fs::write(&input, "---\ntitle: Doc\n---\n![Logo](logo.png)\n").expect("input");
+        let request = json!({ "input": input });
+        let done = app.invoke("convert", json!({ "request": request }));
+        assert_eq!(done["warnings"][0]["id"], "IMG-01");
+        let output = done["value"]["output"].as_str().expect("output");
+        assert!(Path::new(output).is_file());
+
+        app.invoke("set_language", json!({ "language": "fr" }));
+        let exists = app
+            .call("convert", json!({ "request": request }))
+            .expect_err("existing output");
+        assert_eq!(exists["kind"], "output_exists");
+        assert_eq!(exists["subject"], output);
+        assert_eq!(exists["message"], format!("{output} existe déjà"));
+        let replaced = json!({ "input": input, "on_existing": "replace" });
+        let again = app.invoke("convert", json!({ "request": replaced }));
+        assert!(
+            again["warnings"][0]["message"]
+                .as_str()
+                .expect("message")
+                .contains("introuvable"),
+            "{again}"
+        );
+
+        let missing = app
+            .call(
+                "render_preview",
+                json!({ "id": "nosuch", "lang": "en", "engine": null }),
+            )
+            .expect_err("unknown profile");
+        assert_eq!(missing["kind"], "other");
+        assert_eq!(missing["message"], "Profil introuvable : nosuch");
+    }
+
+    /// A CLI that is missing, or that cannot answer, fails the conversion with a message
+    /// that names it; nothing runs in its place.
+    #[test]
+    fn a_missing_or_broken_cli_fails_with_a_clear_message() {
+        let home = tempfile::tempdir().expect("home");
+        let input = home.path().join("doc.md");
+        std::fs::write(&input, "Body\n").expect("input");
+        let request = json!({ "request": { "input": input } });
+        let refused = |cli: Option<PathBuf>| {
+            let app = MockApp::with_cli(home.path(), cli);
+            let error = app.call("convert", request.clone()).expect_err("no CLI");
+            assert_eq!(error["kind"], "other", "{error}");
+            error["message"].as_str().expect("message").to_owned()
+        };
+
+        let unknown = refused(None);
+        assert!(
+            unknown.contains("command line installed with the app"),
+            "{unknown}"
+        );
+        let gone = home.path().join("no-formwork");
+        let missing = refused(Some(gone.clone()));
+        assert!(
+            missing.contains(&format!("cannot run {}", gone.display())),
+            "{missing}"
+        );
+        assert!(!home.path().join("doc.docx").exists());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let script = |name: &str, body: &str| {
+                let path = home.path().join(name);
+                std::fs::write(&path, format!("#!/bin/sh\ncat >/dev/null\n{body}\n"))
+                    .expect("script");
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                    .expect("mode");
+                path
+            };
+            let crashed = refused(Some(script("crashed", "echo boom >&2; exit 101")));
+            assert!(crashed.contains("stopped without an answer"), "{crashed}");
+            assert!(crashed.contains("boom"), "{crashed}");
+            let old = script("old", r#"echo '{"protocol":1,"version":"0.1.0"}'"#);
+            let old = refused(Some(old));
+            assert!(old.contains("is Formwork 0.1.0 (protocol 1)"), "{old}");
+            let header = format!(r#"{{"protocol":{PROTOCOL},"version":"{VERSION}"}}"#);
+            let garbled = script("garbled", &format!("echo '{header}'; echo 'not JSON'"));
+            let garbled = refused(Some(garbled));
+            assert!(garbled.contains("gave an unreadable answer"), "{garbled}");
+        }
+    }
+
+    /// A partial result comes through the CLI as it did in process: the web page written,
+    /// and the theme PDF that failed beside it in `pdf_error`, in the UI language (D18).
+    #[test]
+    fn a_partial_result_comes_back_with_its_pdf_failure() {
+        let home = tempfile::tempdir().expect("home");
+        let app = MockApp::new(home.path());
+        app.invoke("set_language", json!({ "language": "fr" }));
+        let input = home.path().join("notes.md");
+        std::fs::write(&input, "---\ntitle: Notes\n---\n# Scope\n\nBody.\n").expect("input");
+        let request = json!({
+            "input": input, "theme": "paper", "to": ["pdf", "html"], "pdf_engine": "theme",
+        });
+        // The app's diagram CLI is `None` here, so the theme PDF cannot be compiled.
+        let partial = app.invoke("convert", json!({ "request": request }));
+        let html = home.path().join("notes.html");
+        assert_eq!(partial["value"]["html"], json!(html));
+        assert!(html.is_file());
+        let failure = &partial["value"]["pdf_error"];
+        assert!(
+            failure["key"].as_str().is_some_and(|key| !key.is_empty()),
+            "{failure}"
+        );
+        assert!(failure["detail"].is_string(), "{failure}");
+        let expected: message::Text = serde_json::from_value(failure.clone()).expect("text");
+        let (summary, _) = expected.render_apart(Language::Fr);
+        assert_eq!(failure["message"], summary);
+    }
+
+    /// An answer of thousands of warnings comes back whole: the helper writes one long
+    /// line, which the app reads to its end.
+    #[test]
+    fn a_large_answer_comes_back_whole() {
+        let home = tempfile::tempdir().expect("home");
+        let app = MockApp::new(home.path());
+        let pictures: String = (0..3000)
+            .map(|n| format!("![P{n}](missing-{n}.png)\n\n"))
+            .collect();
+        let input = home.path().join("many.md");
+        std::fs::write(&input, format!("---\ntitle: Many\n---\n{pictures}")).expect("input");
+        let done = app.invoke("convert", json!({ "request": { "input": input } }));
+        let warnings = done["warnings"].as_array().expect("warnings");
+        let missing: Vec<&Value> = warnings.iter().filter(|w| w["id"] == "IMG-01").collect();
+        assert_eq!(missing.len(), 3000);
+        assert_eq!(missing[2999]["args"]["src"], "missing-2999.png");
+    }
+
+    /// A path JSON cannot hold, one that is not UTF-8, fails the job with `error.helper`
+    /// instead of stopping the app.
+    #[cfg(unix)]
+    #[test]
+    fn a_request_that_cannot_be_written_fails_with_a_clear_message() {
+        use std::os::unix::ffi::OsStrExt;
+        let home = tempfile::tempdir().expect("home");
+        let request = ConvertRequest {
+            input: home.path().join("doc.md"),
+            ..ConvertRequest::default()
+        };
+        let odd = Path::new(std::ffi::OsStr::from_bytes(b"/opt/\xff/formwork"));
+        let job = Job::Convert {
+            request: &request,
+            diagram_cli: Some(odd),
+        };
+        let failure =
+            run_job::<Converted>(Some(&built_cli()), home.path(), job).expect_err("no JSON");
+        assert_eq!(failure.kind, ErrorKind::Other);
+        assert_eq!(failure.text.key(), "error.helper");
+        let detail = failure.text.arg("detail").expect("detail");
+        assert!(detail.contains("cannot write the request"), "{detail}");
+    }
+
+    /// The helper of a job that runs when the app quits is listed, and stopping it stops
+    /// the processes it started too, as an engine would be; the job then fails.
+    #[cfg(unix)]
+    #[test]
+    fn a_running_job_stops_with_the_processes_it_started() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().expect("home");
+        let pids = home.path().join("pids");
+        let cli = home.path().join("formwork");
+        let script = format!(
+            "#!/bin/sh\ncat >/dev/null\nsleep 60 &\necho $$ $! > {}.tmp\nmv {0}.tmp {0}\nwait\n",
+            pids.display()
+        );
+        std::fs::write(&cli, script).expect("script");
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let request = ConvertRequest::default();
+        let (job_home, job_cli) = (home.path().to_path_buf(), cli.clone());
+        let job = std::thread::spawn(move || {
+            let job = Job::Convert {
+                request: &request,
+                diagram_cli: None,
+            };
+            run_job::<Converted>(Some(&job_cli), &job_home, job)
+        });
+        let started = std::time::Instant::now();
+        while !pids.is_file() {
+            assert!(started.elapsed().as_secs() < 30, "the helper did not start");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let text = std::fs::read_to_string(&pids).expect("pids");
+        let ids: Vec<u32> = text
+            .split_whitespace()
+            .map(|id| id.parse().expect("pid"))
+            .collect();
+        let (helper, engine) = (ids[0], ids[1]);
+        assert!(RUNNING_JOBS.lock().unwrap().contains(&helper));
+
+        // Only this test's helper: the other tests' jobs run beside it.
+        stop(&[helper]);
+        let failure = job.join().expect("job").expect_err("stopped");
+        assert!(
+            failure
+                .text
+                .arg("detail")
+                .unwrap()
+                .contains("stopped without an answer")
+        );
+        assert!(!RUNNING_JOBS.lock().unwrap().contains(&helper));
+        let alive = std::process::Command::new("kill")
+            .args(["-0", &engine.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .expect("kill -0");
+        assert!(!alive.success(), "the engine {engine} outlived its helper");
     }
 
     #[test]

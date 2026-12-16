@@ -1,6 +1,6 @@
 //! Warnings: every drop, fallback or guess is reported with its pitfall ID (SPEC §3.5).
 
-use serde::Serialize;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::message::{Language, Text};
 
@@ -19,7 +19,7 @@ pub struct Warning {
 }
 
 /// Position of a warning in the input file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Location {
     /// 1-based line in the Markdown source.
@@ -34,12 +34,33 @@ pub enum Location {
 }
 
 /// A value together with the warnings raised while producing it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Output<T> {
     /// The produced value.
     pub value: T,
     /// Warnings in the order they were raised.
     pub warnings: Vec<Warning>,
+}
+
+/// Reads a warning back from its JSON, e.g. the answer of a CLI helper: its ID is the one
+/// its catalog key starts with, as [`Warning::new`] sets it.
+impl<'de> Deserialize<'de> for Warning {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            message: String,
+            location: Option<Location>,
+            #[serde(flatten)]
+            text: Text,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        Ok(Self {
+            id: wire.text.id(),
+            message: wire.message,
+            location: wire.location,
+            text: wire.text,
+        })
+    }
 }
 
 impl Warning {
@@ -76,5 +97,33 @@ impl<T> Output<T> {
             .map(|w| w.in_language(language))
             .collect();
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::message;
+
+    /// Warnings and their value read back from their JSON as they were written, in the
+    /// language they were rendered in, with their location.
+    #[test]
+    fn an_output_reads_back_from_its_json() {
+        let output = Output {
+            value: 7,
+            warnings: vec![
+                Warning::new(message::img_01_not_found("a.png")).at(Location::Line(3)),
+                Warning::new(message::img_01_not_found("b.png"))
+                    .at(Location::Paragraph {
+                        part: "word/document.xml".into(),
+                        index: 2,
+                    })
+                    .in_language(Language::Fr),
+            ],
+        };
+        let json = serde_json::to_string(&output).unwrap();
+        let read: Output<i32> = serde_json::from_str(&json).unwrap();
+        assert_eq!(read, output);
+        assert_eq!(read.warnings[0].id, "IMG-01");
     }
 }

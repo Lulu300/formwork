@@ -11,7 +11,8 @@ use std::fmt::Display;
 use std::sync::LazyLock;
 
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// A language engine messages are written in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +131,41 @@ impl Text {
     }
 }
 
+/// Reads a text back from its JSON (`key` and `args`), e.g. the answer of a CLI helper:
+/// the key must be one of the [`CATALOG`] and each argument one its message takes.
+impl<'de> Deserialize<'de> for Text {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            key: String,
+            #[serde(default)]
+            args: BTreeMap<String, String>,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        let message = CATALOG
+            .iter()
+            .find(|message| message.key == wire.key)
+            .ok_or_else(|| D::Error::custom(format!("unknown message key {:?}", wire.key)))?;
+        let args = wire
+            .args
+            .into_iter()
+            .map(
+                |(name, value)| match message.args.iter().find(|arg| **arg == name) {
+                    Some(arg) => Ok((*arg, value)),
+                    None => Err(D::Error::custom(format!(
+                        "unknown argument {name:?} of the message {:?}",
+                        message.key
+                    ))),
+                },
+            )
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            key: message.key,
+            args,
+        })
+    }
+}
+
 /// The catalog message of an I/O error. The common kinds (not found, permission denied,
 /// disk full, file in use) are said in words, with the OS text as their detail; any other
 /// kind is `error.io`.
@@ -224,6 +260,12 @@ catalog! {
     error_io_in_use(detail) "error.io-in-use" {
         en: "a file is in use by another app; close it, then try again: {detail}",
         fr: "Un fichier est utilisé par une autre application ; fermez-le, puis réessayez : {detail}",
+    }
+    // The app's conversions and preview renders run in the CLI installed with it: one that
+    // is missing, crashed or gave no usable answer.
+    error_helper(detail) "error.helper" {
+        en: "the Formwork command line installed with the app did not answer: {detail}",
+        fr: "La ligne de commande Formwork installée avec l’application n’a pas répondu : {detail}",
     }
     // A message with its technical detail apart, for a front end that shows it on one line.
     error_with_detail(message, detail) "error.with-detail" {

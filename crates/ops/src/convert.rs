@@ -117,8 +117,9 @@ pub enum OnExisting {
     KeepBoth,
 }
 
-/// What a conversion wrote.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// What a conversion wrote. It reads back from its JSON, as the app reads the conversions
+/// its CLI runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Converted {
     /// The converted document: the DOCX or Markdown file, else the PDF, else the web page.
     pub output: PathBuf,
@@ -156,7 +157,7 @@ pub struct Converted {
 }
 
 /// A PDF export that failed after the document was written (D18).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PdfError {
     /// The catalog message, serialized as `key` and `args`, to show it in any language.
     #[serde(flatten)]
@@ -2031,5 +2032,38 @@ mod tests {
         let plain = write("plain.md", "Body\n");
         let choice = document_choice(&plain).unwrap();
         assert_eq!((choice.math, choice.mermaid), (None, None));
+    }
+
+    /// A conversion reads back from its JSON as it was written: with the failure of its
+    /// PDF (D18), in any language, and with the fields left out of the JSON when unset.
+    #[test]
+    fn a_conversion_reads_back_from_its_json() {
+        let failed = Error::Pdf(message::pdf_timeout("LibreOffice", 120));
+        let converted = Converted {
+            output: "/work/a.docx".into(),
+            images: vec!["/work/img/one.png".into()],
+            review: None,
+            profile: "default".into(),
+            lang: "fr".into(),
+            input_updated: true,
+            pdf: None,
+            pdf_engine: Some("libreoffice".into()),
+            pdf_error: Some(PdfError::from(&failed)),
+            html: None,
+            theme: None,
+        };
+        let json = serde_json::to_string(&converted).unwrap();
+        let read: Converted = serde_json::from_str(&json).unwrap();
+        assert_eq!(read, converted);
+        let text = read.pdf_error.unwrap().text;
+        assert_eq!(text, failed.text());
+        let plain = Converted {
+            pdf_engine: None,
+            pdf_error: None,
+            ..converted
+        };
+        let json = serde_json::to_string(&plain).unwrap();
+        assert!(!json.contains("pdf"), "{json}");
+        assert_eq!(serde_json::from_str::<Converted>(&json).unwrap(), plain);
     }
 }

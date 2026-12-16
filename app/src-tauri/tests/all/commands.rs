@@ -35,7 +35,8 @@ struct TestApp {
 }
 
 impl TestApp {
-    /// The app without a CLI: its diagrams stay code (MER-02).
+    /// The app without a diagram CLI: its diagrams stay code (MER-02). Its conversions and
+    /// preview renders run in the CLI built with these tests, as in every `TestApp`.
     fn new() -> Self {
         Self::with_cli(|_| None)
     }
@@ -49,6 +50,7 @@ impl TestApp {
             .manage(formwork_app_lib::OpenablePaths::default())
             .manage(formwork_app_lib::UiLanguage::default())
             .manage(formwork_app_lib::DiagramCli(cli))
+            .manage(formwork_app_lib::JobCli(built_cli()))
             .manage(formwork_app_lib::ThemeRequests::default())
             .manage(formwork_app_lib::ProfileListCache::default())
             .manage(formwork_app_lib::SettingsFile::in_folder(home.root()))
