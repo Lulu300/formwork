@@ -14,6 +14,7 @@ Product phase leading to 4.14.0: **parity across surfaces** and **every open poi
 Scope: every audit gap, every STATUS open point, WP-177 and the reserved WP-163a/b, WP-164a/b, WP-165. The default-author idea was withdrawn by the user ("J'ai rien dit"). Items under STATUS "Accepted, not fixed" stay settled. An open point that code cannot close (hardware, an OS limit) gets the closest check, and a report that says what stays. Models follow the table; a fresh Sonnet verifier on the Mac; no Astra 6.3. Publishing 4.14.0 is **not** pre-approved.
 
 The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app; the conversion form showing what a property field copies, greyed and read-only, live if possible) are WP-183 and WP-184.
+- 2026-12-16, WP-177, on making core and ops result types readable back from JSON (additive `Deserialize`, no signature change; app size unchanged, gain expected at most about 3.4 MB): "Construire et mesurer (Recommandé) — J'approuve l'ajout dans le moteur ; il construit, mesure base contre branche (3 runs chacun) et je te montre les chiffres avant fusion. Rien n'est laissé de côté."
 
 ## Schedule
 
