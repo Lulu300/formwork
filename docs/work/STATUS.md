@@ -37,7 +37,7 @@ Every open point below is scheduled in this phase (see the schedule for which pa
 ## Open points
 
 - Remaining file-safety limits after FIX-73 (ENC-06): an external editor that saves between the comparison and the rename can still race; a target with other hard links is written in place, which is not atomic; Windows cannot detect hard links and always replaces the file.
-- `join: comma` (TPL-41): a value newly typed in Word with ", " inside still reads as two values, but since FIX-78 a `WRD-11.split` warning quotes the text read. The 4.11 editor drops non-`choice:` field `options` when it saves a 4.12 profile, with no trace to repair (PRF-06).
+- `join: comma` (TPL-41): a value newly typed in Word with ", " inside still reads as two values, but since FIX-78 a `WRD-11.split` warning quotes the text read.
 - The 4.12 Appearance gap did not reproduce in CHECK-167: five visits vary by 23 MB between runs on the same build.
 - The bake window was captured on screen only in its disabled state, and no Windows GUI check ran for 4.12.
 - Drive ejection on Windows (WP-143) is untested: no removable drive can be attached to the VM.
@@ -45,6 +45,7 @@ Every open point below is scheduled in this phase (see the schedule for which pa
 
 ## Accepted, not fixed
 
+- The 4.11 editor drops non-`choice:` field `options` when it saves a 4.12 profile, with no trace to repair (PRF-06; a released-version limit, noted in the README "Upgrading from 4.11").
 - 4.8.x reading a DOCX made by 4.9.0 with a version table in a repeating section drops those rows from `history`, with a WRD-11 warning (an old-version limit, noted in the README and RELEASE.md).
 - A remembered language filter comes back when the organization filter changes back (FIX-18 verifier F2).
 - In a plain Word file without the `_Formwork*` bookmarks, a bold paragraph whose whole text is an alert type, right after code in an alert, is read as a new alert's label. This is the QUO-05 rule.

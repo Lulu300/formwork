@@ -126,7 +126,7 @@ samples/             private real-world files (git-ignored)
 
 ## 15. Quality
 
-- **Fixture corpus:** one Markdown file per feature, plus one per pitfall ID in `docs/pitfalls/`.
+- **Fixture corpus:** one Markdown file per feature. Each new pitfall ID in `docs/pitfalls/` needs declared test evidence in `docs/work/pitfall-evidence.json` (WP-163b); older IDs matched only by file name are advisory.
 - **Round-trip test:** MD → DOCX → MD, compare normalized ASTs. Must pass for every fixture.
 - **DOCX validity:** every fixture, converted with the default profile, and the synthetic test templates open in LibreOffice headless in CI (`scripts/libreoffice-check.sh`). Manual check in Word before each release. V2: CI also validates the XML parts of those files against the ECMA-376 Transitional schemas. Markup that Word marks as ignorable (`mc:Ignorable`, such as `w14`) is removed before validation.
 - **Platforms (V2):** the tests run on macOS, Linux and Windows in CI. The PDF engines are tested where they exist: Word on the Mac and Windows runners when it is installed, LibreOffice on all three.
