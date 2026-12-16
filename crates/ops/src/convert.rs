@@ -92,7 +92,8 @@ pub struct ConvertRequest {
     /// through [`crate::theme_pdf::HELPER_COMMAND`]: the CLI and the MCP server set their
     /// own executable, the app the CLI installed with it. Without one, each diagram stays
     /// a code block with a warning (MER-02) and a theme PDF fails. Never read from JSON, so
-    /// that a front end cannot name a program to run. Markdown input only.
+    /// that a front end cannot name a program to run: only the app's `app-job` helper takes
+    /// it, as its own field of the job, from the app that runs it. Markdown input only.
     #[serde(skip)]
     pub diagram_cli: Option<PathBuf>,
     /// Gives up the helper runs of the theme PDF and the web page, and a Word, LibreOffice
