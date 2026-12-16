@@ -51,3 +51,4 @@ Briefs without links are written when their wave starts, from the merged result 
 - After each Rust wave dispatch `windows.yml` with `jobs=lint`. After each app merge run the two native app checks on main. After app/src-tauri changes dispatch `linux.yml`.
 - Every new or changed capability is checked against the five surfaces of the audit, and the AUDIT-182 matrix is updated at merge.
 - FIX-78 Owns widened with `crates/docx/src/template/synthetic/read_back.rs` (2026-12-16): an in-crate test expects the first-wins case, which now also warns `WRD-11.conflict`. The `WRD-11.split` warning fires only when more values come back than were stored (coordinator decision: fewer or equal is unambiguous).
+- Package and review reports live in scratch until merge; the coordinator copies them to `docs/work/<id>-report.md`, with home and temporary paths masked. Later briefs may list the report file in Owns.
