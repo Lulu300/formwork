@@ -58,3 +58,4 @@ Briefs without links are written when their wave starts, from the merged result 
 - WP-188 item 4 (2026-12-16, coordinator): no command lists a template's styles, so the styles mapping takes typed names. WP-189 adds a styles list to ops, CLI, MCP and a Tauri command; WP-187a turns the field into a list.
 - WP-188 review notes for WP-187a: a whitespace-only `author_separator` (one space) cannot be written from the Advanced tab; dead `setThemePdf` call in `advanced.test.ts`.
 - 2026-12-16, order: WP-187b runs before WP-187a, because WP-187a needs WP-186, which follows FIX-81 (both own `crates/ops/src/convert.rs`). WP-186 leaves `app/src-tauri` to WP-187a.
+- WP-187b Owns widened (2026-12-16) with `crates/ops/src/document.rs`, `crates/ops/src/lib.rs`, `crates/ops/tests/all/ops.rs`, `crates/core/src/front_matter.rs` and `docs/spec/front-matter.md`: no ops function returned or saved `history`, `toc` or an `author` list.
