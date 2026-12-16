@@ -3053,3 +3053,38 @@ fn profile_dir_copies_or_moves_the_profiles_with_a_conflict_choice() {
         assert_eq!(formwork(&home, args).code, 1, "{args:?}");
     }
 }
+
+#[test]
+fn prf_02_a_malformed_output_name_warns_on_save_and_is_refused_by_set() {
+    let home = Home::new();
+    let shown = formwork(&home, &["profile", "show", "corp"]).stdout;
+    let edited: Vec<String> = shown
+        .lines()
+        .filter(|line| !line.starts_with("output_name:"))
+        .map(str::to_owned)
+        .collect();
+    home.write(
+        "corp.yaml",
+        format!("{}\noutput_name: \"{{title\"\n", edited.join("\n")),
+    );
+    let saved = formwork(
+        &home,
+        &["profile", "save", "corp", "--mapping", "corp.yaml"],
+    );
+    assert_eq!(saved.code, 2, "{}", saved.stderr);
+    assert!(saved.stderr.starts_with("PRF-02: "), "{}", saved.stderr);
+    let json = formwork(&home, &["profile", "show", "corp", "--json"]).json();
+    assert_eq!(json["value"]["output_name"], "{title");
+    // Saving again is not refused; `profile set` refuses a new malformed pattern.
+    assert_eq!(
+        formwork(
+            &home,
+            &["profile", "save", "corp", "--mapping", "corp.yaml"]
+        )
+        .code,
+        2
+    );
+    let set = formwork(&home, &["profile", "set", "corp", "--output-name", "{}"]);
+    assert_eq!(set.code, 1);
+    assert!(set.stderr.contains("PRF-02"), "{}", set.stderr);
+}

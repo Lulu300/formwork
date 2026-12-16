@@ -936,6 +936,10 @@ catalog! {
         en: "output name pattern {pattern} gives an empty file name once cleaned; the output is named after the input",
         fr: "Le nom de sortie {pattern} donne un nom de fichier vide une fois nettoyé ; la sortie prend le nom du fichier d’entrée",
     }
+    prf_02_malformed_pattern(pattern) "PRF-02.malformed-pattern" {
+        en: "output name pattern {pattern} has a `{` without its `}` or an empty `{}` key; the text is used as it is",
+        fr: "Le nom de sortie {pattern} a une `{` sans sa `}` ou une clé `{}` vide ; le texte est utilisé tel quel",
+    }
     prf_03_missing_lang(id, lang, default) "PRF-03.missing-lang" {
         en: "profile {id} has no {lang} variant; its {default} variant is used",
         fr: "Le profil {id} n’a pas de variante {lang} ; sa variante {default} est utilisée",

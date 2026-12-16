@@ -368,6 +368,9 @@ fn apply_mapping(
         }
     }
     package.family = family;
+    // An existing profile is never refused for its pattern: the conversion takes it as it is.
+    let malformed = (package.family.output_name.as_deref()).and_then(malformed_output_name);
+    package.warnings.extend(malformed);
     Ok(())
 }
 
@@ -458,8 +461,11 @@ pub fn set_profile_info(
     edit: &ProfileInfoEdit,
 ) -> Result<Output<ProfileFamily>, Error> {
     let output_name = edit.output_name.as_deref().map(str::trim);
-    if let Some(pattern) = output_name {
-        check_output_name(pattern)?;
+    if let Some(warning) = output_name.and_then(malformed_output_name) {
+        return Err(Error::Profile(format!(
+            "{}: {}",
+            warning.id, warning.message
+        )));
     }
     let mut package = store.load(id)?;
     let family = &mut package.family;
@@ -484,26 +490,20 @@ pub fn set_profile_info(
     })
 }
 
-/// Fails with [`Error::Profile`] when `pattern` has a `{` without its `}` or a `{}` with no
-/// key: the conversion would take the text literally (PRF-02).
-fn check_output_name(pattern: &str) -> Result<(), Error> {
+/// The PRF-02 warning for a pattern with a `{` without its `}` or a `{}` with no key, which
+/// a conversion takes literally; `None` for a sound one.
+fn malformed_output_name(pattern: &str) -> Option<Warning> {
     let mut rest = pattern;
     while let Some((_, after)) = rest.split_once('{') {
         match after.split_once('}') {
-            Some((key, _)) if key.trim().is_empty() => {
-                return Err(Error::Profile(format!(
-                    "output_name {pattern:?} has an empty {{}} key; write a field key such as {{title}} (PRF-02)"
-                )));
-            }
-            Some((_, after)) => rest = after,
-            None => {
-                return Err(Error::Profile(format!(
-                    "output_name {pattern:?} has a {{ without its }} (PRF-02)"
-                )));
+            Some((key, tail)) if !key.trim().is_empty() => rest = tail,
+            _ => {
+                let text = message::prf_02_malformed_pattern(format!("{pattern:?}"));
+                return Some(Warning::new(text));
             }
         }
     }
-    Ok(())
+    None
 }
 
 /// The display name of a new profile: the given one, else `Default` for the built-in id
@@ -857,11 +857,11 @@ mod tests {
     #[test]
     fn an_output_name_needs_closed_keys_with_a_name() {
         for good in ["", "plain", "{title}-V{version}", "{a}{b}"] {
-            assert!(check_output_name(good).is_ok(), "{good}");
+            assert!(malformed_output_name(good).is_none(), "{good}");
         }
         for bad in ["{title", "a-{}", "{ }", "{a}{"] {
-            let error = check_output_name(bad).unwrap_err().to_string();
-            assert!(error.contains("PRF-02"), "{bad}: {error}");
+            let warning = malformed_output_name(bad).expect(bad);
+            assert_eq!(warning.id, "PRF-02", "{bad}");
         }
     }
 

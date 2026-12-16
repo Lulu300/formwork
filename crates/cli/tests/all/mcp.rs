@@ -2734,3 +2734,20 @@ async fn profile_folder_copies_or_moves_the_profiles_with_a_conflict_choice() {
         assert!(message.contains(needle), "{message}");
     }
 }
+
+#[tokio::test]
+async fn prf_02_save_profile_warns_for_a_malformed_output_name() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    let mut mapping = shown["profile"].clone();
+    mapping["output_name"] = json!("{title");
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": mapping }),
+    )
+    .await;
+    assert_eq!(saved["profile"]["output_name"], "{title");
+    assert_eq!(saved["warnings"][0]["id"], "PRF-02");
+}
