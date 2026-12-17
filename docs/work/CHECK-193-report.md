@@ -20,15 +20,20 @@ Release source `7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23` (main; every run below
 | New version and history editor (WP-187b) | Windows | PASS | 1.0 to 1.1 with note and author written to the Markdown; history editor added a row and edited another, saved in front matter order |
 | Write-back with the Markdown held open elsewhere (ENC-06) | Windows | PASS | File held without write sharing: conversion done, Markdown unchanged, warning `ENC-06 ... cannot be written, as another program holds it` |
 | `convert report.md --to pdf --pdf-engine word` (logged-on session) | Windows | PASS | 3 pages, same as Word's layout of `report.docx` (3 pages); the same through the app ("PDF exported with Word"). Over SSH (session 0) it fails with "Word returned no object", as STATUS notes |
+| Marked field, baked template, Formwork page number (RELEASE.md step 3, follow-up) | Windows | PASS | Synthetic template with `{{formwork:title}}` and `{{formwork:client}}`; `profile new` marks it by itself (`profile template mark` answers "the template is marked already"). Word shows two controls tagged `formwork:title`/`formwork:client`, filled; client edited in Word reads back with a WRD-11 warning. Page number: footer `PAGE`/`NUMPAGES` "Page 1 of 4", first page different (cover without number). Bake wrote the heading page breaks into the template and took them out of the profile (`toc_levels` and `page_numbers` stay, LAY-07); the baked conversion opens with no prompt and keeps the 4 pages |
 | Signatures, checksums of Windows setup, `.deb`, AppImage; tar.gz checksum | Mac host | PASS (3 of 4 signed files) | `scripts/release-preflight.sh 4.14.0` reported no problem for these files; trusted comments name `version:4.14.0` |
 | `latest.json` (six platforms), macOS `.app.tar.gz` universal check, macOS `.pkg` | Mac host | NOT DONE | Needs run 3888's artifact; preflight lists the 4 missing macOS files |
 | Word on the Mac (item 2) | macOS | NOT DONE | No macOS package (above); Word was not started |
 
 ## Observations
 
-1. Not covered on Windows: a document with a marked field (`formwork:<key>`), a baked template and a Formwork page number (RELEASE.md step 3, V4-D6 sentence), and the 4.7 settings by property; the brief did not list them.
+1. Follow-up done on the same 4.14.0 package: marked field, baked template and page number (row above). Not covered: the 4.7 settings by property. The macOS package was re-dispatched as run 3890 (see below).
 2. After a silent uninstall (`/S`, exit 0) the NSIS registry key `HKCU\Software\<publisher>\Formwork` stays with the old install folder, and the next silent install goes back into that folder, even if it was deleted and is not the default one. The uninstall entry and the `PATH` entry are removed. This looks like Tauri's NSIS template, not Formwork code; the package job does not check it. The folder of CHECK-191 was reused this way and its leftover key removed at the end.
 3. TPL-26 warns on every conversion with `--lang fr` through a profile whose fr variant is a copy of the English template (date control set to en-GB): expected for a copied template.
+
+## Run 3890 (macOS package)
+
+Still `waiting` for the shared Mac runner when this was written; the signed-package items left and Word on the Mac stay open.
 
 ## Product bugs
 
