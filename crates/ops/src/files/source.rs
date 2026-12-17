@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use formwork_core::front_matter::lone_cr_as_lf;
-use formwork_core::home::write_keeping;
+use formwork_core::home::write_keeping_flushed;
 use formwork_core::{Error, message};
 
 use super::{Kept, named, read, user_name};
@@ -53,7 +53,7 @@ impl Source {
     /// between leaves the file alone. On macOS and Linux the compared file stays open, so
     /// a save written into it after that last comparison is still seen once it is
     /// replaced, and reported as overwritten. A file with other hard links is written in
-    /// place (see [`write_keeping`]).
+    /// place (see [`write_keeping_flushed`]).
     pub(crate) fn write_back(&self, data: impl Read) -> Result<Replaced, Error> {
         let _turn = writers_turn()?;
         // The file a link points to is rewritten, and the link stays.
@@ -78,7 +78,8 @@ impl Source {
             OpenOptions::new().write(true).open(&target)?;
             // Windows cannot rename over a file that is open.
             let compared = cfg!(unix).then_some(compared);
-            let Some(written) = write_keeping(&target, data, || self.holds(&target, &stamp))?
+            let Some(written) =
+                write_keeping_flushed(&target, data, || self.holds(&target, &stamp))?
             else {
                 return Ok(Replaced::Changed);
             };
