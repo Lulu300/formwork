@@ -8,7 +8,7 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use formwork_core::home::write_keeping;
+use formwork_core::home::write_keeping_flushed;
 use formwork_core::{Error, Warning};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
@@ -53,16 +53,15 @@ impl Claim {
             return Ok(false);
         }
         // An output replaced on request needs no comparison.
-        let lost = write_keeping(path, data, || Ok(true))
-            .map_err(|e| match e {
-                Error::Io(e) => named(e, path),
-                other => other,
-            })?
-            .unwrap_or_default();
-        let kept = Kept {
-            lost,
+        let written = write_keeping_flushed(path, data, || Ok(true)).map_err(|e| match e {
+            Error::Io(e) => named(e, path),
+            other => other,
+        })?;
+        let kept = written.map_or_else(Kept::default, |written| Kept {
+            lost: written.lost,
+            weak_flush: !written.full_flush,
             ..Kept::default()
-        };
+        });
         self.warnings
             .extend(attributes_warning(path.display(), &kept));
         Ok(true)
