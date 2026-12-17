@@ -36,3 +36,21 @@ Base `b8c85758592b201444b18542c385719a480197c9`, branch `wp/192-release-4-14`, r
 ## Cleanup and retained paths
 
 Removed: archived fw, the bundle copy (108 MB), the temporary Formwork homes and the LibreOffice profile and round-trip folders. Retained: the worktree `~/NAS-Lulu/Lulu/Workspace/Git_Projects/md2docx-wp-192` with `target/` (18 GB) and `app/node_modules`; the evidence scratch `$TMPDIR/formwork-wp192-scratch-XXXX.rYHiaedwe3` (724 KB: `v/` and `v2/` verify logs and JSON, `perf.txt`, `mem-idle.txt`, `mem-tour.txt`, `mcp.txt`, `lo-check.txt`, `samples.txt`).
+
+## Independent review
+
+## WP-192 review: PASS
+
+Base b8c85758, tip ebdc879e (tree f347fd9c), clean worktree. Word never started.
+
+Evidence
+- fw check WP-192: scope OK, 15 paths. fw verify (fw archived from base, RUST_TEST_THREADS=3, temporary FORMWORK_HOME): complete 329 s. cargo test 1972 passed/0 failed/9 unavailable; tooling 74; CLI build ok; npm 578; app tests 142 passed/2 unavailable (Word). Log: verify.log.
+- Version: Cargo.toml and Cargo.lock (13 workspace crates only), README install names and upgrade sections, GUIDE opening, RELEASE.md header, CLI reports 4.14.0. Remaining 4.13.0 mentions are historical (4.13.0 what's-new, SMB note, upgrade check). No app version file exists.
+- CHANGELOG: Added, Changed, Fixed, Compatibility, Library API cover parity, WP-177 figures (47.9 to 46.2, 99.9 to 96.0, 29.5 to 25.4, 114.5 to 110.6 MB), FIX-79/80/81/84 (SMB failed in 4.13.0)/85 (ENC-06.edit-refused), WP-190, FIX-78, eight MCP tools (35), HistoryEntry serde and new Deserialize impls, 4.9 settings note. Figures match RELEASE.md and the report.
+- What's new EN/FR: five lines each, same content, nothing technical, no Finder tags in the 4.14.0 section (the only matches are the 4.13.0 section, macOS).
+- Docs: brief item 4 follow-ups present (write-back limits, plain mode and LibreOffice 26.8, convert_markdown row, WP-177 lines, README comma and write-back lines, mcp.md alphabetical order, README 4.9 note). Spot checks against the fresh CLI --help: profile set, profile template styles, profile import --dry-run, profile dir --conflict/--on-conflict, convert --math/--mermaid/--write-back, version bump: all match. MCP guide and tool tables held to 35 tools by the registry test (passed). No org names or sample content in the added lines.
+- Report measures coherent (perf, app-memory idle and tour, mcp-measure, loads 5.9 to 26 recorded, reasons for unrun checks).
+
+Findings (non-blocking)
+1. CHANGELOG.md:27 names "FMT-06" but not the ID `FMT-06.other-variant-key` that the brief asked to cover; the GUIDE table (docs/GUIDE.md:1131) also uses the short ID. Optional reword.
+2. docs/pitfalls/WRD.md still says LibreOffice drops the custom XML part (report open point, outside Owns): coordinator to reword.
