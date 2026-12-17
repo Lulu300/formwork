@@ -334,6 +334,10 @@ fn english_texts_are_unchanged() {
             "unknown key `colour` under `formwork` was dropped",
         ),
         (
+            fmt_06_other_variant_key("reference"),
+            "The empty value of `reference` is ignored: a field of another variant of this profile reads that key, so it stays in the front matter",
+        ),
+        (
             fmt_07_no_months(r#"Some("xx")"#),
             r#"no month names for language Some("xx"); English used"#,
         ),

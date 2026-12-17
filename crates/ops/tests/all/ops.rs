@@ -1221,7 +1221,16 @@ fn an_empty_value_keeps_a_key_that_another_variant_reads() {
     asked.write_back = true;
     asked.values.insert("reference".into(), String::new());
     asked.values.insert("note".into(), String::new());
-    converted(&home, &asked);
+    let output = converted(&home, &asked);
+    // Only the kept key warns, naming it.
+    let kept: Vec<_> = output
+        .warnings
+        .iter()
+        .filter(|w| w.id == "FMT-06")
+        .collect();
+    assert_eq!(kept.len(), 1, "{:#?}", output.warnings);
+    assert_eq!(kept[0].text.key(), "FMT-06.other-variant-key");
+    assert_eq!(kept[0].text.arg("key"), Some("reference"));
     let written = fs::read_to_string(&input).unwrap();
     assert!(written.contains("reference: R-1\n"), "{written}");
     assert!(!written.contains("note:"), "{written}");

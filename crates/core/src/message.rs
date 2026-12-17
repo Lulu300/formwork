@@ -598,6 +598,10 @@ catalog! {
         en: "unknown key `{key}` under `formwork` was dropped",
         fr: "La clé inconnue `{key}` sous `formwork` a été supprimée",
     }
+    fmt_06_other_variant_key(key) "FMT-06.other-variant-key" {
+        en: "The empty value of `{key}` is ignored: a field of another variant of this profile reads that key, so it stays in the front matter",
+        fr: "La valeur vide de `{key}` est ignorée : un champ d’une autre variante de ce profil lit cette clé, elle reste donc dans l’en-tête",
+    }
     fmt_12_theme_engine(value) "FMT-12.theme-engine" {
         en: "`pdf_engine: {value}` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
         fr: "`pdf_engine: {value}` sous `formwork` est ignoré : un document demande le PDF de son thème avec `pdf: theme`",

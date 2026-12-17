@@ -944,7 +944,12 @@ fn markdown_job<'m>(
     warnings.extend(chosen.warnings);
     front_matter::settle_date_defaults(&mut package.profile, &default_dates(&request.input));
     let written_title = front_matter.title.is_some();
-    let values = keeping_family_keys(explicit_values(request), &package.profile, &family_keys);
+    let values = keeping_family_keys(
+        explicit_values(request),
+        &package.profile,
+        &family_keys,
+        &mut warnings,
+    );
     let changed = front_matter.apply_values(&package.profile, &values)?;
     let default = match package.template {
         Some(_) => Format::Docx,
@@ -1107,17 +1112,25 @@ fn field_keys(family: &ProfileFamily) -> HashSet<String> {
 }
 
 /// `values` without the empty ones that would remove a key `keys` says a field of the
-/// family reads: a key only another variant's field reads is kept, as an empty value of
-/// a field of the chosen variant is (an empty value of a key no field reads removes it).
+/// family reads: a key only another variant's field reads is kept, with an FMT-06 warning
+/// in `warnings` for each. An empty value of a field of the chosen variant is skipped
+/// later anyway, and one of a key no field reads removes it.
 fn keeping_family_keys(
     values: Vec<(String, String)>,
     profile: &Profile,
     keys: &HashSet<String>,
+    warnings: &mut Vec<Warning>,
 ) -> Vec<(String, String)> {
     values
         .into_iter()
         .filter(|(field, value)| {
-            !(value.trim().is_empty() && keys.contains(profile.source_of(field)))
+            let kept = value.trim().is_empty()
+                && !profile.fields.contains_key(field)
+                && keys.contains(field.as_str());
+            if kept {
+                warnings.push(Warning::new(message::fmt_06_other_variant_key(field)));
+            }
+            !kept
         })
         .collect()
 }
