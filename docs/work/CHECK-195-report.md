@@ -64,3 +64,17 @@ None found.
 Removed: the Windows installs and the user `PATH` entry, the registry key, `%LOCALAPPDATA%\io.github.lulu300.formwork` (WebView2), the test profiles in `%APPDATA%\Formwork` (the pre-existing 4-file `%APPDATA%\Formwork` of 2026-12-09 is restored as it was), `C:\formwork-c195` (205 MB), the scheduled tasks, the `SeBatchLogonRight` entry added for `formwork-clean` (the secedit list is back to its original four groups), the `formwork-clean` account; on `vm-agents` the six `formwork-c195-*` containers, the `debian:12`, `debian:13` and `ubuntu:24.04` images pulled for this check (`ubuntu:22.04` and `hello-world` were already there) and `~/formwork-c195` (402 MB); on the Mac the 801 MB download folder and the `fw` archive.
 
 Retained: `C:\Users\formwork-clean` on the Windows VM (1.6 MB of hive files, `NTUSER.DAT` and logs, plus an empty `AppData`): the account is deleted, but its registry hive stays loaded (Windows refuses `reg unload` and the profile removal with "Access is denied", and no process of that user is running); a reboot of the VM releases it, then `Get-CimInstance Win32_UserProfile` removal or `rd` finishes. Three tiny `formwork-*.lock` files from the CLI remain in the agent's `%TEMP%`. Nothing else is kept on the Mac.
+
+## Independent review
+
+Mac verifier, tip 36e1b75f on base 8dc08d0a: **PASS** with one open point, since closed.
+
+- The diff touches only this report. `fw check CHECK-195` reports scope OK.
+- Every acceptance item and every bullet of step 5 Windows and Linux is covered or reported. The five 4.7 bullets of step 3 rest on property reads.
+- The deviations are justified and disclosed: downloads on the VMs, old versions from the Forgejo releases, and the GUI checks in the agent account.
+- The diff of `17638348..7e28a1ab` on `updates.rs`, `update_note.rs`, `tauri.conf.json` and `package-linux.sh` does not touch the install or replace path. The user accepted CHECK-129 for the update path (2026-12-17).
+- Follow-ups after the review, at 2dfbc40e:
+  - page counts in Word against the LibreOffice PDF added (9 of 9 equal);
+  - the Linux app evidence reworded (the app opens; conversions ran through the CLI);
+  - the update path decision recorded.
+- The install sha256 values are checked against the artifacts' `.sha256` files when the coordinator assembles the release folder (`release-preflight.sh`).
