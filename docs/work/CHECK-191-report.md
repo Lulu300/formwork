@@ -13,13 +13,14 @@ Base `78a822432814a04996a04b553278bed4af2edde4` (main), branch `check/191-platfo
 7. Windows GUI: the app starts, walks Convert, Profiles and Settings with `FORMWORK_TOUR=convert,profiles,settings` and stays up. Through UI Automation: opened the pinned folder, a file, picked the profile, clicked Convert; `review.docx` (9.8 KB) was written and the "Conversion done" card showed Open and Show in Explorer. The bake window opens with its rule enabled (screenshot 4). Cosmetic: the what's-new text of 4.13.0 says "Finder tags" on Windows.
 8. Ejection (WP-143), closest test: a 64 MB VHDX attached with `diskpart` as `V:`, the app pinned `V:\parent\docs` (a rename of `V:\parent` was refused, so the watch holds the folder). `pnputil /remove-device` on the volume (orderly PnP removal, which queries the handle notifications) removed it with exit 0 while the app watched; the same call with only a plain open file gave exit 3010 (reboot needed, vetoed). Minimizing the window released the folder (rename allowed) and restoring it held it again. A removal vetoed by an unrelated open file left the folder watched again. Not tested: a real USB drive and Explorer's Eject (the VHD volume is not ejectable: `CM_Request_Device_Eject` gives veto 8), surprise removal, and the "watch again on focus" path (a UI Automation focus on a disconnected session gave no focus event; the restore path did resume the watch).
 9. Mac screens, all dark theme, 1200x680 window, 1000 px wide pictures: the work screen options area opens cleanly under the planned files and matches the cards around it; the template check view shows a green "Check of the EN template" banner with its close button and link; the bake window (a Justify rule saved first, so it lists the rule and the copy option) matches the other dialogs; the Windows bake window (light theme) matches too. Judged against the design: no misalignment or clipping seen.
-10. **Not done: the "Inspect a Word template" window.** Its button opens a native file picker, which needs the foreground; the background control refused it, and no screenshot exists. It needs the user's go to take the screen once, or a tour screen for it.
+10. "Inspect a Word template" window (done in a second pass, with the user's approval to take the screen once): the base build on a temporary home and a synthetic template (the default template exported) opened the window after the native file picker. It shows the file name and language, the line that nothing is saved before a profile is created, the 21 proposed fields as a table (label, key, target) and "Fermer" / "Créer un profil à partir de lui" in the footer. Matches the other dialogs; no clipping. The app was stopped and the temporary home removed right after.
 
 ## Screenshots (retained)
 
 - `/tmp/formwork-c191-shots/1-work-options.png` (work screen, options area opened; the window is scrolled to the output card, the output-name field is below the fold)
 - `/tmp/formwork-c191-shots/2-template-check.png` (profile card, template check view)
 - `/tmp/formwork-c191-shots/3-bake-window.png` (Mac bake window, enabled)
+- `/tmp/formwork-c191-shots/5-inspect-window.png` (Inspect a Word template window, French UI)
 - `/tmp/formwork-c191-shots/4-windows-bake.png` (Windows bake window; taken through the WebView2 debugging port, since a disconnected session has no screen to copy)
 - Appearance logs: `/tmp/formwork-c191-shots/app1.log` to `app3.log` (base), `ctl1.log` to `ctl3.log` (4.11.0). Columns are RSS then footprint in MB.
 
@@ -29,7 +30,7 @@ Working views of the screen (to find controls) were taken while driving and dele
 
 | Item | Result | What stays |
 |---|---|---|
-| 1 Mac screens | Options area, check view and bake window seen and judged; Inspect window not reached | Inspect window screenshot (observation 10) |
+| 1 Mac screens | All four screens seen and judged (Inspect window in a second pass) | Nothing |
 | 2 Windows GUI | Install, walk, convert, bake window, ejection through PnP removal | Real removable drive, surprise removal, focus re-watch |
 | 3 Old versions | 4.9.0 drops three keys on save, 4.10.0 and base keep all (observations 4, 5) | Only 4.11.0 exists as a 4.11 release; no 4.11.x patch |
 | 4 Appearance | Gap against CHECK-167 not reproduced, nor against the 4.11.0 control | The spread (139 to 227 MB) is machine noise or a WebKit effect; a verdict needs more runs |
