@@ -47,3 +47,14 @@ None found.
 ## Removed and retained
 
 Removed: the Samba container `formwork-c196-samba`, the SMB mount, all downloads (4.14.0 artifact, 4.13.0, 4.0.4, 3.0.4 packages and expanded trees, 1.2 GB), the temporary homes, `/private/tmp/formwork-c196-word` and `/private/tmp/formwork-c196-pkg`. Word quit. Retained: this report only.
+
+## Independent review
+
+Mac verifier, tip 359b1394, base 8dc08d0a: **PASS**.
+
+- **Scope:** the diff touches only this report, and `fw check CHECK-196` reports scope OK.
+- **Coverage:** every acceptance item and every RELEASE.md item it cites is covered, or reported as not done with a reason. The checks not repeated cite WP-192. The install is stated as an upgrade on the user's account (user decision).
+- **Settings across apps (partial):** between v4.13.0 and 7e28a1ab no settings key changed; the app changes are CLI job plumbing only. Each app saving in turn was not driven.
+- **CLI of another version:** the mismatch message is asserted by `commands.rs:1564` through the check at line 301. It was not seen in the GUI with a real 4.13.0 CLI.
+- **Hygiene:** no private paths, organization names or `samples/` content. The slips are disclosed.
+- **Minor gaps:** the TPL-26 conversion after `template copy` and the check for breaks in TOC entries were closed at af240056. The settings and image-tag wording was fixed there too.
