@@ -16,6 +16,12 @@ Close the code follow-ups the phase recorded for the gate cleanup ([PHASE-4.14](
     "crates/ops/src/files/**/*",
     "crates/ops/src/convert.rs",
     "crates/ops/src/document.rs",
+    "crates/ops/src/bundles.rs",
+    "crates/ops/src/marking.rs",
+    "crates/ops/src/templates.rs",
+    "crates/ops/src/template_check.rs",
+    "crates/ops/src/themes.rs",
+    "crates/ops/src/variants.rs",
     "crates/ops/tests/all/ops.rs",
     "crates/core/src/message.rs",
     "crates/core/src/message/**/*",
@@ -36,6 +42,7 @@ Close the code follow-ups the phase recorded for the gate cleanup ([PHASE-4.14](
 2. **Wording.** A history or document edit refused because the Markdown changed (WP-187b reuses the conversion's ENC-06 message) gets its own wording that does not say "during the conversion", in EN and FR; the conversion keeps its text.
 3. **Other-variant keys.** An empty explicit value no longer removes a key that a field of another variant of the same profile family reads; only a key no field of any variant reads is removed. Test both cases.
 4. **Evidence.** Add FIX-79's ENC-06 tests (and FIX-84's, when merged) to `docs/work/pitfall-evidence.json` under ENC-06.
-5. `fw check`, `fw verify`; report in `docs/work/FIX-85-report.md` as a separate last commit.
+5. **Flush warning everywhere (after FIX-84).** The ops callers of `ProfileStore::save_flushed`/`install_flushed` that already return warnings (`bundles.rs`, `marking.rs`, `templates.rs`, `template_check.rs`, `themes.rs`, `variants.rs`) surface `ENC-06.flush-weakened` as `profiles.rs` does, through the same helper; update the FIX-84 silent-caller list in your report.
+6. `fw check`, `fw verify`; report in `docs/work/FIX-85-report.md` as a separate last commit.
 
 Out of scope — Docs outside ENC.md (WP-192), other refactors.
