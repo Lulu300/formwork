@@ -8,7 +8,7 @@ Release source `7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23` (main; every run below
 |---|---|---|---|
 | Runs: windows.yml `tests` 3883, package 3884, linux.yml 3885 | CI | PASS | 25 min 51 s; 51 min 42 s; 15 min 27 s (all `success`) |
 | Run: macos.yml `all` 3888 | CI | tests PASS, package cancelled | `macos` tests job passed in 6 min (the ci-macos evidence); its `package` job hit the 30 min cap at 14:40:00 and was not retried. Replaced by run 3890 below |
-| Run: macos.yml package 3890 (`release=true`, source 7e28a1ab, job 9408) | CI | PASS | 15:08:06 to 15:37:59, 29 min 53 s, just under the cap; artifact `formwork-macos-package` (92 MB) |
+| Run: macos.yml package 3890 (`release=true`, source 7e28a1ab, job 9409) | CI | PASS | 15:08:06 to 15:37:59, 29 min 53 s, just under the cap; artifact `formwork-macos-package` (92 MB) |
 | Fixtures typ (fr variant), lay, mth, mer/MER-01 plus report, layout-rules and field documents: 21 DOCX open in Word | Windows | PASS | No repair prompt or timeout; counts per file (pages, tables, pictures, OMaths, fields, content controls, no-break spaces, guillemets) read through COM |
 | Numbering, TOC, list, pictures, equations, diagram | Windows | PASS | Headings `1.`, `1.1.`, `1.1.1.`; TOC 5 entries; list 1-3; diagram is an SVG inline shape (type 17) with its `accTitle` as alt text; equations are `OMaths` (11 in report.docx's two formulas) |
 | French: typ fixtures | Windows | PASS | 4 to 16 no-break spaces and 8 guillemets in TYP-04 |
@@ -47,3 +47,13 @@ Second slip, while driving Word's grant dialog with System Events keystrokes (Cm
 ## Removed and retained
 
 Removed on the VM: the app install (uninstaller run), the leftover registry key and the empty install folder, `C:\Users\agent\formwork-c193` (43 MB), the WebView2 folder, the scheduled tasks, every Word and app process. Left, not mine: `AppData\Roaming\Formwork` (2026-12-09). On the Mac: the downloaded artifacts and scratch under `/tmp/formwork-c193` removed. Mac scratch removed (`/tmp/formwork-c193d.*`, and `/private/tmp/formwork-c193-word` with the 4.14.0 app, artifacts and outputs, about 300 MB); Word quit with no document open. Retained: nothing but this report; the worktree has no `target/`.
+
+## Independent review
+
+Mac verifier, tip 5314947c, base 7e28a1ab: **PASS**.
+
+- The diff touches only this report; `fw check CHECK-193` from the base archive reports scope OK.
+- Forgejo API: runs 3883, 3884, 3885, 3888 and 3890 are on 7e28a1ab with the stated workflows, results and durations (25:51, 51:42, 15:27, 29:53). In 3888 `macos` passed and `package` was cancelled; 3890's `package` job is 9409 (corrected from 9408 by the coordinator).
+- Not independently checkable: the Windows COM counts, the Mac Word counts and the macOS package inspection (no Word, VM or artifact download in this review).
+- Open point, scheduled in CHECK-195: on the Mac, equations, French typography, the edit round trip and layout rules were not checked in Word, and the 4.7 settings by property (RELEASE.md step 3) were not covered on Windows.
+- Hygiene: 3 observations, no private paths, organization names or `samples/` content.
