@@ -2,6 +2,56 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.14.0] - unreleased
+
+### Added
+
+- Parity across the app, the CLI and the MCP server: what one surface does, the others do.
+- App, fields: the field editor offers the Markdown key a field reads (`source`: its own key, another field's key or a typed key, refused when fields read each other's keys in a loop), a text, date or version format for any field, a typed place name for any target (`#n` included), up and down arrows (and Alt+↑ and Alt+↓) to reorder fields, and the other names of each value (`option_aliases`).
+- App, conversion form: a property field that copies another field (a document property, or a second field that reads the same key) is shown greyed and read-only, with the value of the typed field live and a note saying which field it follows; the typed field says which properties it also fills. A copy is not required, not counted as filled and not sent.
+- App, profile editor: a new Advanced tab for the options that had no screen (`first_h1`, `strip_heading_numbers`, `date_format`, `code_theme`, `thematic_break`, `styles_from_samples`, `author_separator`, `pdf_engine`), the version table (columns, date format, order, removal) and the style of each role, picked from the styles of the variant's template. Appearance has a "PDF from the theme" switch, and Typography a switch for `typography.enabled`.
+- App, document tools on the work screen: "New version…" (note, author, minor or major, as `version bump`), a small button that opens the whole `history` as a table (add, edit, move, remove, with a calendar), "Check", "Info", and `author`, `toc` and `lang` of the document. A history edit made from an older reading of a file that changed meanwhile is refused (ENC-06).
+- App, options of one conversion, in an area under the planned files: PDF engine, layout off, typography off, formulas and Mermaid (the document's and the profile's value shown as the default), and the output name or path, with a wrong extension named at once.
+- App, template tools: "Check the template" on demand from a language's card, with Accept and Restore while a replace is pending, and "Inspect a Word template…" in the Profiles header, which lists a template's fields, places and styles without creating a profile and can hand the file over to a new profile.
+- CLI: `profile set` changes the name, organization, kind or output file name of an installed profile (an empty value clears an optional one); `profile template styles` lists a template's styles; `profile import --dry-run` prints what each profile of a file would become; `profile dir --set` and `--reset` take `--conflict ID=replace|keep` and `--on-conflict` for a profile folder copy or move; `--math on|off` and `--mermaid on|off` switch formulas and diagrams for one conversion.
+- MCP: eight new tools, `set_profile`, `set_default_language`, `template_styles`, `remove_all_profiles` (with `confirm`), `profile_folder` (`set`, `reset`, per-profile `choices`), `export_theme`, `list_themes` and `theme_words`, 35 tools in all; `convert_markdown` takes `math`, `mermaid` and `write_back` and always reports `input_updated`; `values` takes a list for a field with `multiple`; `save_profile` with a theme and no template takes several languages; `render_profile_preview` takes `output` and `force`; `import_profiles` with `dry_run` also returns `planned`, the outcome of each profile. A test compares the tool tables of the spec and the guide with the registry.
+- The Markdown starter shows every possibility: a `multiple` field is a YAML list, the commented `toc` and `formwork:` options (all 13, with `theme` and `pdf`), the author list, which key a title comes from and which property a field also fills.
+- Read-back: a Word file that holds none of Formwork's data (a plain Word file, a file saved by Google Docs) is read in plain mode through the places of the profile (WP-190): content controls (the `formwork:<key>` marks of a marked template included), properties, check-box groups and the version table give their values back, a value equal to its profile default is not written, and what cannot be read or is guessed warns (WRD-09). LibreOffice 26.8 keeps Formwork's data when it saves, so it is not read in plain mode.
+- Read-back warnings (FIX-78): two places of one field edited differently, or two fields of one key (the first wins, the warning names both values), a deleted table of contents (`toc: true` is dropped) and a list that comes back with more values than were stored (WRD-11).
+- Maintainers: `scripts/release-preflight.sh` checks a release folder offline before it is published (the exact set of 16 files, checksums, signatures, `latest.json`, and the evidence of the checks), and the Linux CI checks share one sealed corpus (the Linux job went from 11:54 to 9:14).
+
+### Changed
+
+- The app runs every conversion and every Word preview render in the hidden `app-job` command of the CLI installed with it (WP-177), so the app process no longer loads the conversion engines. On the Mac (Apple M5 Pro, release builds, 3 runs each, 4.13.0 against this change): footprint of the app after a conversion and a preview 47.9 to 46.2 MB, total footprint of the app and WebKit idle 99.9 to 96.0 MB, app binary 29.5 to 25.4 MB, bundle 114.5 to 110.6 MB, with the same conversion and preview times. The helper itself peaks at 8.4 MB for a conversion and 14.6 MB for a Word preview render. Without the CLI installed beside the app, a conversion or a preview stops with an error.
+- A cancelled MCP call now stops its PDF export: LibreOffice, ONLYOFFICE and Word on Windows, and its processes, end within about 0.2 s on a 120-section document (the export ran to its end, 6 to 10 s, in 4.13), and no PDF is written. On macOS, Word is asked to close the document, and a Word that Formwork started and that does not answer is stopped.
+- An empty value for a key that no field of the profile reads (`--set key=`, MCP `values`, the app's cleared authors) removes that key from the front matter, also with write-back; an empty value for a field of the profile still means its default. A key that a field of another variant reads is kept, with a warning (FMT-06).
+- Math and Mermaid can be switched for one conversion, over the front matter and the profile. The choice is recorded in the DOCX's embedded front matter, so DOCX → MD reads the body as it was made and shows that `formwork:` key. Markdown options given for a Word document (math, Mermaid, layout off, typography off) warn once (PDF-10).
+- The `output_name` of a profile with an unclosed `{` or an empty `{}` warns when it is saved, by every surface (PRF-02); `profile set` refuses it.
+- The new keys that MCP `write_back` adds from `values` go at the end of the front matter in alphabetical order, not in the order the call gives them; existing keys stay in place.
+- The macOS call that was meant to return freed memory (`malloc_zone_pressure_relief`) returns no page on macOS 27, so it is no longer called; Linux and Windows still trim.
+
+### Fixed
+
+- Files and write-back (FIX-79): a file with other hard links is detected on Windows too and written in place; the new bytes are always complete and on disk beside the file before they are copied over it; write-back and `version bump` compare the file twice, once when the new file is ready and again just before the replacement, and on macOS and Linux a program that writes into the file after that is reported (`ENC-06.source-overwritten`).
+- Replacing an existing file on an SMB share from macOS failed in 4.13.0 with "Operation not supported" (write-back, `version bump`, `--force`): the flush to disk falls back to a plain one the share accepts, with one warning per file (`ENC-06.flush-weakened`), also for profile and template saves (FIX-84).
+- A history or document edit made from an older reading of a file that changed meanwhile is refused with its own wording (`ENC-06.edit-refused`) (FIX-85).
+- Previews, conversions and the theme page name a damaged stored template (profile, language and template) instead of failing without saying which (PRF-13, FIX-81).
+- A document whose template's Normal style is numbered gets the right hashes for block reuse, so unchanged blocks come back as written (FIX-81).
+
+### Compatibility
+
+- The profile format is unchanged (format 3), and Formwork 4.13 and older read and write the profiles of 4.14.0. 4.9.x drops `watch_fonts`, `font_folders` and `newer_pdf_engine` from a `settings.json` that 4.11 or later wrote when it saves it (`config.json` keeps the font settings); 4.10.0 keeps every setting.
+- The app and the CLI of 4.14.0 must be the same version: the app calls the CLI's `app-job` helper (protocol 1), and the installers put both in place.
+- A DOCX made with a per-conversion math or Mermaid choice carries it in its embedded front matter, and converts back to Markdown with that `formwork:` key.
+- Hard links: a file with other hard links is written in place, not atomically (ENC-06), on Windows too. A save in the instant between the last comparison and the rename is still not seen (on Windows, any save in that instant).
+
+### Library API
+
+- `formwork-core`: `HistoryEntry` derives `Serialize` and `Deserialize`; `Warning`, `Text` and `Location` can be read back from JSON (additive `Deserialize`, no signature change); new `home::write_atomic_flushed`, `home::write_keeping_flushed` and `home::Written`; `home::write_keeping` now takes a `ready` check and returns `Option<Vec<String>>` (`None` when the file changed); `ProfileStore::save_flushed` and `install_flushed`.
+- `formwork-ops`: new `app_job` module (`HELPER_COMMAND`, `PROTOCOL`); `edit_document` and `DocumentEdit`; `set_profile_info` and `ProfileInfoEdit`; `change_profiles_dir`; `plan_import`; `template_styles`, `TemplateStyle` and `StyleKind`; `list_themes`, `ListedTheme` and `split_langs`; `HistoryEntry` re-exported; `ConvertRequest` and `DocumentChoice` gain `math` and `mermaid`; `Form` gains `author`, `toc`, `lang`, `history` and `hash`; `Output<T>`, `Converted`, `PdfError` and `Preview` can be read back from JSON, and so can the new edit and style types; `memory::trim_heap` does nothing on macOS.
+- `formwork-docx`: `PreparedMarkdown::override_options` for a per-conversion math or Mermaid choice.
+- `formwork-pdf`: `export_cancellable`, which stops an export when its `cancelled` closure returns true and writes no PDF; `export_with` calls it with no cancel.
+
 ## [4.13.0] - 2026-12-15
 
 ### Added

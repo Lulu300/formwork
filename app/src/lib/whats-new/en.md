@@ -14,6 +14,14 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.14.0
+
+- The app, the command line and the AI assistant can now do the same things: what one offers, the others offer too.
+- A "New version" button writes the next version with a note and an author, and a small button edits the whole version history.
+- On the work screen, set the options of one conversion: PDF engine, formulas, diagrams, layout, typography and file name.
+- Check a Word template whenever you want, or inspect one before creating a profile; fields can be reordered and can share a value.
+- A Word file saved by another program, such as Google Docs, now gives its fields back in Markdown.
+
 ## 4.13.0
 
 - Converting is faster and uses less memory, in the app and on the command line.
