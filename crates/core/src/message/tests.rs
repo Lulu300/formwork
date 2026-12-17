@@ -383,7 +383,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             enc_06_edit_refused("doc.md"),
-            "doc.md was saved by another program since it was read; nothing was written, read it again and repeat the edit",
+            "doc.md changed since it was read, as another program saved it; nothing was written, read it again and repeat the edit",
         ),
         (
             enc_06_source_refused("doc.md", "access denied"),

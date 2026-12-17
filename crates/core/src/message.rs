@@ -559,8 +559,8 @@ catalog! {
         fr: "{path} a changé ou disparu pendant la conversion ; il est laissé tel quel, sans les nouvelles valeurs",
     }
     enc_06_edit_refused(path) "ENC-06.edit-refused" {
-        en: "{path} was saved by another program since it was read; nothing was written, read it again and repeat the edit",
-        fr: "{path} a été enregistré par un autre programme depuis sa lecture ; rien n’a été écrit, relisez-le puis refaites la modification",
+        en: "{path} changed since it was read, as another program saved it; nothing was written, read it again and repeat the edit",
+        fr: "{path} a changé depuis sa lecture, car un autre programme l’a enregistré ; rien n’a été écrit, relisez-le puis refaites la modification",
     }
     enc_06_source_refused(path, reason) "ENC-06.source-refused" {
         en: "{path} cannot be written, as another program holds it or it is read-only ({reason}); it is left as it is, without the new values",
