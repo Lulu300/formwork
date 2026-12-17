@@ -52,6 +52,7 @@ Every open point below is scheduled in this phase (see the schedule for which pa
 
 ## Accepted, not fixed
 
+- 4.9.0 saving settings written by 4.11 or later drops `watch_fonts`, `font_folders` and `newer_pdf_engine` (CHECK-191; an old-version limit, noted in the README and the 4.14.0 CHANGELOG). 4.10.0 keeps them.
 - The 4.11 editor drops non-`choice:` field `options` when it saves a 4.12 profile, with no trace to repair (PRF-06; a released-version limit, noted in the README "Upgrading from 4.11").
 - 4.8.x reading a DOCX made by 4.9.0 with a version table in a repeating section drops those rows from `history`, with a WRD-11 warning (an old-version limit, noted in the README and RELEASE.md).
 - A remembered language filter comes back when the organization filter changes back (FIX-18 verifier F2).

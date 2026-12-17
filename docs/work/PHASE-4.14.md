@@ -16,6 +16,7 @@ Scope: every audit gap, every STATUS open point, WP-177 and the reserved WP-163a
 The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app; the conversion form showing what a property field copies, greyed and read-only, live if possible) are WP-183 and WP-184.
 - 2026-12-16, WP-177, on making core and ops result types readable back from JSON (additive `Deserialize`, no signature change; app size unchanged, gain expected at most about 3.4 MB): "Construire et mesurer (Recommandé) — J'approuve l'ajout dans le moteur ; il construit, mesure base contre branche (3 runs chacun) et je te montre les chiffres avant fusion. Rien n'est laissé de côté."
 - 2026-12-16, WP-177 measures (app footprint after a conversion and a preview 46.2 against 47.9 MB, idle total 96.0 against 99.9 MB, app binary 25.4 against 29.5 MB, same times): "Fusionner (Recommandé) — Gain modeste mais réel (mémoire et taille de l'app), sans coût de temps ; il est fusionné après sa revue indépendante."
+- 2026-12-17, on the 4.14.0 what's-new text (five lines, EN and FR, from WP-192): "OK tel quel — Le texte est validé pour la publication."
 
 ## Schedule
 
