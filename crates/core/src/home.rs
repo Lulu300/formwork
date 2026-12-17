@@ -108,7 +108,7 @@ pub fn profiles_dir(home: &Path) -> Result<PathBuf, Error> {
 /// On Unix the file keeps the permissions of the file it replaces; a new file gets the
 /// usual ones (`0666` minus the umask), as `fs::write` gives.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    let (temp, _) = stage(path, &mut &*bytes, false)?;
+    let (temp, _, _) = stage(path, &mut &*bytes, false)?;
     temp.persist(path).map_err(|e| Error::Io(e.error))?;
     Ok(())
 }
@@ -127,20 +127,82 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
 /// `.formwork-*.tmp` file beside it, as they do when the copy fails.
 pub fn write_keeping(
     path: &Path,
-    mut data: impl Read,
+    data: impl Read,
     ready: impl FnOnce() -> io::Result<bool>,
 ) -> Result<Option<Vec<String>>, Error> {
+    Ok(write_keeping_flushed(path, data, ready)?.map(|written| written.lost))
+}
+
+/// As [`write_keeping`], and also says whether every flush was a full one, so that the
+/// caller can warn when it was not (ENC-06.flush-weakened).
+pub fn write_keeping_flushed(
+    path: &Path,
+    mut data: impl Read,
+    ready: impl FnOnce() -> io::Result<bool>,
+) -> Result<Option<Written>, Error> {
     let linked = other_names(path);
-    let (temp, lost) = stage(path, &mut data, !linked)?;
+    let (temp, lost, staged) = stage(path, &mut data, !linked)?;
     if !ready()? {
         return Ok(None);
     }
+    let mut full_flush = staged;
     if linked {
-        copy_over(temp, path)?;
+        full_flush &= copy_over(temp, path)?;
     } else {
         temp.persist(path).map_err(|e| Error::Io(e.error))?;
     }
-    Ok(Some(lost))
+    Ok(Some(Written { lost, full_flush }))
+}
+
+/// What [`write_keeping`] wrote and what it could not keep of the replaced file.
+#[derive(Debug)]
+pub struct Written {
+    /// The extended attributes that could not be copied onto the new file.
+    pub lost: Vec<String>,
+    /// Whether every flush was a full one. `false` when the file system refused the full
+    /// flush as unsupported (an SMB share on macOS) and a plain `fsync` was used instead
+    /// (ENC-06.flush-weakened).
+    pub full_flush: bool,
+}
+
+/// Flushes `file` to disk, as fully as the file system allows: `Ok(true)` after a full
+/// flush, `Ok(false)` after the plain `fsync` that replaced a full flush the file system
+/// refused as unsupported. Any other error fails.
+fn flush(file: &fs::File) -> io::Result<bool> {
+    flush_with(|| file.sync_all(), || plain_fsync(file))
+}
+
+/// The logic of [`flush`] with the two flushes given, so that a test can make either fail.
+fn flush_with(
+    full: impl FnOnce() -> io::Result<()>,
+    plain: impl FnOnce() -> io::Result<()>,
+) -> io::Result<bool> {
+    match full() {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => plain().map(|()| false),
+        Err(e) => Err(e),
+    }
+}
+
+/// A plain `fsync`. On macOS `File::sync_all` and `sync_data` both ask for `F_FULLFSYNC`,
+/// which smbfs refuses, so the system call is made directly there.
+#[cfg(unix)]
+fn plain_fsync(file: &fs::File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    unsafe extern "C" {
+        fn fsync(fd: std::ffi::c_int) -> std::ffi::c_int;
+    }
+    // SAFETY: `fsync` only reads the descriptor, which `file` keeps open during the call.
+    match unsafe { fsync(file.as_raw_fd()) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// A plain flush of the data of `file` (Windows has no full flush to fall back from).
+#[cfg(not(unix))]
+fn plain_fsync(file: &fs::File) -> io::Result<()> {
+    file.sync_data()
 }
 
 /// Whether `path` is a file with other names (hard links).
@@ -165,12 +227,13 @@ fn links(path: &Path) -> io::Result<u64> {
 
 /// Writes what `data` reads to a new temporary file beside `path`, flushed to disk, with
 /// the permissions of `path` on Unix; with `attributes` its extended attributes are copied
-/// too, and the names of those that cannot be are returned.
+/// too, and the names of those that cannot be are returned, with whether the flush was a
+/// full one (see [`flush`]).
 fn stage(
     path: &Path,
     data: &mut dyn Read,
     attributes: bool,
-) -> Result<(tempfile::NamedTempFile, Vec<String>), Error> {
+) -> Result<(tempfile::NamedTempFile, Vec<String>, bool), Error> {
     let folder = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(folder)?;
     let mut builder = tempfile::Builder::new();
@@ -187,7 +250,7 @@ fn stage(
         temp.as_file().set_permissions(existing.permissions())?;
     }
     io::copy(data, &mut temp)?;
-    temp.as_file().sync_all()?;
+    let full_flush = flush(temp.as_file())?;
     #[cfg(unix)]
     let lost = if attributes {
         copy_attributes(path, temp.path())
@@ -199,18 +262,19 @@ fn stage(
         let _ = attributes;
         Vec::new()
     };
-    Ok((temp, lost))
+    Ok((temp, lost, full_flush))
 }
 
 /// Copies the staged bytes of `temp` over the file `path` in one pass and flushes them.
-/// When the copy fails after it started, `temp` is kept, and the error names it.
-fn copy_over(mut temp: tempfile::NamedTempFile, path: &Path) -> Result<(), Error> {
+/// When the copy fails after it started, `temp` is kept, and the error names it. Whether
+/// the flush was a full one (see [`flush`]).
+fn copy_over(mut temp: tempfile::NamedTempFile, path: &Path) -> Result<bool, Error> {
     let mut file = fs::OpenOptions::new().write(true).open(path)?;
-    let mut copy = || -> io::Result<()> {
+    let mut copy = || -> io::Result<bool> {
         temp.rewind()?;
         let length = io::copy(&mut temp, &mut file)?;
         file.set_len(length)?;
-        file.sync_all()
+        flush(&file)
     };
     copy().map_err(|error| match temp.into_temp_path().keep() {
         Ok(kept) => Error::Io(io::Error::new(
@@ -271,6 +335,37 @@ mod tests {
         config.save(home.path()).unwrap();
         assert_eq!(Config::load(home.path()).unwrap(), config);
         assert_eq!(profiles_dir(home.path()).unwrap(), chosen);
+    }
+
+    #[test]
+    fn a_full_flush_refused_as_unsupported_falls_back_to_a_plain_one_and_only_then() {
+        let unsupported = || Err(io::Error::from(io::ErrorKind::Unsupported));
+        let other = || Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        // A full flush that works never asks for the plain one.
+        assert!(flush_with(|| Ok(()), || panic!("no fallback needed")).unwrap());
+        // Refused as unsupported (ENOTSUP on an SMB share): the plain flush replaces it.
+        assert!(!flush_with(unsupported, || Ok(())).unwrap());
+        // The plain flush failing too is an error.
+        let failed = flush_with(unsupported, other).unwrap_err();
+        assert_eq!(failed.kind(), io::ErrorKind::PermissionDenied);
+        // Any other error from the full flush fails without a fallback.
+        let failed = flush_with(other, || panic!("no fallback for this error")).unwrap_err();
+        assert_eq!(failed.kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn a_replaced_file_reports_a_full_flush_on_a_local_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.bin");
+        fs::write(&path, b"old").unwrap();
+        let written = write_keeping_flushed(&path, &b"new"[..], || Ok(true))
+            .unwrap()
+            .unwrap();
+        assert!(written.full_flush);
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        // The plain `fsync` system call itself works on a regular file.
+        #[cfg(unix)]
+        plain_fsync(&fs::File::open(&path).unwrap()).unwrap();
     }
 
     #[test]

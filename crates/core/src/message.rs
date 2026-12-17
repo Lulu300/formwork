@@ -570,6 +570,10 @@ catalog! {
         en: "{path} was replaced, but these extended attributes could not be kept: {names}",
         fr: "{path} a été remplacé, mais ces attributs étendus n’ont pas pu être conservés : {names}",
     }
+    enc_06_flush_weakened(path) "ENC-06.flush-weakened" {
+        en: "{path} was written, but its file system could not confirm a full flush to disk; a plain flush was used",
+        fr: "{path} a été écrit, mais son système de fichiers n’a pas pu confirmer un vidage complet sur le disque ; un vidage simple a été utilisé",
+    }
     fld_02_own_toc() "FLD-02.own-toc" {
         en: "Document starts with its own table of contents; the template may add one",
         fr: "Le document commence par sa propre table des matières ; le modèle peut en ajouter une",

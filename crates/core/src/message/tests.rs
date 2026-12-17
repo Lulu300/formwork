@@ -374,6 +374,10 @@ fn english_texts_are_unchanged() {
             "doc.md was replaced, but these extended attributes could not be kept: a, b",
         ),
         (
+            enc_06_flush_weakened("doc.md"),
+            "doc.md was written, but its file system could not confirm a full flush to disk; a plain flush was used",
+        ),
+        (
             enc_06_source_changed("doc.md"),
             "doc.md changed or disappeared during the conversion; it is left as it is, without the new values",
         ),
