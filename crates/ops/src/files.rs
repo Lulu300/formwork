@@ -128,7 +128,7 @@ pub(crate) struct Kept {
 
 /// The ENC-06 warnings of a replaced file `path`: the extended attributes it lost and a
 /// save by another program that it overwrote; none when all was kept.
-pub(crate) fn attributes_warning(path: impl Display, kept: &Kept) -> Vec<Warning> {
+pub(crate) fn replaced_warnings(path: impl Display, kept: &Kept) -> Vec<Warning> {
     let path = path.to_string();
     let mut warnings = Vec::new();
     if kept.overwritten {

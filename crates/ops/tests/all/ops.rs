@@ -673,7 +673,7 @@ fn enc_06_an_edit_from_an_older_reading_is_refused() {
     let Error::Usage(text) = &error else {
         panic!("{error:?}");
     };
-    assert_eq!(text.key(), "ENC-06.source-changed");
+    assert_eq!(text.key(), "ENC-06.edit-refused");
     assert_eq!(fs::read_to_string(&input).unwrap(), saved);
 
     // Read again, the edit goes through.
@@ -1195,6 +1195,45 @@ fn tpl_41_several_values_of_a_reserved_key_survive_a_write_back() {
         document.contains(r#"Alpha</w:t><w:br/><w:t xml:space="preserve">Bravo"#),
         "{document}"
     );
+}
+
+/// An empty explicit value removes a key no field reads, but not one that a field of
+/// another variant of the same profile reads.
+#[test]
+fn an_empty_value_keeps_a_key_that_another_variant_reads() {
+    let home = Home::new();
+    let mut package = FamilyPackage::single(common::corp_profile(), "en".into(), template());
+    let mut french = package.family.variants["en"].clone();
+    let reference = Field {
+        target: Some(Target::Property("Reference".into())),
+        ..Field::default()
+    };
+    french.fields.insert("reference".into(), reference);
+    package.family.variants.insert("fr".into(), french);
+    home.store().save(&package).unwrap();
+    let input = home.write(
+        "doc.md",
+        "---\ntitle: Spec\nprofile: corp\nreference: R-1\nnote: Draft\n---\n\nBody\n",
+    );
+
+    // The English variant, chosen here, has no field `reference`; only French reads it.
+    let mut asked = request(&input);
+    asked.write_back = true;
+    asked.values.insert("reference".into(), String::new());
+    asked.values.insert("note".into(), String::new());
+    let output = converted(&home, &asked);
+    // Only the kept key warns, naming it.
+    let kept: Vec<_> = output
+        .warnings
+        .iter()
+        .filter(|w| w.id == "FMT-06")
+        .collect();
+    assert_eq!(kept.len(), 1, "{:#?}", output.warnings);
+    assert_eq!(kept[0].text.key(), "FMT-06.other-variant-key");
+    assert_eq!(kept[0].text.arg("key"), Some("reference"));
+    let written = fs::read_to_string(&input).unwrap();
+    assert!(written.contains("reference: R-1\n"), "{written}");
+    assert!(!written.contains("note:"), "{written}");
 }
 
 /// Word saves a line break in a property as `\r\n`: an untouched value of several lines

@@ -15,7 +15,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::files::{ensure_absent, read, write};
-use crate::profiles::export_profile;
+use crate::profiles::{export_profile, flush_warning};
 
 /// File extension of a bundle of profiles.
 pub const BUNDLE_EXTENSION: &str = "formwork-profiles";
@@ -285,7 +285,7 @@ fn import(
                 // The profile it replaces, or one removed by an older Formwork, leaves no
                 // pending template behind (TPL-23).
                 store.drop_all_pending(&package.family.id)?;
-                store.install(&package)?;
+                warnings.extend(flush_warning(store.install_flushed(&package)?));
             }
             warnings.append(&mut package.warnings);
         }

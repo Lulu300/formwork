@@ -13,7 +13,7 @@ use formwork_core::{Error, Warning};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
-use super::{Kept, attributes_warning, create_folder, create_new, named, user_name, write};
+use super::{Kept, create_folder, create_new, named, replaced_warnings, user_name, write};
 
 /// The output names a conversion holds with empty files until it fills them. Dropping the
 /// claim removes the ones left empty, e.g. a PDF that failed, and the folders it made
@@ -63,7 +63,7 @@ impl Claim {
             ..Kept::default()
         });
         self.warnings
-            .extend(attributes_warning(path.display(), &kept));
+            .extend(replaced_warnings(path.display(), &kept));
         Ok(true)
     }
 

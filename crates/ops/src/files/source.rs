@@ -265,7 +265,7 @@ mod tests {
     fn enc_06_a_save_into_the_file_after_the_last_comparison_is_reported() {
         use std::io::Write;
 
-        use crate::files::attributes_warning;
+        use crate::files::replaced_warnings;
 
         let dir = tempfile::Builder::new()
             .prefix("formwork-")
@@ -294,7 +294,7 @@ mod tests {
             overwritten: true,
             weak_flush: true,
         };
-        let keys: Vec<_> = attributes_warning("doc.md", &kept)
+        let keys: Vec<_> = replaced_warnings("doc.md", &kept)
             .iter()
             .map(|warning| warning.text.key())
             .collect();

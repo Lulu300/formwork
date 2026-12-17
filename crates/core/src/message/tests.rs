@@ -334,6 +334,10 @@ fn english_texts_are_unchanged() {
             "unknown key `colour` under `formwork` was dropped",
         ),
         (
+            fmt_06_other_variant_key("reference"),
+            "The empty value of `reference` is ignored: a field of another variant of this profile reads that key, so it stays in the front matter",
+        ),
+        (
             fmt_07_no_months(r#"Some("xx")"#),
             r#"no month names for language Some("xx"); English used"#,
         ),
@@ -380,6 +384,10 @@ fn english_texts_are_unchanged() {
         (
             enc_06_source_changed("doc.md"),
             "doc.md changed or disappeared during the conversion; it is left as it is, without the new values",
+        ),
+        (
+            enc_06_edit_refused("doc.md"),
+            "doc.md changed since it was read, as another program saved it; nothing was written, read it again and repeat the edit",
         ),
         (
             enc_06_source_refused("doc.md", "access denied"),

@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, write};
-use crate::profiles::{variant_key, variant_template};
+use crate::profiles::{save_with_flush_warning, variant_key, variant_template};
 
 /// The prefix of the tag of a mark: `formwork:<key>`.
 const MARK_PREFIX: &str = "formwork:";
@@ -103,7 +103,7 @@ pub fn mark_template(
         previews,
     };
     if changed && !dry_run {
-        store.save(&package)?;
+        warnings.extend(save_with_flush_warning(store, &package)?.warnings);
     }
     warnings.splice(0..0, std::mem::take(&mut package.warnings));
     Ok(Output {

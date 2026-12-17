@@ -558,6 +558,10 @@ catalog! {
         en: "{path} changed or disappeared during the conversion; it is left as it is, without the new values",
         fr: "{path} a changé ou disparu pendant la conversion ; il est laissé tel quel, sans les nouvelles valeurs",
     }
+    enc_06_edit_refused(path) "ENC-06.edit-refused" {
+        en: "{path} changed since it was read, as another program saved it; nothing was written, read it again and repeat the edit",
+        fr: "{path} a changé depuis sa lecture, car un autre programme l’a enregistré ; rien n’a été écrit, relisez-le puis refaites la modification",
+    }
     enc_06_source_refused(path, reason) "ENC-06.source-refused" {
         en: "{path} cannot be written, as another program holds it or it is read-only ({reason}); it is left as it is, without the new values",
         fr: "{path} ne peut pas être écrit, car un autre programme le tient ou il est en lecture seule ({reason}) ; il est laissé tel quel, sans les nouvelles valeurs",
@@ -593,6 +597,10 @@ catalog! {
     fmt_05_formwork_key(key) "FMT-05.formwork-key" {
         en: "unknown key `{key}` under `formwork` was dropped",
         fr: "La clé inconnue `{key}` sous `formwork` a été supprimée",
+    }
+    fmt_06_other_variant_key(key) "FMT-06.other-variant-key" {
+        en: "The empty value of `{key}` is ignored: a field of another variant of this profile reads that key, so it stays in the front matter",
+        fr: "La valeur vide de `{key}` est ignorée : un champ d’une autre variante de ce profil lit cette clé, elle reste donc dans l’en-tête",
     }
     fmt_12_theme_engine(value) "FMT-12.theme-engine" {
         en: "`pdf_engine: {value}` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
