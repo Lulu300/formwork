@@ -53,16 +53,15 @@ impl Claim {
             return Ok(false);
         }
         // An output replaced on request needs no comparison.
-        let lost = write_keeping(path, data, || Ok(true))
-            .map_err(|e| match e {
-                Error::Io(e) => named(e, path),
-                other => other,
-            })?
-            .unwrap_or_default();
-        let kept = Kept {
-            lost,
+        let written = write_keeping(path, data, || Ok(true)).map_err(|e| match e {
+            Error::Io(e) => named(e, path),
+            other => other,
+        })?;
+        let kept = written.map_or_else(Kept::default, |written| Kept {
+            lost: written.lost,
+            weak_flush: !written.full_flush,
             ..Kept::default()
-        };
+        });
         self.warnings
             .extend(attributes_warning(path.display(), &kept));
         Ok(true)

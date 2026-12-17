@@ -122,6 +122,8 @@ pub(crate) struct Kept {
     /// Another program saved the file after the last comparison, and the new file
     /// replaced that save.
     pub(crate) overwritten: bool,
+    /// The file system refused a full flush as unsupported, and a plain one was used.
+    pub(crate) weak_flush: bool,
 }
 
 /// The ENC-06 warnings of a replaced file `path`: the extended attributes it lost and a
@@ -131,6 +133,9 @@ pub(crate) fn attributes_warning(path: impl Display, kept: &Kept) -> Vec<Warning
     let mut warnings = Vec::new();
     if kept.overwritten {
         warnings.push(Warning::new(message::enc_06_source_overwritten(&path)));
+    }
+    if kept.weak_flush {
+        warnings.push(Warning::new(message::enc_06_flush_weakened(&path)));
     }
     if !kept.lost.is_empty() {
         let names = kept.lost.join(", ");

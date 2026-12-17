@@ -78,11 +78,16 @@ impl Source {
             OpenOptions::new().write(true).open(&target)?;
             // Windows cannot rename over a file that is open.
             let compared = cfg!(unix).then_some(compared);
-            let Some(lost) = write_keeping(&target, data, || self.holds(&target, &stamp))? else {
+            let Some(written) = write_keeping(&target, data, || self.holds(&target, &stamp))?
+            else {
                 return Ok(Replaced::Changed);
             };
             let overwritten = compared.is_some_and(|file| saved_since(&file, &target, &stamp));
-            Ok(Replaced::Done(Kept { lost, overwritten }))
+            Ok(Replaced::Done(Kept {
+                lost: written.lost,
+                overwritten,
+                weak_flush: !written.full_flush,
+            }))
         };
         match attempt() {
             Err(Error::Io(error)) if refused(&error) => Ok(Replaced::Refused(error)),
@@ -286,6 +291,7 @@ mod tests {
         let kept = Kept {
             lost: vec!["user.tag".into()],
             overwritten: true,
+            weak_flush: true,
         };
         let keys: Vec<_> = attributes_warning("doc.md", &kept)
             .iter()
@@ -293,7 +299,11 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            ["ENC-06.source-overwritten", "ENC-06.attributes-lost"]
+            [
+                "ENC-06.source-overwritten",
+                "ENC-06.flush-weakened",
+                "ENC-06.attributes-lost"
+            ]
         );
     }
 }
