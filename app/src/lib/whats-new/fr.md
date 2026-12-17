@@ -14,6 +14,14 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.14.0
+
+- L'application, la ligne de commande et l'assistant IA savent maintenant faire les mêmes choses : ce que l'un propose, les autres le proposent aussi.
+- Un bouton « Nouvelle version » écrit la version suivante avec une note et un auteur, et un petit bouton permet de modifier tout l'historique des versions.
+- Sur l'écran de travail, réglez les options d'une seule conversion : moteur PDF, formules, diagrammes, mise en page, typographie et nom du fichier.
+- Vérifiez un modèle Word quand vous voulez, ou examinez-le avant de créer un profil ; les champs peuvent être réordonnés et partager une valeur.
+- Un fichier Word enregistré par un autre programme, comme Google Docs, redonne maintenant ses champs en Markdown.
+
 ## 4.13.0
 
 - La conversion est plus rapide et consomme moins de mémoire, dans l'application comme en ligne de commande.
