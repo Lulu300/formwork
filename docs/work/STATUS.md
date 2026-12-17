@@ -31,7 +31,7 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [WP-163a](WP-163a.md) | Sonnet | 5 | done (PASS at `dbbf4bae`, [report](WP-163a-report.md)) |
 | [WP-194](WP-194.md) | Sonnet | 5b (app) | done (PASS at `c5831fda`, [report](WP-194-report.md); inspect window and card check on screen pending, CHECK-191) |
 | [WP-177](WP-177.md) | Opus | 6 (app) | done (PASS at `73a0d795` after one FIX round, Windows 3850/3851, merged on the user's decision, [report](WP-177-report.md)) |
-| [CHECK-191](CHECK-191.md) | Sonnet | 7 | in progress |
+| [CHECK-191](CHECK-191.md) | Sonnet | 7 | done (report only, screenshots reviewed by the coordinator; SMB defect → FIX-84, [report](CHECK-191-report.md)) |
 | [FIX-83](FIX-83.md) | Sonnet | 7 | done (PASS at `cc105258`, CI 3857 six jobs, [report](FIX-83-report.md)) |
 | [FIX-84](FIX-84.md) | Sonnet | 7 | in progress (CHECK-191: SMB replace on macOS) |
 | Gate integration review | Opus | 7 | FAIL on push run 3853 (D1, test only); rerun after FIX-83 |
