@@ -32,3 +32,19 @@ Same failure on the same share: `convert --force`, `--write-back` and `version b
 ## Removed and retained
 
 Removed: container `formwork-fix84-samba`, SMB mount, release download (288 MB), temporary home, branch `fix/84-smb-sync-ops`. Retained: the worktree and `target/`, the evidence folder above.
+
+## Independent review
+
+## FIX-84 review: PASS
+
+Base 106564f0, tip 69eb6774 (tree 8316f154). Worktree clean after verification.
+
+Evidence: `fw check FIX-84` scope OK (10 paths). `fw verify FIX-84` (fw archived from base): cargo 1971 passed/0 failed/9 unavailable; node 74; npm 578; app 142/2 unavailable.
+
+1. Helper (home.rs): `flush_with` matches only `ErrorKind::Unsupported`; macOS errno 45 (ENOTSUP = EOPNOTSUPP) verified to map to Unsupported with rustc 1.100.1. Fallback is a direct `fsync(2)` on Unix (std sync_all/sync_data both use F_FULLFSYNC on macOS); Windows `sync_data`, and unaffected. One helper used by `stage` and `copy_over`. Linux 95 not checked on this Mac. Note: std also maps ENOSYS to Unsupported, so that errno falls back too (harmless).
+2. profile.rs: `save`/`install` keep signatures, wrap `save_flushed`/`install_flushed`; stamping once.
+3. Warning: `ENC-06.flush-weakened` EN+FR in message.rs, test text in message/tests.rs, ENC-06 row widened, no new ID. Reaches --force (claim.rs), write-back and version bump (source.rs via Kept.weak_flush), and the three saves in profiles.rs (saved_with_theme_warnings, set_profile_info, install_new). Silent callers in report: Config::save and pending.rs (no channel, correct); save_blank_profile, copy_checked, template_check repair, previews, app themes (no channel today); bundles, marking, templates, template_check restore, themes, variants (have channels, outside Owns; to wire later). variants.rs and themes.rs saves confirmed present outside Owns. profiles.rs:218 (save_blank_profile, returns bare family) and :862 copy_checked are accurately listed.
+4. Tests: `a_full_flush_refused_as_unsupported_...` injects unsupported and other errors (both for full and plain). Plus local full-flush and key-order tests. No test proves the warning reaches an ops result end to end (cannot inject on local disk); covered only by the implementer's SMB run.
+5. SMB: not repeated (optional). Report claims are consistent with the diff (the profile-save path was not run on SMB, as the report says).
+
+Findings: none blocking.
