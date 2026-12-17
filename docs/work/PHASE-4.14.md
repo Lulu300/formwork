@@ -42,7 +42,7 @@ The two gaps recorded in STATUS on 2026-12-16 (the `source` key set from the app
 | [WP-177](WP-177.md) | App convert and preview through the bundled CLI (V4.13 point 6), measured; the user decides on the numbers | Opus | 6 (app) | WP-187a |
 | [CHECK-191](CHECK-191.md) | Platform checks: Windows GUI (bake window and app walk), drive ejection on Windows, 4.9/4.10 reading settings saved by a real 4.11 app, five-visit Appearance measure | Sonnet | 7 | all code |
 | — | Integration review at the gate | Opus | 7 | all |
-| WP-192 | Version 4.14.0, docs, packages (publishing needs the user's go) | Sonnet | 8 | gate |
+| [WP-192](WP-192.md) | Version 4.14.0, docs, packages (publishing needs the user's go) | Sonnet | 8 | gate |
 | CHECK-193 | Release checks (Word, installers, memory) | Sonnet | 8 | WP-192 |
 
 Briefs without links are written when their wave starts, from the merged result of the previous wave.

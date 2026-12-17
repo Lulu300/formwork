@@ -36,7 +36,8 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [FIX-84](FIX-84.md) | Sonnet | 7 | in progress (CHECK-191: SMB replace on macOS) |
 | [FIX-85](FIX-85.md) | Sonnet | 7 | ready (after FIX-84) |
 | Gate integration review | Opus | 7 | FAIL on push run 3853 (D1, test only); rerun after FIX-83 |
-| WP-192, CHECK-193 | — | 8 | todo |
+| [WP-192](WP-192.md) | Sonnet | 8 | ready (after FIX-85) |
+| CHECK-193 | — | 8 | todo |
 
 Every open point below is scheduled in this phase (see the schedule for which package closes it).
 
