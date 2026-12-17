@@ -25,7 +25,7 @@ Release source `7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23` (main; every run below
 | Signed packages: all 16 files, checksums, signatures | Mac host | PASS | The artifacts of 3884, 3885 and 3890 in one folder: `release-preflight.sh 4.14.0` says "Release folder OK: 16 files ... checksums, signatures and latest.json" (the four signed files verify against `plugins.updater.pubkey`, trusted comments `version:4.14.0`) |
 | `latest.json` | Mac host | PASS | `write-latest-json.sh 4.14.0`: version 4.14.0, six platforms (darwin-aarch64, darwin-x86_64, windows-x86_64, linux-x86_64, linux-x86_64-deb, linux-x86_64-appimage), notes start with the CHANGELOG entry (`### Added`, parity item) |
 | macOS `.app.tar.gz`: universal app, CLI 4.14.0, bundled-CLI lookup (WP-177) | macOS | PASS | One `Formwork.app`; `lipo -archs` of `formwork-app` and `formwork` both `x86_64 arm64`; `Contents/MacOS/formwork --version` is `formwork 4.14.0`; ad hoc signature with hardened runtime, `codesign --verify --deep --strict` OK. The app finds the CLI beside its executable (`installed_cli`, `Contents/MacOS/formwork`), which is there; the lookup was not driven from the GUI |
-| Word on the Mac (item 2) | macOS | PENDING | Waiting for the coordinator's go; Word not started |
+| Word on the Mac (item 2) | macOS | NOT DONE | CLI of run 3890 converted the 21 files in a temporary home, but Word could not open them: its sandbox asks for a file-access grant ("Octroyer l'accès au fichier") for each folder it has not been given, `/tmp` files and the `word-export` folder of a temporary `FORMWORK_HOME` included (PDF-01). Only a click in the native picker grants it; my attempt to drive it by keystrokes went to the wrong app (see Slip). No Word result and no PDF with `--pdf-engine word` on the Mac. Word was quit |
 
 ## Observations
 
@@ -39,8 +39,10 @@ None found.
 
 ## Slip
 
-To see how the unpacked macOS app starts I ran `Formwork.app/Contents/MacOS/formwork-app --version`: it starts the GUI, with the user's real Formwork folder. I killed it within about a minute. It rewrote `~/Library/Application Support/Formwork/app-state.json` (`last_version` now `4.14.0`, modified 15:43:48); its previous value is unknown to me, so the installed app may skip its "what's new" card for 4.14.0. Nothing else under that folder changed.
+To see how the unpacked macOS app starts I ran `Formwork.app/Contents/MacOS/formwork-app --version`: it starts the GUI, with the user's real Formwork folder. I killed it within about a minute. It rewrote `~/Library/Application Support/Formwork/app-state.json` (`last_version` now `4.14.0`, modified 15:43:48); the coordinator restored it to `last_version: 4.13.0`, the installed app's version. Nothing else under that folder changed.
+
+Second slip, while driving Word's grant dialog with System Events keystrokes (Cmd+Shift+G, a temporary folder path, two Returns): the frontmost app was Discord, not Word's open panel, so those keystrokes went to a Discord window (`@squitel`). If a message was sent, it holds only that path text. I stopped all UI scripting at once. Word's clicks (`click button` on its own dialogs) were sent to Word.
 
 ## Removed and retained
 
-Removed on the VM: the app install (uninstaller run), the leftover registry key and the empty install folder, `C:\Users\agent\formwork-c193` (43 MB), the WebView2 folder, the scheduled tasks, every Word and app process. Left, not mine: `AppData\Roaming\Formwork` (2026-12-09). On the Mac: the downloaded artifacts and scratch under `/tmp/formwork-c193` removed. Retained: nothing but this report; the worktree has no `target/`.
+Removed on the VM: the app install (uninstaller run), the leftover registry key and the empty install folder, `C:\Users\agent\formwork-c193` (43 MB), the WebView2 folder, the scheduled tasks, every Word and app process. Left, not mine: `AppData\Roaming\Formwork` (2026-12-09). On the Mac: the downloaded artifacts and scratch under `/tmp/formwork-c193` removed. Mac scratch (`/tmp/formwork-c193d.*`, 601 MB of artifacts and outputs, plus a Word grant request) removed. Retained: nothing but this report; the worktree has no `target/`.
