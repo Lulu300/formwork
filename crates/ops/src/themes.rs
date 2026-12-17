@@ -22,7 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, folder_of, read, read_text, write};
 use crate::profiles::{
-    FamilyInfo, edit_profile, ensure_new, non_blank, saved_with_theme_warnings, variant_key,
+    FamilyInfo, edit_profile, ensure_new, non_blank, save_with_flush_warning,
+    saved_with_theme_warnings, variant_key,
 };
 
 /// The front matter keys a new theme profile has as fields, without a place: the theme
@@ -720,8 +721,9 @@ pub fn add_theme_variant(
         ..Variant::theme_only(source.fields)
     };
     package.family.variants.insert(key, variant);
+    let saved = save_with_flush_warning(store, &package)?;
     Ok(Output {
-        value: store.save(&package)?,
-        warnings: package.warnings,
+        value: saved.value,
+        warnings: [package.warnings, saved.warnings].concat(),
     })
 }

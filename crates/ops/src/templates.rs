@@ -26,7 +26,9 @@ use crate::files::{ensure_absent, read, write};
 use crate::marking::{
     has_marks, mark_variant, marks_as_text, original_of, remark_variant, set_original,
 };
-use crate::profiles::{shown_key, template_path, variant_key, variant_template};
+use crate::profiles::{
+    save_with_flush_warning, shown_key, template_path, variant_key, variant_template,
+};
 use crate::template_check::{TemplateCheck, check_variant, replace_record};
 
 /// A place of a variant's template, with the fields that write there.
@@ -464,13 +466,13 @@ fn finish_replace(
         package,
         report: Output {
             value: report,
-            warnings,
+            mut warnings,
         },
     } = staged;
     let mut check = check_variant(&package, key, Some(&report))?;
     if !dry_run {
         store.keep_previous(id, key, &replace_record(&package, key, &report)?)?;
-        store.save(&package)?;
+        warnings.extend(save_with_flush_warning(store, &package)?.warnings);
         check.pending = true;
     }
     Ok(Output {
@@ -835,7 +837,11 @@ pub fn edit_template_texts(
     }
     let texts = variant_texts(&package, &key)?;
     let family = match changed && !dry_run {
-        true => store.save(&package)?,
+        true => {
+            let saved = save_with_flush_warning(store, &package)?;
+            warnings.extend(saved.warnings);
+            saved.value
+        }
         false => package.family,
     };
     Ok(Output {
@@ -966,9 +972,10 @@ pub fn bake_template(
         followed: None,
     };
     let installed = install_template(package, change, false)?;
-    store.save(&installed.package)?;
+    let saved = save_with_flush_warning(store, &installed.package)?;
     outcome.fields = Some(installed.report.value);
     warnings.splice(0..0, installed.report.warnings);
+    warnings.extend(saved.warnings);
     Ok(Output {
         value: outcome,
         warnings,

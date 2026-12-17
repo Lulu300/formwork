@@ -382,6 +382,10 @@ fn english_texts_are_unchanged() {
             "doc.md changed or disappeared during the conversion; it is left as it is, without the new values",
         ),
         (
+            enc_06_edit_refused("doc.md"),
+            "doc.md was saved by another program since it was read; nothing was written, read it again and repeat the edit",
+        ),
+        (
             enc_06_source_refused("doc.md", "access denied"),
             "doc.md cannot be written, as another program holds it or it is read-only (access denied); it is left as it is, without the new values",
         ),

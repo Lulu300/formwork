@@ -11,7 +11,7 @@ use formwork_core::{Error, Output, Profile, Warning};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::files::{Source, attributes_warning, format_of, read_text};
+use crate::files::{Source, format_of, read_text, replaced_warnings};
 use crate::{Format, chosen_profile, chosen_variant};
 
 /// What the app's metadata form shows for a Markdown file (SPEC §6.2, §14).
@@ -315,14 +315,14 @@ fn rewrite_front_matter(
     loop {
         let source = Source::read(path)?;
         if expected.is_some_and(|hash| hash != text_hash(&source.text)) {
-            return Err(Error::Usage(message::enc_06_source_changed(path.display())));
+            return Err(Error::Usage(message::enc_06_edit_refused(path.display())));
         }
         let (mut front_matter, _) = front_matter::parse(&source.text)?.value;
         change(&mut front_matter)?;
         let updated = front_matter::update(&source.text, &front_matter)?;
         if let Some(lost) = source.replace(updated.value.as_bytes())? {
             let mut warnings = updated.warnings;
-            warnings.extend(attributes_warning(path.display(), &lost));
+            warnings.extend(replaced_warnings(path.display(), &lost));
             return Ok(Output {
                 value: front_matter,
                 warnings,

@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::document::today;
 use crate::previews::sample_markdown;
-use crate::profiles::{shown_key, variant_key, variant_template};
+use crate::profiles::{save_with_flush_warning, shown_key, variant_key, variant_template};
 use crate::templates::{ReplacedField, TemplateReport, place_name, template_warnings};
 
 /// What checking the Word template of a variant found.
@@ -426,19 +426,20 @@ pub fn restore_template(
         Some(previews) => restored.previews.insert(key.clone(), previews.clone()),
         None => restored.previews.remove(&key),
     };
-    if same_package(&restored, &previous) {
+    let flushed = if same_package(&restored, &previous) {
         match &pending.previous {
             Some(bytes) => store.install_file(id, bytes)?,
             None => store.remove(id)?,
         }
+        Vec::new()
     } else {
-        store.save(&restored)?;
-    }
+        save_with_flush_warning(store, &restored)?.warnings
+    };
     store.drop_pending(id, &key)?;
     let package = store.load(id)?;
     Ok(Output {
         value: package.family,
-        warnings: package.warnings,
+        warnings: [package.warnings, flushed].concat(),
     })
 }
 

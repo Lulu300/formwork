@@ -1,15 +1,18 @@
 //! `convert`: Markdown → DOCX, PDF and web page, and DOCX → Markdown and PDF, from file to
 //! file (SPEC §7, §8, §11, §12).
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use formwork_core::family::primary_subtag;
+use formwork_core::family::{VariantPackage, primary_subtag};
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message::{self, Language, Text};
 use formwork_core::profile::{PdfEngine, ProfileStore};
 use formwork_core::theme::{Part, ThemeId};
 use formwork_core::typography::Typography;
-use formwork_core::{EmbeddedMetadata, Error, FamilyPackage, Output, ProfilePackage, Warning};
+use formwork_core::{
+    EmbeddedMetadata, Error, FamilyPackage, Output, Profile, ProfileFamily, ProfilePackage, Warning,
+};
 use formwork_docx::PreparedMarkdown;
 use formwork_pdf::Engine;
 use indexmap::IndexMap;
@@ -17,8 +20,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::document::default_dates;
 use crate::files::{
-    Claim, Replaced, Source, attributes_warning, ensure_absent, folder_of, format_of, read,
-    read_text, remove_stale, write, write_new,
+    Claim, Replaced, Source, ensure_absent, folder_of, format_of, read, read_text, remove_stale,
+    replaced_warnings, write, write_new,
 };
 use crate::naming::{docx_name, with_suffix};
 use crate::{DEFAULT_PROFILE_ID, Format, choose_variant, chosen_profile};
@@ -914,24 +917,35 @@ fn markdown_job<'m>(
     let (mut front_matter, _) = front_matter::parse(markdown)?.value;
     let mut warnings = Vec::new();
     let theme = chosen_theme(request, &front_matter, &mut warnings)?;
-    let chosen = match &theme {
+    let (chosen, family_keys) = match &theme {
         Some(theme) => {
             let lang = request.lang.as_deref().or(front_matter.lang.as_deref());
             let lang = primary_subtag(lang.unwrap_or_default());
-            FamilyPackage::of_built_in_theme(theme.clone(), &lang).resolve(None)?
+            let family = FamilyPackage::of_built_in_theme(theme.clone(), &lang);
+            let chosen = family.resolve(None)?;
+            (chosen, field_keys(&family.family))
         }
-        None => load_chosen(
-            store,
-            chosen_profile(request.profile.as_deref(), front_matter.profile.as_deref()),
-            request.lang.as_deref(),
-            front_matter.lang.as_deref(),
-        )?,
+        None => {
+            let loaded = load_chosen(
+                store,
+                chosen_profile(request.profile.as_deref(), front_matter.profile.as_deref()),
+                request.lang.as_deref(),
+                front_matter.lang.as_deref(),
+            )?;
+            let keys = field_keys(&loaded.value.family);
+            let chosen = Output {
+                value: loaded.value.variant,
+                warnings: loaded.warnings,
+            };
+            (chosen, keys)
+        }
     };
     let mut package = chosen.value;
     warnings.extend(chosen.warnings);
     front_matter::settle_date_defaults(&mut package.profile, &default_dates(&request.input));
     let written_title = front_matter.title.is_some();
-    let changed = front_matter.apply_values(&package.profile, &explicit_values(request))?;
+    let values = keeping_family_keys(explicit_values(request), &package.profile, &family_keys);
+    let changed = front_matter.apply_values(&package.profile, &values)?;
     let default = match package.template {
         Some(_) => Format::Docx,
         None => Format::Pdf,
@@ -1080,6 +1094,32 @@ fn chosen_theme(
         )));
     }
     Ok(Some(theme))
+}
+
+/// The front matter keys read by a field of any variant of `family`.
+fn field_keys(family: &ProfileFamily) -> HashSet<String> {
+    family
+        .variants
+        .values()
+        .flat_map(|variant| variant.fields.iter())
+        .map(|(key, field)| field.source_or(key).to_owned())
+        .collect()
+}
+
+/// `values` without the empty ones that would remove a key `keys` says a field of the
+/// family reads: a key only another variant's field reads is kept, as an empty value of
+/// a field of the chosen variant is (an empty value of a key no field reads removes it).
+fn keeping_family_keys(
+    values: Vec<(String, String)>,
+    profile: &Profile,
+    keys: &HashSet<String>,
+) -> Vec<(String, String)> {
+    values
+        .into_iter()
+        .filter(|(field, value)| {
+            !(value.trim().is_empty() && keys.contains(profile.source_of(field)))
+        })
+        .collect()
 }
 
 /// The explicit values of `request`, in order.
@@ -1312,7 +1352,7 @@ fn from_markdown(
                     Replaced::Done(lost) => {
                         converted.input_updated = true;
                         warnings.extend(rewritten.warnings);
-                        warnings.extend(attributes_warning(path, &lost));
+                        warnings.extend(replaced_warnings(path, &lost));
                     }
                     Replaced::Changed => {
                         warnings.push(Warning::new(message::enc_06_source_changed(path)));
@@ -1565,25 +1605,19 @@ fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), 
 
 /// The variant of the profile `id` to convert with, read alone from its package
 /// ([`ProfileStore::load_variant`]) and chosen as [`choose_variant`] does. A template whose
-/// bytes are damaged is named in the error (PRF-13).
+/// bytes are damaged is named in the error (PRF-13). The family comes with the variant.
 fn load_chosen(
     store: &ProfileStore,
     id: &str,
     explicit: Option<&str>,
     document: Option<&str>,
-) -> Result<Output<ProfilePackage>, Error> {
+) -> Result<Output<VariantPackage>, Error> {
     choose_variant(explicit, document, |lang| {
         let loaded = store
             .load_variant(id, lang)
             .map_err(|error| damaged_template(store, id, error))?;
         let variants = loaded.value.family.variants.len();
-        Ok((
-            Output {
-                value: loaded.value.variant,
-                warnings: loaded.warnings,
-            },
-            variants,
-        ))
+        Ok((loaded, variants))
     })
 }
 
@@ -1640,7 +1674,7 @@ fn docx_profile(
     };
     warnings.extend(variant.warnings);
     Ok(Output {
-        value: variant.value,
+        value: variant.value.variant,
         warnings,
     })
 }

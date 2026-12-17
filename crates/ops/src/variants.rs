@@ -10,7 +10,9 @@ use serde::Serialize;
 
 use crate::files::read;
 use crate::marking::{has_marks, mark_variant, original_of, remark_variant, set_original};
-use crate::profiles::{shown_key, template_path, variant_key, variant_template};
+use crate::profiles::{
+    save_with_flush_warning, shown_key, template_path, variant_key, variant_template,
+};
 use crate::templates::{TemplateReport, follow_template, template_warnings};
 use crate::themes::without_texts;
 
@@ -140,10 +142,13 @@ pub fn add_variant(
         warnings.extend(remark_variant(&mut package, &key)?.warnings);
     }
     warnings.extend(package.size_warning());
-    let family = store.save(&package)?;
+    let saved = save_with_flush_warning(store, &package)?;
     Ok(Output {
-        value: AddedVariant { family, report },
-        warnings: [package.warnings, warnings].concat(),
+        value: AddedVariant {
+            family: saved.value,
+            report,
+        },
+        warnings: [package.warnings, warnings, saved.warnings].concat(),
     })
 }
 
@@ -177,10 +182,11 @@ pub fn remove_variant(
         )));
         family.default_lang = first;
     }
-    let family = store.save(&package)?;
+    let saved = save_with_flush_warning(store, &package)?;
+    warnings.extend(saved.warnings);
     store.drop_pending(id, &key)?;
     Ok(Output {
-        value: family,
+        value: saved.value,
         warnings,
     })
 }
@@ -195,8 +201,9 @@ pub fn set_default_lang(
 ) -> Result<Output<ProfileFamily>, Error> {
     let mut package = store.load(id)?;
     package.family.default_lang = variant_key(&package.family, Some(lang))?;
+    let saved = save_with_flush_warning(store, &package)?;
     Ok(Output {
-        value: store.save(&package)?,
-        warnings: package.warnings,
+        value: saved.value,
+        warnings: [package.warnings, saved.warnings].concat(),
     })
 }

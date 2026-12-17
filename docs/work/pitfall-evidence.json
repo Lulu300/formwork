@@ -24,6 +24,34 @@
         {
           "file": "crates/cli/tests/all/cli.rs",
           "name": "enc_06_a_source_that_cannot_be_written_keeps_the_outputs"
+        },
+        {
+          "file": "crates/ops/tests/all/ops.rs",
+          "name": "enc_06_an_edit_from_an_older_reading_is_refused"
+        },
+        {
+          "file": "crates/ops/tests/all/outputs.rs",
+          "name": "enc_06_hard_linked_sources_and_outputs_keep_their_other_names"
+        },
+        {
+          "file": "crates/ops/src/files/source.rs",
+          "name": "enc_06_a_save_while_the_new_bytes_are_written_leaves_the_file_alone"
+        },
+        {
+          "file": "crates/ops/src/files/source.rs",
+          "name": "enc_06_a_save_into_the_file_after_the_last_comparison_is_reported"
+        },
+        {
+          "file": "crates/core/src/home.rs",
+          "name": "enc_06_guarded_writes_stage_beside_then_replace_or_copy_over_hard_links"
+        },
+        {
+          "file": "crates/core/src/home.rs",
+          "name": "a_full_flush_refused_as_unsupported_falls_back_to_a_plain_one_and_only_then"
+        },
+        {
+          "file": "crates/core/src/home.rs",
+          "name": "a_replaced_file_reports_a_full_flush_on_a_local_disk"
         }
       ]
     },
