@@ -37,7 +37,9 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [FIX-85](FIX-85.md) | Sonnet | 7 | done (PASS at `cc02a285` after one FIX round, [report](FIX-85-report.md)) |
 | Gate integration review | Opus | 7 | FAIL on push run 3853 (D1, test only); rerun after FIX-83 |
 | [WP-192](WP-192.md) | Sonnet | 8 | done (PASS at `ebdc879e`, release commit `ce25fcf8`, [report](WP-192-report.md)) |
-| [CHECK-193](CHECK-193.md) | Sonnet | 8 | ready (packages need the user's go for macOS) |
+| [CHECK-193](CHECK-193.md) | Sonnet | 8 | done (PASS at `1cfaf1cd`, [report](CHECK-193-report.md); macOS package from run 3890) |
+| [CHECK-195](CHECK-195.md) | Sonnet | 8 | running (installs on Windows and Linux, 4.7 settings in Word) |
+| [CHECK-196](CHECK-196.md) | Sonnet | 8 | running (Mac install, cross-version checks, CLI round trips, Word) |
 
 Every open point below is scheduled in this phase (see the schedule for which package closes it).
 
