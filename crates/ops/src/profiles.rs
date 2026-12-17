@@ -309,10 +309,30 @@ pub(crate) fn saved_with_theme_warnings(
         .collect();
     warnings.extend(package.family.theme_warnings());
     warnings.extend(package.missing_theme_files());
+    let saved = save_with_flush_warning(store, &package)?;
+    warnings.extend(saved.warnings);
     Ok(Output {
-        value: store.save(&package)?,
+        value: saved.value,
         warnings,
     })
+}
+
+/// Saves `package` as [`ProfileStore::save`] does and returns the saved family, with an
+/// ENC-06 warning when the file system could not confirm a full flush.
+pub(crate) fn save_with_flush_warning(
+    store: &ProfileStore,
+    package: &FamilyPackage,
+) -> Result<Output<ProfileFamily>, Error> {
+    let (family, weakened) = store.save_flushed(package)?;
+    Ok(Output {
+        value: family,
+        warnings: flush_warning(weakened).into_iter().collect(),
+    })
+}
+
+/// The ENC-06 warning for a profile file whose flush was weakened, if any.
+pub(crate) fn flush_warning(weakened: Option<PathBuf>) -> Option<Warning> {
+    weakened.map(|path| Warning::new(message::enc_06_flush_weakened(path.display())))
 }
 
 /// Applies an edited `profile.yaml` to `package`, the installed profile `id`, as
@@ -484,9 +504,10 @@ pub fn set_profile_info(
     if let Some(pattern) = output_name {
         family.output_name = (!pattern.is_empty()).then(|| pattern.to_owned());
     }
+    let saved = save_with_flush_warning(store, &package)?;
     Ok(Output {
-        value: store.save(&package)?,
-        warnings: package.warnings,
+        value: saved.value,
+        warnings: [package.warnings, saved.warnings].concat(),
     })
 }
 
@@ -792,9 +813,10 @@ fn install_new(
         package.size_warning().into_iter().collect(),
     ]
     .concat();
+    let saved = save_with_flush_warning(store, &package)?;
     Ok(Output {
-        value: store.save(&package)?,
-        warnings,
+        value: saved.value,
+        warnings: [warnings, saved.warnings].concat(),
     })
 }
 

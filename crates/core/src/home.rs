@@ -108,9 +108,16 @@ pub fn profiles_dir(home: &Path) -> Result<PathBuf, Error> {
 /// On Unix the file keeps the permissions of the file it replaces; a new file gets the
 /// usual ones (`0666` minus the umask), as `fs::write` gives.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    let (temp, _, _) = stage(path, &mut &*bytes, false)?;
+    write_atomic_flushed(path, bytes).map(|_| ())
+}
+
+/// As [`write_atomic`], and says whether the flush was a full one (`false` when the file
+/// system refused it as unsupported and a plain `fsync` was used, see [`Written`]), so
+/// that a caller with a warning channel can warn (ENC-06.flush-weakened).
+pub fn write_atomic_flushed(path: &Path, bytes: &[u8]) -> Result<bool, Error> {
+    let (temp, _, full_flush) = stage(path, &mut &*bytes, false)?;
     temp.persist(path).map_err(|e| Error::Io(e.error))?;
-    Ok(())
+    Ok(full_flush)
 }
 
 /// Replaces the existing file `path` with what `data` reads, keeping what makes it that

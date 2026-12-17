@@ -937,17 +937,34 @@ impl ProfileStore {
     /// (`modified`, UTC). Returns the saved family. The package goes to a temporary file in
     /// the same folder, renamed over the old one, so a reader never sees half a package.
     pub fn save(&self, package: &FamilyPackage) -> Result<ProfileFamily, Error> {
+        self.save_flushed(package).map(|(family, _)| family)
+    }
+
+    /// As [`ProfileStore::save`], and also returns the file when its file system could not
+    /// confirm a full flush to disk (see [`home::write_atomic_flushed`]), so that the
+    /// caller can warn (ENC-06.flush-weakened).
+    pub fn save_flushed(
+        &self,
+        package: &FamilyPackage,
+    ) -> Result<(ProfileFamily, Option<PathBuf>), Error> {
         let mut stamped = package.clone();
         stamped.family.modified = Some(Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string());
-        self.install(&stamped)?;
-        Ok(stamped.family)
+        let weakened = self.install_flushed(&stamped)?;
+        Ok((stamped.family, weakened))
     }
 
     /// Installs or replaces a profile as it is, keeping its `modified`, e.g. one imported
     /// from a file. Atomic, as [`ProfileStore::save`].
     pub fn install(&self, package: &FamilyPackage) -> Result<(), Error> {
+        self.install_flushed(package).map(|_| ())
+    }
+
+    /// As [`ProfileStore::install`], and also returns the file when its file system could
+    /// not confirm a full flush to disk, as [`ProfileStore::save_flushed`] does.
+    pub fn install_flushed(&self, package: &FamilyPackage) -> Result<Option<PathBuf>, Error> {
         let path = self.path_of(&package.family.id)?;
-        home::write_atomic(&path, &package.to_bytes()?)
+        let full_flush = home::write_atomic_flushed(&path, &package.to_bytes()?)?;
+        Ok((!full_flush).then_some(path))
     }
 
     /// File of the profile `id`; an id that is not a plain file name is rejected.
