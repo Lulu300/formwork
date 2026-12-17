@@ -16,3 +16,29 @@ Base `4bb58de9e690e772e51bfeeae5f6a82bcabcdbdd` (rebased from `4f848cbd`), branc
 ## Retained
 
 Worktree and `target/`, the evidence folder above; the temporary home and fw archive are removed.
+
+## Independent review
+
+## FIX-85 review
+
+Base 4f848cbd263cea4af03a81f0a225cf5e86a57e31, tip b7334e15cecc37f2b861eccfd726a3afc3795e43 (clean, tree 9ba59f97).
+Verdict: FIX (one finding; everything else passes).
+
+### Evidence
+- fw check FIX-85: scope OK (17 paths). fw verify FIX-85 (fw archived from base, 3 threads, temp FORMWORK_HOME): cargo 1972 passed/0 failed/9 unavailable; tooling 74; npm 578; app 142 passed/2 unavailable.
+- node scripts/fw/pitfalls.mjs passes. All 7 new ENC-06 evidence entries name existing tests (ops.rs:659, outputs.rs:635, files/source.rs:232 and :265, home.rs:467, :348, :364).
+
+### Findings
+1. crates/ops/src/convert.rs:947 (`keeping_family_keys`, :1112): the new drop of an empty explicit value is silent. Scenario: profile `corp` has `reference` only in variant `fr`; `formwork convert doc.md --lang en --set reference= --write-back` (or MCP `values`, or the app metadata form) now keeps `reference: R-1` in the file with no warning, where before it was removed. The user's explicit clear is ignored without a message. AGENTS.md: every drop warns with its pitfall ID. No docs/spec or pitfall text states the rule either (docs diff has only ENC.md and evidence). Fix: emit a warning (FMT-xx or another fitting ID, EN+FR text) naming the key and that another variant reads it, and document the rule. Same-variant empty values are already silent in `apply_values` (core, pre-existing), so only the new drop is in scope.
+
+### Checks passed
+1. Rename: `replaced_warnings` only renames; callers in convert.rs, document.rs, files/claim.rs, files/source.rs; no `attributes_warning` left in code.
+2. `ENC-06.edit-refused` is used only in document.rs `rewrite_front_matter` (refused edit); convert.rs keeps `enc_06_source_changed`. EN/FR read well, catalog test updated; ENC.md row has one added sentence.
+3. Rule: `load_chosen` now returns the VariantPackage so the whole family is known; theme path also covered. Test `an_empty_value_keeps_a_key_that_another_variant_reads` covers keep and remove. `edit_document` (document.rs:276) does not use `apply_values` (history/author/toc only), so the rule does not touch it; the app edit_document command goes through it. `--set key=` (CLI/MCP) and the app form go through `markdown_job`, so they share the rule. naming.rs:22 calls apply_values unfiltered (filename only, harmless).
+5. One helper (`profiles::save_with_flush_warning` / `flush_warning`) used in bundles, marking, templates (replace, texts, bake), template_check (restore), themes, variants (add, remove, default). No second helper. Silent-caller list matches grep: profiles.rs:218 (blank profile save), template_check.rs:189 (repair), previews.rs:155, install_file/keep_previous, copy_checked, Config::save, app themes.rs:163/760. Missing end-to-end test accepted by the coordinator.
+
+### Round 2 (base 4bb58de9, tip cc02a285)
+PASS. fw check FIX-85: scope OK (19 paths). Commits 3-5 of round 1 are identical after the rebase (range-diff `=`); only 143426a6 and cc02a285 are new.
+- Finding 1 fixed: convert.rs `keeping_family_keys` warns `FMT-06.other-variant-key` (EN/FR name the key) only for an empty value whose key is not a chosen-variant field and is read by another variant; chosen-variant fields stay silent as apply_values skips them.
+- FMT.md FMT-06 row and docs/spec/front-matter.md §6.2 state the rule.
+- Test `an_empty_value_keeps_a_key_that_another_variant_reads` asserts exactly one FMT-06 warning with key `reference`, and `note` removed: passes. core message tests pass (11).

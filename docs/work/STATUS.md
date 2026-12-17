@@ -34,9 +34,9 @@ Parity across surfaces and every open point closed, leading to 4.14.0 (publishin
 | [CHECK-191](CHECK-191.md) | Sonnet | 7 | done (report only, screenshots reviewed by the coordinator; SMB defect → FIX-84, [report](CHECK-191-report.md)) |
 | [FIX-83](FIX-83.md) | Sonnet | 7 | done (PASS at `cc105258`, CI 3857 six jobs, [report](FIX-83-report.md)) |
 | [FIX-84](FIX-84.md) | Sonnet | 7 | done (PASS at `69eb6774`, [report](FIX-84-report.md)) |
-| [FIX-85](FIX-85.md) | Sonnet | 7 | in progress |
+| [FIX-85](FIX-85.md) | Sonnet | 7 | done (PASS at `cc02a285` after one FIX round, [report](FIX-85-report.md)) |
 | Gate integration review | Opus | 7 | FAIL on push run 3853 (D1, test only); rerun after FIX-83 |
-| [WP-192](WP-192.md) | Sonnet | 8 | ready (after FIX-85) |
+| [WP-192](WP-192.md) | Sonnet | 8 | in progress |
 | CHECK-193 | — | 8 | todo |
 
 Every open point below is scheduled in this phase (see the schedule for which package closes it).
