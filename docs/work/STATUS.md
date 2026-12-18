@@ -6,7 +6,7 @@ Last release: **4.14.0 on 2026-12-18** (tag `v4.14.0`, GitHub Releases). Release
 
 ## Next phase
 
-Not chosen. Phase 4.14 closed on 2026-12-18 with the user's approval ([GATE-4.14](GATE-4.14.md)). A new session asks the user which phase comes next; every open point below goes into it unless the user settles it.
+Not chosen. Phase 4.14 closed on 2026-12-18 with the user's approval ([GATE-4.14](GATE-4.14.md)). After the close, the user approved [WP-197](WP-197.md) (the two macOS architectures built in parallel; engineering, no release): in progress. A new session asks the user which phase comes next; every open point below goes into it unless the user settles it.
 
 ## Open points
 
@@ -35,7 +35,7 @@ Not chosen. Phase 4.14 closed on 2026-12-18 with the user's approval ([GATE-4.14
 - **Push mirror token**: a fine-grained GitHub token with Contents read and write on `Lulu300/formwork`, made on 2026-12-08 for one year. It is in the keychain (`formwork-github-mirror`) and in the Forgejo push mirror. Renew it before 2027-12-08.
 - **Private rewrite material**: `../formwork-rewrite/` (the replacement lists and the two pre-rewrite backups) was deleted on 2026-12-09 at the user's request. The original private values now exist nowhere outside the user's own files.
 - The user's SSH key is held by the Bitwarden SSH agent, which asks the user to approve its first use after Bitwarden or the Mac restarts. Until the user approves, SSH to Forgejo fails with "agent refused operation". This happened overnight on 2026-12-09, and the user then approved it. If it happens again, ask the user to approve the key in Bitwarden, or push over HTTPS with the API token in an `Authorization` header (never printed).
-- The Mac runner caps jobs at 30 minutes (`~/.local/share/netrelay-runner/config.yml`, shared with NetRelay). Under heavy load a dist build can hit the cap (WP-116 run 1040): run it again when the machine is quieter. A macOS `package` job also uploads a large artifact: on a lossy Internet link the upload alone can pass the cap (4.13.0 runs 1236, 1242, 1243). Check packet loss before dispatching it, and publish from vm-agents when the Mac link is poor.
+- The Mac runner caps jobs at 60 minutes since 2026-12-18 (`~/.local/share/netrelay-runner/config.yml`, `timeout`, shared with the user's other projects; it was 30 minutes before, user decision quoted in [WP-197](WP-197.md)). A macOS `package` job builds about 23.5 minutes with the dist profile and then uploads about 92 MB: on a lossy Internet link the upload is slow. Check packet loss before dispatching it, and publish from vm-agents when the Mac link is poor.
 - The Windows VM rebooted on its own during release run 1045 (2026-12-09). After a reboot, PDF through Word needs the user to log on once over RDP and then disconnect (see below).
 
 - ONLYOFFICE Desktop Editors 10.0.0 is installed for tests (2026-12-11):
