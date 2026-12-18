@@ -1,0 +1,78 @@
+{
+  "version": "4.14.0",
+  "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+  "tests": {
+    "ci-linux": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "ci.yml run 3882 (push): the six Linux jobs, app included"
+    },
+    "ci-macos": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "macos.yml run 3888, job macos (tests) passed; its package job was cancelled at the 30-minute cap and replaced by run 3890"
+    },
+    "ci-windows": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "windows.yml run 3883, jobs=tests"
+    },
+    "package-macos": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "macos.yml run 3890, jobs=package, release=true"
+    },
+    "package-windows": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "windows.yml run 3884, jobs=package, release=true"
+    },
+    "package-linux": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "linux.yml run 3885, release=true"
+    },
+    "word-macos": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "step 3 in Word on the Mac: docs/work/CHECK-193-report.md and docs/work/CHECK-196-report.md"
+    },
+    "word-windows": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "step 3 in Word on the Windows VM: docs/work/CHECK-193-report.md (with the marked field, bake and page number) and docs/work/CHECK-195-report.md (4.7 settings by property)"
+    }
+  },
+  "installs": {
+    "Formwork-4.14.0-macos-universal.pkg": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "step 5 macOS: upgrade over 4.13.0 on the user's account (user decision 2026-12-17, not a clean account, no 3.0.x install upgrade); docs/work/CHECK-196-report.md",
+      "sha256": "87b13aefe24d556a4a65a3b1a63bdecb1b025ec6e54814c3c3542aa1a36ee31d"
+    },
+    "Formwork-4.14.0-windows-x64-setup.exe": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "step 5 Windows: clean account, update path from 4.13.0 and upgrades from 3.0.4 to 4.3.0; docs/work/CHECK-195-report.md",
+      "sha256": "69ba6ac22d8d0d1b8951bd2ccdd667194b5398ac3caf3c37c402e863bbbceabd"
+    },
+    "formwork_4.14.0_amd64.deb": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "step 5 Linux: apt install and remove on Ubuntu 22.04 and Debian 12, upgrades from 3.0.4 to 4.3.0; update path accepted on CHECK-129 (user decision 2026-12-17); docs/work/CHECK-195-report.md",
+      "sha256": "c8840d0f4c9dd92d15cfea82a141d8680d5d1bb4abf69d4967414f783ccb8236"
+    },
+    "Formwork-4.14.0-linux-x86_64.AppImage": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "step 5 Linux: AppImage without libfuse2 on Debian 13 and Ubuntu 24.04, and as formwork; docs/work/CHECK-195-report.md",
+      "sha256": "1fcaddf1567d6c0a6e78da4d5246767655e8c27918514faf22751a4ac3adba3f"
+    },
+    "formwork-4.14.0-linux-x64.tar.gz": {
+      "status": "pass",
+      "source": "7e28a1ab8b6d6fd927ff8e60ff23a405e0139c23",
+      "report": "step 5 Linux: the CLI on its own on bare Debian 12; docs/work/CHECK-195-report.md",
+      "sha256": "0e0df1265e928ebc44a43e900eba34e5e4e627f787a697b17d2ea010cdc2486a"
+    }
+  }
+}
