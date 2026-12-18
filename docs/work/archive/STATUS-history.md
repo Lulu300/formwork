@@ -1,8 +1,18 @@
 # Status history
 
-Finished work and the phase log through 4.13.0 on 2026-12-15. The current state is in `docs/work/STATUS.md`.
+Finished work and the phase log through 4.14.0 on 2026-12-18. The current state is in `docs/work/STATUS.md`.
 
 ## Phase log
+
+### 4.14.0
+
+4.14.0 phase (2026-12-16 to 2026-12-18): parity across the CLI, the MCP server, the app, the Markdown starter and the DOCX round trip, with every open point in scope ([schedule](../PHASE-4.14.md), [gate](../GATE-4.14.md), [parity audit](../AUDIT-182-report.md)). 29 packages, each with an independent review; the gate integration review failed once on a Linux-only test (FIX-83).
+- **Parity** (WP-183 Opus, WP-184, WP-185, WP-186 Opus, WP-187a, WP-187b Opus, WP-188, WP-189, WP-194): field editor (`source`, formats, order, aliases), copies shown read-only, Advanced tab, document tools ("New version…" and the history table), per-conversion options, template check and inspect, `profile set` and seven other CLI additions, eight MCP tools (35 in all), a full Markdown starter.
+- **Read-back** (WP-190 Opus, FIX-78): plain mode for Word files without Formwork's data (Google Docs), WRD-11 warnings for conflicts, a deleted TOC and split lists.
+- **Engine and app** (WP-177 Opus): the app runs conversions and previews through the CLI's `app-job` helper (app binary 29.5 → 25.4 MB, idle 99.9 → 96.0 MB).
+- **Fixes** (FIX-79 Opus, FIX-80 Opus, FIX-81, FIX-82, FIX-83, FIX-84, FIX-85): write-back and hard links on Windows, MCP cancel stops PDF exports, damaged templates named, `fw` limits, SMB flush fallback (ENC-06.flush-weakened), refused stale history edits.
+- **Tooling** (WP-163a, WP-163b, WP-164a, WP-164b Opus, WP-165 Opus): pitfall evidence registry (SPEC §15 rule changed by the user), sealed shared test corpus, offline release preflight with evidence.
+- **Checks and release** (CHECK-191, WP-192, CHECK-193, CHECK-195, CHECK-196): Windows GUI walk, settings across versions, network shares; Word on Windows and the Mac, signed packages, installs of all five packages (macOS as an upgrade over 4.13.0, user decision), published from vm-agents after the Mac upload timed out.
 
 ### 4.13.0
 

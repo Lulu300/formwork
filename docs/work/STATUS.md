@@ -2,55 +2,21 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Last release: **4.13.0 on 2026-12-15** (tag `v4.13.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Last release: **4.14.0 on 2026-12-18** (tag `v4.14.0`, GitHub Releases). Releases up to 4.5.0 stay on Forgejo. The GitHub repository is public and fed by the Forgejo push mirror. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
-## Active phase: 4.14
+## Next phase
 
-Parity across surfaces and every open point closed, leading to 4.14.0 (publishing not pre-approved). Started on 2026-12-16 from `8cae4333`; schedule and user decisions in [PHASE-4.14](PHASE-4.14.md), gaps in the [AUDIT-182 report](AUDIT-182-report.md). [AUDIT-182](AUDIT-182.md): done.
-
-| Package | Model | Wave | State |
-|---|---|---|---|
-| [WP-183](WP-183.md) | Opus | 1 (app) | done (PASS at `43d4378f`, [report](WP-183-report.md)) |
-| [FIX-78](FIX-78.md) | Sonnet | 1 | done (PASS at `8475c237` after one FIX round, [report](FIX-78-report.md)) |
-| [WP-185](WP-185.md) | Sonnet | 1 | done (PASS at `a38efbe9`, [report](WP-185-report.md)) |
-| [FIX-82](FIX-82.md) | Sonnet | 1 | done (PASS at `3fc6a9d0`, [report](FIX-82-report.md)) |
-| [FIX-80](FIX-80.md) | Opus | 1b | done (PASS at `e2d553c2`, Windows tests 3793, [report](FIX-80-report.md)) |
-| [FIX-81](FIX-81.md) | Sonnet | 1b | done (PASS at `c3c9ba0d` after one FIX round, [report](FIX-81-report.md)) |
-| [FIX-79](FIX-79.md) | Opus | 1b | done (PASS at `e12eee17` after one FIX round, Windows tests 3815 and lint 3816, [report](FIX-79-report.md)) |
-| [WP-184](WP-184.md) | Sonnet | 2 (app) | done (PASS at `9bcfb397`, [report](WP-184-report.md)) |
-| [WP-163b](WP-163b.md) | Sonnet | 2 | done (PASS at `e90f2819`, [report](WP-163b-report.md)) |
-| [WP-164a](WP-164a.md) | Sonnet | 2 | done (PASS at `9383f4e5`, Linux manifest equal in run 3797, [report](WP-164a-report.md)) |
-| [WP-165](WP-165.md) | Opus | 2 | done (PASS at `193af372`, [report](WP-165-report.md)) |
-| [WP-190](WP-190.md) | Opus | 2 | done (PASS at `5e06bd9e`, [report](WP-190-report.md)) |
-| [WP-186](WP-186.md) | Opus | 2 | done (PASS at `f5cda4c3` after one FIX round, [report](WP-186-report.md)) |
-| [WP-188](WP-188.md) | Sonnet | 3 (app) | done (PASS at `390d71cf`, [report](WP-188-report.md)) |
-| [WP-164b](WP-164b.md) | Opus | 3 | done (PASS at `ca2a62bc`, shared corpus default, CI 3814, [report](WP-164b-report.md)) |
-| [WP-189](WP-189.md) | Sonnet | 3 | done (PASS at `bda3b8f2` after one FIX round, [report](WP-189-report.md)) |
-| [WP-187b](WP-187b.md) | Opus | 4 (app) | done (PASS at `7d539cfe`, [report](WP-187b-report.md)) |
-| [WP-187a](WP-187a.md) | Sonnet | 5 (app) | done (PASS at `7a93a981` after one FIX round, [report](WP-187a-report.md); screenshot pending, CHECK-191) |
-| [WP-163a](WP-163a.md) | Sonnet | 5 | done (PASS at `dbbf4bae`, [report](WP-163a-report.md)) |
-| [WP-194](WP-194.md) | Sonnet | 5b (app) | done (PASS at `c5831fda`, [report](WP-194-report.md); inspect window and card check on screen pending, CHECK-191) |
-| [WP-177](WP-177.md) | Opus | 6 (app) | done (PASS at `73a0d795` after one FIX round, Windows 3850/3851, merged on the user's decision, [report](WP-177-report.md)) |
-| [CHECK-191](CHECK-191.md) | Sonnet | 7 | done (report only, screenshots reviewed by the coordinator; SMB defect → FIX-84, [report](CHECK-191-report.md)) |
-| [FIX-83](FIX-83.md) | Sonnet | 7 | done (PASS at `cc105258`, CI 3857 six jobs, [report](FIX-83-report.md)) |
-| [FIX-84](FIX-84.md) | Sonnet | 7 | done (PASS at `69eb6774`, [report](FIX-84-report.md)) |
-| [FIX-85](FIX-85.md) | Sonnet | 7 | done (PASS at `cc02a285` after one FIX round, [report](FIX-85-report.md)) |
-| Gate integration review | Opus | 7 | FAIL on push run 3853 (D1, test only); rerun after FIX-83 |
-| [WP-192](WP-192.md) | Sonnet | 8 | done (PASS at `ebdc879e`, release commit `ce25fcf8`, [report](WP-192-report.md)) |
-| [CHECK-193](CHECK-193.md) | Sonnet | 8 | done (PASS at `1cfaf1cd`, [report](CHECK-193-report.md); macOS package from run 3890) |
-| [CHECK-195](CHECK-195.md) | Sonnet | 8 | done (PASS, [report](CHECK-195-report.md)) |
-| [CHECK-196](CHECK-196.md) | Sonnet | 8 | done (PASS, [report](CHECK-196-report.md)) |
-
-Every open point below is scheduled in this phase (see the schedule for which package closes it).
+Not chosen. Phase 4.14 closed on 2026-12-18 with the user's approval ([GATE-4.14](GATE-4.14.md)). A new session asks the user which phase comes next; every open point below goes into it unless the user settles it.
 
 ## Open points
 
-- Remaining file-safety limits after FIX-73 (ENC-06): an external editor that saves between the comparison and the rename can still race; a target with other hard links is written in place, which is not atomic; Windows cannot detect hard links and always replaces the file.
-- `join: comma` (TPL-41): a value newly typed in Word with ", " inside still reads as two values, but since FIX-78 a `WRD-11.split` warning quotes the text read.
-- The 4.12 Appearance gap did not reproduce in CHECK-167: five visits vary by 23 MB between runs on the same build.
-- The bake window was captured on screen only in its disabled state, and no Windows GUI check ran for 4.12.
-- Drive ejection on Windows (WP-143) is untested: no removable drive can be attached to the VM.
-- 4.9.0 and 4.10.0 reading 4.11 settings was checked with hand-written 4.11-format files (the 4.11 app migrates without rewriting until a save).
+- File safety (ENC-06): a save made by another program in the instant between the last comparison and the rename is still not seen (on Windows, any save in that instant); a file with other hard links is written in place, not atomically.
+- `join: comma` (TPL-41): a value typed in Word with ", " inside reads as two values; a `WRD-11.split` warning quotes the text read.
+- Drive ejection on Windows (WP-143): checked with a VHDX only; USB, Explorer Eject and surprise removal are untested (no removable drive on the VM).
+- 4.14.0 release checks not driven in a GUI (GATE-4.14): each app saving settings in turn (no settings key changed since 4.13.0); a 4.14 app next to a CLI of another version (unit test only); the Linux app's own conversion path (the app opened, conversions ran through the CLI).
+- macOS installs: no clean macOS account exists for step 5, and no 3.0.x install upgrade was run for 4.14.0 (user decision 2026-12-17). A spare account or a macOS VM would close it.
+- The macOS `package` job barely fits the 30-minute Mac runner cap on a lossy link (29 min 53 s for 4.14.0).
+- `C:\Users\formwork-clean` (1.6 MB, CHECK-195) stays on the Windows VM until its next reboot, then can be removed.
 
 ## Accepted, not fixed
 
