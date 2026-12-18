@@ -13,13 +13,13 @@ Not chosen. Phase 4.14 closed on 2026-12-18 with the user's approval ([GATE-4.14
 - File safety (ENC-06): a save made by another program in the instant between the last comparison and the rename is still not seen (on Windows, any save in that instant); a file with other hard links is written in place, not atomically.
 - `join: comma` (TPL-41): a value typed in Word with ", " inside reads as two values; a `WRD-11.split` warning quotes the text read.
 - Drive ejection on Windows (WP-143): checked with a VHDX only; USB, Explorer Eject and surprise removal are untested (no removable drive on the VM).
-- 4.14.0 release checks not driven in a GUI (GATE-4.14): each app saving settings in turn (no settings key changed since 4.13.0); a 4.14 app next to a CLI of another version (unit test only); the Linux app's own conversion path (the app opened, conversions ran through the CLI).
-- macOS installs: no clean macOS account exists for step 5, and no 3.0.x install upgrade was run for 4.14.0 (user decision 2026-12-17). A spare account or a macOS VM would close it.
 - The macOS `package` job barely fits the 30-minute Mac runner cap on a lossy link (29 min 53 s for 4.14.0).
 - `C:\Users\formwork-clean` (1.6 MB, CHECK-195) stays on the Windows VM until its next reboot, then can be removed.
 
 ## Accepted, not fixed
 
+- macOS step 5 runs as an upgrade over the previous release on the user's account: there will never be a clean macOS account (user, 2026-12-18: "on n'aura jamais un compte Mac vierge pour tester l'installation").
+- Release checks that need a GUI and were covered otherwise for 4.14.0: each app saving settings in turn, an app next to a CLI of another version, the Linux app's own conversion path (user, 2026-12-18: "Les 3 vérifications de publication non, faites dans l'interface ce n'est pas grave").
 - 4.9.0 saving settings written by 4.11 or later drops `watch_fonts`, `font_folders` and `newer_pdf_engine` (CHECK-191; an old-version limit, noted in the README and the 4.14.0 CHANGELOG). 4.10.0 keeps them.
 - The 4.11 editor drops non-`choice:` field `options` when it saves a 4.12 profile, with no trace to repair (PRF-06; a released-version limit, noted in the README "Upgrading from 4.11").
 - 4.8.x reading a DOCX made by 4.9.0 with a version table in a repeating section drops those rows from `history`, with a WRD-11 warning (an old-version limit, noted in the README and RELEASE.md).

@@ -148,7 +148,7 @@ Also check **the macOS update** by hand: unpack the `.app.tar.gz` in a `formwork
 
 ### macOS
 
-Log in to a macOS user account that never had Formwork, copy the package there and install it. The package is unsigned, so macOS blocks the first opening. Allow it in System Settings → Privacy & Security → "Open Anyway".
+Install the package over the previous release on the user's own account: there is no clean macOS account (user decision, 2026-12-18), so the user opens the package and the checks below run with a temporary `FORMWORK_HOME`, except the app check, which the user makes. The package is unsigned, so macOS may block the first opening. Allow it in System Settings → Privacy & Security → "Open Anyway".
 
 Then check that:
 
@@ -253,7 +253,7 @@ Before publication, write down what the steps above proved, for the release comm
     "word-windows": {"status": "pass", "source": "<same SHA>", "report": "step 3 in Word on the Windows VM: <check report>"}
   },
   "installs": {
-    "Formwork-4.14.0-macos-universal.pkg": {"status": "pass", "source": "<same SHA>", "sha256": "<SHA-256 of the file installed>", "report": "step 5 macOS: clean account and upgrades"},
+    "Formwork-4.14.0-macos-universal.pkg": {"status": "pass", "source": "<same SHA>", "sha256": "<SHA-256 of the file installed>", "report": "step 5 macOS: upgrade over the previous release on the user's account"},
     "Formwork-4.14.0-windows-x64-setup.exe": {"status": "pass", "source": "<same SHA>", "sha256": "<SHA-256 of the file installed>", "report": "step 5 Windows: clean account, update path and upgrades"},
     "formwork_4.14.0_amd64.deb": {"status": "pass", "source": "<same SHA>", "sha256": "<SHA-256 of the file installed>", "report": "step 5 Linux: apt install, remove and upgrades"},
     "Formwork-4.14.0-linux-x86_64.AppImage": {"status": "pass", "source": "<same SHA>", "sha256": "<SHA-256 of the file installed>", "report": "step 5 Linux: AppImage without libfuse2 and as formwork"},
