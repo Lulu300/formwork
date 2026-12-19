@@ -63,9 +63,13 @@ remap_build_paths "${targets[@]}"
 
 echo "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares.
+target_flags=()
 for target in "${targets[@]}"; do
-    cargo build --profile "$profile" --locked -p formwork --target "$target"
+    target_flags+=(--target "$target")
 done
+# One call for both architectures, so that Cargo's job server shares the cores and the two
+# long single-threaded links (full LTO, one codegen unit) run at the same time.
+cargo build --profile "$profile" --locked -p formwork "${target_flags[@]}"
 
 echo "==> Building the app $version"
 # The notices go into Contents/Resources, inside the bundle's seal.
