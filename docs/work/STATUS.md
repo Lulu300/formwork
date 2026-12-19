@@ -6,7 +6,7 @@ Last release: **4.14.0 on 2026-12-18** (tag `v4.14.0`, GitHub Releases). Release
 
 ## Next phase
 
-Not chosen. Phase 4.14 closed on 2026-12-18 with the user's approval ([GATE-4.14](GATE-4.14.md)). After the close, the user approved [WP-197](WP-197.md) (the two macOS architectures built in parallel; engineering, no release): in progress. A new session asks the user which phase comes next; every open point below goes into it unless the user settles it.
+Not chosen. Phase 4.14 closed on 2026-12-18 with the user's approval ([GATE-4.14](GATE-4.14.md)). After the close, the user approved [WP-197](WP-197.md) (the two macOS CLI architectures built in one cargo call; engineering, no release): done, about 5 minutes saved on the dev Mac ([report](WP-197-report.md)). The next macOS `package` job is its first CI run. A new session asks the user which phase comes next; every open point below goes into it unless the user settles it.
 
 ## Open points
 
