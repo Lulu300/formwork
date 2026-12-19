@@ -43,3 +43,12 @@ Package size: 92.2 MB for every run (92246378, 92246190, 92246274, 92246354 byte
 ## Retained
 
 - `~/NAS-Lulu/Lulu/Workspace/Git_Projects/md2docx-wp-197/target` (branch build) and `app/node_modules`.
+
+## Independent review
+
+Mac verifier, tip 594ade55 on base eb68d1f3: **PASS**.
+
+- `fw check WP-197` reports scope OK (3 paths, all in Owns). `bash -n` is clean, and `shellcheck` shows only SC1091 (info), which the base also had.
+- One `cargo build` with both `--target` flags keeps the per-target binary paths that `lipo` reads. `--locked`, `FORMWORK_DIST`, `remap_build_paths`, sccache and `set -euo pipefail` still apply, and nothing is left of the dropped app-prebuild design.
+- The measures are consistent. The cold base run is excluded, and the warm saving is about 5 minutes (CLI step 679 s against 333 and 361 s), qualified by the load spread. The app build stays serial, for the stated reason.
+- Retained sizes added by the coordinator: worktree `target/` about 7.7 GB, `app/node_modules` 95 MB. Both are removed with the worktree after the merge.
