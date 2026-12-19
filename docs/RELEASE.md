@@ -77,7 +77,7 @@ The three package scripts build without the build machine's folder paths: they p
 scripts/package-macos.sh
 ```
 
-It needs the Xcode command line tools, Node and the two Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). It builds the universal CLI and app, puts the CLI inside the app at `Contents/MacOS/formwork`, where the app finds it to draw diagrams, adds a postinstall script that links `/usr/local/bin/formwork` to it, signs both ad hoc with the hardened runtime, checks the package (one copy of the CLI, the postinstall script, the hardened runtime, the renderer in the CLI only, no build-machine path in the CLI and the app, the CLI's diagram helper answering this version) and prints its path and SHA-256:
+It needs the Xcode command line tools, Node and the two Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). It builds the app for both architectures at once, with one `cargo build` that takes both `--target` flags (the call `tauri build` makes for each one, so that Tauri's universal step finds the binaries fresh and compiles nothing), then the CLI the same way, joins each pair into a universal binary, puts the CLI inside the app at `Contents/MacOS/formwork`, where the app finds it to draw diagrams, adds a postinstall script that links `/usr/local/bin/formwork` to it, signs both ad hoc with the hardened runtime, checks the package (one copy of the CLI, the postinstall script, the hardened runtime, the renderer in the CLI only, no build-machine path in the CLI and the app, the CLI's diagram helper answering this version) and prints its path and SHA-256:
 
 ```
 target/package/Formwork-<version>-macos-universal.pkg
@@ -86,7 +86,7 @@ target/package/Formwork-<version>-macos-universal.app.tar.gz
 target/package/Formwork-<version>-macos-universal.app.tar.gz.sig
 ```
 
-The `.app.tar.gz` is the update: the same `Formwork.app`, CLI inside, which the script unpacks again to check its signature and its CLI. The `package` job of `macos.yml` runs the same script on the Mac runner. Start it by hand (workflow dispatch of `macos.yml`, with the Mac runner running); it keeps the four files as the `formwork-macos-package` artifact.
+The `.app.tar.gz` is the update: the same `Formwork.app`, CLI inside, which the script unpacks again to check its signature and its CLI. The `package` job of `macos.yml` runs the same script on the Mac runner, whose job cap is now 60 minutes (it was 30); the `dist` build took 23.5 minutes there when each architecture was built in turn (macos.yml run 3888, 4.14.0). Start it by hand (workflow dispatch of `macos.yml`, with the Mac runner running); it keeps the four files as the `formwork-macos-package` artifact.
 
 ### Windows
 
