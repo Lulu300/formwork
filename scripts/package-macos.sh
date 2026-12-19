@@ -61,39 +61,22 @@ trap 'rm -rf "$work"' EXIT
 source "$root/scripts/package-paths.sh"
 remap_build_paths "${targets[@]}"
 
-echo "==> Building the app $version"
-# `tauri build --target universal-apple-darwin` runs one `cargo build` for each architecture,
-# one after the other, and each ends in a long link that uses one core (full LTO, one
-# codegen unit). The same call with both `--target` flags builds them at once, Cargo's job
-# server sharing the cores. It is the call Tauri makes (`--bins` and the `custom-protocol`
-# feature, in the app's folder) with the same environment, so that Tauri's universal build
-# below finds both binaries fresh and builds nothing. Any other set of packages or features
-# is another build, which Tauri would repeat.
-# The notices go into Contents/Resources, inside the bundle's seal. The front end is built
-# here, once: if `tauri build` rebuilt it, the new files would make Cargo compile the app
-# again, so Tauri's own build step is turned off.
-config='{"build":{"beforeBuildCommand":""},"bundle":{"resources":{"../../THIRD_PARTY_NOTICES.txt":"THIRD_PARTY_NOTICES.txt"}}}'
-# The updater's settings, as `tauri build` hands them to the plugin's build script.
-updater=$(node -p 'JSON.stringify(require("./app/src-tauri/tauri.conf.json").plugins.updater)')
-(cd app && npm ci && npm run build)
+echo "==> Building the CLI $version"
+# `--locked` fails on an outdated Cargo.lock, which the whole workspace shares.
 target_flags=()
 for target in "${targets[@]}"; do
     target_flags+=(--target "$target")
 done
-# `--locked` fails on an outdated Cargo.lock, which the whole workspace shares.
-(cd app/src-tauri && TAURI_CONFIG=$config TAURI_UPDATER_PLUGIN_CONFIG=$updater \
-    cargo build --profile "$profile" --locked --bins --features tauri/custom-protocol "${target_flags[@]}")
-
-echo "==> Building the CLI $version"
+# One call for both architectures, so that Cargo's job server shares the cores and the two
+# long single-threaded links (full LTO, one codegen unit) run at the same time.
 cargo build --profile "$profile" --locked -p formwork "${target_flags[@]}"
 
-echo "==> Bundling the app $version"
-(cd app && npm run tauri build -- --target universal-apple-darwin --bundles app --config "$config" \
-    -- --profile "$profile") 2>&1 | tee "$work/tauri.log"
-# A mismatch between the two builds would make Tauri compile the app again, slowly and
-# silently: say so.
-! grep -q 'Compiling formwork-app' "$work/tauri.log" ||
-    echo "warning: tauri build compiled the app again; the build above differs from its call" >&2
+echo "==> Building the app $version"
+# The notices go into Contents/Resources, inside the bundle's seal.
+resources='{"bundle":{"resources":{"../../THIRD_PARTY_NOTICES.txt":"THIRD_PARTY_NOTICES.txt"}}}'
+(cd app && npm ci &&
+    npm run tauri build -- --target universal-apple-darwin --bundles app --config "$resources" \
+        -- --profile "$profile")
 
 echo "==> Staging the payload"
 stage="$work/root"

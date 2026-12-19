@@ -1,53 +1,45 @@
-# WP-197 report: build the two macOS architectures in parallel
-
-Status: change committed, measures and package checks NOT finished (see Open points).
+# WP-197 report: build the two macOS CLI architectures in parallel
 
 ## Change
 
-`scripts/package-macos.sh` now builds the app for both architectures in one `cargo build`
-with two `--target` flags, so Cargo's job server shares the cores and the two long
-single-threaded LTO links overlap. The CLI is built the same way afterwards.
-Tauri's universal step then runs with the front end build turned off.
+`scripts/package-macos.sh`: the CLI is built with one `cargo build -p formwork` that takes both
+`--target` flags, instead of one call per target. Everything else is as in the base. Two rustc
+LTO processes run at the same time.
 
-Findings that shaped the design (measured on the Mac, dist profile):
-
-- `tauri build` calls `cargo build --profile dist --bins --features tauri/custom-protocol --target <t>`
-  in `app/src-tauri`, with `TAURI_CONFIG` (the `--config` JSON) and `TAURI_UPDATER_PLUGIN_CONFIG`
-  (`plugins.updater` of `tauri.conf.json`) in the environment. The prebuild repeats that call and that
-  environment exactly.
-- A single call with `-p formwork -p formwork-app` (the preferred approach) gives the app a
-  different unit hash than Tauri's own call: Tauri recompiled the app for each architecture
-  (about 2.5 minutes each). Rejected for that reason. The CLI is therefore a second call, also
-  with both targets.
-- `tauri build` runs `npm run build` first. Its new files make Cargo rebuild the app. The script
-  builds the front end once itself and passes `build.beforeBuildCommand=""` in the `--config` given
-  to both calls (same string, so `TAURI_CONFIG` matches).
-- The script warns if the Tauri step prints `Compiling formwork-app`.
+Tried and dropped: (a) one call for the CLI and the app (`-p formwork -p formwork-app`), and (b) an
+app prebuild with both targets in Tauri's own call and environment, with the front end built by the
+script. In both, `tauri build` compiled `formwork-app` again for each architecture (about 2m10
+each), so they saved nothing for the app.
 
 ## Measures
 
-Not obtained. Observed once, with the Tauri step still unchecked: app for both targets in one
-call, 4m51 awake time under load 10 to 15 (1 target alone: 2m31; both targets alone on a quiet
-machine: 2m38). One earlier base-flow package run (cold sccache, loads 5 to 7): CLI x2 plus app
-about 10 minutes, then 3m29 and 3m22 for the Tauri step per architecture, about 18 minutes to the
-signing step. These are not a fair base against branch comparison.
+`FORMWORK_DIST=1`, `RUSTC_WRAPPER=sccache`, each run wrapped in `caffeinate -dims`, the worktree's
+`target/` cleared before each run, the shared sccache untouched. Seconds of awake time per step
+(CLI build, Tauri step, total including packaging). `uptime` load averages (1 min) before and after.
 
-## Checks
+| Run | CLI | Tauri step | Total | Load before / after | sccache |
+|---|---|---|---|---|---|
+| base 1 | 843 | 450 | 1357 | 7.9 / 5.1 | cold for this path (1758 misses) |
+| branch 1 | 333 | 388 | 793 | 5.0 / 13.2 | warm (0 misses) |
+| base 2 | 679 | 334 | 1076 | 12.6 / 31.7 | warm |
+| branch 2 | 361 | 344 | 771 | 31.7 / 9.6 | warm |
 
-Not done: the branch run (`branch-2`) was unfinished when this was written, so `lipo -archs`,
-`formwork --version`, the bundled CLI check and the `pkgutil --expand-full` comparison are pending.
-The script performs its own package checks at the end of every run.
+Base 1 is not comparable (cold cache for its path). Warm runs: base 1076 s against branch 771 and
+793 s, about 5 minutes less in total, the CLI step 679 s against 333 to 361 s. The load varied
+between runs (5 to 32), so the figures are indicative.
 
-## Open points
+Package size: 92.2 MB for every run (92246378, 92246190, 92246274, 92246354 bytes).
 
-- The Mac sleeps for hours at a time while the session runs, so wall time is unusable. Stamps use
-  `CLOCK_UPTIME_RAW` (awake time). Even so the load swings from 5 to over 200, which breaks the
-  same-load requirement. Needs a quiet, awake machine.
-- Still to do: two base and two branch runs with cleared `target/`, load per run, package time and
-  sizes, the Tauri step check ("Fresh", no `Compiling formwork-app`), the package checks.
+## Checks (branch 2 package, `pkgutil --expand-full` into a `formwork-` temporary folder)
+
+- `lipo -archs`: `formwork` and `formwork-app` both `x86_64 arm64`.
+- `formwork --version` with a temporary `FORMWORK_HOME`: `formwork 4.14.0`.
+- The CLI sits at `Contents/MacOS/formwork`, beside the app executable, where the app looks for it
+  (`render-diagrams` answers `{"protocol":1,"version":"4.14.0"}`; the script checks this on each run).
+- The payload file list is identical to the base package's (13 entries). The script's own package
+  checks (signature, hardened runtime, no build path, one CLI copy) passed in every run.
+- GUI not started, package not installed, no CI dispatched.
 
 ## Retained
 
-- `~/NAS-Lulu/Lulu/Workspace/Git_Projects/md2docx-wp-197/target` 11G, `app/node_modules` 95M
-- `~/NAS-Lulu/Lulu/Workspace/Git_Projects/md2docx-wp197-base` (detached at the base) 24M, no target yet
-- `$TMPDIR/formwork-key-4ZBe` (throwaway signing key, run scripts, logs), small
+- `~/NAS-Lulu/Lulu/Workspace/Git_Projects/md2docx-wp-197/target` (branch build) and `app/node_modules`.
