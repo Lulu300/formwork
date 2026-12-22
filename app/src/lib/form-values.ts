@@ -5,7 +5,7 @@ import type { FormField } from "./api/documents";
 import type { ProfileField } from "./api/profile";
 
 /**
- * The fields that only copy another one (WP-184, TPL-40): several fields reading one
+ * The fields that only copy another one (TPL-40): several fields reading one
  * Markdown key (`source`, else their own key) have one that is typed, and the others show
  * its value. The typed one is the field named like the key, else the first that is not a
  * document property, else the first. Returns each copy's key mapped to the key of the field

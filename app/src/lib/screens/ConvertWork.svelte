@@ -1,9 +1,9 @@
 <!-- The Convert tab's picker and work stages (SPEC §14, loaded on demand from
-     ConvertScreen once a file is opened): the profile picker (D19), then the work screen
-     (03-01 to 03-03, D22): 01 File and 02 Profile (or a built-in theme), 03 Document fields,
+     ConvertScreen once a file is opened): the profile picker, then the work screen
+     (03-01 to 03-03): 01 File and 02 Profile (or a built-in theme), 03 Document fields,
      04 Output with Convert and the result, and the way back to the home page. The formats
      and the PDF source follow what the chosen language of the profile allows: its Word
-     template, its theme, or both (V4-D12). The document tools (WP-187b): the file's summary
+     template, its theme, or both. The document tools: the file's summary
      and Check under 01 File, and in the form the version history, "New version", the
      history editor and the front matter keys no field fills. -->
 <script lang="ts">
@@ -197,7 +197,7 @@
   /** The fields of the form the outputs use: those without a Word place only for a theme output. */
   const fields = $derived(form ? usedFields(form.fields, makesThemeOutput(outputs, source)) : []);
   const profileFields = $derived(family?.variants[session?.profile.lang ?? ""]?.fields);
-  /** The fields that copy another one: read-only, never sent (WP-184). */
+  /** The fields that copy another one: read-only, never sent. */
   const copies = $derived(copiesOf(fields, profileFields));
   const typed = $derived(fields.filter((field) => !(field.key in copies)));
   const missing = $derived(missingFields(typed, values));
@@ -567,7 +567,7 @@
     });
   }
 
-  /** Runs the Settings action once a conversion is done (D18 for a partial result). */
+  /** Runs the Settings action once a conversion is done; a partial result shows its failure. */
   function afterConversion(done: Outcome) {
     if (done.status === "partial") {
       showFailureOf(done);
@@ -842,7 +842,7 @@
     min-width: 0;
   }
 
-  /* Sticky, so that Convert stays in view while a long form scrolls (D07). The column takes
+  /* Sticky, so that Convert stays in view while a long form scrolls. The column takes
      the page margins inside it, so that it sticks to the top of the window with its cards
      where they were; taller than the window, it scrolls on its own. The side padding keeps
      the card edges out of its clipping. */

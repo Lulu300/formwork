@@ -22,8 +22,8 @@ const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 const DOCUMENT_VIEWER: u32 = 0;
 
 /// Frees a picture's pixels as soon as no screen shows it: WebKit's default cache model
-/// keeps them decoded for a page it may show again, 70 MB after a visit of every screen
-/// (WP-100). A WebKit without the call is left as it is.
+/// keeps them decoded for a page it may show again, 70 MB after a visit of every screen.
+/// A WebKit without the call is left as it is.
 pub(super) fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
     // SAFETY: RTLD_DEFAULT is the macOS lookup handle and the symbol is NUL-terminated.
     let set = unsafe { dlsym(RTLD_DEFAULT, c"WKContextSetCacheModel".as_ptr()) };

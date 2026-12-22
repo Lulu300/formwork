@@ -1,7 +1,7 @@
 <!-- 04 Output: the formats, the folder with "Modify…", the exact files the conversion will
-     write (D22), then Convert and what follows it. A profile with Word templates and a
+     write, then Convert and what follows it. A profile with Word templates and a
      theme lists Word, PDF and Page web as rows, each enabled by what the language allows,
-     and the PDF row switches between "from Word" and "Theme" (V4-D12); other profiles keep
+     and the PDF row switches between "from Word" and "Theme"; other profiles keep
      the boxes in the heading, with only the formats they allow. -->
 <script lang="ts">
   import type { Snippet } from "svelte";

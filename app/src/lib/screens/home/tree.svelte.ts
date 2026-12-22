@@ -1,4 +1,4 @@
-// The folder tree of a pinned folder (D20): each level is read only when it is opened, the
+// The folder tree of a pinned folder: each level is read only when it is opened, the
 // opened folders stay open when the tree is read again, and a level that cannot be read
 // says so instead of looking empty.
 

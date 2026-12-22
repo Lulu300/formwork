@@ -1,4 +1,4 @@
-<!-- "Delete all profiles" (design 08-17, D13): offers an export first, and asks for a
+<!-- "Delete all profiles" (design 08-17): offers an export first, and asks for a
      confirmation word typed in the UI language. The built-in default stays. -->
 <script lang="ts">
   import * as api from "$lib/api/settings";

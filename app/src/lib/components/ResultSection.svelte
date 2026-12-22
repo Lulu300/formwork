@@ -1,6 +1,6 @@
 <!-- The result card under Convert (03-03): every file written with Open and Show in folder
      (a web page opens in the default browser), the PDF tagged "Word" or "thème" by where it
-     comes from, what else happened, and the warnings by ID. A partial result (D18) says that the PDF
+     comes from, what else happened, and the warnings by ID. A partial result says that the PDF
      was not written, with its error and "Retry the PDF": it never looks like a success. -->
 <script lang="ts">
   import type { Converted } from "$lib/api/convert";

@@ -9,7 +9,7 @@ import type { Output, Warning } from "./results";
 /** What kind of place of a template a field can target. */
 export type PlaceKind = "control" | "property" | "choice" | "placeholder" | "text";
 
-/** A place of a template that a field can target (`formwork_ops::ProfilePlace`, D10). */
+/** A place of a template that a field can target (`formwork_ops::ProfilePlace`). */
 export interface ProfilePlace {
   /** The target a field gives to write there, e.g. `text:Prénom NOM#2`. */
   target: string;
@@ -38,7 +38,7 @@ export interface ReplacedField {
   moved_from?: string;
 }
 
-/** What replacing a template found (`formwork_ops::TemplateReport`, D10). */
+/** What replacing a template found (`formwork_ops::TemplateReport`). */
 export interface TemplateReport {
   found: ReplacedField[];
   /** Found at the same position in a template that is the same document translated (TPL-22). */
@@ -226,7 +226,7 @@ export const restoreTemplate = (id: string, lang: string) =>
   invoke<Output<ProfileFamily>>("restore_template", { id, lang });
 
 /**
- * Bakes the layout rules of a variant into its template (L5): with `dryRun`, only
+ * Bakes the layout rules of a variant into its template: with `dryRun`, only
  * reports; with `out`, a file chosen in the save dialog, writes the fixed template there
  * and installs nothing; otherwise installs it, and the baked rules leave the variant.
  */

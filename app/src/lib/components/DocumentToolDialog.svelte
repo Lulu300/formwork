@@ -1,4 +1,4 @@
-<!-- The document tool window open over the work screen (WP-187b), each loaded on demand:
+<!-- The document tool window open over the work screen, each loaded on demand:
      "New version", the history editor, Check or the file's information. -->
 <script lang="ts">
   import type { Form } from "$lib/api/documents";

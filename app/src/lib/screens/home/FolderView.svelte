@@ -1,5 +1,5 @@
 <!-- A pinned folder (01-02, 01-03): its name, path, profile and output, then its tree in
-     the Finder way (D20): subfolders open in place and each level is read when opened, the
+     the Finder way: subfolders open in place and each level is read when opened, the
      columns Name, Modified and Last conversion, a convert button next to each file, and
      the detail of the chosen file under its line. The tree is read again when the window
      gets the focus and when the Convert tab is shown again. -->

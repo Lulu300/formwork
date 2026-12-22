@@ -1,4 +1,4 @@
-<!-- Adding a language to a profile with a theme (V4-D12): the language, then its Word
+<!-- Adding a language to a profile with a theme: the language, then its Word
      template: a copy of the shown variant's, a template file, or none, when the language
      has the theme only. The fields and typography come from the shown variant. The state of
      the theme words in the language (built in, or English with SMP-19) and a switch to open

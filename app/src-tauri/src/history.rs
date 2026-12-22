@@ -1,4 +1,4 @@
-//! The conversion history of the app (SPEC §14, V3 D20): `history.json` next to
+//! The conversion history of the app (SPEC §14): `history.json` next to
 //! `settings.json`. It feeds the recent files of the home page, the status of the files in
 //! pinned folders and the "most used" profiles of the picker. Only the app writes it; the
 //! CLI and the MCP server never read it.
@@ -66,7 +66,7 @@ pub(crate) struct Entry {
     /// `values`, only while its theme PDF failed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_missing: bool,
-    /// The catalog key of the error of a PDF asked for that failed (D18), e.g. `pdf.failed`,
+    /// The catalog key of the error of a PDF asked for that failed, e.g. `pdf.failed`,
     /// until a PDF of the document is made; `None` when no PDF failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdf_error: Option<String>,

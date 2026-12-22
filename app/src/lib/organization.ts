@@ -1,4 +1,4 @@
-// The organization filter of the top bar (D23), without the UI: which profiles a chosen
+// The organization filter of the top bar, without the UI: which profiles a chosen
 // organization keeps, and the organizations its menu offers.
 
 import type * as api from "./api/profile";

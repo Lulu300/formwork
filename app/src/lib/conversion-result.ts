@@ -1,4 +1,4 @@
-// What a conversion does about existing outputs (D17) and what it gave (D18).
+// What a conversion does about existing outputs and what it gave.
 
 import type { Converted, ExistingOutput, OnExisting, PdfError } from "./api/convert";
 import type { CommandError, Output } from "./api/results";

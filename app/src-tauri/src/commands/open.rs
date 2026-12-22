@@ -49,7 +49,7 @@ impl OpenablePaths {
         openable.docx = docx;
     }
 
-    /// Adds the files of a PDF exported after the last conversion (D18), from its DOCX or
+    /// Adds the files of a PDF exported after the last conversion, from its DOCX or
     /// from the theme, to its openable files.
     pub(super) fn add(&self, converted: &Converted) {
         let mut openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);

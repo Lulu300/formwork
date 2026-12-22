@@ -1,4 +1,4 @@
-<!-- "New version" of the work screen (WP-187b): the change note, the author (the newest
+<!-- "New version" of the work screen: the change note, the author (the newest
      history entry's, else the document's first author) and minor or major. It runs what
      `formwork version bump` runs: the next version, today's date and a history entry, written
      into the Markdown file with only those lines changed (ENC-06). -->

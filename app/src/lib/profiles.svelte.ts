@@ -1,5 +1,5 @@
 // The profile data layer shared by the screens: the profile list, the preview images of
-// each variant, and the previews rendered in the background (D11). The Profiles tab
+// each variant, and the previews rendered in the background. The Profiles tab
 // changes the list; the Convert tab and the profile picker read it. Changes made outside
 // the app (the CLI, the MCP server, another window) show live (`refreshProfiles`).
 
@@ -271,7 +271,7 @@ export function noteWarnings(warnings: Warning[]): void {
   if (lines.length > 0) profileList.notes = [...profileList.notes, ...lines];
 }
 
-// Previews rendered in the background (D11)
+// Previews rendered in the background
 
 /** A preview render: running, with the failure it makes again if any, or failed. */
 export type RenderState = { status: "running"; retrying?: RenderFailure } | RenderFailure;
@@ -396,7 +396,7 @@ export function importClosed(ids: string[]): void {
 
 /**
  * What else uses a profile, for the window that confirms deleting it: the pinned folders
- * that use it, by name. The home page (WP-38) sets `pinnedFolders`; until then none.
+ * that use it, by name. `pinned.svelte.ts` sets `pinnedFolders`; until it is loaded, none.
  */
 export const profileUsers: { pinnedFolders: (id: string) => Promise<string[]> } = {
   pinnedFolders: async () => [],

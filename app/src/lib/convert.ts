@@ -46,7 +46,7 @@ export interface Outputs {
 const anyChecked = (outputs: Outputs) => outputs.document || outputs.pdf || outputs.html;
 
 /**
- * The outputs a conversion can write (V4-D12): from Markdown, the Word document when the
+ * The outputs a conversion can write: from Markdown, the Word document when the
  * variant has a Word template, a PDF (from the template or the theme), and the web page
  * when it has a theme; from a Word input, Markdown and PDF.
  */
@@ -106,7 +106,7 @@ export function makesThemeOutput(outputs: Outputs, source: PdfSource): boolean {
 }
 
 /**
- * The form fields a conversion uses (WP-56 §1): every field when it makes a theme output,
+ * The form fields a conversion uses: every field when it makes a theme output,
  * else only those that fill the Word document.
  */
 export function usedFields(fields: FormField[], theme: boolean): FormField[] {
@@ -131,7 +131,7 @@ export function outputFormats(input: DocumentFormat, outputs: Outputs): Format[]
   return formats;
 }
 
-/** Where the PDF of a Markdown conversion comes from: the Word template, or the theme (V4-D12). */
+/** Where the PDF of a Markdown conversion comes from: the Word template, or the theme. */
 export type PdfSource = "word" | "theme";
 
 /**
@@ -189,7 +189,7 @@ export function requestEngine(outputs: Outputs, engine: PdfChoice | null | undef
 export type Switch = "default" | "on" | "off";
 
 /**
- * What the options area of the work screen sets for one conversion (WP-187a). Nothing
+ * What the options area of the work screen sets for one conversion. Nothing
  * set means the conversion as the profile and the document say it.
  */
 export interface ConversionChoices {
@@ -328,7 +328,7 @@ export function outputTarget(chosen: string | null, folder: string | null): { ou
 
 /**
  * The folder the outputs go to when none is chosen on the work screen: the one the pinned
- * folder of the file sets (D20), else the Settings folder; `null` for next to the input.
+ * folder of the file sets, else the Settings folder; `null` for next to the input.
  */
 export function folderOutputDir(
   folderOutput: FolderOutput | undefined,

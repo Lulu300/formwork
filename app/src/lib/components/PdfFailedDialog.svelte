@@ -1,4 +1,4 @@
-<!-- The window of a partial result (08-02, D18): the document or the web page was written,
+<!-- The window of a partial result (08-02): the document or the web page was written,
      the PDF was not. It shows the engine's error with its technical detail, which can be
      copied, and "Retry the PDF". -->
 <script lang="ts">

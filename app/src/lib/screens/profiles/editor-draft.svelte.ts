@@ -72,7 +72,7 @@ export class ProfileDraft {
   /** The template of a new profile, once chosen. */
   template = $state<NewTemplate | null>(null);
 
-  /** A new profile started from the blank template (D14). */
+  /** A new profile started from the blank template. */
   blank = $state(false);
 
   /** The id of a new profile was typed: it stops following the name. */
@@ -81,7 +81,7 @@ export class ProfileDraft {
   /** Warnings of the last action, in the UI language. */
   warnings = $state<Warning[]>([]);
 
-  /** The bakes confirmed in the Layout tab, by language, made at Save (L5). */
+  /** The bakes confirmed in the Layout tab, by language, made at Save. */
   bakes = $state<Record<string, BakeRequest>>({});
 
   /** What a new profile starts from. */
@@ -254,7 +254,7 @@ export class ProfileDraft {
 
   /**
    * The rules and aligned styles a bake window of the variant `lang` starts from: the
-   * variant's rules as edited, plus those a pending bake already takes from it (L5).
+   * variant's rules as edited, plus those a pending bake already takes from it.
    */
   bakeDraft(lang: string): { rules: Rules; align: string[] } {
     const variant = this.family.variants[lang];
@@ -290,7 +290,7 @@ export class ProfileDraft {
   }
 
   /**
-   * Takes a bake of the variant `lang` into the draft (L5): it is made at Save, and the
+   * Takes a bake of the variant `lang` into the draft: it is made at Save, and the
    * variant's rules become `after`, those the bake leaves in the profile. A bake of a
    * window started from `bakeDraft` holds the pending one, so it replaces it.
    */

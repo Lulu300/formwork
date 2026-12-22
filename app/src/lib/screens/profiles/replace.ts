@@ -1,7 +1,7 @@
 // What giving a variant a new Word template changes that needs the user, after replacing
 // its template or adding a language with its own: the fields matched at the same position
 // (TPL-22), the fields it disables (TPL-20) and a body start it lacks (TPL-21), for the
-// replace window and the editor's note after it (D10); and, after a replace or a copy from
+// replace window and the editor's note after it; and, after a replace or a copy from
 // another language (TPL-36), the check of the new template until the user keeps it or goes
 // back (TPL-23).
 

@@ -53,7 +53,7 @@ export class TemplateEditor extends NewProfileDraft {
    * With a template, its fields are the installed ones, which follow the template (TPL-22,
    * TPL-20), and `replaced` names them by their `labels`. Its preview is made in the
    * background. With `noTemplate`, or from a variant without a Word template, the language
-   * has the theme only (V4-D12): its fields are copied as they are. The new language's
+   * has the theme only: its fields are copied as they are. The new language's
    * theme texts and words are not copied: its texts follow the default language until
    * they are translated.
    */
@@ -108,7 +108,7 @@ export class TemplateEditor extends NewProfileDraft {
   /**
    * Gives a variant a new template, after `replaceReport` showed what it changes. The
    * fields found take their new place, the ones matched at the same position their new
-   * place, format and options (TPL-22), the lost ones become disabled (D10), and so do
+   * place, format and options (TPL-22), the lost ones become disabled, and so do
    * those the first Word template of a language has no place for (TPL-20). `checked`
    * holds the check of the new template, its matches named by their `labels`, until the
    * user keeps it or goes back (TPL-23). A bake waiting for Save is dropped; the preview

@@ -1,4 +1,4 @@
-<!-- The theme preview column of the editor (V4-D12): PDF or web page, the language pills,
+<!-- The theme preview column of the editor: PDF or web page, the language pills,
      the page shown and its thumbnails. It follows the profile as edited, a moment after
      each change: the `formwork` CLI renders the pages and the web page, so the app links no
      Typst. The web page shows in a sandboxed frame that runs no script and loads nothing:

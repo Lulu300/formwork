@@ -1,4 +1,4 @@
-<!-- Adding a theme to a profile with Word templates only (V4-D12): the built-in theme it
+<!-- Adding a theme to a profile with Word templates only: the built-in theme it
      starts from, chosen in the gallery. The theme is saved at once; its look is then set in
      Appearance. The same gallery starts a new profile from a theme (4.2), as a draft. -->
 <script lang="ts">

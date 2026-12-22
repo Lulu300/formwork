@@ -186,7 +186,7 @@ pub(crate) async fn restore_template(
     .await
 }
 
-/// Bakes the layout rules of the variant `lang` into its template (L5): the rules as the
+/// Bakes the layout rules of the variant `lang` into its template: the rules as the
 /// editor shows them, `layout` and `page_numbers`, and the styles of `align` aligned to the
 /// variant's language. With `dry_run`, only reports; with `out`, writes the fixed template
 /// there and installs nothing (the save dialog already asked before replacing a file).

@@ -1,4 +1,4 @@
-<!-- A custom date format (08-13, D9): typed with French letters (JJ, MM, AAAA…), each
+<!-- A custom date format (08-13): typed with French letters (JJ, MM, AAAA…), each
      letter group insertable with a click, the result written by the engine in the
      variant's language; stored in LDML letters. -->
 <script lang="ts">

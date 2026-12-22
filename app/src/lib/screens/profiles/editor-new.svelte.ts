@@ -18,7 +18,7 @@ export class NewProfileDraft extends ProfileDraft {
   private naming = $state(0);
 
   /**
-   * A new profile can be saved once it has a template (D14) or a theme, and an id: not
+   * A new profile can be saved once it has a template or a theme, and an id: not
    * while the id is being made from the name.
    */
   get canSave(): boolean {
@@ -50,7 +50,7 @@ export class NewProfileDraft extends ProfileDraft {
     }
   }
 
-  /** Starts a new profile from the blank template of the built-in `default` (D14). */
+  /** Starts a new profile from the blank template of the built-in `default`. */
   useBlank(): void {
     const blank = findProfile("default");
     if (!blank) return;

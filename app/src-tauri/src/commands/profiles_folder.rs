@@ -81,7 +81,7 @@ pub(crate) async fn installed_profiles(
 }
 
 /// Changes the profile folder to `dir` (`None`: the default one) and copies or moves the
-/// current profiles there with `mode` (D12). When both folders hold a profile id, nothing
+/// current profiles there with `mode`. When both folders hold a profile id, nothing
 /// changes until `choices` says, for each such id, whether the current profile replaces
 /// the other one or the new folder keeps its own.
 #[tauri::command]
@@ -131,7 +131,7 @@ pub(crate) async fn open_profiles_dir(
     .await
 }
 
-/// Writes every installed profile to `out`, a bundle (D13). An existing file is replaced
+/// Writes every installed profile to `out`, a bundle. An existing file is replaced
 /// only with `force`. Returns the ids written.
 #[tauri::command]
 pub(crate) async fn export_all_profiles(

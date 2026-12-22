@@ -3,7 +3,7 @@
 import type { Layout, PageNumbers } from "./layout";
 
 /**
- * The default value of a field (D8), used only when the document has no value: a fixed
+ * The default value of a field, used only when the document has no value: a fixed
  * text, or for a date field the day of the conversion or the day the input file was last
  * modified.
  */
@@ -77,7 +77,7 @@ export type ProfilePdfEngine = "auto" | "word" | "libreoffice";
  * the ones below `mermaid`) and keeps the keys it does not know.
  */
 export interface VariantOptions {
-  /** Names built from the output name pattern lose accents, spaces and symbols (D16); on when absent. */
+  /** Names built from the output name pattern lose accents, spaces and symbols; on when absent. */
   clean_file_names?: boolean;
   /** The body starts on a new page after the TOC (TPL-18); on when absent. */
   page_break_after_toc?: boolean;
@@ -193,7 +193,7 @@ type ColorScheme = "auto" | "light" | "dark";
 type HtmlFonts = "embed" | "system";
 
 /**
- * The theme part of a profile (`formwork_core::theme::Theme`, V4-D12): one look for every
+ * The theme part of a profile (`formwork_core::theme::Theme`): one look for every
  * language. A setting left out takes the value of the built-in theme `base`.
  */
 export interface ThemeRecord {
@@ -245,7 +245,7 @@ export interface VariantTheme {
 /** By field key, the option labels of other languages, each mapped to the option at its position. */
 export type OptionAliases = Record<string, Record<string, string>>;
 
-/** A profile: a family of language variants (`formwork_core::family::ProfileFamily`, D5). */
+/** A profile: a family of language variants (`formwork_core::family::ProfileFamily`). */
 export interface ProfileFamily {
   id: string;
   name: string;

@@ -1,4 +1,4 @@
-<!-- The Layout tab of the editor (V4-D3): the layout rules of the chosen variant, with a
+<!-- The Layout tab of the editor: the layout rules of the chosen variant, with a
      switch that turns them all off (`enabled: false`, the 3.0 layout). Each row
      says what the template already does, marks a choice that changes nothing as such
      without disabling it, and the heading page breaks warn when they also reach the cover
@@ -6,7 +6,7 @@
      (LAY-12). The page numbers group sets the variant's `page_numbers` record, which the
      same switch turns off. Three options follow the rules: the page break after the TOC,
      the TOC fill on open and one proofing language (`align_proofing`, TPL-14).
-     "Bake into the template…" writes the rules into the variant's Word template (L5). The
+     "Bake into the template…" writes the rules into the variant's Word template. The
      rules come in groups: tables (with the
      4.7 cell padding and default borders), headings (with the numbering), body text (the
      4.7 indent, justification and line spacing, LAY-17), images (4.7, LAY-13, LAY-14,
@@ -149,7 +149,7 @@
 
   /**
    * Turns the rules on or off. Turned off, a bake waiting for Save is dropped first, so the
-   * rules it took out come back to the variant (L5).
+   * rules it took out come back to the variant.
    */
   function setEnabled(on: boolean) {
     if (!on) editor.dropBake(editor.lang, "bake.droppedRulesOff");

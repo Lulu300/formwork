@@ -1,4 +1,4 @@
-<!-- The version history editor of the work screen (WP-187b): the whole `history` of the
+<!-- The version history editor of the work screen: the whole `history` of the
      Markdown file as a table, one row per entry with the keys the profile's version table
      shows (every key without a version table), a calendar beside each date. Rows can be
      added, edited, moved and removed; the keys the table does not show stay as they are

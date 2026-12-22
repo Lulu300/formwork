@@ -1,5 +1,5 @@
 // The "Outputs" filter of the session, shared by the Profiles list, the profile picker and
-// the pin window like the search (WP-56 §3), and the built-in themes in the UI language.
+// the pin window like the search, and the built-in themes in the UI language.
 
 import * as api from "./api/convert";
 import { uiLanguage } from "./i18n/current.svelte";

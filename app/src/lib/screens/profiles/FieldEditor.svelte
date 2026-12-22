@@ -1,5 +1,5 @@
 <!-- An open field row (05-06, 05-08): label and Markdown key, the key it reads (its own or
-     another field's, `source`), place, state, kind of value and format, default value (D8),
+     another field's, `source`), place, state, kind of value and format, default value,
      the values it offers with their other names (TPL-22) and whether it holds several
      (TPL-41). -->
 <script lang="ts">
@@ -67,7 +67,7 @@
   let { row, rows, word, places, taken, labels, lang, aliases, onalias, onunalias, onremove }: Props = $props();
 
   const id = $props.id();
-  /** A new field's key follows its label until the key is typed (D7). */
+  /** A new field's key follows its label until the key is typed. */
   let keyTyped = $state(false);
   let customFormat = $state(false);
   let examples = $state<Record<string, string>>({});

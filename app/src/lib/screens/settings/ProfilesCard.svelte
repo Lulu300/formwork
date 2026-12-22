@@ -1,6 +1,6 @@
-<!-- Settings › Advanced › Profiles: the profile folder with "Open" and "Change…" (D12;
-     read-only, without "Change…", when FORMWORK_HOME is set), and every profile at once:
-     export, import and delete (D13). -->
+<!-- Settings › Advanced › Profiles: the profile folder with "Open" and "Change…"
+     (read-only, without "Change…", when FORMWORK_HOME is set), and every profile at once:
+     export, import and delete. -->
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";

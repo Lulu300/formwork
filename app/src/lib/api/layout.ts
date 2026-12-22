@@ -216,7 +216,7 @@ export type BakeChange =
   | { kind: "language_kept"; style: string; lang: string }
   | { kind: "language"; style: string; from: string; to: string };
 
-/** A style whose proofing language differs from the variant's (`formwork_docx::StyleLanguage`, V4-D4). */
+/** A style whose proofing language differs from the variant's (`formwork_docx::StyleLanguage`). */
 interface StyleLanguage {
   style: string;
   /** Its language, e.g. `en-US`. */
@@ -230,7 +230,7 @@ interface StyleLanguage {
   kept: string[];
 }
 
-/** What baking a variant's layout rules into its template does (`formwork_ops::BakeOutcome`, L5). */
+/** What baking a variant's layout rules into its template does (`formwork_ops::BakeOutcome`). */
 export interface BakeOutcome {
   changes: BakeChange[];
   /** The rules that leave the profile: the template now does what they ask. */

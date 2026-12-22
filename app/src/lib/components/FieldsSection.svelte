@@ -5,7 +5,7 @@
      saves the values to the Markdown file. The title and subtitle take the full width; the
      other fields go in columns, one when the card is narrow. The document property fields
      (4.10) are in a group of their own, closed until the document or a missing field needs it.
-     Last, the Document group (WP-187b): the version history with "New version…" and the
+     Last, the Document group: the version history with "New version…" and the
      button that opens the whole history, then the front matter keys that no field fills:
      the authors, one per line (FMT-06), the table of contents and the language, shown only. -->
 <script lang="ts">

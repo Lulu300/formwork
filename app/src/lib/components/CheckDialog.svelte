@@ -1,4 +1,4 @@
-<!-- "Check" of the work screen (WP-187b): the warnings `formwork check` gives the Markdown
+<!-- "Check" of the work screen: the warnings `formwork check` gives the Markdown
      file, with the same messages, each with its line, or that it found nothing. Nothing is
      written. "Check again" reads the file again, e.g. after an edit. -->
 <script lang="ts">

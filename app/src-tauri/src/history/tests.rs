@@ -274,7 +274,7 @@ fn a_theme_conversion_records_its_web_page_and_the_source_of_its_pdf() {
     fs::write(&input, "text").expect("input");
     let html = home.path().join("a.html");
     let failure = Error::Io(std::io::Error::other("the theme helper stopped"));
-    // A built-in theme: a web page, and a theme PDF that failed beside it (D18).
+    // A built-in theme: a web page, and a theme PDF that failed beside it.
     let partial = Converted {
         output: html.clone(),
         images: vec![],

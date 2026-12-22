@@ -1,7 +1,7 @@
 <!-- A profile's template in large (04-02, 03-02): the preview pages of the chosen language,
      with "Export…" and "Edit" when the screen offers them, and an update for pages made
      before a change in the profile, with its progress and its failure. A language without
-     a Word template shows the pages of its theme (V4-D12). -->
+     a Word template shows the pages of its theme. -->
 <script lang="ts">
   import type { ProfileFamily } from "$lib/api/profile";
   import type { Preview } from "$lib/api/profiles";
@@ -161,7 +161,7 @@
     outline-offset: 2px;
   }
 
-  /* Centred, but scrollable from the first page when the pages overflow (D18). */
+  /* Centred, but scrollable from the first page when the pages overflow. */
   .pages > :global(:first-child) {
     margin-left: auto;
   }

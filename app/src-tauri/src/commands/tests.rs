@@ -305,7 +305,7 @@ fn a_missing_or_broken_cli_fails_with_a_clear_message() {
 }
 
 /// A partial result comes through the CLI as it did in process: the web page written,
-/// and the theme PDF that failed beside it in `pdf_error`, in the UI language (D18).
+/// and the theme PDF that failed beside it in `pdf_error`, in the UI language.
 #[test]
 fn a_partial_result_comes_back_with_its_pdf_failure() {
     let home = tempfile::tempdir().expect("home");

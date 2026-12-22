@@ -39,7 +39,7 @@ pub(crate) struct ExistingOutput {
 }
 
 /// The files `convert` would write for `request` that exist already, the document first:
-/// what the window asks about before replacing them (D17).
+/// what the window asks about before replacing them.
 #[tauri::command]
 pub(crate) async fn existing_outputs(
     ui: State<'_, UiLanguage>,
@@ -68,7 +68,7 @@ pub(crate) async fn existing_outputs(
 
 /// Converts a file and writes the result, then adds the conversion to the history. A PDF
 /// that failed after the document was written comes back in `pdf_error`, its message in
-/// the UI language (D18). The conversion runs in the app's CLI ([`run_job`]), which also
+/// the UI language. The conversion runs in the app's CLI ([`run_job`]), which also
 /// draws the Mermaid diagrams of a Markdown input, renders its theme PDF and embeds the
 /// fonts of its web page: the app process never loads the conversion engines.
 #[tauri::command]
@@ -107,8 +107,8 @@ pub(crate) async fn convert(
     .await
 }
 
-/// Makes the theme PDF of a Markdown file apart, e.g. to retry the PDF of a partial result
-/// (D18): `request` as its conversion asked it, with `output` naming the PDF. Only the PDF
+/// Makes the theme PDF of a Markdown file apart, e.g. to retry the PDF of a partial result:
+/// `request` as its conversion asked it, with `output` naming the PDF. Only the PDF
 /// is written, from the theme, through the app's CLI; the input is not written back. The
 /// input must be openable (the last conversion's, or one of the history), and the PDF, or
 /// its failure, joins the newest conversion of that input in the history.
@@ -140,7 +140,7 @@ pub(crate) async fn export_theme_pdf(
     .await
 }
 
-/// A built-in theme as the window lists it (V4-D12): not a profile, but a look to convert
+/// A built-in theme as the window lists it: not a profile, but a look to convert
 /// with instead of one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct BuiltInThemeInfo {
@@ -166,8 +166,8 @@ pub(crate) fn built_in_themes(language: Language) -> Vec<BuiltInThemeInfo> {
 }
 
 /// Exports the PDF of the last conversion's DOCX (its output, or its Word input), or of a
-/// DOCX whose newest conversion in the history has a failed PDF, e.g. to retry a failed PDF
-/// (D18): next to it, or in `output_dir` under the same name, where the conversion of a Word
+/// DOCX whose newest conversion in the history has a failed PDF, e.g. to retry a failed PDF:
+/// next to it, or in `output_dir` under the same name, where the conversion of a Word
 /// input puts its outputs. Any other file is refused. The PDF, or its failure, joins the
 /// conversion of that DOCX in the history.
 #[tauri::command]

@@ -167,7 +167,7 @@ pub(crate) fn run_job<T: DeserializeOwned>(
     }
 }
 
-/// The `formwork` CLI that draws the Mermaid diagrams of the app's conversions (V4-D9): the
+/// The `formwork` CLI that draws the Mermaid diagrams of the app's conversions: the
 /// one installed with the app ([`formwork_ops::diagram::installed_cli`]), never one found
 /// on `PATH`. `None` leaves each diagram as code, with a warning (MER-02).
 #[derive(Debug, Clone, Default)]

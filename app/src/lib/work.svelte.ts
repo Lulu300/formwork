@@ -1,4 +1,4 @@
-// The flow of the Convert tab (D19): a file opened goes through the profile picker to the
+// The flow of the Convert tab: a file opened goes through the profile picker to the
 // work screen, and back to the home page. The home page, drops and "Choose a file…" all
 // call `openFile`; "Convert again" calls `reconvertFile`.
 
@@ -32,7 +32,7 @@ export interface OpenOptions {
    * own; with `theme`, a built-in theme.
    */
   folderProfile?: { id: string; lang?: string; theme?: boolean };
-  /** Where the pinned folder the file comes from puts its outputs (D20); absent: the settings. */
+  /** Where the pinned folder the file comes from puts its outputs; absent: the settings. */
   folderOutput?: FolderOutput;
 }
 
@@ -65,7 +65,7 @@ export interface WorkProfile {
   lang: string;
   /** `picked` once the user chose it in the picker. */
   reason: PreselectReason | "picked";
-  /** `id` names a built-in theme, which converts instead of a profile (V4-D12). */
+  /** `id` names a built-in theme, which converts instead of a profile. */
   theme?: boolean;
 }
 
@@ -93,7 +93,7 @@ export const work = $state<{
 
 /**
  * What the profile picker reads from other screens: how often each profile was used, for
- * "Most used". The history of the home page (WP-38) sets it; until then the group is hidden.
+ * "Most used". The history of the home page sets it; until then the group is hidden.
  */
 export const pickerHooks: { mostUsed: () => { id: string; count: number }[] | undefined } = {
   mostUsed: () => undefined,

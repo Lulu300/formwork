@@ -1,5 +1,5 @@
 <!-- The detail of a file chosen in a pinned folder (01-02, 01-06): the cover of its
-     profile (a static picture, D11) next to the document's own title, author and date, the
+     profile (a static picture) next to the document's own title, author and date, the
      profile and its language, the last conversion (with a PDF that failed), the files to
      open (Markdown, Word, PDF), "Retry the PDF" after a failed PDF, and "Convert again", or
      "Convert" for a file never converted. -->

@@ -71,7 +71,7 @@ const FORMAT_WORDS: Record<Language, { html: string; theme: string; word: string
 /**
  * The name of an output format in `language`, as the buttons and status texts write it:
  * Word, Markdown, PDF, or "Page web". A PDF made by `maker` says where it comes from when
- * a theme was in play, "PDF (thème)" or "PDF (Word)" (V4-D12); `tagWord` asks for the
+ * a theme was in play, "PDF (thème)" or "PDF (Word)"; `tagWord` asks for the
  * Word tag, e.g. when the conversion also wrote a web page.
  */
 export function formatName(format: Format, language: string, maker?: PdfMaker | "auto", tagWord = false): string {
@@ -152,7 +152,7 @@ export interface PdfRetrySteps {
 }
 
 /**
- * "Retry the PDF" from the home page with the Settings rule `rule` (D17), like the work
+ * "Retry the PDF" from the home page with the Settings rule `rule`, like the work
  * screen: with "Ask", an existing PDF is asked about first (keep both or replace); with
  * another rule it applies. `null` when the user cancels.
  */
@@ -174,7 +174,7 @@ export async function retryPdfWith(
 }
 
 /**
- * What "Retry the PDF" exports for a conversion whose PDF failed (D18), from the history,
+ * What "Retry the PDF" exports for a conversion whose PDF failed, from the history,
  * after a restart too: its DOCX while it exists; `null` when no PDF failed or the DOCX is
  * gone.
  */
@@ -354,7 +354,7 @@ export function folderProfile(folder: PinnedFolder, installed: string[]): Folder
 }
 
 /**
- * How a file of the pinned folder `folder` opens (D19, D20): with the folder's profile while
+ * How a file of the pinned folder `folder` opens: with the folder's profile while
  * it is installed (`installed` holds the listed ids), or its built-in theme, and with the
  * folder's output.
  */

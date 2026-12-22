@@ -1,4 +1,4 @@
-// The theme part in the editor (V4-D12) without the UI: the value each setting shows, the
+// The theme part in the editor without the UI: the value each setting shows, the
 // accent swatches, the font menus, the texts and words of each language, the link
 // between each language's Word and theme typography (4.2), and the summary of unsaved
 // theme changes.

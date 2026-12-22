@@ -1,4 +1,4 @@
-//! The theme part of a profile (V4-D12): catalog, drafts, logo, previews and gallery.
+//! The theme part of a profile: catalog, drafts, logo, previews and gallery.
 
 use super::{TestApp, built_cli, message, warning_ids};
 use crate::common::{CORP, Home, pixel_png};

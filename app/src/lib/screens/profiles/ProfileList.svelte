@@ -1,5 +1,5 @@
 <!-- The profile list (04-01): profiles grouped by organization or kind, with a search, an
-     "Outputs" filter (V4-D12), a language filter, "Import…" and "New profile". The
+     "Outputs" filter, a language filter, "Import…" and "New profile". The
      organization of the top bar narrows it (07-02); a filter on outputs says so in a
      banner. A profile file dropped here is imported. What it shows stays for the session
      (`listView`), across a visit to the editor too. -->

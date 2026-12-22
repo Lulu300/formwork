@@ -19,7 +19,7 @@ export interface Converted {
   pdf?: string;
   /** The engine that wrote the PDF, or beside `pdf_error` the one it was asked of (`auto`: Word, else LibreOffice, else ONLYOFFICE). */
   pdf_engine?: PdfMaker | "auto";
-  /** Why the PDF asked for next to the document was not written; the document was (D18). */
+  /** Why the PDF asked for next to the document was not written; the document was. */
   pdf_error?: PdfError;
   /** The web page, when one was written. */
   html?: string;
@@ -27,7 +27,7 @@ export interface Converted {
   theme?: string;
 }
 
-/** A PDF export that failed after the document was written (`formwork_ops::PdfError`, D18). */
+/** A PDF export that failed after the document was written (`formwork_ops::PdfError`). */
 export interface PdfError {
   /** The catalog key of the message, e.g. `unsupported.typst`. */
   key: string;
@@ -96,7 +96,7 @@ export const existingOutputs = (request: ConvertRequest) =>
   invoke<ExistingOutput[]>("existing_outputs", { request });
 
 /**
- * Exports the PDF of a DOCX of the last conversion (D18): next to it, or in `outputDir`
+ * Exports the PDF of a DOCX of the last conversion: next to it, or in `outputDir`
  * under the same name.
  */
 export const exportPdf = (docx: string, engine?: WordEngine, onExisting?: OnExisting, outputDir?: string) =>
@@ -111,7 +111,7 @@ export const convert = (request: ConvertRequest) =>
   invoke<Output<Converted>>("convert", { request });
 
 /**
- * Makes the theme PDF of a Markdown file of a conversion apart (D18): `request` as the
+ * Makes the theme PDF of a Markdown file of a conversion apart: `request` as the
  * conversion asked it, with `output` naming the PDF.
  */
 export const exportThemePdf = (request: ConvertRequest) =>

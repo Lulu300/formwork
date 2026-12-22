@@ -1,4 +1,4 @@
-<!-- The organization pill of the top bar (07-01, D23): a menu with every organization and
+<!-- The organization pill of the top bar (07-01): a menu with every organization and
      its profile count, the profiles without one, and no filter. The choice filters the
      profile lists everywhere and is saved. -->
 <script lang="ts">

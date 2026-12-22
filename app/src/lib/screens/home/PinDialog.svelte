@@ -3,7 +3,7 @@
      for this folder (and its language), and where the files go: next to the original, the
      general output folder, or another folder. Editing also offers to remove the folder.
      The profile menu has the "Outputs" filter of the session, a chip per profile and the
-     built-in themes after the profiles (V4-D12). -->
+     built-in themes after the profiles. -->
 <script lang="ts">
   import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
 

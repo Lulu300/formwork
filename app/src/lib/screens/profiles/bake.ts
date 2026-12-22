@@ -1,4 +1,4 @@
-// The logic of the "Bake into the template" window of the Layout tab (L5), apart from the
+// The logic of the "Bake into the template" window of the Layout tab, apart from the
 // UI: the rules it offers with their template changes, the rules that stay in the
 // profile, what a bake of the chosen rules takes, and the rules the variant keeps after.
 

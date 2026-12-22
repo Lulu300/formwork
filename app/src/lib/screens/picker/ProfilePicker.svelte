@@ -1,7 +1,7 @@
-<!-- The profile picker (02-01 to 02-03, 07-03, D19), full screen. In "use" mode it follows
+<!-- The profile picker (02-01 to 02-03, 07-03), full screen. In "use" mode it follows
      a file: its header, the language found in it, the profile preselected first (Enter or
      one click confirms it), then "Most used", the groups, and the built-in themes, folded
-     at the end (V4-D12). In "default" mode it chooses the Settings default profile, among
+     at the end. In "default" mode it chooses the Settings default profile, among
      profiles only; in "starter" mode, the profile and language of a new Markdown
      document, among profiles only too. The organization of the top bar and the "Outputs"
      filter of the session narrow the cards; each cover says what its profile produces.
@@ -44,7 +44,7 @@
     current?: string | null;
     /** The built-in theme in use, marked "Current". */
     currentTheme?: string | null;
-    /** How often each profile was used, from the history (WP-38); no "Most used" without it. */
+    /** How often each profile was used, from the history; no "Most used" without it. */
     mostUsed?: { id: string; count: number }[];
     /** Picks a profile in a language. */
     onpick: (id: string, lang: string) => void;
@@ -85,7 +85,7 @@
     default: "picker.fromDefault",
   };
 
-  // The profile the file names stays listed whatever the organization (D23) and the filter.
+  // The profile the file names stays listed whatever the organization and the filter.
   const named = $derived(preselected?.reason === "file" ? [preselected.id] : []);
   const profiles = $derived(shownProfiles(named));
   const groups = $derived(

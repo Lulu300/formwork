@@ -42,7 +42,7 @@ export interface Settings {
   default_formats: Format[];
   on_existing: OnExisting;
   after_conversion: AfterConversion;
-  /** The organization whose profiles the lists show (D23): `null` for all, `""` for the profiles without one. */
+  /** The organization whose profiles the lists show: `null` for all, `""` for the profiles without one. */
   organization: string | null;
   /** Whether the app looks for a newer version a few seconds after it starts. */
   check_updates: boolean;

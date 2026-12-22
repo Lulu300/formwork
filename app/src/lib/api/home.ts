@@ -33,7 +33,7 @@ export interface Conversion {
   values?: Record<string, string>;
   /** The conversion ran with required fields left empty. */
   allow_missing?: boolean;
-  /** The catalog key of the error of a PDF asked for that failed (D18), until a PDF is made. */
+  /** The catalog key of the error of a PDF asked for that failed, until a PDF is made. */
   pdf_error?: string;
   status: FileStatus;
   /** The files written that still exist. */

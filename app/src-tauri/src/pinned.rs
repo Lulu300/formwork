@@ -1,4 +1,4 @@
-//! Pinned folders (SPEC §14, V3 D20): `pinned.json` next to `settings.json`, the folder
+//! Pinned folders (SPEC §14): `pinned.json` next to `settings.json`, the folder
 //! listings of the home page and the state of each file against the history. Only the app
 //! reads them.
 
@@ -46,7 +46,7 @@ pub(crate) struct FolderProfile {
     /// `None`: the document's language, else the profile's default.
     #[serde(default)]
     pub lang: Option<String>,
-    /// `id` names a built-in theme, which converts instead of a profile (V4-D12).
+    /// `id` names a built-in theme, which converts instead of a profile.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub theme: bool,
 }

@@ -1,7 +1,7 @@
 <!-- The profile editor (05-01 to 05-08): a compact header (back, path, what the profile
      produces, Cancel, Save), the section rail, the section, and the preview. The rail shows
      "Pages" for a Word part and "Appearance" for a theme part, under small WORD and THEME
-     labels when the profile has both (V4-D12); the preview column shows the Word template
+     labels when the profile has both; the preview column shows the Word template
      or the theme, with a switch when both exist, by the rule of each section (4.2). In a
      narrow window the preview hides behind a button of the header. Leaving with unsaved
      changes asks first (08-08), through the navigation guard. -->

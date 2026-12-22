@@ -1,4 +1,4 @@
-<!-- "Info" of the work screen (WP-187b): what `formwork info` prints for the open file,
+<!-- "Info" of the work screen: what `formwork info` prints for the open file,
      read without converting it: title, author, date, version, the profile it names, its
      language and where that comes from, then every front matter key that holds a text. -->
 <script lang="ts">

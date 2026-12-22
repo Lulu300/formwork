@@ -1,4 +1,4 @@
-// Profile picker logic that does not touch the UI (D19): the profile shown first and
+// Profile picker logic that does not touch the UI: the profile shown first and
 // preselected, the variant a click picks, and the groups of cards.
 
 import type { BuiltInTheme } from "$lib/api/convert";
@@ -29,7 +29,7 @@ export interface PreselectSources {
   namedTheme?: string | null;
   /** The file is Markdown: only Markdown converts with a built-in theme. */
   markdown?: boolean;
-  /** The profile of the pinned folder the file comes from (WP-38); with `theme`, a built-in theme. */
+  /** The profile of the pinned folder the file comes from; with `theme`, a built-in theme. */
   folder?: { id: string; lang?: string; theme?: boolean };
   /** The Settings default profile; `null` for the built-in `default`. */
   defaultProfile: string | null;
@@ -40,7 +40,7 @@ export interface PreselectSources {
 }
 
 /**
- * The profile to preselect (D19): the built-in theme a Markdown file names, else the
+ * The profile to preselect: the built-in theme a Markdown file names, else the
  * profile it names, else the folder's (its built-in theme for Markdown only), else the
  * Settings default, else the built-in `default`; each only when it can be picked. `null`
  * when none can: the user picks.
@@ -127,7 +127,7 @@ export function pickerGroups(
 }
 
 /**
- * The built-in themes the picker shows under "Built-in themes" (V4-D12): none with the
+ * The built-in themes the picker shows under "Built-in themes": none with the
  * "Word" filter, else those whose name or purpose the search matches, in their order.
  */
 export function pickerThemes(themes: BuiltInTheme[], search: string, parts: PartsFilter): BuiltInTheme[] {

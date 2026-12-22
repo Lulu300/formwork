@@ -1,4 +1,4 @@
-<!-- A profile in the list (04-01): its cover with what it produces (V4-D12), name,
+<!-- A profile in the list (04-01): its cover with what it produces, name,
      organization · kind and languages. On hover or keyboard focus the cover shows
      "Preview", "Edit", "Export…" and "Delete…". -->
 <script lang="ts">

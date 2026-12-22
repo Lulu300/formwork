@@ -1,8 +1,8 @@
-<!-- Replacing a variant's Word template (08-09, D10): what comparing the new template with
+<!-- Replacing a variant's Word template (08-09): what comparing the new template with
      the old one found before anything changes: the fields found, the ones matched at the
      same position (TPL-22), the ones lost (they will be disabled), the new texts
      (suggested), and a body start the new template lacks (TPL-21). The first Word
-     template of a language that had the theme only (`first`, V4-D12) lists instead the
+     template of a language that had the theme only (`first`) lists instead the
      fields it has no place for, which will be disabled. A copy of another language's
      template (`from`, TPL-36) asks its question first, then lists the same. -->
 <script lang="ts">

@@ -117,7 +117,7 @@ fn a_failed_pdf_keeps_the_document_and_only_its_docx_can_be_exported_again() {
 #[test]
 fn a_built_in_theme_gives_a_web_page_and_a_failed_theme_pdf_is_a_partial_result() {
     // Without the app's CLI the web page names its fonts (SMP-07) and the theme PDF fails
-    // after the page is written (D18); nothing falls back to Word or LibreOffice.
+    // after the page is written; nothing falls back to Word or LibreOffice.
     let app = TestApp::new();
     app.invoke("set_language", json!({ "language": "fr" }))
         .expect("set language");
@@ -294,7 +294,7 @@ fn the_theme_outputs_of_the_app_equal_the_clis() {
     }
 
     // A custom Typst that does not compile: the document stays, the theme PDF fails the
-    // same way in both (D18), and nothing falls back to Word or LibreOffice.
+    // same way in both, and nothing falls back to Word or LibreOffice.
     let custom = app.home.write("broken.typ", "#let broken = (\n");
     formwork_ops::set_theme_file(&store, CORP, formwork_ops::ThemeSlot::Typst, Some(&custom))
         .expect("custom Typst");

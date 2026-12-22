@@ -1,7 +1,7 @@
 <!-- The General tab of the editor (05-01, 05-04, 4.2): one card per language with its WORD
      and THÈME lines (LanguageCard), "Pas de thème · Ajouter un thème…" without a theme,
      then identity, output file names and deleting the profile. A new profile starts here,
-     from one start area: a dropped or chosen Word template, the blank one (D14) or a
+     from one start area: a dropped or chosen Word template, the blank one or a
      built-in theme. -->
 <script lang="ts">
   import { open, save } from "@tauri-apps/plugin-dialog";
@@ -94,7 +94,7 @@
   const labelsOf = (lang: string) =>
     Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, label(row.key, row.label)]));
 
-  // The live example of the output name, computed by the engine with clean names (D16).
+  // The live example of the output name, computed by the engine with clean names.
   $effect(() => {
     const pattern = family.output_name ?? "";
     const lang = family.default_lang;

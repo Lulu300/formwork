@@ -1,4 +1,4 @@
-<!-- 04 Output, options of this conversion (WP-187a): what the CLI and the MCP server can
+<!-- 04 Output, options of this conversion: what the CLI and the MCP server can
      switch for one conversion, closed by default. The PDF engine, layout and typography
      off, formulas and Mermaid diagrams (the profile's choice, on or off), and the name or
      path of the output. Each row says what applies while it is left alone; the closed

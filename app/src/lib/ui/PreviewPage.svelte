@@ -1,4 +1,4 @@
-<!-- A picture of a document page (D11): always white paper, in every theme, a little dimmed
+<!-- A picture of a document page: always white paper, in every theme, a little dimmed
      in the dark ones. It is a static image: nothing in it can be selected. -->
 <script lang="ts">
   import { picture } from "./picture.svelte";

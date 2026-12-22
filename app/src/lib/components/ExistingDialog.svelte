@@ -1,4 +1,4 @@
-<!-- The window shown when an output exists and the Settings rule is "Ask" (08-01, D17):
+<!-- The window shown when an output exists and the Settings rule is "Ask" (08-01):
      keep both (the new file gets a number) or replace, "Do the same for the PDF" when the
      PDF exists too (else the window asks again for it), and "Don't ask again". -->
 <script lang="ts">

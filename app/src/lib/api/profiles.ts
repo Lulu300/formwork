@@ -8,7 +8,7 @@ import type { FamilyInfo, Profile, ProfileFamily, Typography } from "./profile";
 import type { Output } from "./results";
 import type { TemplateReport } from "./templates";
 
-/** The preview images of a variant as files under the Formwork folder (`formwork_ops::Preview`, D11). */
+/** The preview images of a variant as files under the Formwork folder (`formwork_ops::Preview`). */
 export interface Preview {
   lang: string;
   /** Page count of the sample document; the images show the first pages only. */
@@ -28,7 +28,7 @@ export interface Preview {
   stale?: boolean;
 }
 
-/** A profile of a bundle file (`formwork_ops::BundleEntry`, D13). */
+/** A profile of a bundle file (`formwork_ops::BundleEntry`). */
 export interface BundleEntry {
   id: string;
   name: string;

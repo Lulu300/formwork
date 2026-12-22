@@ -1,5 +1,5 @@
-<!-- Importing a profile file (08-06, D13): each profile of the file, what it produces
-     (V4-D12), new or already present with both modification dates; for a present one,
+<!-- Importing a profile file (08-06): each profile of the file, what it produces,
+     new or already present with both modification dates; for a present one,
      Replace, Keep both or Skip. A profile whose theme carries custom Typst or CSS says so,
      with a note to import it only from someone trusted. The imported profiles get their
      missing previews in the background. -->

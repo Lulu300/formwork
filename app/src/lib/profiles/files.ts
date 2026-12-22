@@ -33,7 +33,7 @@ export function fileStem(path: string): string {
 /** The extensions of the files that can be a template. */
 export const TEMPLATE_EXTENSIONS = ["docx", "dotx"];
 
-/** The extensions of profile files: one profile, or a bundle of several (D13). */
+/** The extensions of profile files: one profile, or a bundle of several. */
 export const PROFILE_EXTENSIONS = ["formwork-profile", "formwork-profiles"];
 
 /** The keys a file name pattern uses, in order: `{title}-V{version}` → `title`, `version`. */
@@ -42,7 +42,7 @@ export function patternKeys(pattern: string): string[] {
 }
 
 /**
- * A failed preview render (D11): the engine's message, its technical detail apart, and
+ * A failed preview render: the engine's message, its technical detail apart, and
  * whether it made a failed preview again and failed the same way.
  */
 export interface RenderFailure {

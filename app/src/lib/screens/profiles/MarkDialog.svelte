@@ -1,4 +1,4 @@
-<!-- "Marquer les champs" for a profile made before marking (4.1, D3): it says before acting
+<!-- "Marquer les champs" for a profile made before marking (4.1): it says before acting
      that the previews are recreated and that the user's file is kept as given, lists the
      fields it can mark, and after the click lists the fields it marked. -->
 <script lang="ts">

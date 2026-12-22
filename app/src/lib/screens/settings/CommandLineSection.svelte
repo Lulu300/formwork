@@ -229,7 +229,7 @@
     margin-top: 12px;
   }
 
-  /* `position` keeps the screen reader's status inside the row (FIX-29 S1). */
+  /* `position` keeps the screen reader's status inside the row. */
   .instructions {
     position: relative;
     display: flex;

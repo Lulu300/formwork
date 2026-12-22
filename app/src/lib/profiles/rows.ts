@@ -10,7 +10,7 @@ import { targetError, targetKind } from "./targets";
 /** The state of a field. */
 export type FieldState = "required" | "optional" | "disabled";
 
-/** Where a field default comes from (D8): none, a fixed text, or a date found at conversion. */
+/** Where a field default comes from: none, a fixed text, or a date found at conversion. */
 export type DefaultKind = "none" | "fixed" | "conversion" | "file";
 
 /** One row of the Fields tab: what the user edits of a field. */

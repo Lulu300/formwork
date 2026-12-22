@@ -1,8 +1,8 @@
-<!-- "Bake into the template…" of the Layout tab (L5): the rules of the language shown that
+<!-- "Bake into the template…" of the Layout tab: the rules of the language shown that
      its Word template can carry, each with its template changes, its warnings, a box and
      whether it leaves the profile, the rules that stay in the profile and why (LAY-09), and
      the styles spell-checked in another language, each with a box left empty and the
-     styles that follow it (V4-D4). It starts from the rules as edited plus a pending bake,
+     styles that follow it. It starts from the rules as edited plus a pending bake,
      so confirming again keeps the first one; other unsaved changes are not seen, and it
      offers to save them first. With the rules turned off, only the languages are offered.
      When "Bake" is disabled, a line says why. Confirming saves a copy of the current

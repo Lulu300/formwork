@@ -94,14 +94,14 @@ export function languageCounts(profiles: ProfileFamily[]): { lang: string; count
     .toSorted((a, b) => b.count - a.count || a.lang.localeCompare(b.lang));
 }
 
-/** The organizations or kinds already used, once each, in alphabetical order: what input suggests (D4). */
+/** The organizations or kinds already used, once each, in alphabetical order: what input suggests. */
 export function usedValues(profiles: ProfileFamily[], by: GroupBy): string[] {
   return groupProfiles(profiles, by)
     .map((group) => group.name)
     .filter((name): name is string => name !== null);
 }
 
-/** The languages a profile can be added, with month and day names in Formwork (D9). */
+/** The languages a profile can be added, with month and day names in Formwork. */
 export const LANGUAGES = ["fr", "en", "de", "es", "it", "nl", "pt"];
 
 /** `lang`, or empty for `und`, the code of a document whose language is not known. */

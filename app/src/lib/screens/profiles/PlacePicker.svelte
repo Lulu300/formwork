@@ -1,4 +1,4 @@
-<!-- Where a field writes in the template (D10): the kind of place, then a click in the list
+<!-- Where a field writes in the template: the kind of place, then a click in the list
      of the places of that kind the template has, each with its part and the fields that
      already use it, or a typed name (a new custom property, a text, `#n` for its n-th
      occurrence), checked as the profile reader checks it. The raw target stays visible,
@@ -178,7 +178,7 @@
   }
 
   /* A long list scrolls in its own box in a tall window; in a short one, where that box
-     would leave a few rows, the page scrolls instead (D15). */
+     would leave a few rows, the page scrolls instead. */
   ul {
     max-height: 190px;
     margin: 0;

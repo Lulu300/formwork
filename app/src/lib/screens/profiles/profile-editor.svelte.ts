@@ -2,12 +2,12 @@
 // rows per language, and the actions that change it.
 //
 // Name, organization, kind, output name, default language, fields, typography, layout, a
-// bake of the layout rules into a template (L5) and the look of the theme part are a draft
+// bake of the layout rules into a template and the look of the theme part are a draft
 // until "Save". Adding or removing a language, replacing a template, adding or removing
 // the theme part and its files change the installed profile at once, since a new template
-// needs its preview made (D11); the draft then takes the new state of the variants and
+// needs its preview made; the draft then takes the new state of the variants and
 // keeps its other edits. A new profile starts from a Word template, the blank one or a
-// built-in theme (V4-D12).
+// built-in theme.
 
 import type { ProfileFamily } from "$lib/api/profile";
 import type { Warning } from "$lib/api/results";
@@ -107,7 +107,7 @@ export class ProfileEditor extends TemplateEditor {
       profileSaved(saved.value.id);
       await reloadProfiles();
       if (this.isNew && this.start === "word") await renderMissingPreviews(saved.value.id);
-      // A baked template needs its preview made again (D11).
+      // A baked template needs its preview made again.
       for (const lang of baked.langs) renderInBackground(saved.value.id, lang);
       this.load(saved.value);
       this.elsewhere = null;

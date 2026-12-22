@@ -1,4 +1,4 @@
-<!-- The Appearance tab of the editor (V4-D12), in two blocks (4.2). "For every language":
+<!-- The Appearance tab of the editor, in two blocks (4.2). "For every language":
      the look of the theme part, for the PDF and the web page of every language: the
      built-in theme it starts from, the accent, the fonts (shipped ones first), the logo, the
      cover, the table of contents, the heading numbers, the page size, the web page's

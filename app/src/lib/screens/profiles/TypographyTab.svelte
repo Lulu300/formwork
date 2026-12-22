@@ -1,4 +1,4 @@
-<!-- The Typography tab of the editor (05-03, D15): the rules of the chosen variant, each
+<!-- The Typography tab of the editor (05-03): the rules of the chosen variant, each
      with the choices the engine supports and the language default shown as such. The
      sample sentence stays in view and shows the engine's result for the current rules.
      The last rows turn the variant's formulas (`math`, MTH-01) and Mermaid diagrams

@@ -1,4 +1,4 @@
-// The conversion history of the app (D20), shared by the home page, the pinned folders
+// The conversion history of the app, shared by the home page, the pinned folders
 // and the profile picker: the recent files with their status and the "most used"
 // profiles. Converting again goes through the work screen (`reconvertFile`); a failed PDF
 // is retried from here (`retryPdf`, `pdfRetries`).
@@ -56,7 +56,7 @@ export async function relocateFile(from: string, to: string): Promise<void> {
   await reloadHistory();
 }
 
-/** The existing-file window of "Retry the PDF" while it asks (D17); the shell shows it. */
+/** The existing-file window of "Retry the PDF" while it asks; the shell shows it. */
 export const retryQuestion = $state<{
   current: {
     existing: { pdf?: ExistingOutput };
@@ -69,7 +69,7 @@ export const retryQuestion = $state<{
 export const pdfRetries = $state<{ running: string | null }>({ running: null });
 
 /**
- * "Retry the PDF" of a conversion whose PDF failed (D18), from the home page, after a
+ * "Retry the PDF" of a conversion whose PDF failed, from the home page, after a
  * restart too: the same `export_pdf` as the work screen, with the settings' engine, or for
  * a theme PDF `export_theme_pdf` from the Markdown input, and the existing-file rule; with "Ask", an existing PDF is asked about in the same window first.
  * The history records the PDF, or its new failure. A message says the PDF was made; a
