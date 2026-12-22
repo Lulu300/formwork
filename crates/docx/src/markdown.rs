@@ -2374,6 +2374,7 @@ mod tests {
             ":",
             "|",
             "\\|",
+            "\\\\|",
             "[",
             "]",
             "](",
@@ -2420,6 +2421,7 @@ mod tests {
             "\\]",
             "\\\n",
             "\\|",
+            "\\\\|",
             "<br>",
             "</u>",
             "<",
@@ -2450,6 +2452,7 @@ mod tests {
             r"5 M$, 3 M$, 2 M$, [\]a$](u) `c` 3 M$, $x$",
             "5 M$<br>3 M$<br/>2 M$</u> 4 M$",
             "| a |\n|---|\n| 5 M$, 3 M$<br>4 M$, `a\\|b$` 2 M$ |\n",
+            "| a |\n|---|\n| 5 M$ \\\\| 3 M$ \\| 4 M$, 2 M$ |\n",
         ] {
             let text_dollars = |text: &str| {
                 let arena = Arena::new();
@@ -2499,6 +2502,23 @@ mod tests {
             ),
             (r"$$x$$ \| 5 M$ \| 3 M$", &["x"], "$$x$$ | 5 M$ | 3 M$"),
             (r"$x \| 5 $ \| 3 M$, $", &[], "$x | 5 $ | 3 M$, $"),
+            // Backslashes pair from the left: `\\|` is a backslash, then a pipe.
+            (r"q \\| 5 M$, 3 M$", &[], r"q \| 5 M$, 3 M$"),
+            (
+                r"\\| 5 M$, 3 M$, $x$ \\\| 2 M$, 1 M$",
+                &["x"],
+                r"\| 5 M$, 3 M$, $x$ \| 2 M$, 1 M$",
+            ),
+            (
+                r"\\\\| 5 M$, 3 M$ \| 2 M$, $y$",
+                &["y"],
+                r"\\| 5 M$, 3 M$ | 2 M$, $y$",
+            ),
+            (
+                r"`a\\|$b$` 5 M$, 3 M$ \\| $x$",
+                &["x"],
+                r"a\\|$b$ 5 M$, 3 M$ \| $x$",
+            ),
         ];
         for (cell, math, plain) in cases {
             // Twice in the row: the second cell is read from its own start.

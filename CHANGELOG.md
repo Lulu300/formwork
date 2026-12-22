@@ -15,6 +15,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - A Markdown file with thousands of HTML tables side by side, or lists nested hundreds of levels deep, no longer crashes the program: every table is kept, and lists past 64 levels are flattened with a warning (`LST-03.flattened`). The PDF from a theme still fails with an error when lists or quotes nest more than 31 levels deep (SMP-10).
 - A paragraph or a table cell that holds many amounts (`5 M$`) beside code, a backslash escape or a tag such as `<br>` no longer slows down the conversion of a long document.
 - With `join: comma`, a value that holds a comma and a space ("Paris, France") comes back whole from Word when it is an option of the field, another name of an option or the default, not only when the document already held it, and also in a Word file without Formwork's data or when typography changed it (`Wait...` shown as `Wait…`). A list whose values are all known no longer warns. A new value typed in Word with a comma still reads as two. The warning now also comes when the list has no more values than before, if two new values follow each other; `Paris, Texas` typed where `Paris` is a known value still reads as two without it. The warning (WRD-11, WRD-09) says how to fix the Markdown (TPL-41).
+- In a table cell, amounts (`5 M$`) after an escaped backslash and a pipe (`\\|`) stay text, as they do outside a table, instead of becoming a formula (MTH-01).
 
 ## [4.14.0] - 2026-12-18
 
