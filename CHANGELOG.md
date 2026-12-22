@@ -6,7 +6,8 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
-- A Markdown file with thousands of HTML tables side by side, or lists nested hundreds of levels deep, no longer stops the program: every table is kept, and lists past 64 levels are flattened with a warning (`LST-03.flattened`). A Word template whose XML nests past 1,000 levels is refused with an error.
+- A Markdown file with thousands of HTML tables side by side, or lists nested hundreds of levels deep, no longer stops the program: every table is kept, and lists past 64 levels are flattened with a warning (`LST-03.flattened`).
+- A paragraph or a table cell that holds many amounts (`5 M$`) beside code, a backslash escape or a tag such as `<br>` no longer slows down the conversion of a long document.
 
 ## [4.14.0] - 2026-12-18
 

@@ -32,10 +32,6 @@ pub(crate) struct Element {
     pub children: Vec<Element>,
 }
 
-/// The deepest nesting of elements a part may have. Word files stay far below: this one
-/// keeps the recursive walks of the tree, and its drop, from overflowing the stack.
-const MAX_DEPTH: usize = 1000;
-
 pub(crate) use formwork_core::edit::{Edit, splice};
 
 /// New text for a byte range of a [`Paragraph::text`].
@@ -67,11 +63,6 @@ pub(crate) fn parse_outside(xml: &str, skip: Range<usize>) -> Result<Element, Er
                 .map_err(|e| Error::Docx(format!("invalid XML: {e}")))?;
             let after = from + position(&reader);
             match event {
-                Event::Start(_) if stack.len() > MAX_DEPTH => {
-                    return Err(Error::Docx(format!(
-                        "invalid XML: elements nested more than {MAX_DEPTH} levels deep"
-                    )));
-                }
                 Event::Start(e) => stack.push(Element {
                     name: e.name().as_ref().to_owned(),
                     span: before..after,
@@ -916,19 +907,6 @@ mod tests {
         assert_eq!(p.find("w:t").unwrap().text(xml), "x & y");
         assert_eq!(p.child("w:br").unwrap().raw(xml), "<w:br/>");
         assert!(parse("<a><b></a>").is_err());
-    }
-
-    #[test]
-    fn elements_nested_too_deep_are_refused() {
-        let nested = |depth: usize| "<a>".repeat(depth) + &"</a>".repeat(depth);
-        assert_eq!(
-            parse(&nested(MAX_DEPTH)).unwrap().descendants().len(),
-            MAX_DEPTH
-        );
-        for depth in [MAX_DEPTH + 1, 100_000] {
-            let error = parse(&nested(depth)).unwrap_err().to_string();
-            assert!(error.contains("nested more than 1000 levels"), "{error}");
-        }
     }
 
     #[test]

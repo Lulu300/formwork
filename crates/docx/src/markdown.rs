@@ -256,7 +256,7 @@ pub(crate) fn to_file_lines(warnings: &mut [Warning], markdown: &str, body: &str
 /// The opening `$` of the first such formula of each block is escaped and the text parsed
 /// again, until none is left: the text between keeps its other inline Markdown, and a
 /// later `$` may still open a formula. Escapes add no line, so lines stay right. When a
-/// block or a table cell holds plain text, emphasis and links, the `$` that later rounds
+/// block or a table cell holds only common inline Markdown, the `$` that later rounds
 /// would escape in it are found without parsing again ([`block_text_openers`]), so that a
 /// block of many amounts takes one more round, not one per amount.
 fn parse_tree<'a>(arena: &'a Arena<'a>, text: &str, math: bool) -> &'a AstNode<'a> {
@@ -456,7 +456,7 @@ const PAIRED_TAGS: [&str; 7] = ["strong", "em", "del", "u", "sub", "sup", "kbd"]
 /// as for formulas in `crates/math`, of quotes and of lists. Deeper ones are flattened,
 /// their text kept (HTM-01, QUO-01, LST-03), so that no recursive walk of the model, nor
 /// its drop, overflows the stack.
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_DEPTH: usize = 64;
 
 /// Inline HTML tags paired into formatting, code or links: the open tags of one inline
 /// container, shared by Markdown paragraphs and HTML table cells (HTM-01, INL-09). `L` is
@@ -2389,6 +2389,70 @@ mod tests {
     }
 
     #[test]
+    fn mth_01_code_spans_escapes_and_tags_need_no_rounds_either() {
+        let pieces = [
+            "x",
+            "$",
+            "$",
+            " ",
+            "2",
+            "M$",
+            "$ ",
+            "`",
+            "``",
+            "`x$`",
+            "$`",
+            "`$",
+            "$`x`$",
+            "\\",
+            "\\$",
+            "\\*",
+            "\\`",
+            "\\]",
+            "\\\n",
+            "\\|",
+            "<br>",
+            "</u>",
+            "<",
+            "[",
+            "](u)",
+            "](u \"\\\"$\")",
+            "*",
+            ".",
+            "\n",
+        ];
+        let before = ["", "", "| a | b |\n|---|---|\n| ", "> ", "- "];
+        let after = ["", "`", "\n\n[a]: /u\n"];
+        assert_one_pass_reads_as_rounds(&pieces, &before, &after, 3000);
+        // After `\\`, a `$` opens a formula but closes none.
+        assert_one_pass_reads_as_rounds(&["$\\\\$. ", "$.", "$", "a "], &[""], &[""], 1000);
+    }
+
+    #[test]
+    fn mth_01_amounts_beside_code_escapes_and_tags_take_one_round() {
+        for src in [
+            "`a$b` 5 M$, 3 M$, 2 M$, $x$",
+            r"\* 5 M$, 3 M$, 2 M$ \_ $x$",
+            r"5 M$, 3 M$, 2 M$, [\]a$](u) `c` 3 M$, $x$",
+            "5 M$<br>3 M$<br/>2 M$</u> 4 M$",
+            "| a |\n|---|\n| 5 M$, 3 M$<br>4 M$, `a\\|b$` 2 M$ |\n",
+        ] {
+            let text_dollars = |text: &str| {
+                let arena = Arena::new();
+                let root = parse_document(&arena, text, &options(true));
+                let blocks = text_formulas(root, text).into_iter();
+                blocks
+                    .flat_map(|(_, block)| block_text_openers(text, block).expect(src))
+                    .collect::<Vec<usize>>()
+            };
+            let openers = text_dollars(src);
+            assert!(!openers.is_empty(), "{src}");
+            let escaped = escape_at(src, &openers);
+            assert_eq!(text_dollars(&escaped), [0; 0], "{src}");
+        }
+    }
+
+    #[test]
     fn mth_01_escaped_pipes_before_a_dollar_leave_it_in_its_place() {
         // Each cell with its formulas and its text.
         let cases: &[(&str, &[&str], &str)] = &[
@@ -2440,9 +2504,15 @@ mod tests {
     #[test]
     fn mth_01_many_amounts_in_one_block_parse_in_linear_time() {
         // One round per amount took 15 s in a release build for the first one.
-        for (amounts, count) in [("x$y$", 3000), ("a$b", 2000)] {
+        for (amounts, last, count) in [
+            ("x$y$", "", 3000),
+            ("a$b", "", 2000),
+            (r"5 M$, 3 M$, `a` \* <br>", "", 300),
+            // Each `$5` waits for the last amount to know what it opens.
+            ("US$5, ", "a$b", 8000),
+        ] {
             crate::linear_time::assert_linear(count, |n| {
-                let blocks = parse(&amounts.repeat(n)).value;
+                let blocks = parse(&(amounts.repeat(n) + last)).value;
                 assert!(!format!("{blocks:?}").contains("Math("));
             });
         }
