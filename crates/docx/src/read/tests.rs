@@ -235,8 +235,6 @@ fn row(cells: &[&str], header: bool) -> String {
     )
 }
 
-// ---- Images ----
-
 fn drawing(kind: &str, extra: &str) -> String {
     format!(
         r#"<w:r><w:drawing><wp:{kind}><wp:docPr id="1" name="Picture 1" descr="A cat" title="Cat"/><a:graphic><a:graphicData><a:blip r:embed="rId5"/>{extra}</a:graphicData></a:graphic></wp:{kind}></w:drawing></w:r>"#
@@ -369,8 +367,6 @@ fn fld_01_toc_fields_become_a_toc_block() {
         ]
     );
 }
-
-// ---- Image placement (SPEC §9) ----
 
 fn hash(data: &[u8]) -> String {
     crate::package::sha256_hex(data)

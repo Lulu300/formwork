@@ -233,8 +233,6 @@ fn count(haystack: &str, needle: &str) -> usize {
     haystack.matches(needle).count()
 }
 
-// ---- Constructs ----
-
 #[test]
 fn paragraph_uses_the_body_style() {
     let xml = xml_of(&[para(vec![text("Hello")])]);
@@ -459,8 +457,6 @@ fn tpl_15_missing_styles_come_from_formwork_defaults() {
     );
 }
 
-// ---- Fixtures ----
-
 /// Every `tests/fixtures/ftr` body, written into a synthetic package and saved,
 /// reopens with a well-formed main document.
 #[test]
@@ -502,8 +498,6 @@ fn every_ftr_fixture_writes_a_valid_package() {
         );
     }
 }
-
-// ---- Nesting (WP-94b) ----
 
 /// Writes the blocks `markdown` reads as into a fresh synthetic package.
 fn write_markdown(markdown: &str) -> (Output<WrittenBody>, Package) {

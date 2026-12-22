@@ -18,8 +18,6 @@ pub(super) const FORMATS: [(u8, Wrapper); 6] = [
     (SUPERSCRIPT, Inline::Superscript),
 ];
 
-// ---- Building nested inlines from flat runs ----
-
 /// Inlines in the form this reader gives back for the runs Formwork writes from them:
 /// formats nested by [`nest`], edge spaces outside formats, the content trimmed. The cells
 /// of an HTML table are stored in this form, so that a table reads back equal (TBL-09).

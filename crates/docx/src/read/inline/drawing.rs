@@ -21,8 +21,6 @@ pub(super) struct Diagram {
 }
 
 impl Reader<'_> {
-    // ---- Images, text boxes, notes ----
-
     /// A picture, text box, chart or other drawing inside a run (IMG-03, IMG-09, WRD-03, WRD-08).
     pub(super) fn drawing_like(&mut self, node: &Node, out: &mut Vec<Atom>) {
         let drawn = if node.name == "mc:AlternateContent" {

@@ -5,10 +5,6 @@ use super::formatting::{build, format_of};
 use super::render::Rendered;
 use crate::model::{Block, Inline, push_inline};
 
-// ---------------------------------------------------------------------------
-// Re-parse check (INL-04).
-// ---------------------------------------------------------------------------
-
 /// The characters that may be Markdown syntax anywhere in a line: inline syntax, math
 /// (`$`, MTH-01), the closing `#` of a heading (HDG-07) and the `|` of a cell (TBL-03).
 const INLINE_TRIGGERS: &[char] = &[

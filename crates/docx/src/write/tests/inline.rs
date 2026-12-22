@@ -57,8 +57,6 @@ fn footnote_creates_the_footnotes_part() {
     assert!(part(&package, "[Content_Types].xml").contains("/word/footnotes.xml"));
 }
 
-// ---- Pitfalls ----
-
 #[test]
 fn inl_01_nested_formatting_is_flattened_into_runs() {
     let xml = xml_of(&[para(vec![Inline::Strong(vec![

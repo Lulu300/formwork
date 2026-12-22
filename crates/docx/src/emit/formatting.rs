@@ -4,10 +4,6 @@
 use super::{Context, comment_text};
 use crate::model::{Inline, push_inline};
 
-// ---------------------------------------------------------------------------
-// Normalization: the model as it will read back.
-// ---------------------------------------------------------------------------
-
 /// A formatting container of the model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Format {

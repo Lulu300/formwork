@@ -257,8 +257,6 @@ impl Reader<'_> {
         }
     }
 
-    // ---- Runs ----
-
     fn run(&mut self, run: &Node, out: &mut Vec<Atom>) {
         let rpr = run.child("w:rPr");
         let style_id = rpr.and_then(|n| n.child_val("w:rStyle"));

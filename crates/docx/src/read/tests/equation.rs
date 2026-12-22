@@ -2,8 +2,6 @@
 
 use super::*;
 
-// ---- Word equations (MTH-02, MTH-03, MTH-05) ----
-
 /// An inline Word equation: `E=mc²` as Word writes it, the square in an `m:sSup`.
 const EQUATION: &str = "<m:oMath><m:r><m:t>E=m</m:t></m:r><m:sSup><m:e><m:r><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>";
 

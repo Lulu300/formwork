@@ -619,8 +619,6 @@ fn brk_03_section_breaks_are_dropped_with_a_warning() {
     assert_eq!(out.warnings[0].id, "BRK-03");
 }
 
-// ---- Robustness and late fixes ----
-
 #[test]
 fn tbl_06_manual_column_widths_are_dropped() {
     let sized = |width: u32, text: &str| {

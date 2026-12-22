@@ -113,10 +113,6 @@ fn entity_follows(at: impl Fn(usize) -> Option<char>, index: usize) -> bool {
     name > 0 && at(next + name) == Some(';')
 }
 
-// ---------------------------------------------------------------------------
-// Rendering: inlines → Markdown text.
-// ---------------------------------------------------------------------------
-
 /// A piece of emitted inline Markdown.
 pub(super) enum Piece {
     /// Literal text, escaped when rendered. `in_link` marks link and image text.

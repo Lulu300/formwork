@@ -17,10 +17,6 @@ const CELL_TAGS: [&str; 13] = [
     "strong", "b", "em", "i", "del", "s", "strike", "u", "sub", "sup", "code", "kbd", "a",
 ];
 
-// ---------------------------------------------------------------------------
-// Parsing
-// ---------------------------------------------------------------------------
-
 /// An HTML table read from the start of an HTML fragment, by [`parse`].
 pub(crate) struct Parsed<'h> {
     /// The table.

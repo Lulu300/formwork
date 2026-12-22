@@ -88,8 +88,6 @@ fn split_instruction(instr: &str) -> Vec<String> {
 }
 
 impl Reader<'_> {
-    // ---- Walking inline content ----
-
     pub(super) fn in_link(&self) -> bool {
         self.link_depth > 0 || self.fields.iter().any(|f| f.is("HYPERLINK"))
     }
@@ -175,8 +173,6 @@ impl Reader<'_> {
             _ => inner.into_iter().for_each(|a| self.push(out, a)),
         }
     }
-
-    // ---- Fields ----
 
     /// True while reading the entries of a TOC field. Word regenerates them, so
     /// nothing found there is content and nothing there is worth a warning.

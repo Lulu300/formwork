@@ -207,8 +207,6 @@ impl Package {
         Ok(id)
     }
 
-    // ---- Body writing (WP-07) ----
-
     /// Adds a relationship from `source` to a URL outside the package, e.g. a
     /// hyperlink target. Returns the new relationship id.
     pub(crate) fn add_external_relationship(

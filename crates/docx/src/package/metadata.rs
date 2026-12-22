@@ -21,8 +21,6 @@ pub(super) const DS_NAMESPACE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/customXml";
 
 impl Package {
-    // ---- Embedded metadata (SPEC §6.3) ----
-
     /// Reads the Formwork metadata part. `None` when absent (plain mode, WRD-09).
     pub(crate) fn metadata(&self) -> Result<Option<EmbeddedMetadata>, Error> {
         let Some(name) = self.metadata_part()? else {
