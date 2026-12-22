@@ -18,7 +18,7 @@
 
 An unknown path selects every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp.md` and the pitfall pages, which tests read. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
 
-A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `scripts` needs the exact ShellCheck and actionlint versions named in `scripts/fw/script-checks.mjs`; the `tooling` job of `ci.yml` shows where to download them. It does not lint PowerShell.
+A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `scripts` needs the exact ShellCheck and actionlint versions named in `scripts/fw/script-checks.mjs`; `ci/Dockerfile` shows where to download them. It does not lint PowerShell.
 
 To run a single test, call `cargo test -p <crate> <name>`, `npx vitest run <file>` in `app/`, or `node --test scripts/fw/<file>`.
 
@@ -37,10 +37,9 @@ In `ci.yml`, the `changes` job selects the jobs with the rules above (`scripts/f
 |---|---|
 | Docs that no test reads | `tooling` |
 | Front end | `tooling`, `app`, `windows` |
-| Rust crate | The same and `linux`; `cli` instead of `app` when only the CLI uses it |
+| Rust crate | The same and `linux`; no `app` when only the CLI uses it |
 | Manifest or lockfile | `dependencies` and `msrv` too |
-| Unknown path | All but `cli`, which `app` builds first |
-| Workflow, `ci/`, `fw` | All |
+| Unknown path, workflow, `ci/`, `fw` | All |
 
 A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all. A new job must be in `allJobs` and in the `needs` of `gate`. [RELEASE.md](RELEASE.md#ci-runs) explains manual runs and queues.
 

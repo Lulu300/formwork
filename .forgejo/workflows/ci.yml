@@ -48,7 +48,7 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
     timeout-minutes: 5
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
@@ -67,50 +67,26 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'tooling')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
     steps:
       # The private path check reads every commit since origin/main.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Install pinned script checks for this job
-        shell: bash
-        run: |
-          set -euo pipefail
-          tools=$(mktemp -d -t formwork-XXXX)
-          cd "$tools"
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o shellcheck.tar.gz \
-            https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o actionlint.tar.gz \
-            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          sha256sum -c - <<'SUMS'
-          11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e  shellcheck.tar.gz
-          8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz
-          SUMS
-          tar -xzf shellcheck.tar.gz --strip-components=1 shellcheck-v0.12.0/shellcheck
-          tar -xzf actionlint.tar.gz actionlint
-          echo "$tools" >> "$GITHUB_PATH"
       - run: ./fw ci tooling
       - run: ./fw ci scripts
-
-  # Exercise the standalone build independently of the app and the test features.
-  cli:
-    needs: changes
-    if: contains(needs.changes.outputs.jobs, 'cli')
-    runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./fw ci cli
 
   linux:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'linux')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
     env:
       # The checks below reuse the debug build of the tests instead of a release build.
       FORMWORK_CARGO_PROFILE: dev
+      # The schemas of the image (ci/Dockerfile), for the schema check and for the math corpus
+      # test of `./fw ci rust`. Both fail when the folder lacks them.
+      FORMWORK_ECMA_376: /usr/local/share/ecma-376
       # `shared` on every run of the checks, unless a manual run asks for `standalone`; a
       # lint run has no corpus.
       CORPUS_MODE: >-
@@ -132,7 +108,8 @@ jobs:
         run: cargo run --release -p formwork-ops --example perf
       # One sealed, read-only corpus for the three checks (scripts/convert-fixtures.sh
       # --corpus), in the job container's temp folder: the last step removes it, and so does
-      # the container's removal after a cancellation.
+      # the container's removal after a cancellation. It also proves that the CLI builds
+      # alone, without the features of the tests: only the `app` job does so too.
       - name: Shared corpus folder
         if: env.CORPUS_MODE == 'shared'
         run: echo "FORMWORK_CORPUS=$(mktemp -d -t formwork-corpus-XXXX)" >> "$GITHUB_ENV"
@@ -146,14 +123,7 @@ jobs:
       - name: Schema check
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
         run: scripts/schema-check.sh
-      # The math corpus checks its equations against the schemas the step above downloaded.
-      - name: Math corpus schema test
-        if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
-        run: cargo test -p formwork-math --test all "corpus::"
-      # SPEC §11: the LibreOffice PDF engine, now that LibreOffice is installed.
-      - name: PDF engine tests
-        if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
-        run: cargo test -p formwork-pdf --test libreoffice
+      # SPEC §11: the LibreOffice PDF engine, whose own tests run in `./fw ci rust`.
       - name: PDF check
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
         run: scripts/pdf-check.sh
@@ -170,7 +140,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'app')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-22.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -183,27 +153,15 @@ jobs:
           cargo clippy --locked -p formwork-app --all-targets -- -D warnings
 
   # The advisories and licences of every crate (deny.toml), and THIRD_PARTY_NOTICES.txt
-  # against the dependencies (scripts/notices.mjs). cargo-deny and cargo-about are their
-  # release binaries, in a temporary folder.
+  # against the dependencies (scripts/notices.mjs).
   dependencies:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'dependencies')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install cargo-deny and cargo-about
-        run: |
-          tools=$(mktemp -d -t formwork-XXXX)
-          for tool in cargo-deny@0.20.2 cargo-about@0.9.3; do
-            name=${tool%@*}
-            folder="$name-${tool#*@}-x86_64-unknown-linux-musl"
-            curl --proto '=https' --tlsv1.2 -sSfL \
-              "https://github.com/EmbarkStudios/$name/releases/download/${tool#*@}/$folder.tar.gz" \
-              | tar -xz -C "$tools" --strip-components 1 "$folder/$name"
-          done
-          echo "$tools" >> "$GITHUB_PATH"
       - name: Advisories and licences
         run: cargo deny --workspace check advisories licenses
       - name: npm ci
@@ -216,7 +174,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'msrv')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
     steps:
       - uses: actions/checkout@v4
       # Keep in step with `rust-version` in Cargo.toml: the image holds that Rust
@@ -227,7 +185,7 @@ jobs:
   # time-limited tests, and a change that fails on Linux needs no Windows run. `always()`,
   # because Forgejo otherwise skips a job when one it needs was skipped.
   windows:
-    needs: [changes, tooling, cli, linux, app, dependencies, msrv]
+    needs: [changes, tooling, linux, app, dependencies, msrv]
     if: >-
       always() && contains(needs.changes.outputs.jobs, 'windows')
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
@@ -235,10 +193,10 @@ jobs:
 
   # `always()` keeps the required check from being skipped, which would count as passed.
   gate:
-    needs: [changes, tooling, cli, linux, app, dependencies, msrv, windows]
+    needs: [changes, tooling, linux, app, dependencies, msrv, windows]
     if: always()
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
