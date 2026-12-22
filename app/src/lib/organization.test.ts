@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ProfileFamily } from "./api";
+import type { ProfileFamily } from "./api/profile";
 import { NO_ORGANIZATION, filterByOrganization, organizationCounts } from "./organization";
 
 function family(id: string, organization?: string): ProfileFamily {

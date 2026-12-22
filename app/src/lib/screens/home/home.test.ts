@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type * as api from "$lib/api";
+import type { Converted, ExistingOutput } from "$lib/api/convert";
+import type { Conversion, FolderItem, PinnedFolder } from "$lib/api/home";
+import type { ProfileFamily, Variant } from "$lib/api/profile";
+import type { Output } from "$lib/api/results";
 import {
   folderHolding,
   documentDate,
@@ -27,10 +30,11 @@ import {
   withPinned,
 } from "./home";
 import { FolderTree } from "./tree.svelte";
-import { type ExistingAnswer, type Format, folderOutputDir } from "$lib/convert";
+import type { ExistingAnswer } from "$lib/conversion-result";
+import { type Format, folderOutputDir } from "$lib/convert";
 import { mostUsed } from "$lib/history.svelte";
 
-function conversion(input: string, change: Partial<api.Conversion> = {}): api.Conversion {
+function conversion(input: string, change: Partial<Conversion> = {}): Conversion {
   return {
     input,
     time: 0,
@@ -169,11 +173,11 @@ describe("status", () => {
   });
 
   describe("retrying the PDF over an existing one", () => {
-    const stale: api.ExistingOutput = { path: "/w/a.pdf", modified: 1 };
+    const stale: ExistingOutput = { path: "/w/a.pdf", modified: 1 };
     /** The steps of a retry, recording what they were asked. */
-    function steps(existing: api.ExistingOutput[], answer: ExistingAnswer | null) {
+    function steps(existing: ExistingOutput[], answer: ExistingAnswer | null) {
       const done = { asked: [] as unknown[], remembered: [] as string[], exported: [] as string[] };
-      const result = { value: { output: "/w/a.pdf", pdf: "/w/a.pdf" }, warnings: [] } as unknown as api.Output<api.Converted>;
+      const result = { value: { output: "/w/a.pdf", pdf: "/w/a.pdf" }, warnings: [] } as unknown as Output<Converted>;
       const retry: PdfRetrySteps = {
         existing: async () => existing,
         keptName: async () => "a_2.pdf",
@@ -289,8 +293,8 @@ describe("files to open", () => {
 });
 
 describe("pinned folders", () => {
-  const notes: api.PinnedFolder = { path: "/docs/notes", profile: { id: "memo", lang: null }, output: { kind: "beside" } };
-  const deep: api.PinnedFolder = { path: "/docs/notes/2026", profile: null, output: { kind: "general" } };
+  const notes: PinnedFolder = { path: "/docs/notes", profile: { id: "memo", lang: null }, output: { kind: "beside" } };
+  const deep: PinnedFolder = { path: "/docs/notes/2026", profile: null, output: { kind: "general" } };
 
   it("hold the files inside them, the innermost first", () => {
     expect(folderHolding([notes, deep], "/docs/notes/2026/q4/a.md")).toBe(deep);
@@ -305,7 +309,7 @@ describe("pinned folders", () => {
   });
 
   it("keep a built-in theme, which the picker checks once the themes are read", () => {
-    const themed: api.PinnedFolder = { ...notes, profile: { id: "report", lang: null, theme: true } };
+    const themed: PinnedFolder = { ...notes, profile: { id: "report", lang: null, theme: true } };
     expect(folderProfile(themed, ["default"])).toEqual(themed.profile);
     expect(openOptions(themed, ["default"]).folderProfile).toEqual({ id: "report", theme: true });
   });
@@ -355,7 +359,7 @@ describe("pin dialog", () => {
   });
 
   it("gives back the choices of a pinned folder", () => {
-    const folder: api.PinnedFolder = {
+    const folder: PinnedFolder = {
       path: "/docs/cr",
       profile: { id: "minutes", lang: "en" },
       output: { kind: "folder", path: "/docs/cr/pdf" },
@@ -379,7 +383,7 @@ describe("pin dialog", () => {
 });
 
 describe("folder tree", () => {
-  const file = (path: string): api.FolderItem => ({
+  const file = (path: string): FolderItem => ({
     name: path.split("/").pop() ?? path,
     path,
     folder: false,
@@ -387,10 +391,10 @@ describe("folder tree", () => {
     conversion: null,
     source: null,
   });
-  const folder = (path: string): api.FolderItem => ({ ...file(path), folder: true });
+  const folder = (path: string): FolderItem => ({ ...file(path), folder: true });
 
   /** A folder tree over `disk`, counting how often each folder is read. */
-  function treeOver(disk: Record<string, api.FolderItem[] | "unreachable">) {
+  function treeOver(disk: Record<string, FolderItem[] | "unreachable">) {
     const reads: string[] = [];
     const tree = new FolderTree("/root", async (dir) => {
       reads.push(dir);
@@ -427,7 +431,7 @@ describe("folder tree", () => {
   });
 
   it("keeps the open folders open when read again, and closes those that went away", async () => {
-    const disk: Record<string, api.FolderItem[] | "unreachable"> = {
+    const disk: Record<string, FolderItem[] | "unreachable"> = {
       "/root": [folder("/root/a"), folder("/root/c")],
       "/root/a": [file("/root/a/y.md")],
       "/root/c": [file("/root/c/w.md")],
@@ -511,7 +515,7 @@ describe("folder tree", () => {
 
 describe("profileLabel", () => {
   it("shows the profile name first and keeps the full title for tooltips (D04)", () => {
-    const family = { name: "Rapport", organization: "Acme Industries", kind: "Note" } as api.ProfileFamily;
+    const family = { name: "Rapport", organization: "Acme Industries", kind: "Note" } as ProfileFamily;
     expect(profileLabel(family, "acme")).toEqual({ name: "Rapport", title: "Acme Industries — Rapport" });
     expect(profileLabel(undefined, "gone")).toEqual({ name: "gone", title: "gone" });
   });
@@ -525,16 +529,16 @@ describe("languages and formats of the home page", () => {
   });
 
   it("name in a pinned folder's header only the formats its profile or theme can make", () => {
-    const word: api.Variant = { template: "templates/fr.docx", body: null, fields: {}, options: {} };
-    const themeOnly: api.Variant = { body: null, fields: {}, options: {} };
-    const notes: api.ProfileFamily = {
+    const word: Variant = { template: "templates/fr.docx", body: null, fields: {}, options: {} };
+    const themeOnly: Variant = { body: null, fields: {}, options: {} };
+    const notes: ProfileFamily = {
       id: "orbis-notes",
       name: "Notes",
       default_lang: "en",
       variants: { en: themeOnly },
       theme: {},
     };
-    const report: api.ProfileFamily = {
+    const report: ProfileFamily = {
       id: "acme-report",
       name: "Rapport",
       default_lang: "fr",

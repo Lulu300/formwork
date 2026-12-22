@@ -10,7 +10,7 @@ One thread waits on the OS file events (`notify`: FSEvents, inotify, ReadDirecto
 - The app reloads after its own writes, so each write names what it touches (profile ids, preview variants, files), and events about it are left out while it writes and for 500 ms after. An outside change to another profile or file meanwhile still shows.
 - After "Change…" of the profile folder, or a new `profiles_dir` in `config.json` (`formwork profile dir --set`), the new folder is watched and every profile is read again.
 
-The events, which `app/src-tauri/src/watch.rs` documents:
+The events, which `app/src-tauri/src/watch/mod.rs` documents:
 
 | Event | Meaning |
 |---|---|

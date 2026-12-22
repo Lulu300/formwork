@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as api from "./api";
+import * as api from "./api/app";
 import { DEFAULT_SETTINGS } from "./settings.svelte";
 import {
   START_DELAY_MS,
@@ -12,8 +12,8 @@ import {
   updates,
 } from "./updates.svelte";
 
-vi.mock("./api", async (original) => ({
-  ...(await original<typeof import("./api")>()),
+vi.mock("./api/app", async (original) => ({
+  ...(await original<typeof import("./api/app")>()),
   checkUpdate: vi.fn(),
   installUpdate: vi.fn(),
   updateNote: vi.fn(),

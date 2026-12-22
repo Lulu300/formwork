@@ -9,7 +9,7 @@
      one more problem, whose button opens "Template texts" (TPL-36). A link opens the help
      on how fields are found in a new template. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type * as api from "$lib/api/templates";
   import { t } from "$lib/i18n/current.svelte";
   import { languageInText } from "$lib/profiles.svelte";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";

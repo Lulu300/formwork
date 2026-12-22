@@ -2,36 +2,48 @@
 // rows per language, and the actions that change it.
 //
 // Name, organization, kind, output name, default language, fields, typography, layout, a
-// bake of the layout rules into a template (L5) and the look of the theme part are a draft
+// bake of the layout rules into a template and the look of the theme part are a draft
 // until "Save". Adding or removing a language, replacing a template, adding or removing
 // the theme part and its files change the installed profile at once, since a new template
-// needs its preview made (D11); the draft then takes the new state of the variants and
+// needs its preview made; the draft then takes the new state of the variants and
 // keeps its other edits. A new profile starts from a Word template, the blank one or a
-// built-in theme (V4-D12).
+// built-in theme.
 
-import * as api from "$lib/api";
+import type { BakeRequest } from "$lib/api/layout";
+import type { FamilyInfo, OptionAliases, Profile, ProfileFamily, ProfileField, Variant } from "$lib/api/profile";
+import type { AddedVariant } from "$lib/api/profiles";
+import type { Output, Warning } from "$lib/api/results";
+import type {
+  CheckFix,
+  EditedTexts,
+  MarkReport,
+  ProfilePlace,
+  Replaced,
+  ReplacedField,
+  TemplateReport,
+  TextEdit,
+} from "$lib/api/templates";
+import type { ThemeSlot } from "$lib/api/themes";
+import * as profilesApi from "$lib/api/profiles";
+import * as resultsApi from "$lib/api/results";
+import * as templatesApi from "$lib/api/templates";
+import * as themesApi from "$lib/api/themes";
 import { installOrAsk } from "$lib/dialogs";
 import { confirm } from "$lib/ui/alerts.svelte";
-import type { MessageKey } from "$lib/i18n";
+import { changes, remarkedLanguages } from "$lib/profiles/changes";
+import { fileStem } from "$lib/profiles/files";
 import {
   aliasKey,
   aliasOptions,
   associateRow,
-  changes,
   copyRow,
   type FieldRow,
-  fileStem,
-  keptLinks,
   type OptionsMapping,
-  rekeyedAliases,
-  remarkedLanguages,
-  renamedAliases,
-  sameProperty,
   splitRow,
-  toField,
   toFields,
   toRows,
-} from "$lib/profiles";
+} from "$lib/profiles/rows";
+import { sameProperty } from "$lib/profiles/targets";
 import {
   findProfile,
   profileList,
@@ -46,33 +58,11 @@ import { showToast } from "$lib/ui/toasts.svelte";
 import { familyParts, type Parts } from "$lib/parts";
 import { advancedChanges } from "./advanced";
 import { type Rules, windowDraft } from "./bake";
+import type { NewTemplate, SaveFailure, Start } from "./editor-model.svelte";
+import { clone, editedFamily, emptyFamily, matchedRow, themeFamily } from "./editor-model.svelte";
 import { type EditorChange, layoutChanges } from "./layout";
 import { type MatchedField, type PendingCheck, type ReplaceSummary, pendingCheck, replaceSummary } from "./replace";
-import { clearedTexts, pruned, themeChanges, withoutTexts } from "./theme";
-
-/** The template file of a profile not installed yet. */
-export interface NewTemplate {
-  file: string;
-  /** What inspecting it found, e.g. TPL-15. */
-  warnings: api.Warning[];
-}
-
-/** What a new profile starts from: a Word template (or the blank one), or a built-in theme. */
-export type Start = "word" | "theme";
-
-/** Why saving did not happen: a command error, or rows that cannot become fields. */
-export type SaveFailure = { message: string } | { key: MessageKey; params: Record<string, string> };
-
-/** A deep copy: `$state.snapshot` already copies plain data, so no second clone. */
-const clone = <T>(value: T): T => $state.snapshot(value) as T;
-
-/** The fields of `rows`, by trimmed key; with the same key the last row wins. */
-const fieldsOf = (rows: FieldRow[]) => Object.fromEntries(rows.map((row) => [row.key.trim(), toField(row)]));
-
-/** A profile family with no variant yet: the start of a new profile. */
-function emptyFamily(): api.ProfileFamily {
-  return { id: "", name: "", default_lang: "", variants: {} };
-}
+import { themeChanges, withoutTexts } from "./theme";
 
 /** The profile editor of an installed profile (`id`) or of a new one (`null`). */
 export class ProfileEditor {
@@ -81,25 +71,25 @@ export class ProfileEditor {
   /** The profile is not listed (any more): there is nothing to edit. */
   readonly missing: boolean = false;
   /** The profile as installed, or as it started for a new one: what changes compare with. */
-  saved = $state.raw<api.ProfileFamily>(emptyFamily());
+  saved = $state.raw<ProfileFamily>(emptyFamily());
   /** The edited profile; the fields of each variant are in `rows`. */
-  family = $state<api.ProfileFamily>(emptyFamily());
+  family = $state<ProfileFamily>(emptyFamily());
   /** The field rows of each variant, by language. */
   rows = $state<Record<string, FieldRow[]>>({});
   /** The variant shown in the Fields, Typography and Layout tabs and in the preview. */
   lang = $state("");
   /** The template of a new profile, once chosen. */
   template = $state<NewTemplate | null>(null);
-  /** A new profile started from the blank template (D14). */
+  /** A new profile started from the blank template. */
   blank = $state(false);
   /** The id of a new profile was typed: it stops following the name. */
   idTyped = $state(false);
   /** The id of a new profile is being made from its name: Save waits for it. */
   private naming = $state(0);
   /** Warnings of the last action, in the UI language. */
-  warnings = $state<api.Warning[]>([]);
-  /** The bakes confirmed in the Layout tab, by language, made at Save (L5). */
-  bakes = $state<Record<string, api.BakeRequest>>({});
+  warnings = $state<Warning[]>([]);
+  /** The bakes confirmed in the Layout tab, by language, made at Save. */
+  bakes = $state<Record<string, BakeRequest>>({});
   /** What a new profile starts from. */
   start = $state<Start>("word");
   /**
@@ -110,7 +100,7 @@ export class ProfileEditor {
   /** The check of the last replaced template, until the user keeps it or goes back (TPL-23). */
   checked = $state<PendingCheck | null>(null);
   /** What a fix of the check asks the sections to show; the section clears it once shown. */
-  focus = $state<api.CheckFix | null>(null);
+  focus = $state<CheckFix | null>(null);
   /**
    * The languages whose template the last save marked again (TPL-29): their previews went
    * out of date though their pages look the same, which the preview column says.
@@ -123,11 +113,11 @@ export class ProfileEditor {
   /** What happened to the profile outside the app since it was read: changed, or removed. */
   elsewhere = $state<"changed" | "removed" | null>(null);
   /** The profile as changed elsewhere, which "Reload" takes. */
-  private newer: api.ProfileFamily | null = null;
+  private newer: ProfileFamily | null = null;
   /** The rows of the variant before its last new template, by key: what undoing a match brings back. */
   private beforeTemplate: Record<string, FieldRow> = {};
   /** The option aliases of the variant before its last new template. */
-  private aliasesBefore: api.OptionAliases = {};
+  private aliasesBefore: OptionAliases = {};
 
   constructor(id: string | null) {
     this.id = id;
@@ -153,7 +143,7 @@ export class ProfileEditor {
   }
 
   /** The variant shown. */
-  get variant(): api.Variant | undefined {
+  get variant(): Variant | undefined {
     return this.family.variants[this.lang];
   }
 
@@ -186,28 +176,8 @@ export class ProfileEditor {
    * The edited profile, each variant with the fields of its rows; blank texts are left
    * out. Rows with the same key: the last wins.
    */
-  get edited(): api.ProfileFamily {
-    const family = clone(this.family);
-    for (const key of ["organization", "kind", "output_name"] as const) {
-      const value = family[key]?.trim();
-      if (value) family[key] = value;
-      else delete family[key];
-    }
-    for (const [lang, rows] of Object.entries(this.rows)) {
-      const variant = family.variants[lang];
-      if (!variant) continue;
-      variant.fields = fieldsOf(rows);
-      const aliases = renamedAliases(rekeyedAliases(variant.option_aliases ?? {}, rows), rows);
-      if (Object.keys(aliases).length > 0) variant.option_aliases = aliases;
-      else delete variant.option_aliases;
-      // A link whose property field was disabled or retargeted no longer applies.
-      const kept = keptLinks(variant.linked_properties ?? [], rows);
-      if (kept.length > 0) variant.linked_properties = kept;
-      else delete variant.linked_properties;
-    }
-    if (family.theme) family.theme = pruned(family.theme);
-    clearedTexts(this.saved, family);
-    return family;
+  get edited(): ProfileFamily {
+    return editedFamily(this.saved, this.family, this.rows);
   }
 
   /**
@@ -216,18 +186,8 @@ export class ProfileEditor {
    * so editing them changes nothing here and the preview is not rendered again. `null`
    * without a theme or without that variant.
    */
-  themeDraft(lang: string): api.ProfileFamily | null {
-    const { theme, variants, ...rest } = this.family;
-    const variant = variants[lang];
-    if (!theme || !variant) return null;
-    const family: api.ProfileFamily = {
-      ...clone(rest),
-      default_lang: lang,
-      theme: pruned(clone(theme)),
-      variants: { [lang]: { ...clone(variant), fields: fieldsOf(this.rows[lang] ?? []) } },
-    };
-    clearedTexts(this.saved, family);
-    return family;
+  themeDraft(lang: string): ProfileFamily | null {
+    return themeFamily(this.saved, this.family, lang, this.rows[lang] ?? []);
   }
 
   /** What differs from the saved profile; a new profile lists nothing. */
@@ -254,7 +214,7 @@ export class ProfileEditor {
   }
 
   /**
-   * A new profile can be saved once it has a template (D14) or a theme, and an id: not
+   * A new profile can be saved once it has a template or a theme, and an id: not
    * while the id is being made from the name.
    */
   get canSave(): boolean {
@@ -270,7 +230,7 @@ export class ProfileEditor {
    * reloads in place; with them it keeps them and tells (`elsewhere`) until `reload`.
    * Returns whether the editor can go: the profile is removed and nothing is unsaved.
    */
-  outside(stored: api.ProfileFamily | undefined): boolean {
+  outside(stored: ProfileFamily | undefined): boolean {
     if (this.isNew || this.missing) return false;
     if (!stored) {
       this.elsewhere = "removed";
@@ -296,13 +256,13 @@ export class ProfileEditor {
    */
   private async replacesNewer(): Promise<boolean> {
     if (this.isNew || this.elsewhere === "removed") return false;
-    const listed = await api.listProfiles().catch(() => undefined);
+    const listed = await profilesApi.listProfiles().catch(() => undefined);
     const stored = listed?.value.find((profile) => profile.id === this.id);
     return stored !== undefined && stored.modified !== this.saved.modified;
   }
 
   /** Takes `family` as the saved and edited profile, its rows included. */
-  private load(family: api.ProfileFamily) {
+  private load(family: ProfileFamily) {
     this.bakes = {};
     this.saved = clone(family);
     this.family = clone(family);
@@ -317,13 +277,13 @@ export class ProfileEditor {
    * and removed languages, new template paths. The edited family data and the rows of the
    * other variants stay; `rows` replaces those of a variant whose fields the action changed.
    */
-  private sync(stored: api.ProfileFamily, rows: Record<string, FieldRow[]> = {}) {
+  private sync(stored: ProfileFamily, rows: Record<string, FieldRow[]> = {}) {
     const saved = clone(this.saved);
     saved.variants = clone(stored.variants);
     saved.default_lang = stored.default_lang;
     saved.modified = stored.modified;
     this.saved = saved;
-    const variants: Record<string, api.Variant> = {};
+    const variants: Record<string, Variant> = {};
     const allRows: Record<string, FieldRow[]> = {};
     for (const [lang, variant] of Object.entries(stored.variants)) {
       const edited = this.family.variants[lang];
@@ -340,7 +300,7 @@ export class ProfileEditor {
 
   /** Starts a new profile from a template file: its proposed fields, in its language. */
   async chooseTemplate(file: string): Promise<void> {
-    const [inspected, lang] = await Promise.all([api.inspectTemplate(file), api.templateLanguage(file)]);
+    const [inspected, lang] = await Promise.all([templatesApi.inspectTemplate(file), templatesApi.templateLanguage(file)]);
     const { id: _id, name: _name, output_name, options, ...variant } = inspected.value;
     this.template = { file, warnings: inspected.warnings };
     this.warnings = inspected.warnings;
@@ -358,7 +318,7 @@ export class ProfileEditor {
     }
   }
 
-  /** Starts a new profile from the blank template of the built-in `default` (D14). */
+  /** Starts a new profile from the blank template of the built-in `default`. */
   useBlank(): void {
     const blank = findProfile("default");
     if (!blank) return;
@@ -382,7 +342,7 @@ export class ProfileEditor {
   async startFromTheme(base: string, lang: string): Promise<void> {
     if (!this.isNew) return;
     const langs = this.start === "theme" && this.languages.length > 0 ? this.languages : [lang];
-    const draft = await api.themeProfileDraft(base, langs);
+    const draft = await themesApi.themeProfileDraft(base, langs);
     this.template = null;
     this.blank = false;
     this.warnings = [];
@@ -438,7 +398,7 @@ export class ProfileEditor {
     const name = this.family.name;
     this.naming += 1;
     try {
-      const id = await api.slug(name);
+      const id = await profilesApi.slug(name);
       if (!this.idTyped && this.family.name === name) this.family.id = id;
     } finally {
       this.naming -= 1;
@@ -451,7 +411,7 @@ export class ProfileEditor {
    * Saves the profile. A new profile asks before replacing an installed one with the same
    * id. Returns the saved profile, `null` when the user declined, or what went wrong.
    */
-  async save(): Promise<{ saved: api.ProfileFamily } | null | SaveFailure> {
+  async save(): Promise<{ saved: ProfileFamily } | null | SaveFailure> {
     const edited = this.edited;
     for (const [lang, rows] of Object.entries(this.rows)) {
       const fields = toFields(rows, this.wordLanguages.includes(lang));
@@ -468,14 +428,14 @@ export class ProfileEditor {
         if (!replace) return null;
       }
       const baked = await this.makeBakes();
-      const saved = this.isNew ? await this.install(edited) : await api.saveProfile(edited);
+      const saved = this.isNew ? await this.install(edited) : await profilesApi.saveProfile(edited);
       if (!saved) return null;
       this.warnings = [...baked.warnings, ...saved.warnings];
       this.remarked = remarked;
       profileSaved(saved.value.id);
       await reloadProfiles();
       if (this.isNew && this.start === "word") await renderMissingPreviews(saved.value.id);
-      // A baked template needs its preview made again (D11).
+      // A baked template needs its preview made again.
       for (const lang of baked.langs) renderInBackground(saved.value.id, lang);
       this.load(saved.value);
       this.elsewhere = null;
@@ -484,7 +444,7 @@ export class ProfileEditor {
       await this.recheck().catch(() => undefined);
       return { saved: saved.value };
     } catch (e) {
-      return { message: api.commandError(e).message };
+      return { message: resultsApi.commandError(e).message };
     }
   }
 
@@ -493,11 +453,11 @@ export class ProfileEditor {
    * bake made leaves the draft, so that a failed save does not make it twice. Returns
    * their warnings and languages.
    */
-  private async makeBakes(): Promise<{ warnings: api.Warning[]; langs: string[] }> {
-    const made = { warnings: [] as api.Warning[], langs: [] as string[] };
+  private async makeBakes(): Promise<{ warnings: Warning[]; langs: string[] }> {
+    const made = { warnings: [] as Warning[], langs: [] as string[] };
     if (this.id === null) return made;
     for (const [lang, request] of Object.entries(this.bakes)) {
-      const baked = await api.bakeTemplate(this.id, lang, request, { install: true });
+      const baked = await templatesApi.bakeTemplate(this.id, lang, request, { install: true });
       made.warnings.push(...baked.warnings);
       made.langs.push(lang);
       const { [lang]: _done, ...rest } = this.bakes;
@@ -508,7 +468,7 @@ export class ProfileEditor {
 
   /**
    * The rules and aligned styles a bake window of the variant `lang` starts from: the
-   * variant's rules as edited, plus those a pending bake already takes from it (L5).
+   * variant's rules as edited, plus those a pending bake already takes from it.
    */
   bakeDraft(lang: string): { rules: Rules; align: string[] } {
     const variant = this.family.variants[lang];
@@ -516,7 +476,7 @@ export class ProfileEditor {
       layout: $state.snapshot(variant?.layout) ?? {},
       pageNumbers: $state.snapshot(variant?.page_numbers) ?? {},
     };
-    return windowDraft(current, $state.snapshot(this.bakes[lang]) as api.BakeRequest | undefined);
+    return windowDraft(current, $state.snapshot(this.bakes[lang]) as BakeRequest | undefined);
   }
 
   /**
@@ -544,32 +504,32 @@ export class ProfileEditor {
   }
 
   /**
-   * Takes a bake of the variant `lang` into the draft (L5): it is made at Save, and the
+   * Takes a bake of the variant `lang` into the draft: it is made at Save, and the
    * variant's rules become `after`, those the bake leaves in the profile. A bake of a
    * window started from `bakeDraft` holds the pending one, so it replaces it.
    */
-  bake(lang: string, request: api.BakeRequest, after: Rules): void {
+  bake(lang: string, request: BakeRequest, after: Rules): void {
     if (!this.family.variants[lang]) return;
     this.bakes = { ...this.bakes, [lang]: request };
     this.setRules(lang, after);
   }
 
   /** Installs a new profile: from its template file, from the blank template, or from a theme, then edited. */
-  private async install(edited: api.ProfileFamily): Promise<api.Output<api.ProfileFamily> | undefined> {
+  private async install(edited: ProfileFamily): Promise<Output<ProfileFamily> | undefined> {
     const id = edited.id.trim();
     if (this.start === "theme") {
-      return installOrAsk((force) => api.saveThemeProfile({ ...edited, id }, force));
+      return installOrAsk((force) => themesApi.saveThemeProfile({ ...edited, id }, force));
     }
     if (this.template) {
       const lang = this.lang;
       const { variants, default_lang: _lang, modified: _modified, theme: _theme, organization, kind, ...data } = edited;
-      const profile: api.Profile = { ...data, id, ...variants[lang] };
-      const info: api.FamilyInfo = { organization, kind, lang };
+      const profile: Profile = { ...data, id, ...variants[lang] };
+      const info: FamilyInfo = { organization, kind, lang };
       const file = this.template.file;
-      return installOrAsk((force) => api.saveNewProfile(profile, file, info, force));
+      return installOrAsk((force) => profilesApi.saveNewProfile(profile, file, info, force));
     }
     const family = { ...edited, id };
-    const saved = await installOrAsk((force) => api.saveBlankProfile(family, force));
+    const saved = await installOrAsk((force) => profilesApi.saveBlankProfile(family, force));
     return saved && { value: saved, warnings: [] };
   }
 
@@ -580,7 +540,7 @@ export class ProfileEditor {
    * With a template, its fields are the installed ones, which follow the template (TPL-22,
    * TPL-20), and `replaced` names them by their `labels`. Its preview is made in the
    * background. With `noTemplate`, or from a variant without a Word template, the language
-   * has the theme only (V4-D12): its fields are copied as they are. The new language's
+   * has the theme only: its fields are copied as they are. The new language's
    * theme texts and words are not copied: its texts follow the default language until
    * they are translated.
    */
@@ -595,9 +555,9 @@ export class ProfileEditor {
     const source = this.family.variants[from];
     const themeOnly = noTemplate || (template === undefined && !source?.template);
     const before = this.saved.variants[from]?.fields ?? {};
-    const added: api.Output<api.AddedVariant> = themeOnly
-      ? await api.addThemeVariant(this.id, lang, from).then(({ value, warnings }) => ({ value: { family: value }, warnings }))
-      : await api.addVariant(this.id, lang, from, template);
+    const added: Output<AddedVariant> = themeOnly
+      ? await themesApi.addThemeVariant(this.id, lang, from).then(({ value, warnings }) => ({ value: { family: value }, warnings }))
+      : await profilesApi.addVariant(this.id, lang, from, template);
     this.warnings = added.warnings;
     const { family: stored, report } = added.value;
     const fields = stored.variants[lang]?.fields ?? {};
@@ -621,7 +581,7 @@ export class ProfileEditor {
   /** Removes a language from the installed profile. */
   async removeLanguage(lang: string): Promise<void> {
     if (this.id === null) return;
-    const removed = await api.removeVariant(this.id, lang);
+    const removed = await profilesApi.removeVariant(this.id, lang);
     this.dropBake(lang, "bake.droppedLanguage");
     this.warnings = removed.warnings;
     const { [lang]: _gone, ...rows } = this.rows;
@@ -635,7 +595,7 @@ export class ProfileEditor {
   /**
    * Gives a variant a new template, after `replaceReport` showed what it changes. The
    * fields found take their new place, the ones matched at the same position their new
-   * place, format and options (TPL-22), the lost ones become disabled (D10), and so do
+   * place, format and options (TPL-22), the lost ones become disabled, and so do
    * those the first Word template of a language has no place for (TPL-20). `checked`
    * holds the check of the new template, its matches named by their `labels`, until the
    * user keeps it or goes back (TPL-23). A bake waiting for Save is dropped; the preview
@@ -645,13 +605,13 @@ export class ProfileEditor {
     lang: string,
     file: string,
     labels: Record<string, string> = {},
-  ): Promise<api.TemplateReport | undefined> {
+  ): Promise<TemplateReport | undefined> {
     if (this.id === null) {
       await this.chooseTemplate(file);
       return undefined;
     }
     const id = this.id;
-    return this.newTemplate(lang, labels, () => api.replaceTemplate(id, lang, file));
+    return this.newTemplate(lang, labels, () => templatesApi.replaceTemplate(id, lang, file));
   }
 
   /**
@@ -662,15 +622,15 @@ export class ProfileEditor {
   async copyTemplate(lang: string, from: string, labels: Record<string, string> = {}): Promise<void> {
     if (this.id === null) return;
     const id = this.id;
-    await this.newTemplate(lang, labels, () => api.copyTemplate(id, lang, from, false));
+    await this.newTemplate(lang, labels, () => templatesApi.copyTemplate(id, lang, from, false));
   }
 
   /** What `replaceTemplate` and `copyTemplate` share: `install` gives the variant its new template. */
   private async newTemplate(
     lang: string,
     labels: Record<string, string>,
-    install: () => Promise<api.Output<api.Replaced>>,
-  ): Promise<api.TemplateReport | undefined> {
+    install: () => Promise<Output<Replaced>>,
+  ): Promise<TemplateReport | undefined> {
     if (this.id === null) return undefined;
     const before = this.rows[lang] ?? [];
     this.remember(before, this.family.variants[lang]?.option_aliases);
@@ -686,14 +646,14 @@ export class ProfileEditor {
     const stored = findProfile(this.id);
     if (stored) {
       const fields = stored.variants[lang]?.fields ?? {};
-      const has = (list: api.ReplacedField[], key: string | null) => list.find((field) => field.key === key);
+      const has = (list: ReplacedField[], key: string | null) => list.find((field) => field.key === key);
       const disabled = (key: string | null) =>
         has(report.lost, key) !== undefined || (key !== null && (report.disabled ?? []).includes(key));
       const rows = before.map((row) => {
         const found = has(report.found, row.origKey);
         const field = row.origKey === null ? undefined : fields[row.origKey];
         if (found) return { ...row, target: found.target };
-        if (field && has(report.matched, row.origKey)) return this.matchedRow(row, field);
+        if (field && has(report.matched, row.origKey)) return matchedRow(row, field);
         return disabled(row.origKey) ? { ...row, state: "disabled" as const } : row;
       });
       this.sync(stored, { [lang]: rows });
@@ -708,9 +668,9 @@ export class ProfileEditor {
    * at once. The rows of the marked fields take their new place; the other edits wait for
    * Save. A render is made again unless the previews stay current. Returns the report.
    */
-  async markTemplate(lang: string): Promise<api.MarkReport | undefined> {
+  async markTemplate(lang: string): Promise<MarkReport | undefined> {
     if (this.id === null) return undefined;
-    const marked = await api.markTemplate(this.id, lang, false);
+    const marked = await templatesApi.markTemplate(this.id, lang, false);
     this.warnings = marked.warnings;
     await reloadProfiles();
     const stored = findProfile(this.id);
@@ -732,15 +692,15 @@ export class ProfileEditor {
    * renames it in the same save: the draft takes the fields, option aliases and version
    * table the save changed, and keeps its other edits. Returns what the edit did.
    */
-  async editTemplateTexts(lang: string, edits: api.TextEdit[]): Promise<api.Output<api.EditedTexts> | undefined> {
+  async editTemplateTexts(lang: string, edits: TextEdit[]): Promise<Output<EditedTexts> | undefined> {
     if (this.id === null) return undefined;
-    const edited = await api.editTemplateTexts(this.id, lang, edits);
+    const edited = await templatesApi.editTemplateTexts(this.id, lang, edits);
     const stored = edited.value.profile;
     const before = this.saved.variants[lang]?.fields ?? {};
     const fields = stored.variants[lang]?.fields ?? {};
     const renamed = (key: string | null) =>
       key !== null && fields[key] !== undefined && JSON.stringify(fields[key]) !== JSON.stringify(before[key]);
-    const rows = (this.rows[lang] ?? []).map((row) => (renamed(row.origKey) ? this.matchedRow(row, fields[row.origKey ?? ""]) : row));
+    const rows = (this.rows[lang] ?? []).map((row) => (renamed(row.origKey) ? matchedRow(row, fields[row.origKey ?? ""]) : row));
     this.sync(stored, { [lang]: rows });
     this.takeFollowed(stored, lang);
     await reloadProfiles();
@@ -757,9 +717,9 @@ export class ProfileEditor {
   /** Shows the check of a template replaced earlier and not kept yet, e.g. after a restart. */
   async loadPending(): Promise<void> {
     if (this.id === null) return;
-    const [lang] = await api.pendingTemplates(this.id);
+    const [lang] = await templatesApi.pendingTemplates(this.id);
     if (lang === undefined || this.checked) return;
-    const check = await api.checkTemplate(this.id, lang);
+    const check = await templatesApi.checkTemplate(this.id, lang);
     this.checked = pendingCheck(lang, check, this.labelsOf(lang), false);
   }
 
@@ -767,7 +727,7 @@ export class ProfileEditor {
   async recheck(): Promise<void> {
     const pending = this.checked;
     if (this.id === null || !pending) return;
-    const check = await api.checkTemplate(this.id, pending.lang);
+    const check = await templatesApi.checkTemplate(this.id, pending.lang);
     if (this.checked === pending) this.checked = { ...pending, check };
   }
 
@@ -775,7 +735,7 @@ export class ProfileEditor {
   async repairProperties(): Promise<void> {
     const pending = this.checked;
     if (this.id === null || !pending) return;
-    await api.repairTemplate(this.id, pending.lang);
+    await templatesApi.repairTemplate(this.id, pending.lang);
     await reloadProfiles();
     await this.recheck();
   }
@@ -784,7 +744,7 @@ export class ProfileEditor {
   async acceptTemplate(): Promise<void> {
     const pending = this.checked;
     if (this.id === null || !pending) return;
-    await api.acceptTemplate(this.id, pending.lang);
+    await templatesApi.acceptTemplate(this.id, pending.lang);
     this.checked = null;
     showToast({ message: t("check.kept", { lang: pending.lang.toUpperCase() }) });
     await this.loadPending();
@@ -799,7 +759,7 @@ export class ProfileEditor {
     const pending = this.checked;
     if (this.id === null || !pending) return;
     const { lang } = pending;
-    const restored = await api.restoreTemplate(this.id, lang);
+    const restored = await templatesApi.restoreTemplate(this.id, lang);
     this.warnings = restored.warnings;
     this.dropBake(lang, "bake.dropped");
     const variant = restored.value.variants[lang];
@@ -812,7 +772,7 @@ export class ProfileEditor {
   }
 
   /** Leads to the fix of a problem of the check: its field in the Fields section, or the body start. */
-  fix(fix: api.CheckFix): void {
+  fix(fix: CheckFix): void {
     if (this.checked) this.lang = this.checked.lang;
     this.focus = fix;
   }
@@ -862,7 +822,7 @@ export class ProfileEditor {
   /** Adds a theme part that starts from the built-in theme `base`; saved at once. */
   async addTheme(base: string): Promise<void> {
     if (this.id === null) return;
-    const added = await api.setTheme(this.id, base);
+    const added = await themesApi.setTheme(this.id, base);
     this.warnings = added.warnings;
     this.syncTheme(added.value);
     await reloadProfiles();
@@ -871,16 +831,16 @@ export class ProfileEditor {
   /** Removes the theme part and each language's header and footer; saved at once. */
   async removeTheme(): Promise<void> {
     if (this.id === null) return;
-    const removed = await api.removeTheme(this.id);
+    const removed = await themesApi.removeTheme(this.id);
     this.warnings = removed.warnings;
     this.syncTheme(removed.value);
     await reloadProfiles();
   }
 
   /** Puts a file into the theme part as its logo, custom Typst or CSS, or removes it (`null`); saved at once. */
-  async setThemeFile(slot: api.ThemeSlot, file: string | null): Promise<void> {
+  async setThemeFile(slot: ThemeSlot, file: string | null): Promise<void> {
     if (this.id === null) return;
-    const set = await api.setThemeFile(this.id, slot, file);
+    const set = await themesApi.setThemeFile(this.id, slot, file);
     this.warnings = set.warnings;
     this.syncTheme(set.value);
     await reloadProfiles();
@@ -891,7 +851,7 @@ export class ProfileEditor {
    * whole; a changed one gives the draft its files and keeps its other edits; a removed
    * one takes every language's header and footer with it.
    */
-  private syncTheme(stored: api.ProfileFamily): void {
+  private syncTheme(stored: ProfileFamily): void {
     const saved = clone(this.saved);
     saved.modified = stored.modified;
     if (stored.theme) saved.theme = stored.theme;
@@ -910,14 +870,8 @@ export class ProfileEditor {
     this.saved = saved;
   }
 
-  /** `row` as the installed `field` it was matched to: its place, format, options and default, with its key, label and state. */
-  private matchedRow(row: FieldRow, field: api.ProfileField): FieldRow {
-    const [installed] = toRows({ [row.origKey ?? row.key]: field });
-    return installed ? { ...installed, uid: row.uid, key: row.key, label: row.label, state: row.state } : row;
-  }
-
   /** Keeps the rows and option aliases of a variant before a new template, for undoing a match. */
-  private remember(rows: FieldRow[], aliases: api.OptionAliases | undefined) {
+  private remember(rows: FieldRow[], aliases: OptionAliases | undefined) {
     this.beforeTemplate = Object.fromEntries(
       rows.filter((row) => row.origKey !== null).map((row) => [row.origKey, clone(row)]),
     );
@@ -925,7 +879,7 @@ export class ProfileEditor {
   }
 
   /** The draft variant `lang` takes what a new template changed in the installed one: its option aliases and version table. */
-  private takeFollowed(stored: api.ProfileFamily, lang: string) {
+  private takeFollowed(stored: ProfileFamily, lang: string) {
     const variant = this.family.variants[lang];
     const installed = stored.variants[lang];
     if (!variant || !installed) return;
@@ -972,7 +926,7 @@ export class ProfileEditor {
    * [`splitPlaces`] gives them), the new fields following it. Returns the uids of the rows
    * that took a place, the field's first; Save writes them to the marks.
    */
-  split(uid: number, places: api.ProfilePlace[], name: string): number[] {
+  split(uid: number, places: ProfilePlace[], name: string): number[] {
     const rows = this.rows[this.lang] ?? [];
     const at = rows.findIndex((row) => row.uid === uid);
     if (at < 0 || places.length < 2) return [];
@@ -986,7 +940,7 @@ export class ProfileEditor {
    * ("Associer à…", TPL-22), instead of adding a field. A check box group mapped by
    * position records its old options as aliases of the new ones.
    */
-  associate(uid: number, field: api.ProfileField): OptionsMapping {
+  associate(uid: number, field: ProfileField): OptionsMapping {
     const rows = this.rows[this.lang] ?? [];
     const row = rows.find((candidate) => candidate.uid === uid);
     if (!row) return null;

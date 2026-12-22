@@ -1,5 +1,5 @@
 <!-- Settings › Appearance: the theme cards, the dark theme of the automatic theme, the
-     interface size, and the interface language, which applies at once (D3). -->
+     interface size, and the interface language, which applies at once. -->
 <script lang="ts">
   import { type DarkVariant, type Theme, UI_SCALES, snapScale } from "$lib/appearance";
   import { onMac } from "$lib/appearance.svelte";

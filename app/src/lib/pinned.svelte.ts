@@ -1,8 +1,8 @@
-// The pinned folders of the home page (D20), shared by the folder column, the Settings
+// The pinned folders of the home page, shared by the folder column, the Settings
 // Home section and the delete-profile window: each folder with its profile and output,
 // and its state (reachable, files, files modified since their conversion).
 
-import * as api from "./api";
+import * as api from "./api/home";
 import { fileName } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { findTheme } from "./parts.svelte";
@@ -92,7 +92,7 @@ export function themeLabel(id: string): { name: string; title: string } {
   return { name, title: `${name} · ${t("work.builtInTheme")}` };
 }
 
-// The delete-profile window (WP-40) names the pinned folders that use the profile. Once
+// The delete-profile window names the pinned folders that use the profile. Once
 // the profile is gone they use the default profile (`profileOf`), and the folder keeps
 // the id in case the profile comes back.
 profileUsers.pinnedFolders = async (id) => {

@@ -1,9 +1,9 @@
-<!-- "Info" of the work screen (WP-187b): what `formwork info` prints for the open file,
+<!-- "Info" of the work screen: what `formwork info` prints for the open file,
      read without converting it: title, author, date, version, the profile it names, its
      language and where that comes from, then every front matter key that holds a text. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
-  import { fileName } from "$lib/convert";
+  import type * as api from "$lib/api/home";
+  import { fileName } from "../convert";
   import { languageSource } from "$lib/document-tools";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";

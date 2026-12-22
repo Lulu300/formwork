@@ -2,7 +2,7 @@
      its Word templates, or says it has none, and what else uses it, and offers to export
      it first. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type * as api from "$lib/api/profile";
   import { t } from "$lib/i18n/current.svelte";
   import { wordLanguages } from "$lib/parts";
   import { profileUsers } from "$lib/profiles.svelte";

@@ -1,4 +1,4 @@
-<!-- A preview that could not be made (08-11, D11): the template stays in the profile; the
+<!-- A preview that could not be made (08-11): the template stays in the profile; the
      engine's message with its technical detail apart, and "Retry", whose preview is saved
      at once. The window stays open while the preview is made again, and says when the
      retry failed the same way, with the likely fix, rather than open again as it was. -->

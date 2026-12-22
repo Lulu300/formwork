@@ -1,5 +1,5 @@
 // The sizing rules of the in-app windows, read from their styles: a jsdom has no layout,
-// and the window that broke was a WebKit one (FIX-27). The screenshots of the gate check
+// and the window that broke was a WebKit one. The screenshots of the gate check
 // the result.
 
 import { describe, expect, it } from "vitest";

@@ -1,12 +1,12 @@
-<!-- A profile in the list (04-01): its cover with what it produces (V4-D12), name,
+<!-- A profile in the list (04-01): its cover with what it produces, name,
      organization · kind and languages. On hover or keyboard focus the cover shows
      "Preview", "Edit", "Export…" and "Delete…". -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type * as api from "$lib/api/profile";
   import { t } from "$lib/i18n/current.svelte";
   import PartsChip from "$lib/components/PartsChip.svelte";
   import { familyParts } from "$lib/parts";
-  import { profileDetails } from "$lib/profiles";
+  import { profileDetails } from "$lib/profiles/list";
   import { renderOf } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";

@@ -1,9 +1,10 @@
-// The document tools of the work screen (WP-187b): the new version's author, the rows of
+// The document tools of the work screen: the new version's author, the rows of
 // the version history editor, and the front matter keys that are not profile fields
 // (`author`, `toc`), sent with the other values of a conversion (SPEC §6.2, FMT-06).
 
-import type { FormField, HistoryColumn, HistoryEntry, LanguageSource, ProfileField, VersionTable } from "./api";
-import { valueLines } from "./convert";
+import type { FormField, HistoryEntry, LanguageSource } from "./api/documents";
+import type { HistoryColumn, ProfileField, VersionTable } from "./api/profile";
+import { valueLines } from "./form-values";
 import type { MessageKey } from "./i18n/format";
 
 /** Every key of a history entry, in the order the CLI writes them. */
@@ -109,7 +110,7 @@ export function rowsWithoutVersion(rows: HistoryRow[]): number[] {
   return rows.flatMap((row, index) => (row.version.trim() ? [] : [index]));
 }
 
-/** A window over the work screen that reads or edits the document (WP-187b). */
+/** A window over the work screen that reads or edits the document. */
 export type DocumentTool = "version" | "history" | "check" | "info";
 
 /** The value of the table of contents switch: the front matter `toc`, or none set. */

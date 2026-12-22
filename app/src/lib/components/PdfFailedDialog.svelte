@@ -1,10 +1,11 @@
-<!-- The window of a partial result (08-02, D18): the document or the web page was written,
+<!-- The window of a partial result (08-02): the document or the web page was written,
      the PDF was not. It shows the engine's error with its technical detail, which can be
      copied, and "Retry the PDF". -->
 <script lang="ts">
-  import type { PdfError } from "$lib/api";
+  import type { PdfError } from "$lib/api/convert";
   import TechnicalDetail from "$lib/components/TechnicalDetail.svelte";
-  import { fileName, folderOf, isWebPage } from "$lib/convert";
+  import { isWebPage } from "../conversion-result";
+  import { fileName, folderOf } from "../convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import { CopyFeedback } from "$lib/ui/copy.svelte";

@@ -3,18 +3,18 @@
      for this folder (and its language), and where the files go: next to the original, the
      general output folder, or another folder. Editing also offers to remove the folder.
      The profile menu has the "Outputs" filter of the session, a chip per profile and the
-     built-in themes after the profiles (V4-D12). -->
+     built-in themes after the profiles. -->
 <script lang="ts">
   import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
 
-  import type * as api from "$lib/api";
+  import type * as api from "$lib/api/home";
   import PartsChip from "$lib/components/PartsChip.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { type Parts, familyParts, filterByParts } from "$lib/parts";
   import { builtInThemes, findTheme, outputsFilter } from "$lib/parts.svelte";
   import { defaultProfileId, folderName, pinFolder, unpinFolder } from "$lib/pinned.svelte";
   import { findProfile, profileList } from "$lib/profiles.svelte";
-  import { languageName, profileDetails } from "$lib/profiles";
+  import { languageName, profileDetails } from "$lib/profiles/list";
   import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import LinkButton from "$lib/ui/LinkButton.svelte";

@@ -12,7 +12,10 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { onMount, untrack } from "svelte";
 
-  import * as api from "$lib/api";
+  import type { Conversion } from "$lib/api/home";
+  import * as eventsApi from "$lib/api/events";
+  import * as homeApi from "$lib/api/home";
+  import * as resultsApi from "$lib/api/results";
   import { INPUT_EXTENSIONS, fileName, inputFormat } from "$lib/convert";
   import { MOST_RECENTS, history } from "$lib/history.svelte";
   import { t } from "$lib/i18n/current.svelte";
@@ -52,7 +55,7 @@
   // One read of the lists at a time, however many reasons to read come at once: the history
   // and the pinned folders come from one snapshot, which reads each file once.
   const readLists = oneAtATime(async () => {
-    const snapshot = await api.homeSnapshot(MOST_RECENTS);
+    const snapshot = await homeApi.homeSnapshot(MOST_RECENTS);
     history.recents = snapshot.recents;
     history.uses = snapshot.uses;
     pinned.folders = snapshot.folders;
@@ -73,10 +76,10 @@
     homeView.shown = true;
     // Not on the first focus, when the window shows right after mount: the mount effect
     // above already reads the lists once.
-    const stopFocus = api.onFocusBack(readAgain);
+    const stopFocus = eventsApi.onFocusBack(readAgain);
     // The pinned folders also tell when their files change (`watch:pinned`); the focus
     // stays the fallback for folders that give no events.
-    const stopPinned = api.onPinnedChanged(readAgain);
+    const stopPinned = eventsApi.onPinnedChanged(readAgain);
     return () => {
       homeView.shown = false;
       void stopFocus.then((stop) => stop());
@@ -122,7 +125,7 @@
     }
     const [path] = paths;
     if (inputFormat(path)) openInput(path);
-    else if (await api.isFolder(path).catch(() => false)) pinOrShow(path);
+    else if (await homeApi.isFolder(path).catch(() => false)) pinOrShow(path);
     else showToast({ message: t("home.unsupported", { name: fileName(path) }), tone: "error" });
   }
 
@@ -164,14 +167,14 @@
       onpick: (id: string, lang: string) => {
         nav.closeOverlay();
         newMarkdownDocument(id, lang, into).catch((e) =>
-          showToast({ tone: "error", message: api.commandError(e).message }),
+          showToast({ tone: "error", message: resultsApi.commandError(e).message }),
         );
       },
       onclose: () => nav.closeOverlay(),
     });
   }
 
-  function openRecent(conversion: api.Conversion) {
+  function openRecent(conversion: Conversion) {
     if (conversion.status === "missing") {
       missingPath = conversion.input;
       missing = true;

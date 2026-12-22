@@ -5,12 +5,13 @@
      saves the values to the Markdown file. The title and subtitle take the full width; the
      other fields go in columns, one when the card is narrow. The document property fields
      (4.10) are in a group of their own, closed until the document or a missing field needs it.
-     Last, the Document group (WP-187b): the version history with "New version…" and the
+     Last, the Document group: the version history with "New version…" and the
      button that opens the whole history, then the front matter keys that no field fills:
      the authors, one per line (FMT-06), the table of contents and the language, shown only. -->
 <script lang="ts">
-  import type { FormField, HistoryEntry } from "$lib/api";
-  import { fileName, filledCount, isDefaultShown, shownValue, valueLines } from "$lib/convert";
+  import type { FormField, HistoryEntry } from "$lib/api/documents";
+  import { fileName } from "../convert";
+  import { filledCount, isDefaultShown, shownValue, valueLines } from "../form-values";
   import { type DocumentKeys, newestEntry } from "$lib/document-tools";
   import { dateFormatOf } from "$lib/form-dates";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";

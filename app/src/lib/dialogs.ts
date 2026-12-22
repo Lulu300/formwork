@@ -1,6 +1,6 @@
 // The confirmations shared by the screens: replacing an installed profile.
 
-import * as api from "./api";
+import * as api from "./api/results";
 import { t } from "./i18n/current.svelte";
 import { confirm } from "./ui/alerts.svelte";
 

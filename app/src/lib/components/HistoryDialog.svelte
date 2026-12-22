@@ -1,4 +1,4 @@
-<!-- The version history editor of the work screen (WP-187b): the whole `history` of the
+<!-- The version history editor of the work screen: the whole `history` of the
      Markdown file as a table, one row per entry with the keys the profile's version table
      shows (every key without a version table), a calendar beside each date. Rows can be
      added, edited, moved and removed; the keys the table does not show stay as they are
@@ -8,8 +8,12 @@
      its new history. The document's version stays the higher of `version` and the history
      (FMT-10). -->
 <script lang="ts">
-  import * as api from "$lib/api";
-  import { fileName } from "$lib/convert";
+  import type { Form, HistoryEntry } from "$lib/api/documents";
+  import type { HistoryColumn, VersionTable } from "$lib/api/profile";
+  import type { Output } from "$lib/api/results";
+  import * as documentsApi from "$lib/api/documents";
+  import * as resultsApi from "$lib/api/results";
+  import { fileName } from "../convert";
   import {
     afterRefusal,
     historyColumns,
@@ -32,26 +36,26 @@
     /** The Markdown file. */
     input: string;
     /** Its history, in the order written. */
-    history: api.HistoryEntry[];
+    history: HistoryEntry[];
     /** The `hash` of the form `history` comes from. */
     hash: string;
     /** The version table of the profile variant; absent when it has none. */
-    table?: api.VersionTable;
+    table?: VersionTable;
     /** The author of a new row. */
     author: string;
     /** The language of the calendar's day and month names. */
     lang: string;
     /** Runs with the save's warnings once the history is written. */
-    ondone: (saved: api.Output<null>) => void;
+    ondone: (saved: Output<null>) => void;
     /** Reads the file again after a refused save: its new form, `null` when it cannot be read. */
-    onrefresh: () => Promise<api.Form | null>;
+    onrefresh: () => Promise<Form | null>;
     onclose: () => void;
   }
 
   let { input, history, hash, table, author, lang, ondone, onrefresh, onclose }: Props = $props();
 
   /** The usual name of each key, for a table without its own header text. */
-  const COLUMN_LABELS: Record<api.HistoryColumn, MessageKey> = {
+  const COLUMN_LABELS: Record<HistoryColumn, MessageKey> = {
     version: "advanced.columnVersion",
     date: "advanced.columnDate",
     author: "advanced.columnAuthor",
@@ -71,7 +75,7 @@
   const invalid = $derived(rowsWithoutVersion(rows));
 
   /** The header of a column: the template's own text, else the usual name of the key. */
-  function header(column: api.HistoryColumn): string {
+  function header(column: HistoryColumn): string {
     const index = table?.columns.indexOf(column) ?? -1;
     return (index >= 0 ? table?.header[index]?.trim() : "") || t(COLUMN_LABELS[column]);
   }
@@ -85,11 +89,11 @@
     busy = true;
     failure = null;
     try {
-      const saved = await api.editDocument(input, { history: historyEntries(rows, columns), expected: from });
+      const saved = await documentsApi.editDocument(input, { history: historyEntries(rows, columns), expected: from });
       open = false;
       ondone(saved);
     } catch (e) {
-      failure = t("error.prefix", { message: api.commandError(e).message });
+      failure = t("error.prefix", { message: resultsApi.commandError(e).message });
       // A file changed since the window opened: its history replaces the rows (ENC-06).
       ({ rows, from } = afterRefusal(rows, from, await onrefresh()));
     } finally {

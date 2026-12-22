@@ -2,7 +2,7 @@
      (the simplified view). It sits on the side of the column, so the top bar places one
      on each side and only the one of the column's side shows, on the home page. -->
 <script lang="ts">
-  import type { ColumnSide } from "$lib/api";
+  import type { ColumnSide } from "$lib/api/settings";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
   import { appSettings } from "$lib/settings.svelte";

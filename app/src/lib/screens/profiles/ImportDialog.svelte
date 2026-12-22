@@ -1,14 +1,16 @@
-<!-- Importing a profile file (08-06, D13): each profile of the file, what it produces
-     (V4-D12), new or already present with both modification dates; for a present one,
+<!-- Importing a profile file (08-06): each profile of the file, what it produces,
+     new or already present with both modification dates; for a present one,
      Replace, Keep both or Skip. A profile whose theme carries custom Typst or CSS says so,
      with a note to import it only from someone trusted. The imported profiles get their
      missing previews in the background. -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import type { BundleEntry, ImportChoice } from "$lib/api/profiles";
+  import * as profilesApi from "$lib/api/profiles";
+  import * as resultsApi from "$lib/api/results";
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import PartsChip from "$lib/components/PartsChip.svelte";
-  import { importChoices, importCount } from "$lib/profiles";
+  import { importChoices, importCount } from "$lib/profiles/files";
   import { noteWarnings, reloadProfiles, renderMissingPreviews } from "$lib/profiles.svelte";
   import Badge from "$lib/ui/Badge.svelte";
   import Banner from "$lib/ui/Banner.svelte";
@@ -29,8 +31,8 @@
   let { file, onclose }: Props = $props();
 
   let open = $state(true);
-  let entries = $state<api.BundleEntry[]>([]);
-  let picked = $state<Record<string, api.ImportChoice>>({});
+  let entries = $state<BundleEntry[]>([]);
+  let picked = $state<Record<string, ImportChoice>>({});
   let error = $state<string | null>(null);
   /** The ids the import installed. */
   let installed: string[] = [];
@@ -47,13 +49,13 @@
   ]);
 
   $effect(() => {
-    api
+    profilesApi
       .readBundle(file)
       .then((read) => {
         entries = read.value;
         noteWarnings(read.warnings);
       })
-      .catch((e) => (error = api.commandError(e).message))
+      .catch((e) => (error = resultsApi.commandError(e).message))
       .finally(() => (busy = false));
   });
 
@@ -69,7 +71,7 @@
     busy = true;
     error = null;
     try {
-      const done = await api.importProfiles(file, choices);
+      const done = await profilesApi.importProfiles(file, choices);
       await reloadProfiles();
       noteWarnings(done.warnings);
       installed = done.value.flatMap((profile) => profile.installed_as ?? []);
@@ -77,7 +79,7 @@
       showToast({ message: plural(installed.length, "import.doneOne", "import.doneOther") });
       open = false;
     } catch (e) {
-      error = api.commandError(e).message;
+      error = resultsApi.commandError(e).message;
     } finally {
       busy = false;
     }

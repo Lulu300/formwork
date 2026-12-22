@@ -1,11 +1,13 @@
-<!-- Settings › Advanced › Profiles: the profile folder with "Open" and "Change…" (D12;
-     read-only, without "Change…", when FORMWORK_HOME is set), and every profile at once:
-     export, import and delete (D13). -->
+<!-- Settings › Advanced › Profiles: the profile folder with "Open" and "Change…"
+     (read-only, without "Change…", when FORMWORK_HOME is set), and every profile at once:
+     export, import and delete. -->
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
 
-  import * as api from "$lib/api";
+  import type { Warning } from "$lib/api/results";
+  import type { FolderMode, ProfilesFolder } from "$lib/api/settings";
+  import * as settingsApi from "$lib/api/settings";
   import { fileName } from "$lib/convert";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -29,7 +31,7 @@
 
   let { active }: Props = $props();
 
-  let folder = $state<api.ProfilesFolder | null>(null);
+  let folder = $state<ProfilesFolder | null>(null);
   let target = $state("");
   let changing = $state(false);
   let deleting = $state(false);
@@ -42,7 +44,7 @@
   });
 
   async function refresh() {
-    folder = await api.profilesFolder().catch(() => null);
+    folder = await settingsApi.profilesFolder().catch(() => null);
   }
 
   async function pickFolder() {
@@ -52,13 +54,13 @@
     changing = true;
   }
 
-  const CHANGED: Record<api.FolderMode, MessageKey> = {
+  const CHANGED: Record<FolderMode, MessageKey> = {
     use_as_is: "settings.folderChanged",
     copy: "settings.folderChangedCopied",
     move: "settings.folderChangedMoved",
   };
 
-  async function changed(change: { copied: string[] }, mode: api.FolderMode, warnings: api.Warning[]) {
+  async function changed(change: { copied: string[] }, mode: FolderMode, warnings: Warning[]) {
     await refresh();
     await reloadProfiles().catch(showFailure);
     showToast({
@@ -86,7 +88,7 @@
   </div>
   {#if folder}
     <PathField kind="folder" name={fileName(folder.dir)} path={folder.dir}>
-      <Button size="small" disabled={!!folder.problem} onclick={() => api.openProfilesDir().catch(showFailure)}>
+      <Button size="small" disabled={!!folder.problem} onclick={() => settingsApi.openProfilesDir().catch(showFailure)}>
         {t("settings.profilesOpen")}
       </Button>
       {#if !folder.fixed}

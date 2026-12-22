@@ -15,7 +15,7 @@ The Rust side (`src-tauri/`) is a member of the root Cargo workspace but not a d
 member: run `cargo test -p formwork-app` after `npm run build`, which writes the
 front end the app embeds.
 
-- `src-tauri/src/commands.rs`: thin commands over `formwork-ops`. The app adds no file
+- `src-tauri/src/commands/`: thin commands over `formwork-ops`, by subject. The app adds no file
   or conversion logic. Mermaid diagrams are drawn by the `formwork` CLI installed with
   the app (beside its executable, or in its `bin` folder on Windows; `target/<profile>/`
   in development), never one on `PATH`. Without it, diagrams stay code with a warning.
@@ -27,7 +27,8 @@ front end the app embeds.
   settings, shared by the screens.
 - `src/lib/i18n/`: UI strings, one JSON file per language (`en`, `fr`). Components read
   them through `t`; no string is written in a component.
-- `src/lib/convert.ts`: Convert screen logic without UI (input and output types,
-  required fields, profile preselection, output folder, result files).
+- `src/lib/api/`: the typed calls to the app commands, one file per domain.
+- `src/lib/convert.ts`, `form-values.ts` and `conversion-result.ts`: Convert screen logic
+  without UI (input and output types, form values, existing outputs, result).
 
 The app makes no network calls: system fonts, a strict CSP, no update check.

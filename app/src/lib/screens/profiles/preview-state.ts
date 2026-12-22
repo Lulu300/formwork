@@ -2,7 +2,8 @@
 // window: its pages, up to date or stale, a render, a failure, or nothing yet; and which
 // part the editor's column shows on each section.
 
-import type * as api from "$lib/api";
+import type { Preview } from "$lib/api/profiles";
+import type { Warning } from "$lib/api/results";
 import type { Parts } from "$lib/parts";
 import type { RenderState } from "$lib/profiles.svelte";
 
@@ -18,7 +19,7 @@ import type { RenderState } from "$lib/profiles.svelte";
 export type PreviewState = "loading" | "running" | "stale" | "ready" | "failed" | "none";
 
 /** The state of a preview read as `preview` (`undefined` until read) with the render `render`. */
-export function previewState(preview: api.Preview | null | undefined, render: RenderState | undefined): PreviewState {
+export function previewState(preview: Preview | null | undefined, render: RenderState | undefined): PreviewState {
   if (render?.status === "running") return "running";
   if (preview?.files.length) return preview.stale ? "stale" : "ready";
   if (render?.status === "failed") return "failed";
@@ -58,10 +59,10 @@ export function previewRule(
 export interface ThemeView {
   mode: "pdf" | "page";
   page: number;
-  preview: api.Preview | null;
+  preview: Preview | null;
   /** The web page file and when it was written, which makes the frame load it again. */
   web: { file: string; at: number } | null;
-  warnings: api.Warning[];
+  warnings: Warning[];
   /** What `preview` or `web` was rendered from (draft, language, mode); nothing is rendered again for the same. */
   rendered: string;
 }

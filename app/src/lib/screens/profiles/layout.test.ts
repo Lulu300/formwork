@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import type * as api from "$lib/api";
+import type {
+  Layout,
+  LayoutReport,
+  OutsideBody,
+  PageNumbers,
+  RuleReport,
+  RuleSource,
+  TemplatePageNumber,
+} from "$lib/api/layout";
+import type { ProfileFamily, Variant, VariantOptions } from "$lib/api/profile";
 import { type Language, type MessageKey, translate } from "$lib/i18n";
 import {
   captionSample,
@@ -37,13 +46,13 @@ const tr = (lang: Language) => (key: MessageKey, params?: Record<string, string 
 const fr = tr("fr");
 const en = tr("en");
 
-const unset: api.RuleReport = { state: "unset", sources: [] };
-const style = (name: string): api.RuleSource => ({ kind: "style", name });
-const on = (...names: string[]): api.RuleReport => ({ state: "on", sources: names.map(style) });
-const off = (...names: string[]): api.RuleReport => ({ state: "off", sources: names.map(style) });
+const unset: RuleReport = { state: "unset", sources: [] };
+const style = (name: string): RuleSource => ({ kind: "style", name });
+const on = (...names: string[]): RuleReport => ({ state: "on", sources: names.map(style) });
+const off = (...names: string[]): RuleReport => ({ state: "off", sources: names.map(style) });
 
 /** A report where the template says nothing, with `changes`. */
-function report(changes: Partial<api.LayoutReport> = {}): api.LayoutReport {
+function report(changes: Partial<LayoutReport> = {}): LayoutReport {
   return {
     table_width: unset,
     split_rows: unset,
@@ -126,7 +135,7 @@ describe("layout rows", () => {
   });
 
   it("read back what they write, `[]` as No and a turned-off record kept off", () => {
-    const full: api.Layout = {
+    const full: Layout = {
       tables: { width: "page", split_rows: false },
       headings: { page_break_before: [1, 2], page_break_after: [3], keep_with_next: true },
       widow_control: false,
@@ -157,14 +166,14 @@ describe("layout rows", () => {
 });
 
 describe("unsaved layout changes", () => {
-  const variant = (layout?: api.Layout, options: api.VariantOptions = {}): api.Variant => ({
+  const variant = (layout?: Layout, options: VariantOptions = {}): Variant => ({
     template: "templates/fr.docx",
     body: null,
     fields: {},
     options,
     layout,
   });
-  const family = (variants: Record<string, api.Variant>): api.ProfileFamily => ({
+  const family = (variants: Record<string, Variant>): ProfileFamily => ({
     id: "acme",
     name: "Acme",
     default_lang: "fr",
@@ -228,7 +237,7 @@ describe("layout chips", () => {
   });
 
   it("give what an unset table rule writes, from the table style", () => {
-    const tables = (width: api.RuleReport, split: api.RuleReport) => report({ table_width: width, split_rows: split });
+    const tables = (width: RuleReport, split: RuleReport) => report({ table_width: width, split_rows: split });
     expect(tableChip("width", tables(on("Table Grid"), on("Table Grid")), fr)).toEqual({
       text: "Style de tableau du modèle : ajustés au contenu",
       on: false,
@@ -291,7 +300,7 @@ describe("choices with no effect", () => {
 });
 
 describe("cover warnings", () => {
-  const cover: api.OutsideBody = { level: 1, style: "heading 1", text: "Acme annual report" };
+  const cover: OutsideBody = { level: 1, style: "heading 1", text: "Acme annual report" };
   const template = { ...breaksBeforeH1(), outside_body: [cover] };
 
   it("name the cover paragraphs of the levels Yes checks, and of the template breaks it removes", () => {
@@ -316,7 +325,7 @@ describe("cover warnings", () => {
 });
 
 describe("page numbers", () => {
-  const custom: api.TemplatePageNumber = {
+  const custom: TemplatePageNumber = {
     part: "footer",
     format: "custom",
     position: "right",
@@ -327,7 +336,7 @@ describe("page numbers", () => {
   it("read and write each setting, unset as the template", () => {
     expect(toPageRows(undefined)).toEqual({ enabled: "template", format: null, position: null });
     expect(toPageNumbers(toPageRows(undefined))).toBeUndefined();
-    const full: api.PageNumbers = { enabled: true, format: "of_total", position: "center" };
+    const full: PageNumbers = { enabled: true, format: "of_total", position: "center" };
     expect(toPageNumbers(toPageRows(full))).toEqual(full);
     expect(toPageNumbers({ enabled: "off", format: null, position: null })).toEqual({ enabled: false });
   });
@@ -356,7 +365,7 @@ describe("page numbers", () => {
   });
 
   it("mark the choices the template already follows, unless the rules are off", () => {
-    const rowsOf = (numbers: api.PageNumbers) => toPageRows(numbers);
+    const rowsOf = (numbers: PageNumbers) => toPageRows(numbers);
     const numbered = report({ page_numbers: { ...custom, format: "number" } });
     expect(pageNoEffect("enabled", rowsOf({ enabled: true }), true, numbered)).toBe(true);
     expect(pageNoEffect("enabled", rowsOf({ enabled: false }), true, numbered)).toBe(false);
@@ -380,7 +389,7 @@ describe("page numbers", () => {
 
 describe("4.7 rules", () => {
   it("read back what they write, a padding pair and a length in another unit as stored", () => {
-    const full: api.Layout = {
+    const full: Layout = {
       tables: { cell_padding: { horizontal: "6pt" }, borders: "horizontal" },
       images: { max_width: 80, align: "center", captions: true },
       body: { first_line_indent: "0.5in", justify: false, line_spacing: 1.15 },
@@ -395,7 +404,7 @@ describe("4.7 rules", () => {
   });
 
   it("write the 4.12 rules, off as nothing (LAY-20, LAY-21)", () => {
-    const full: api.Layout = { tables: { align_numbers: true }, lists: { keep_with_intro: true } };
+    const full: Layout = { tables: { align_numbers: true }, lists: { keep_with_intro: true } };
     expect(toRows(full)).toMatchObject({ alignNumbers: true, keepWithIntro: true });
     expect(toLayout(toRows(full))).toEqual(full);
     expect(toLayout(rows({ alignNumbers: true }))).toEqual({ tables: { align_numbers: true } });

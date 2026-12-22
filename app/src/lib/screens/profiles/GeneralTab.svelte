@@ -1,18 +1,24 @@
 <!-- The General tab of the editor (05-01, 05-04, 4.2): one card per language with its WORD
      and THÈME lines (LanguageCard), "Pas de thème · Ajouter un thème…" without a theme,
      then identity, output file names and deleting the profile. A new profile starts here,
-     from one start area: a dropped or chosen Word template, the blank one (D14) or a
+     from one start area: a dropped or chosen Word template, the blank one or a
      built-in theme. -->
 <script lang="ts">
   import { open, save } from "@tauri-apps/plugin-dialog";
   import { tick } from "svelte";
 
-  import * as api from "$lib/api";
+  import type { BodyStart } from "$lib/api/profile";
+  import type { Output } from "$lib/api/results";
+  import type { TemplateReport } from "$lib/api/templates";
+  import * as convertApi from "$lib/api/convert";
+  import * as profilesApi from "$lib/api/profiles";
+  import * as templatesApi from "$lib/api/templates";
   import { fileName } from "$lib/convert";
   import type { MessageKey } from "$lib/i18n";
   import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
   import { type Parts, languageCards } from "$lib/parts";
-  import { LANGUAGES, TEMPLATE_EXTENSIONS, languageName, patternKeys, usedValues } from "$lib/profiles";
+  import { TEMPLATE_EXTENSIONS, patternKeys } from "$lib/profiles/files";
+  import { LANGUAGES, languageName, usedValues } from "$lib/profiles/list";
   import { languageInText, noteWarnings, profileList } from "$lib/profiles.svelte";
   import { confirm } from "$lib/ui/alerts.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -48,11 +54,11 @@
   let replacing = $state<{
     lang: string;
     file: string;
-    dryRun: api.Output<api.TemplateReport>;
+    dryRun: Output<TemplateReport>;
     first: boolean;
   } | null>(null);
   /** A copy of another language's Word template, asked before it is made (TPL-36). */
-  let copying = $state<{ lang: string; from: string; dryRun: api.Output<api.TemplateReport> } | null>(null);
+  let copying = $state<{ lang: string; from: string; dryRun: Output<TemplateReport> } | null>(null);
   /** The language whose fields the window "Marquer les champs" marks. */
   let marking = $state<string | null>(null);
   /** The language whose body start the window sets. */
@@ -88,7 +94,7 @@
   const labelsOf = (lang: string) =>
     Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, label(row.key, row.label)]));
 
-  // The live example of the output name, computed by the engine with clean names (D16).
+  // The live example of the output name, computed by the engine with clean names.
   $effect(() => {
     const pattern = family.output_name ?? "";
     const lang = family.default_lang;
@@ -114,7 +120,7 @@
     let stale = false;
     const timer = setTimeout(() => {
       const edited = editor.edited;
-      api
+      profilesApi
         .outputNamePreview(edited, lang, values)
         .then((name) => !stale && (example = name))
         .catch(() => !stale && (example = null));
@@ -145,7 +151,7 @@
   const useTemplate = (file: string) =>
     attempt(async () => {
       if (editor.isNew) await editor.chooseTemplate(file);
-      else adding = { file, detected: await api.templateLanguage(file) };
+      else adding = { file, detected: await templatesApi.templateLanguage(file) };
     });
 
   const addLanguage = () =>
@@ -192,7 +198,7 @@
         await editor.chooseTemplate(file);
         return;
       }
-      const dryRun = await api.replaceTemplate(editor.id, lang, file, true);
+      const dryRun = await templatesApi.replaceTemplate(editor.id, lang, file, true);
       replacing = { lang, file, dryRun, first: !family.variants[lang]?.template };
     });
 
@@ -200,7 +206,7 @@
   const copyTemplate = (lang: string, from: string) =>
     attempt(async () => {
       if (editor.id === null) return;
-      const dryRun = await api.copyTemplate(editor.id, lang, from, true);
+      const dryRun = await templatesApi.copyTemplate(editor.id, lang, from, true);
       copying = { lang, from, dryRun };
     });
 
@@ -223,8 +229,8 @@
   /** Opens a language's template in Word: a copy for an installed profile. */
   const openInWord = (lang: string) =>
     attempt(async () => {
-      const file = editor.id === null ? editor.template?.file : await api.templateCopy(editor.id, lang);
-      if (file) await api.openPath(file);
+      const file = editor.id === null ? editor.template?.file : await templatesApi.templateCopy(editor.id, lang);
+      if (file) await convertApi.openPath(file);
     });
 
   /** Writes a language's template, as marked or as the user gave it, to a file chosen in the save dialog. */
@@ -237,7 +243,7 @@
         filters: [{ name: t("bake.templateFilter"), extensions: [extension] }],
       });
       if (!out) return;
-      const written = await api.exportTemplate(editor.id, lang, out, original);
+      const written = await templatesApi.exportTemplate(editor.id, lang, out, original);
       noteWarnings(written.warnings);
       showToast({ message: t("export.done", { name: fileName(out) }) });
     });
@@ -277,7 +283,7 @@
   }
 
   /** Sets where the body starts in the Word template of `lang`. */
-  function setBodyStart(lang: string, start: api.BodyStart) {
+  function setBodyStart(lang: string, start: BodyStart) {
     const variant = family.variants[lang];
     if (variant) variant.body = { start };
   }

@@ -1,8 +1,8 @@
-<!-- A text field that suggests the values already used (D4): typing filters them, the arrow
+<!-- A text field that suggests the values already used: typing filters them, the arrow
      keys move between them, Enter or a click takes one, Escape closes the list. Any other
      text is taken as typed. -->
 <script lang="ts">
-  import { folded } from "$lib/profiles";
+  import { folded } from "$lib/profiles/list";
   import Icon from "$lib/ui/Icon.svelte";
 
   interface Props {

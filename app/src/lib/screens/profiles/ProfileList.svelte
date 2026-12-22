@@ -1,19 +1,20 @@
 <!-- The profile list (04-01): profiles grouped by organization or kind, with a search, an
-     "Outputs" filter (V4-D12), a language filter, "Import…" and "New profile". The
+     "Outputs" filter, a language filter, "Import…" and "New profile". The
      organization of the top bar narrows it (07-02); a filter on outputs says so in a
      banner. A profile file dropped here is imported. What it shows stays for the session
      (`listView`), across a visit to the editor too. -->
 <script lang="ts">
   import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
-  import * as api from "$lib/api";
+  import type { ProfileFamily } from "$lib/api/profile";
+  import * as resultsApi from "$lib/api/results";
   import FilterBanner from "$lib/components/FilterBanner.svelte";
   import FoldHeading from "$lib/components/FoldHeading.svelte";
   import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
   import ProfileFilters from "$lib/components/ProfileFilters.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { groupProfiles, languageCounts, languageName } from "$lib/profiles";
+  import { groupProfiles, languageCounts, languageName } from "$lib/profiles/list";
   import { shownProfiles } from "$lib/organization.svelte";
   import { outputsFilter } from "$lib/parts.svelte";
   import { importProfileFile, importProfiles, profileList } from "$lib/profiles.svelte";
@@ -29,8 +30,8 @@
   import ProfileCard from "./ProfileCard.svelte";
   import { plural } from "./shared";
 
-  let previewing = $state<api.ProfileFamily | null>(null);
-  let deleting = $state<api.ProfileFamily | null>(null);
+  let previewing = $state<ProfileFamily | null>(null);
+  let deleting = $state<ProfileFamily | null>(null);
   let error = $state<string | null>(null);
   /** The template file being inspected. */
   let inspecting = $state<string | null>(null);
@@ -64,7 +65,7 @@
     try {
       await action();
     } catch (e) {
-      error = t("error.prefix", { message: api.commandError(e).message });
+      error = t("error.prefix", { message: resultsApi.commandError(e).message });
     }
   }
 
@@ -81,7 +82,7 @@
     void nav.push({ name: "profile", id: null }, "profiles");
   }
 
-  const edit = (profile: api.ProfileFamily) => nav.push({ name: "profile", id: profile.id }, "profiles");
+  const edit = (profile: ProfileFamily) => nav.push({ name: "profile", id: profile.id }, "profiles");
 
   /** Leaves the preview window for the editor of the profile it shows. */
   function editPreviewed() {

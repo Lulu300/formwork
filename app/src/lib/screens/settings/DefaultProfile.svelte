@@ -5,7 +5,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { profileDetails } from "$lib/profiles";
+  import { profileDetails } from "$lib/profiles/list";
   import { profileList } from "$lib/profiles.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import { appSettings } from "$lib/settings.svelte";

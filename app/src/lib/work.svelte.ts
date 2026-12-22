@@ -1,12 +1,26 @@
-// The flow of the Convert tab (D19): a file opened goes through the profile picker to the
+// The flow of the Convert tab: a file opened goes through the profile picker to the
 // work screen, and back to the home page. The home page, drops and "Choose a file…" all
 // call `openFile`; "Convert again" calls `reconvertFile`.
 
-import * as api from "./api";
-import { ENGINE_NAMES, type Format, type PdfSource, fileName, folderOf, inputFormat, resultFiles, sourceOf } from "./convert";
+import type { Converted, PdfMaker, WordEngine } from "./api/convert";
+import type { DetectedLanguage } from "./api/documents";
+import type { Conversion, FolderOutput } from "./api/home";
+import * as convertApi from "./api/convert";
+import * as documentsApi from "./api/documents";
+import {
+  ENGINE_NAMES,
+  type Format,
+  type PdfSource,
+  fileName,
+  folderOf,
+  inputFormat,
+  resultFiles,
+  sourceOf,
+} from "./convert";
 import { t } from "./i18n/current.svelte";
 import { nav } from "./nav.svelte";
-import { fileStem, knownLanguage } from "./profiles";
+import { fileStem } from "./profiles/files";
+import { knownLanguage } from "./profiles/list";
 import type { PreselectReason } from "./screens/picker/picker";
 import { showFailure } from "./screens/settings/save.svelte";
 import { showToast } from "./ui/toasts.svelte";
@@ -18,8 +32,8 @@ export interface OpenOptions {
    * own; with `theme`, a built-in theme.
    */
   folderProfile?: { id: string; lang?: string; theme?: boolean };
-  /** Where the pinned folder the file comes from puts its outputs (D20); absent: the settings. */
-  folderOutput?: api.FolderOutput;
+  /** Where the pinned folder the file comes from puts its outputs; absent: the settings. */
+  folderOutput?: FolderOutput;
 }
 
 /** A file on its way to the work screen: what the picker shows and preselects from. */
@@ -32,13 +46,13 @@ export interface OpenedFile {
   /** Where the file's front matter asks its PDF to come from (`formwork: pdf`). */
   pdfAsked: PdfSource | null;
   /** The Word engine the file's front matter names (`formwork: pdf_engine`). */
-  pdfEngine: api.WordEngine | null;
+  pdfEngine: WordEngine | null;
   /** Formulas on or off as the file's front matter says (`formwork: math`). */
   math: boolean | null;
   /** Mermaid diagrams on or off as the file's front matter says (`formwork: mermaid`). */
   mermaid: boolean | null;
   /** The language the file states or seems to be in. */
-  detected: api.DetectedLanguage | null;
+  detected: DetectedLanguage | null;
   folderProfile?: OpenOptions["folderProfile"];
   folderOutput?: OpenOptions["folderOutput"];
 }
@@ -51,7 +65,7 @@ export interface WorkProfile {
   lang: string;
   /** `picked` once the user chose it in the picker. */
   reason: PreselectReason | "picked";
-  /** `id` names a built-in theme, which converts instead of a profile (V4-D12). */
+  /** `id` names a built-in theme, which converts instead of a profile. */
   theme?: boolean;
 }
 
@@ -79,7 +93,7 @@ export const work = $state<{
 
 /**
  * What the profile picker reads from other screens: how often each profile was used, for
- * "Most used". The history of the home page (WP-38) sets it; until then the group is hidden.
+ * "Most used". The history of the home page sets it; until then the group is hidden.
  */
 export const pickerHooks: { mostUsed: () => { id: string; count: number }[] | undefined } = {
   mostUsed: () => undefined,
@@ -105,8 +119,8 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
     return;
   }
   const [choice, detected] = await Promise.all([
-    api.documentChoice(path).catch(() => null),
-    api.detectLanguage(path).catch(() => null),
+    documentsApi.documentChoice(path).catch(() => null),
+    documentsApi.detectLanguage(path).catch(() => null),
   ]);
   if (mine !== opening) return;
   work.picking = {
@@ -130,7 +144,7 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
  * theme whose language was not known (`und`) takes the language the file states or seems
  * to be in now, as the picker gives it to a file opened afresh.
  */
-export function rerunProfile(conversion: api.Conversion, detected: api.DetectedLanguage | null): WorkProfile {
+export function rerunProfile(conversion: Conversion, detected: DetectedLanguage | null): WorkProfile {
   if (!conversion.theme) return { id: conversion.profile, lang: conversion.lang, reason: "picked" };
   const lang = knownLanguage(conversion.lang) || (detected?.lang ?? "");
   return { id: conversion.theme, lang, reason: "picked", theme: true };
@@ -144,13 +158,13 @@ export function rerunProfile(conversion: api.Conversion, detected: api.DetectedL
  * again, so that a PDF from Word stays from Word against its `formwork: pdf: theme`. The
  * options give the pinned folder's output, the default one of the work screen.
  */
-export async function reconvertFile(conversion: api.Conversion, options: OpenOptions = {}): Promise<void> {
+export async function reconvertFile(conversion: Conversion, options: OpenOptions = {}): Promise<void> {
   nav.showTab("convert");
   opening += 1;
   const mine = opening;
   const [choice, detected] = await Promise.all([
-    api.documentChoice(conversion.input).catch(() => null),
-    api.detectLanguage(conversion.input).catch(() => null),
+    documentsApi.documentChoice(conversion.input).catch(() => null),
+    documentsApi.detectLanguage(conversion.input).catch(() => null),
   ]);
   if (mine !== opening) return;
   sessions += 1;
@@ -222,12 +236,12 @@ export function closePicker(): void {
 }
 
 /** What made a PDF, as the result and the messages say it: "PDF exported with Word", or from the theme. */
-export function pdfMadeBy(maker: api.PdfMaker): string {
+export function pdfMadeBy(maker: PdfMaker): string {
   return maker === "theme" ? t("work.pdfFromTheme") : t("work.pdfWith", { engine: ENGINE_NAMES[maker] });
 }
 
 /** Where a PDF comes from, as a short tag after its name in the lists: "Word" or "thème". */
-export function pdfSourceTag(maker: api.PdfMaker): string {
+export function pdfSourceTag(maker: PdfMaker): string {
   return maker === "theme" ? t("output.tagTheme") : t("output.tagWord");
 }
 
@@ -240,7 +254,7 @@ export function revealLabel(): string {
 }
 
 /** The message of a conversion of `input` done, with Open and Show in folder (08-03). */
-export function toastConverted(input: string, converted: api.Converted): void {
+export function toastConverted(input: string, converted: Converted): void {
   const formats = resultFiles(converted)
     .filter((file) => file.kind === "document" || file.kind === "pdf" || file.kind === "html")
     .map((file) => {
@@ -253,8 +267,8 @@ export function toastConverted(input: string, converted: api.Converted): void {
     message: t("work.converted", { name: fileStem(input) }),
     detail: `${formats.join(" · ")} · ${fileName(folderOf(main))}`,
     actions: [
-      { label: t("convert.open"), run: () => void api.openPath(main).catch(showFailure) },
-      { label: revealLabel(), run: () => void api.revealPath(main).catch(showFailure) },
+      { label: t("convert.open"), run: () => void convertApi.openPath(main).catch(showFailure) },
+      { label: revealLabel(), run: () => void convertApi.revealPath(main).catch(showFailure) },
     ],
   });
 }

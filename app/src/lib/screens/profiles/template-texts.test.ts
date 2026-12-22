@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type * as api from "$lib/api";
+import type { Warning } from "$lib/api/results";
+import type { TemplateText, TextPart } from "$lib/api/templates";
 import { type MessageKey, translate } from "$lib/i18n";
 import {
   canRevert,
@@ -16,7 +17,7 @@ import {
 
 const fr = (key: MessageKey, params?: Record<string, string | number>) => translate("fr", key, params);
 
-const text = (id: string, value: string, original: string | null = value, part: api.TextPart = "cover"): api.TemplateText => ({
+const text = (id: string, value: string, original: string | null = value, part: TextPart = "cover"): TemplateText => ({
   id,
   part,
   text: value,
@@ -78,7 +79,7 @@ describe("template text list", () => {
   });
 
   it("tpl_35 reads the place a line also renames from the listing's flag", () => {
-    const flagged = (renames?: string): api.TemplateText => ({ ...text("document:1", "x"), renames });
+    const flagged = (renames?: string): TemplateText => ({ ...text("document:1", "x"), renames });
     expect(renamed(flagged("version_table.header"))).toEqual({ kind: "column" });
     expect(renamed(flagged("choice:access"))).toEqual({ kind: "choice", field: "access" });
     expect(renamed(flagged())).toBeNull();
@@ -93,7 +94,7 @@ describe("template text list", () => {
   });
 
   it("puts each warning under the line it names, the others at the top", () => {
-    const warning = (message: string): api.Warning => ({ id: "TPL-31", message, location: null });
+    const warning = (message: string): Warning => ({ id: "TPL-31", message, location: null });
     const byText = warningsByText(
       [warning("Texte document:3 : les portions…"), warning("text document:31: the runs…"), warning("autre")],
       ["document:3", "document:31"],

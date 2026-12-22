@@ -3,7 +3,7 @@
 <script lang="ts">
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
-  import { LANGUAGES, languageName } from "$lib/profiles";
+  import { LANGUAGES, languageName } from "$lib/profiles/list";
   import { languageInText } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";

@@ -1,4 +1,4 @@
-<!-- The Appearance tab of the editor (V4-D12), in two blocks (4.2). "For every language":
+<!-- The Appearance tab of the editor, in two blocks (4.2). "For every language":
      the look of the theme part, for the PDF and the web page of every language: the
      built-in theme it starts from, the accent, the fonts (shipped ones first), the logo, the
      cover, the table of contents, the heading numbers, the page size, the web page's
@@ -11,7 +11,9 @@
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
 
-  import * as api from "$lib/api";
+  import type { ThemeRecord, TocShow } from "$lib/api/profile";
+  import * as eventsApi from "$lib/api/events";
+  import * as themesApi from "$lib/api/themes";
   import type { MessageKey } from "$lib/i18n";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import { DEFAULT_THEME } from "$lib/parts";
@@ -94,7 +96,7 @@
       return;
     }
     let current = true;
-    api
+    themesApi
       .themeLogo(id)
       .then((file) => current && (logoFile = file))
       .catch(() => current && (logoFile = null));
@@ -107,7 +109,7 @@
   // window was away show at the next opening.
   const loadFonts = useSystemFonts();
   $effect(() => {
-    const stop = api.onFocusBack(staleSystemFonts);
+    const stop = eventsApi.onFocusBack(staleSystemFonts);
     return () => void stop.then((unlisten) => unlisten());
   });
 
@@ -122,7 +124,7 @@
    * Sets one setting of the theme part, or unsets it when it is back at `fallback`, the
    * base theme's value: it then follows the base.
    */
-  function set<K extends keyof api.ThemeRecord>(key: K, value: api.ThemeRecord[K], fallback?: api.ThemeRecord[K]) {
+  function set<K extends keyof ThemeRecord>(key: K, value: ThemeRecord[K], fallback?: ThemeRecord[K]) {
     if (!part) return;
     if (value === undefined || value === fallback) delete part[key];
     else part[key] = value;
@@ -158,7 +160,7 @@
     { key: "code", label: t("appearance.fontCode"), fallback: base?.code_font ?? "" },
   ]);
 
-  const TOC = $derived<{ value: api.TocShow; label: string }[]>([
+  const TOC = $derived<{ value: TocShow; label: string }[]>([
     { value: "auto", label: t("appearance.tocAuto") },
     { value: "always", label: t("appearance.yes") },
     { value: "never", label: t("appearance.no") },
@@ -210,7 +212,7 @@
       if (editor.id === null) return;
       const folder = await open({ directory: true, multiple: false });
       if (!folder) return;
-      const written = await api.exportTheme(editor.id, folder);
+      const written = await themesApi.exportTheme(editor.id, folder);
       showToast({ message: plural(written.length, "appearance.exportedOne", "appearance.exportedOther") });
     });
 

@@ -10,7 +10,8 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { type Component, onMount } from "svelte";
 
-  import * as api from "$lib/api";
+  import * as appApi from "$lib/api/app";
+  import * as resultsApi from "$lib/api/results";
   import OrganizationMenu from "$lib/components/OrganizationMenu.svelte";
   import PdfFailureHost from "$lib/components/PdfFailureHost.svelte";
   import UpdateBanner from "$lib/components/UpdateBanner.svelte";
@@ -74,7 +75,7 @@
       // After an update the window comes to the front and says so; never during a tour.
       void noteAtStart();
       await reloadProfiles().catch(show);
-      const steps = await api.tour().catch(() => null);
+      const steps = await appApi.tour().catch(() => null);
       // A tour shows the screens as they are: no update banner over them.
       if (steps) void import("$lib/tour").then((tour) => tour.run(steps));
       else checkAtStart(appSettings.settings);
@@ -83,7 +84,7 @@
   });
 
   function show(failure: unknown) {
-    error = api.commandError(failure).message;
+    error = resultsApi.commandError(failure).message;
   }
 
   /** The arrow keys, Home and End move between the tabs and show them. */

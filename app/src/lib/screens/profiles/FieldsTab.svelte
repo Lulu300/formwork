@@ -12,25 +12,22 @@
   import Spinner from "$lib/ui/Spinner.svelte";
   import { onDestroy, tick, untrack } from "svelte";
 
-  import * as api from "$lib/api";
+  import type { ProfileField } from "$lib/api/profile";
+  import type { ProfilePlace, PropertyLink } from "$lib/api/templates";
+  import * as templatesApi from "$lib/api/templates";
   import type { MessageKey } from "$lib/i18n";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
+  import { VERSION_FORMATS, fromLdml } from "$lib/profiles/formats";
   import {
     type FieldRow,
     type FieldState,
-    VERSION_FORMATS,
     aliasKey,
-    fromLdml,
-    linkSwitch,
-    listedProperties,
     newRow,
-    propertyRow,
     splitPlaces,
-    targetKind,
-    targetName,
     toField,
     uniqueKey,
-  } from "$lib/profiles";
+  } from "$lib/profiles/rows";
+  import { linkSwitch, listedProperties, propertyRow, targetKind, targetName } from "$lib/profiles/targets";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import Badge from "$lib/ui/Badge.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -51,15 +48,15 @@
 
   let { editor, attempt }: Props = $props();
 
-  let places = $state.raw<api.ProfilePlace[]>([]);
-  let suggestions = $state.raw<Record<string, Record<string, api.ProfileField>>>({});
+  let places = $state.raw<ProfilePlace[]>([]);
+  let suggestions = $state.raw<Record<string, Record<string, ProfileField>>>({});
   let opened = $state<number | null>(null);
   let highlighted = $state<number | null>(null);
   let adding = $state(false);
   let examples = $state.raw<Record<string, string>>({});
   let list = $state<HTMLElement>();
   /** Whether each listed property can be linked with the rows being edited, as the engine says. */
-  let links = $state.raw<api.PropertyLink[]>([]);
+  let links = $state.raw<PropertyLink[]>([]);
 
   const lang = $derived(editor.lang);
   /** Only a language with a Word template has places in it: the column and the picker are hidden otherwise. */
@@ -99,8 +96,8 @@
     const timer = setTimeout(() => {
       const request =
         "file" in from
-          ? api.templatePlaces(from.file, fields)
-          : api.profilePlaces(from.id, current, fields);
+          ? templatesApi.templatePlaces(from.file, fields)
+          : templatesApi.profilePlaces(from.id, current, fields);
       request
         .then((read) => !stale && (places = read))
         .catch(() => !stale && (places = []));
@@ -116,7 +113,7 @@
     const id = editor.id;
     void Object.values(editor.saved.variants).map((variant) => variant.template);
     if (id === null) return;
-    api
+    templatesApi
       .profileSuggestions(id)
       .then((read) => (suggestions = read))
       .catch(() => (suggestions = {}));
@@ -185,7 +182,7 @@
   });
 
   /** The fields that can take a suggested place: the disabled ones, then the others of its kind. */
-  function candidates(field: api.ProfileField): FieldRow[] {
+  function candidates(field: ProfileField): FieldRow[] {
     const kind = targetKind(field.target ?? "");
     const disabled = rows.filter((row) => row.state === "disabled");
     const same = rows.filter((row) => row.state !== "disabled" && targetKind(row.target) === kind);
@@ -193,7 +190,7 @@
   }
 
   /** Gives the place of the suggested `field` to `row` (TPL-22), then shows it. */
-  async function associate(row: FieldRow, field: api.ProfileField) {
+  async function associate(row: FieldRow, field: ProfileField) {
     if (editor.associate(row.uid, field) === "differ") {
       const counts = { old: row.options.length, new: field.options?.length ?? 0 };
       showToast({ message: t("fields.associateOptions", { name: label(row), ...counts }) });
@@ -202,7 +199,7 @@
   }
 
   /** Splits `row` into one field per place, then shows the first new one. */
-  async function split(row: FieldRow, parts: api.ProfilePlace[]) {
+  async function split(row: FieldRow, parts: ProfilePlace[]) {
     const [, added] = editor.split(row.uid, parts, label(row));
     if (added !== undefined) await show(added);
   }
@@ -230,7 +227,7 @@
     let stale = false;
     const timer = setTimeout(() => {
       const request =
-        "file" in from ? api.templateLinks(from.file, query) : api.profileLinks(from.id, current, query);
+        "file" in from ? templatesApi.templateLinks(from.file, query) : templatesApi.profileLinks(from.id, current, query);
       request.then((read) => !stale && (links = read)).catch(() => !stale && (links = []));
     }, 150);
     return () => {

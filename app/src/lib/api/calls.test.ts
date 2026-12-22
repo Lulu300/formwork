@@ -1,7 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { describe, expect, it, vi } from "vitest";
 
-import { commandError, exportTemplate, homeSnapshot, markTemplate, onFocusBack, templateStyles } from "./api";
+import { onFocusBack } from "./events";
+import { homeSnapshot } from "./home";
+import { commandError } from "./results";
+import { exportTemplate, markTemplate, templateStyles } from "./templates";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => ({ value: null, warnings: [] })) }));
 

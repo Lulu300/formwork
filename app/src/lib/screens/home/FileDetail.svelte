@@ -1,16 +1,18 @@
 <!-- The detail of a file chosen in a pinned folder (01-02, 01-06): the cover of its
-     profile (a static picture, D11) next to the document's own title, author and date, the
+     profile (a static picture) next to the document's own title, author and date, the
      profile and its language, the last conversion (with a PDF that failed), the files to
      open (Markdown, Word, PDF), "Retry the PDF" after a failed PDF, and "Convert again", or
      "Convert" for a file never converted. -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import type { DocumentSummary, FolderItem, FolderProfile } from "$lib/api/home";
+  import * as convertApi from "$lib/api/convert";
+  import * as homeApi from "$lib/api/home";
   import { inputFormat } from "$lib/convert";
   import { pdfRetries, retryPdf } from "$lib/history.svelte";
   import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
   import { defaultProfileId, openFromHome, reconvertFromHome, themeLabel } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
-  import { languageName } from "$lib/profiles";
+  import { languageName } from "$lib/profiles/list";
   import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
@@ -20,20 +22,20 @@
   import { conversionFormatName, dayAndTime, documentDate, formatName, openTargets, pdfRetry, profileLabel } from "./home";
 
   interface Props {
-    item: api.FolderItem;
+    item: FolderItem;
     /** The profile of the pinned folder; `null` for the default profile. */
-    folderProfile: api.FolderProfile | null;
+    folderProfile: FolderProfile | null;
   }
 
   let { item, folderProfile }: Props = $props();
 
-  let summary = $state<api.DocumentSummary | null>(null);
+  let summary = $state<DocumentSummary | null>(null);
 
   $effect(() => {
     const path = item.path;
     let stale = false;
     summary = null;
-    api.documentSummary(path).then(
+    homeApi.documentSummary(path).then(
       (read) => {
         if (!stale) summary = read;
       },
@@ -77,7 +79,7 @@
 
   async function open(path: string) {
     try {
-      await api.openPath(path);
+      await convertApi.openPath(path);
     } catch (failure) {
       showFailure(failure);
     }

@@ -30,7 +30,7 @@
 
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
-  import { LANGUAGES, languageName } from "$lib/profiles";
+  import { LANGUAGES, languageName } from "$lib/profiles/list";
   import { languageInText, renderOf } from "$lib/profiles.svelte";
   import { type Parts, hasTheme, hasWord } from "$lib/parts";
   import Button from "$lib/ui/Button.svelte";

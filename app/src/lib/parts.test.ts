@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ProfileFamily, Variant } from "./api";
+import type { ProfileFamily, Variant } from "./api/profile";
 import {
   familyParts,
   filterByParts,

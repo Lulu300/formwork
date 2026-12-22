@@ -33,7 +33,7 @@ formwork-pdf.workspace = true
 image.workspace = true
 indexmap.workspace = true
 # OS file events (FSEvents, inotify, ReadDirectoryChangesW) for the live changes of
-# `watch.rs`: no polling.
+# `watch/`: no polling.
 notify = "8"
 semver = "1"
 serde.workspace = true

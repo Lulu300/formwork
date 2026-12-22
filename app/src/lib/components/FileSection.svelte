@@ -1,10 +1,10 @@
 <!-- 01 File, in the source card of the work screen: the file open, and "Change…", which
      picks another one. Under it, what the file says about itself, as `formwork info` reads
      it (its language and where that comes from, the profile it names), with "Info" for the
-     whole summary and, for a Markdown file, "Check" (WP-187b). -->
+     whole summary and, for a Markdown file, "Check". -->
 <script lang="ts">
-  import type { DocumentSummary } from "$lib/api";
-  import { fileName, folderOf } from "$lib/convert";
+  import type { DocumentSummary } from "$lib/api/home";
+  import { fileName, folderOf } from "../convert";
   import { languageSource } from "$lib/document-tools";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";

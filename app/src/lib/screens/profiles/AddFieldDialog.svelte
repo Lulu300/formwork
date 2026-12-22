@@ -3,9 +3,12 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
 
-  import * as api from "$lib/api";
+  import type { ProfilePlace } from "$lib/api/templates";
+  import * as profilesApi from "$lib/api/profiles";
   import { t } from "$lib/i18n/current.svelte";
-  import { choosesKind, kindFormat, targetError, uniqueKey, type ValueKind } from "$lib/profiles";
+  import { choosesKind, kindFormat, type ValueKind } from "$lib/profiles/formats";
+  import { uniqueKey } from "$lib/profiles/rows";
+  import { targetError } from "$lib/profiles/targets";
   import Button from "$lib/ui/Button.svelte";
   import { debounced } from "$lib/ui/debounce";
   import Modal from "$lib/ui/Modal.svelte";
@@ -14,7 +17,7 @@
   import { SLUG_DELAY } from "./shared";
 
   interface Props {
-    places: api.ProfilePlace[];
+    places: ProfilePlace[];
     /** The keys of the variant's fields. */
     taken: string[];
     labels: Record<string, string>;
@@ -55,7 +58,7 @@
   // The key follows the label once typing pauses: the engine writes the slug.
   const suggestKey = debounced(() => {
     const typed = label;
-    api.slug(typed).then(
+    profilesApi.slug(typed).then(
       (slug) => {
         if (!keyTyped && label === typed) key = uniqueKey(slug, taken);
       },

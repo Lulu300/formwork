@@ -1,7 +1,10 @@
-<!-- The document tool window open over the work screen (WP-187b), each loaded on demand:
+<!-- The document tool window open over the work screen, each loaded on demand:
      "New version", the history editor, Check or the file's information. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type { Form } from "$lib/api/documents";
+  import type { DocumentSummary } from "$lib/api/home";
+  import type { VersionTable } from "$lib/api/profile";
+  import type { Warning } from "$lib/api/results";
   import { type DocumentTool, nextAuthor } from "$lib/document-tools";
   import { t } from "$lib/i18n/current.svelte";
   import LoadFailed from "$lib/ui/LoadFailed.svelte";
@@ -12,17 +15,17 @@
     /** The file. */
     input: string;
     /** Its form; the version tools wait for it. */
-    form: api.Form | null;
+    form: Form | null;
     /** What it says about itself; its information waits for it. */
-    summary: api.DocumentSummary | null;
+    summary: DocumentSummary | null;
     /** The version table of the profile variant. */
-    table: api.VersionTable | undefined;
+    table: VersionTable | undefined;
     /** The language of the document. */
     lang: string;
     /** The file was written, with a message and any warning. */
-    ondone: (message: string, warnings: api.Warning[]) => void;
+    ondone: (message: string, warnings: Warning[]) => void;
     /** Reads the form again after a refused save. */
-    onrefresh: () => Promise<api.Form | null>;
+    onrefresh: () => Promise<Form | null>;
     onclose: () => void;
   }
 

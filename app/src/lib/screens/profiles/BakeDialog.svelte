@@ -1,8 +1,8 @@
-<!-- "Bake into the template…" of the Layout tab (L5): the rules of the language shown that
+<!-- "Bake into the template…" of the Layout tab: the rules of the language shown that
      its Word template can carry, each with its template changes, its warnings, a box and
      whether it leaves the profile, the rules that stay in the profile and why (LAY-09), and
      the styles spell-checked in another language, each with a box left empty and the
-     styles that follow it (V4-D4). It starts from the rules as edited plus a pending bake,
+     styles that follow it. It starts from the rules as edited plus a pending bake,
      so confirming again keeps the first one; other unsaved changes are not seen, and it
      offers to save them first. With the rules turned off, only the languages are offered.
      When "Bake" is disabled, a line says why. Confirming saves a copy of the current
@@ -12,7 +12,10 @@
   import { save } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
 
-  import * as api from "$lib/api";
+  import type { BakeOutcome, LayoutKey, LayoutReport } from "$lib/api/layout";
+  import type { Warning } from "$lib/api/results";
+  import * as resultsApi from "$lib/api/results";
+  import * as templatesApi from "$lib/api/templates";
   import { fileName } from "$lib/convert";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { noteWarnings } from "$lib/profiles.svelte";
@@ -40,7 +43,7 @@
     /** The language whose template the rules go into. */
     lang: string;
     /** What its template already does, for the cover note (LAY-02); `null` when unread. */
-    report: api.LayoutReport | null;
+    report: LayoutReport | null;
     attempt: (action: () => Promise<unknown>) => Promise<void>;
     onclose: () => void;
   }
@@ -48,11 +51,11 @@
   let { editor, lang, report, attempt, onclose }: Props = $props();
 
   let open = $state(true);
-  let outcome = $state<api.BakeOutcome | null>(null);
-  let warnings = $state<api.Warning[]>([]);
+  let outcome = $state<BakeOutcome | null>(null);
+  let warnings = $state<Warning[]>([]);
   let failure = $state<string | null>(null);
   /** The rules left out, unticked. */
-  let excluded = $state<api.LayoutKey[]>([]);
+  let excluded = $state<LayoutKey[]>([]);
 
   let copyFirst = $state(true);
   let busy = $state(false);
@@ -90,13 +93,13 @@
   let saveError = $state<string | null>(null);
 
   $effect(() => {
-    api
+    templatesApi
       .bakeTemplate(id, lang, { ...draft, align: [] }, { dryRun: true })
       .then((dry) => {
         outcome = dry.value;
         warnings = dry.warnings;
       })
-      .catch((e) => (failure = api.commandError(e).message));
+      .catch((e) => (failure = resultsApi.commandError(e).message));
   });
 
   /** Saves the profile, then reads the template again with what was saved. */
@@ -139,7 +142,7 @@
       if (!out) return;
       busy = true;
       try {
-        const written = await api.bakeTemplate(id, lang, plan.request, { out });
+        const written = await templatesApi.bakeTemplate(id, lang, plan.request, { out });
         noteWarnings(written.warnings);
         showToast({ message: t("bake.exported", { name: fileName(out) }) });
       } finally {
@@ -153,14 +156,14 @@
       if (copyFirst) {
         const out = await chooseFile(t("bake.copyName"));
         if (!out) return;
-        await api.exportTemplate(id, lang, out);
+        await templatesApi.exportTemplate(id, lang, out);
       }
       editor.bake(lang, plan.request, plan.after);
       open = false;
     });
 </script>
 
-{#snippet warned(list: api.Warning[])}
+{#snippet warned(list: Warning[])}
   {#each list as warning, index (index)}
     <p class="warning"><Icon name="warn" size={14} /><span>{warning.message}</span></p>
   {/each}
