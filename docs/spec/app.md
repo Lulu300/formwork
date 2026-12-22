@@ -43,5 +43,5 @@ The app does not link the Mermaid renderer. Every conversion (work screen, "Conv
 
 The app and the MCP server ([§13](mcp.md#calls-and-cancel)) share the client and the protocol (`crates/ops/src/job.rs`): one process per job, one JSON request on stdin, a header and the result on stdout.
 
-- The caller keeps the helper's stdin open and closes it to cancel. It also closes when the caller quits or is killed. The helper then stops its PDF engine and its diagram helper, removes its temporary files and ends. A document already written stays; one whose diagrams were not drawn is not written.
+- The caller keeps the helper's stdin open and closes it to cancel. It also closes when the caller quits or is killed. The helper then stops its PDF engine and its diagram helper, removes its temporary files and ends. A document already written stays; one with diagrams that is not written yet is not written.
 - When a helper crashes or is killed, the job fails with what the helper said on stderr. The caller stops the processes the helper started and removes its temporary files. Word is not one of them: the system starts it, so it can stay open after a crash, with the document it was exporting. An empty file that held an output name goes with the next conversion to that name (ENC-06).

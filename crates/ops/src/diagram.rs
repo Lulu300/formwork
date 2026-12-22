@@ -318,6 +318,9 @@ pub struct CliRenderer {
     cancel: Cancel,
 }
 
+/// Why diagrams are missing after a cancel.
+const CANCELLED: &str = "the diagram helper was cancelled";
+
 impl CliRenderer {
     /// A renderer that runs the `formwork` CLI at `cli`.
     pub fn new(cli: impl Into<PathBuf>) -> Self {
@@ -337,6 +340,9 @@ impl CliRenderer {
     /// Runs the helper on `requests`: its results, and why the rest are missing when
     /// fewer came back.
     fn ask(&self, requests: &[DiagramRequest]) -> (Vec<DiagramResult>, String) {
+        if self.cancel.is_cancelled() {
+            return (Vec::new(), CANCELLED.to_string());
+        }
         let mut child = match helper::spawn(&self.cli, HELPER_COMMAND) {
             Ok(child) => child,
             Err(e) => {
@@ -387,7 +393,7 @@ fn receive(
             match none {
                 NoLine::TimedOut => "the diagram helper took too long",
                 NoLine::Closed => "the diagram helper stopped early",
-                NoLine::Cancelled => "the diagram helper was cancelled",
+                NoLine::Cancelled => CANCELLED,
             }
             .to_string()
         })
