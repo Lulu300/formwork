@@ -8,6 +8,9 @@ const cli = "formwork";
 const app = "formwork-app";
 // Native tests discover the CLI beside the test build. Two return silently without it.
 const appSuites = ["cli", "app"];
+const shear = "cargo-shear";
+/** The exact versions that the suites require of the tools outside a lockfile. */
+export const pins = { ...scriptTools, [shear]: "1.14.1" };
 const missingCli = "skipped: the formwork CLI is not built";
 const isolated = new Map([
   ["crates/ops/tests/store.rs", "store"],
@@ -89,9 +92,15 @@ export const commands = {
     ["cargo fmt --all -- --check"],
     ["cargo clippy --locked --all-targets -- -D warnings"],
     ["cargo clippy --locked" + production],
+    ["cargo shear --locked --deny-warnings --exclude formwork-app"],
     ["cargo test --locked", "cargo"],
   ],
-  tooling: [["node --test --test-reporter=tap", "node"]],
+  tooling: [
+    ["node --test --test-reporter=tap", "node"],
+    // npm runs in app/. The tools of these checks have their own lockfile.
+    ["npm ci --prefix ../scripts/fw --ignore-scripts --prefer-offline"],
+    ["node scripts/fw/clones.mjs"],
+  ],
   scripts: [
     ["shellcheck --norc --", undefined, "standalone"],
     ["actionlint -config-file ci/actionlint.yaml -shellcheck ./inline-shellcheck", undefined, "workflows"],
@@ -103,6 +112,7 @@ export const commands = {
     ["cargo fmt -p formwork-app -- --check"],
     ["cargo clippy --locked -p formwork-app --all-targets -- -D warnings"],
     ["cargo clippy --locked -p formwork-app" + production],
+    ["cargo shear --locked --deny-warnings -p formwork-app"],
     ["cargo test --locked -p formwork-app", "cargo"],
   ],
 };
@@ -191,12 +201,13 @@ export function runChecks({ paths, suite }, log, report = () => {}) {
 function toolVersions({ suites, versions }, log) {
   const tools = ["git"];
   if (suites.some(suite => ["rust", ...appSuites].includes(suite))) tools.push("cargo", "rustc");
-  if (suites.includes("app")) tools.push("npm");
+  if (suites.includes("rust") || suites.includes("app")) tools.push(shear);
+  if (suites.includes("tooling") || suites.includes("app")) tools.push("npm");
   if (suites.includes("scripts")) tools.push(...Object.keys(scriptTools));
   for (const tool of tools) {
     const { record, stdout } = launch(tool, ["--version"], log);
     if (record.status !== "ok" || !stdout.trim()) return "Version unavailable: " + tool;
-    const pin = scriptTools[tool];
+    const pin = pins[tool];
     versions[tool] = pin ? scriptVersion(tool, stdout) : stdout.trim().split("\n")[0];
     if (pin && versions[tool] !== pin) return "Required " + tool + " " + pin + ", found " + versions[tool];
   }

@@ -8,19 +8,21 @@
 
 | Suite | Covers | Runs in `verify` |
 |---|---|---|
-| `rust` | Format, Clippy and tests of every crate except the app | When a crate or an unknown path changed |
-| `tooling` | Tests in `scripts/fw`: the checks themselves, workflows, release scripts, pitfall evidence, page sizes and Markdown links | Always |
+| `rust` | Format, Clippy, unused dependencies and tests of every crate except the app | When a crate or an unknown path changed |
+| `tooling` | Tests in `scripts/fw`: the checks, workflows, release scripts, pitfall evidence, page sizes, Markdown links. Then new clones | Always |
 | `scripts` | ShellCheck and actionlint on scripts and workflows | When one changed |
 | `cli` | Build of the standalone CLI | When the CLI can change |
-| `app` | The CLI build, then the front end's checks, tests and build, then format, Clippy and tests of the native app | When the app can change |
+| `app` | The CLI build, the front end's checks, tests and build, then the `rust` checks on the native app | When the app can change |
 
 Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. When splitting a long function would make it harder to follow, use `#[expect(…, reason = "…")]`.
 
-`verify` and `tooling` also reject a private `samples` path in any commit since `origin/main`, even one removed later. They fail in a shallow checkout.
+A clone is new when its code has more copies than where the branch left `origin/main`, whatever their place, names, comments and layout. Tests count: helpers can share their setup. Svelte styles do not: each component owns its own.
 
-An unknown path selects every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp.md` and the pitfall pages, which tests read. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
+`verify` and `tooling` reject a shallow checkout, and a private `samples` path in any commit since `origin/main`, even one removed later.
 
-A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `scripts` needs the exact ShellCheck and actionlint versions named in `scripts/fw/script-checks.mjs`; `ci/Dockerfile` shows where to download them. It does not lint PowerShell.
+Unknown paths select every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp.md` and the pitfall pages, which tests read. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
+
+A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. Install cargo-shear, ShellCheck and actionlint in the versions of `ci/Dockerfile`. PowerShell is not linted.
 
 To run a single test, call `cargo test -p <crate> <name>`, `npx vitest run <file>` in `app/`, or `node --test scripts/fw/<file>`.
 

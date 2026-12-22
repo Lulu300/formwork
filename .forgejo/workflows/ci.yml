@@ -48,7 +48,7 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     timeout-minutes: 5
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
@@ -67,7 +67,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'tooling')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     steps:
       # The private path check reads every commit since origin/main.
       - uses: actions/checkout@v4
@@ -80,7 +80,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'linux')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     env:
       # The checks below reuse the debug build of the tests instead of a release build.
       FORMWORK_CARGO_PROFILE: dev
@@ -141,7 +141,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'app')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-22.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -160,7 +160,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'dependencies')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -176,7 +176,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'msrv')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     steps:
       - uses: actions/checkout@v4
       # Keep in step with `rust-version` in Cargo.toml: the image holds that Rust
@@ -198,7 +198,7 @@ jobs:
     needs: [changes, tooling, linux, app, dependencies, msrv, windows]
     if: always()
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
