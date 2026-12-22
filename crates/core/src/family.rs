@@ -3,7 +3,7 @@
 //! The family holds the id, name, organization, kind, output name pattern, default
 //! language and theme; each variant holds its own Word template and settings. The engines
 //! never see a family: they convert with one variant merged with the family data, a
-//! [`ProfilePackage`]. A language without a Word template has the theme only,
+//! [`ProfilePackage`](crate::ProfilePackage). A language without a Word template has the theme only,
 //! which makes the file format 3.
 
 use std::collections::BTreeMap;

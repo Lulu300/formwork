@@ -37,7 +37,7 @@ pub(super) fn flatten_text(node: &Node) -> PResult<String> {
 }
 
 /// Escapes XML text or an attribute value; `"` too, for attributes. The input holds
-/// only characters XML allows (checked by [`convert`]).
+/// only characters XML allows (checked by [`convert`](super::convert)).
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {

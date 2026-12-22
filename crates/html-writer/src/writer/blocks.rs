@@ -73,7 +73,7 @@ impl<'a> Writer<'a> {
 
     /// A heading with its slug as `id`, listed in the table of contents (LNK-01). Its
     /// number is taken before its content, which may hold footnotes with headings, as
-    /// [`ThemeInput::headings`] counts them.
+    /// [`ThemeInput::headings`](formwork_docx::theme::ThemeInput::headings) counts them.
     fn heading(&mut self, out: &mut String, level: u8, content: &[Inline]) {
         let level = level.clamp(1, 6);
         let heading = self.headings.get(self.headings_seen);

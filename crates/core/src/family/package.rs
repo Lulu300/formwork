@@ -54,7 +54,7 @@ pub struct FamilyPackage {
     pub previews: BTreeMap<String, Previews>,
     /// The files of the theme part, by path inside the package (`theme/logo.svg`): the
     /// logo, the custom Typst and CSS (theme API 1), and any other file under
-    /// [`THEME_FOLDER`]. Written after the previews; they count in the hash.
+    /// [`THEME_FOLDER`](crate::theme::THEME_FOLDER). Written after the previews; they count in the hash.
     pub theme_files: BTreeMap<String, Vec<u8>>,
     /// Package entries this Formwork does not know, by path: kept as read and written
     /// after the theme files. Everything except `profile.yaml`, the templates the variants

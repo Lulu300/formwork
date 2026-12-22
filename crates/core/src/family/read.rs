@@ -211,7 +211,7 @@ impl FamilyPackage {
     /// [`MAX_UNKNOWN_BYTES`] in all, left out with a PRF-07 warning; a file the theme names
     /// that the package lacks adds an SMP-16 warning. A known entry over
     /// [`MAX_ENTRY_BYTES`] is an error. A later format fails with [`Error::Unsupported`]
-    /// ([`needs_later_formwork`], PRF-06).
+    /// ([`needs_later_formwork`](super::needs_later_formwork), PRF-06).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         Self::read_archive(&mut open_archive(Cursor::new(bytes))?, Payloads::All)
     }
