@@ -26,7 +26,8 @@ use super::convert::typeset_fields;
 use super::fill::{holds_no_text, text_parts};
 use super::inspect::{cell_above, label};
 use super::xml::{
-    Element, Paragraph, collapse, control_name, is_checkbox, paragraphs, parse, shows_placeholder,
+    ControlKind, Element, Paragraph, collapse, control_name, is_checkbox, paragraphs, parse,
+    shows_placeholder,
 };
 use super::{checkbox, props, toc, version_table};
 use crate::package::{Package, REL_STYLES};
@@ -450,8 +451,10 @@ pub(crate) fn plain_read_back(
 
 /// What a place of `record` shows, when that is the default of `field` in another form
 /// (plain mode, WRD-09): `typeset`, as nothing says whether the document was made with
-/// typography (TYP-04), or the option the default names in another case or by an alias
-/// (TPL-22), or the boxes it checks (TPL-06).
+/// typography (TYP-04), or the boxes it checks (TPL-06), or the item it stands for in a
+/// closed drop-down list, in another case or by an alias (TPL-22). Any other place holds
+/// free text, where another case is an edit. In doubt there is none, so the value read is
+/// written.
 fn shown_default(
     document: &Document,
     profile: &Profile,
@@ -464,7 +467,7 @@ fn shown_default(
     }
     let key = &field.key;
     let options = &profile.fields[key].options;
-    let mut readings = document.read(record)?.into_iter().flatten();
+    let readings: Vec<String> = document.read(record)?.into_iter().flatten().collect();
     if let Target::Choice(label) = &record.target {
         let checked = document.choices(key, label, |group| {
             let value_boxes = field.values.iter().filter_map(|value| {
@@ -472,13 +475,43 @@ fn shown_default(
             });
             value_boxes.collect()
         })?;
+        let mut readings = readings.into_iter();
         return Ok(readings.find(|text| !text.is_empty() && checked.contains(text)));
     }
-    let option = profile.option_for(key, &field.text);
-    let offered = options.iter().any(|o| same_text(o, option));
-    Ok(readings.find(|text| {
-        text.trim() == typeset.trim() || offered && same_text(profile.option_for(key, text), option)
-    }))
+    let shows = |value: &str| readings.iter().any(|text| text.trim() == value.trim());
+    if shows(&field.text) {
+        return Ok(None);
+    }
+    if shows(typeset) {
+        return Ok(Some(typeset.to_owned()));
+    }
+    let Target::ContentControl(name) = &record.target else {
+        return Ok(None);
+    };
+    let default = profile.option_for(key, &field.text);
+    for part in &document.parts {
+        for sdt in controls(part, name)? {
+            let ControlKind::DropDown(items) = ControlKind::of(sdt, &part.xml) else {
+                continue;
+            };
+            let text = control_text(sdt, &part.xml);
+            let item = item_named(&items, &text);
+            if item.is_some() && item == item_named(&items, default) {
+                return Ok(Some(text));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The item of a drop-down list that `text` names: the one with this very text, else the
+/// only one that differs by its case.
+fn item_named<'i>(items: &'i [String], text: &str) -> Option<&'i String> {
+    let exact = items.iter().find(|item| item.trim() == text.trim());
+    exact.or_else(|| {
+        let mut close = items.iter().filter(|item| same_text(item, text));
+        close.next().filter(|_| close.next().is_none())
+    })
 }
 
 /// The record of `field` before what the document shows is known: its key, source and
@@ -1014,7 +1047,8 @@ impl<'a> Document<'a> {
             }
             Target::ContentControl(name) => {
                 for part in &self.parts {
-                    readings.extend(control_texts(part, name)?.into_iter().map(Ok));
+                    let controls = controls(part, name)?.into_iter();
+                    readings.extend(controls.map(|sdt| Ok(control_text(sdt, &part.xml))));
                 }
                 if readings.is_empty() {
                     readings = not_found();
@@ -1089,10 +1123,9 @@ impl<'a> Document<'a> {
     }
 }
 
-/// The text of every content control tagged or titled `name` in a part, but those that
-/// filling leaves as they are (TPL-24). A control that shows its placeholder is empty;
-/// paragraphs are joined with line breaks, and a `w:br` is one too (TPL-41).
-fn control_texts(part: &Part, name: &str) -> Result<Vec<String>, Error> {
+/// Every content control tagged or titled `name` in a part, but those that filling leaves
+/// as they are (TPL-24).
+fn controls<'p>(part: &'p Part, name: &str) -> Result<Vec<&'p Element>, Error> {
     let xml = part.xml.as_str();
     let controls = part.root()?.descendants().into_iter().filter(|sdt| {
         sdt.name == "w:sdt"
@@ -1100,22 +1133,26 @@ fn control_texts(part: &Part, name: &str) -> Result<Vec<String>, Error> {
             && control_name(sdt, xml).as_deref() == Some(name)
             && !holds_no_text(sdt, xml)
     });
-    Ok(controls
-        .map(|sdt| match sdt.child("w:sdtContent") {
-            Some(content) if !shows_placeholder(sdt) => {
-                let lines: Vec<String> = paragraphs(content, xml)
-                    .into_iter()
-                    .map(|p| p.text_with_breaks(0..p.text.len()))
-                    .collect();
-                if lines.is_empty() {
-                    content.text_with_breaks(xml)
-                } else {
-                    lines.join("\n")
-                }
+    Ok(controls.collect())
+}
+
+/// The text of a content control. One that shows its placeholder is empty; paragraphs are
+/// joined with line breaks, and a `w:br` is one too (TPL-41).
+fn control_text(sdt: &Element, xml: &str) -> String {
+    match sdt.child("w:sdtContent") {
+        Some(content) if !shows_placeholder(sdt) => {
+            let lines: Vec<String> = paragraphs(content, xml)
+                .into_iter()
+                .map(|p| p.text_with_breaks(0..p.text.len()))
+                .collect();
+            if lines.is_empty() {
+                content.text_with_breaks(xml)
+            } else {
+                lines.join("\n")
             }
-            _ => String::new(),
-        })
-        .collect())
+        }
+        _ => String::new(),
+    }
 }
 
 /// `text` with each line ending Word saves (`\r\n` in a property, or a lone `\r`) as

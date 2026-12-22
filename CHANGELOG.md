@@ -11,7 +11,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Fixed
 
 - With `join: comma`, a value that holds a comma and a space ("Paris, France") comes back whole from Word when it is an option of the field, another name of an option or the default, not only when the document already held it, and also in a Word file without Formwork's data or when typography changed it (`Wait...` shown as `Wait…`). A list whose values are all known no longer warns. A new value typed in Word with a comma still reads as two. The warning now also comes when the list has no more values than before, if two new values follow each other; `Paris, Texas` typed where `Paris` is a known value still reads as two without it. The warning (WRD-11, WRD-09) says how to fix the Markdown (TPL-41).
-- A Word file without Formwork's data no longer gives an untouched default back as a value of the front matter when typography changed how Word shows it (`Wait...` shown as `Wait…`), for text, lists, authors and document properties, or when the default of a check-box group or a drop-down list names its option in another case or by an alias (`restricted` or `Limitée` for `Restricted`) (WRD-09).
+- A Word file without Formwork's data no longer gives an untouched default back as a value of the front matter when typography changed how Word shows it (`Wait...` shown as `Wait…`), for text, lists, authors and document properties, or when the default of a check-box group or a closed drop-down list names its option in another case or by an alias (`restricted` or `Limitée` for `Restricted`). An edit that only changes the case is still read in a combo box, a text or a property, and between two items of a list that differ only by case (WRD-09).
 
 ## [4.14.0] - 2026-12-18
 

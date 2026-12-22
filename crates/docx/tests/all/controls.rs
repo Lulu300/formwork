@@ -787,6 +787,86 @@ fn wrd_09_an_untouched_default_naming_its_option_another_way_is_not_written() {
     }
 }
 
+/// An edit that names the default in another case or by an alias is read in plain mode,
+/// unless it is the item of a closed drop-down list that the default stands for.
+#[test]
+fn wrd_09_an_edit_close_to_the_default_is_written() {
+    // The list also offers `FINAL`, and the field sits in two places.
+    let archived = r#"w:displayText="Archived" w:value="Archived""#;
+    let template = edit_parts(&controls_template(), |name, xml| {
+        let label = xml.find("Status: ").filter(|_| name == "word/document.xml");
+        let Some(label) = label else {
+            return xml;
+        };
+        let start = xml[..label].rfind("<w:p>").unwrap();
+        let end = label + xml[label..].find("</w:p>").unwrap() + "</w:p>".len();
+        let paragraph = xml[start..end].replace(archived, &archived.replace("Archived", "FINAL"));
+        [&xml[..start], &paragraph, &paragraph, &xml[end..]].concat()
+    });
+    // What plain mode writes for `key` once its first and second place show `picked`.
+    let read = |key: &str, options: &[&str], default: &str, multiple, picked: [&str; 2]| {
+        let mut profile = inspect(&controls_template()).unwrap().value;
+        profile.fields.insert("places".into(), Field::default());
+        profile.fields["places"].target = Some(Target::Property("Keywords".into()));
+        let field = &mut profile.fields[key];
+        field.options = options.iter().map(|&o| o.to_owned()).collect();
+        (field.default, field.multiple) = (Some(default.into()), multiple);
+        let aliases = [
+            ("Brouillon", "Draft"),
+            ("Publique", "Public"),
+            ("Recherche", "Research"),
+        ];
+        let aliases = aliases.map(|(alias, option)| (alias.to_owned(), option.to_owned()));
+        profile
+            .option_aliases
+            .insert(key.into(), aliases.into_iter().collect());
+        let markdown = "---\ntitle: Plan\n---\n\nText.\n";
+        let (docx, _) = convert(profile.clone(), template.clone(), markdown);
+        let shown = format!(">{default}<");
+        let edited = edit_parts(&plain(&docx), |name, xml| match name {
+            "word/document.xml" | "docProps/core.xml" => (xml.replacen(&shown, ">\u{1}<", 1))
+                .replacen(&shown, &format!(">{}<", picked[1]), 1)
+                .replacen('\u{1}', picked[0], 1),
+            _ => xml,
+        });
+        let (markdown, _) = back(&edited, &profile);
+        parse(&markdown).unwrap().value.0.items(key).join("|")
+    };
+    let list = ["Draft", "Final", "FINAL"];
+    for (default, picked, written) in [
+        ("Final", ["Final", "Final"], ""),
+        ("Final", ["FINAL", "FINAL"], "FINAL"),
+        ("Final", ["FINAL", "Final"], "FINAL"),
+        ("Final", ["Final", "FINAL"], "FINAL"),
+        // `final` could be either item.
+        ("final", ["final", "final"], ""),
+        ("final", ["Final", "Final"], "Final"),
+        // One item, in the case of the list: written in one place, not in both.
+        ("draft", ["Draft", "Draft"], ""),
+        ("draft", ["Draft", "draft"], "Draft"),
+        ("draft", ["draft", "Draft"], "Draft"),
+    ] {
+        let value = read("status", &list, default, false, picked);
+        assert_eq!(value, written, "{default}, then {picked:?}");
+    }
+    // Free text, `options` or not: a combo box, a text control and a property.
+    for (key, option, default, edit) in [
+        ("audience", "Public", "Public", "PUBLIC"),
+        ("audience", "Public", "public", "Public"),
+        ("audience", "Public", "Public", "Publique"),
+        ("owner", "Jane Roe", "Jane Roe", "JANE ROE"),
+        ("places", "Research", "Research", "RESEARCH"),
+        ("places", "Research", "research", "Research"),
+        ("places", "Research", "Recherche", "Research"),
+    ] {
+        for multiple in [false, true] {
+            let read = |shown| read(key, &["Other", option], default, multiple, [shown; 2]);
+            assert_eq!(read(default), "", "{key}: {default}");
+            assert_eq!(read(edit), edit, "{key}: {default}, then {edit}");
+        }
+    }
+}
+
 /// What the split warning advises works for a list field without `multiple` too.
 #[test]
 fn fmt_06_an_author_written_as_one_value_stays_whole() {
