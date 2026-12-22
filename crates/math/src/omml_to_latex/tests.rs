@@ -1,6 +1,7 @@
 //! Modified for Formwork: the upstream unit tests of `omml_to_latex.rs`, in English,
 //! moved to their own file, with tests for the fixes. See CHANGES.md.
 
+use super::structures::ends_with_script;
 use super::*;
 
 /// Wraps raw inner XML in a proper `<m:oMath>` envelope.
