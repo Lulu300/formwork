@@ -2040,8 +2040,8 @@ fn is_callout(role: StyleRole) -> bool {
 /// The table `html` holds when it holds nothing else.
 pub(crate) fn html_only_table(html: &str) -> Option<html_table::Parsed<'_>> {
     // The tables of a document were bounded when it was read.
-    let mut spare = usize::MAX;
-    html_table::parse(html, &mut spare)
+    let mut room = html_table::Room::UNBOUNDED;
+    html_table::parse(html, &mut room)
         .filter(|table| table.stray.is_empty() && table.rest.trim().is_empty())
 }
 

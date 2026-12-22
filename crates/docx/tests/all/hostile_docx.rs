@@ -171,6 +171,24 @@ fn tbl_09_a_table_with_many_rows_stays_about_as_large_as_its_content() {
     assert_eq!(markdown.matches(">b<").count(), rows);
 }
 
+/// TBL-09: the empty cells made for skipped columns are not content that lets a table grow.
+#[test]
+fn tbl_09_skipped_columns_do_not_make_a_table_larger() {
+    let rows = 5_000;
+    let skip = r#"<w:gridBefore w:val="63"/>"#;
+    let title = row("", &[cell(r#"<w:gridSpan w:val="560"/>"#, "a")]);
+    let one = row(skip, &[cell("", "b")]).repeat(rows);
+    let none = row(skip, &[]).repeat(rows);
+    for (short, texts) in [(one, rows), (none, 0)] {
+        let (markdown, warnings) = read(&format!("<w:tbl>{title}{short}</w:tbl>"));
+        assert_eq!(keys(&warnings), ["TBL-09.unmerged"]);
+        assert_eq!(markdown.matches(">a<").count(), 1);
+        assert_eq!(markdown.matches(">b<").count(), texts);
+        let cells = markdown.matches("<td").count();
+        assert!(cells < 100_000 + 12 * rows, "{cells}");
+    }
+}
+
 /// Elements nested too deep are refused, in any part, and those a reader accepts do not
 /// overflow the stack of a thread, whatever they are.
 #[test]

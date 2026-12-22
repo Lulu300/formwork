@@ -6,7 +6,7 @@ use formwork_core::message;
 
 use super::Reader;
 use super::xml::Node;
-use crate::html_table::{HtmlCell, HtmlTable, MAX_COLSPAN, MAX_COLUMNS, count};
+use crate::html_table::{HtmlCell, HtmlTable, MAX_COLSPAN, Room, count};
 use crate::model::{Alignment, Block, Cell, Inline, Table};
 
 /// Alignments in the order `column_alignment` counts them.
@@ -87,14 +87,15 @@ impl Reader<'_> {
         };
         // Grid column → the cell whose vertical merge reaches the row being read.
         let mut merges: HashMap<usize, (usize, usize)> = HashMap::new();
-        // The cells of the file that continue a merged one.
-        let mut merged = 0;
+        let cells = rows.iter().flat_map(|row| row.elements());
+        let cells = cells.filter(|cell| cell.name == "w:tc").count();
+        let mut room = self.table_room.of_table(rows.len(), cells);
         for row in rows {
             // Grid columns skipped before the first cell become empty cells. More than any
             // table has is no count.
             let skipped = Some(grid_before(row)).filter(|n| *n <= MAX_COLSPAN);
             let skipped = skipped.unwrap_or(0);
-            let mut cells = skipped_cells(skipped, &mut self.spare_cells);
+            let mut cells = skipped_cells(skipped, &mut room);
             let mut column = skipped;
             let mut continued = HashMap::new();
             for tc in row.elements().filter(|c| c.name == "w:tc") {
@@ -108,7 +109,6 @@ impl Reader<'_> {
                     (Some("continue"), Some(&(start_row, index))) => {
                         let cell = &mut table.rows[start_row][index];
                         cell.rows += 1;
-                        merged += 1;
                         // Text left in a continued cell joins the merged cell.
                         if !content.is_empty() {
                             if !cell.content.is_empty() {
@@ -137,9 +137,10 @@ impl Reader<'_> {
         if table.has_footnote() {
             self.warn(message::tbl_01_footnote());
         }
-        for text in table.fit(merged, &mut self.spare_cells) {
+        for text in table.fit(&mut room) {
             self.warn(text);
         }
+        self.table_room.keep(room);
         table
     }
 
@@ -184,18 +185,16 @@ fn grid_before(row: &Node) -> usize {
 }
 
 /// The empty cells of a row that skips `columns` columns: one for each, or a single one as
-/// wide when they are more than Word allows and more than `spare`, which they use up.
-fn skipped_cells(columns: usize, spare: &mut usize) -> Vec<HtmlCell> {
+/// wide when they are more than the `room` of the table, which they take from.
+fn skipped_cells(columns: usize, room: &mut Room) -> Vec<HtmlCell> {
     let empty = |columns| HtmlCell {
         columns,
         ..HtmlCell::new(Vec::new())
     };
-    if columns > MAX_COLUMNS.into() {
-        let Some(left) = spare.checked_sub(columns) else {
-            return vec![empty(columns)];
-        };
-        *spare = left;
-    }
+    let Some(left) = room.cells.checked_sub(columns) else {
+        return vec![empty(columns)];
+    };
+    room.cells = left;
     vec![empty(1); columns]
 }
 

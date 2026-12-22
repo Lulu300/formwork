@@ -86,7 +86,7 @@ fn convert<'a>(
         open_footnotes: Vec::new(),
         referenced_footnotes: HashSet::new(),
         footnote_budget: root.descendants().count() + FOOTNOTE_SLACK,
-        spare_cells: html_table::SPARE_CELLS,
+        table_room: html_table::Room::DOCUMENT,
         footnotes_cut: false,
         quote_depth: 0,
         quotes_flattened: false,
@@ -773,8 +773,8 @@ struct Converter<'a> {
     /// The footnote nodes the document may still expand, so that footnotes referenced
     /// over and over inside footnotes cannot exhaust memory (FTN-01).
     footnote_budget: usize,
-    /// The cells its HTML tables may still add beyond what they hold (TBL-09).
-    spare_cells: usize,
+    /// What its HTML tables may still add to what they hold (TBL-09).
+    table_room: html_table::Room,
     /// Whether a reference was cut for the depth or the budget, which warns once.
     footnotes_cut: bool,
     /// The quotes and alerts being converted around the current block.
@@ -1038,7 +1038,7 @@ impl<'a> Converter<'a> {
                 rest = after.trim_start();
                 continue;
             }
-            let Some(table) = html_table::parse(rest, &mut self.spare_cells) else {
+            let Some(table) = html_table::parse(rest, &mut self.table_room) else {
                 break;
             };
             for text in table.warnings {
