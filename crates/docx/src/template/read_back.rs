@@ -21,10 +21,12 @@ use formwork_core::profile::{Field, Target};
 use formwork_core::version::{highest_in_history, is_higher, shown_version};
 use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 
+use super::convert::typeset_fields;
 use super::fill::{holds_no_text, text_parts};
 use super::inspect::{cell_above, label};
 use super::xml::{
-    Element, Paragraph, collapse, control_name, is_checkbox, paragraphs, parse, shows_placeholder,
+    ControlKind, Element, Paragraph, collapse, control_name, is_checkbox, paragraphs, parse,
+    shows_placeholder,
 };
 use super::{checkbox, props, toc, version_table};
 use crate::package::{Package, REL_STYLES};
@@ -377,7 +379,8 @@ pub(crate) fn plain_title(
 /// Reads the fields and the version table of a document without a field record (plain
 /// mode, SPEC §6.3, WRD-09) through the places of `profile`. Each `cc:`, `prop:` and
 /// `choice:` field is read as [`read_back`] reads a recorded one, against what the field
-/// shows without a value, so a value equal to its profile default is not written; the
+/// shows without a value, so a value equal to its profile default, whatever form the
+/// document [shows](shown_default) it in, is not written; the
 /// version table is read when the profile has one. Title fields are left to
 /// [`plain_title`]. A `text:` field cannot be found without its recorded surroundings:
 /// one WRD-09 warning lists them. Dates are read in the proofing language of the
@@ -392,10 +395,15 @@ pub(crate) fn plain_read_back(
     let blank = FrontMatter::default();
     let variant = lang.as_deref().unwrap_or("");
     let defaults = resolve_fields(profile, &blank, &[], true, variant)?.value;
+    let mut typeset = defaults.clone();
+    if let Some(typographer) = typographer(profile, variant, "") {
+        typeset_fields(&typographer, profile, &blank, &mut typeset);
+    }
+    let document = Document::load(package, body.clone())?;
     let separator = profile.options.author_separator.as_deref().unwrap_or(", ");
     let mut fields = Vec::new();
     let mut unread = Vec::new();
-    for field in &defaults {
+    for (field, typeset) in defaults.iter().zip(typeset) {
         let config = &profile.fields[&field.key];
         let source = config.source_or(&field.key);
         if source == "title" {
@@ -406,14 +414,18 @@ pub(crate) fn plain_read_back(
             continue;
         }
         let list = (source == "author").then_some(separator);
-        fields.push(FieldRecord {
+        let mut record = FieldRecord {
             // A `choice:` group reads its checked options one per line.
             text: match field.target {
                 Target::Choice(_) => field.values.join("\n"),
                 _ => field.text.clone(),
             },
             ..blank_record(profile, &blank, field, config, list)
-        });
+        };
+        if let Some(shown) = shown_default(&document, profile, &record, field, &typeset.text)? {
+            record.text = shown;
+        }
+        fields.push(record);
     }
     let metadata = EmbeddedMetadata {
         profile: Some(ProfileRef {
@@ -434,6 +446,70 @@ pub(crate) fn plain_read_back(
         value: front_matter,
         warnings,
     })
+}
+
+/// What a place of `record` shows, when that is the default of `field` in another form
+/// (plain mode, WRD-09): `typeset`, as nothing says whether the document was made with
+/// typography (TYP-04), or the boxes it checks (TPL-06), or the item it stands for in a
+/// closed drop-down list, in another case or by an alias (TPL-22). Any other place holds
+/// free text, where another case is an edit. In doubt there is none, so the value read is
+/// written.
+fn shown_default(
+    document: &Document,
+    profile: &Profile,
+    record: &FieldRecord,
+    field: &ResolvedField,
+    typeset: &str,
+) -> Result<Option<String>, Error> {
+    if field.values.is_empty() {
+        return Ok(None);
+    }
+    let key = &field.key;
+    let options = &profile.fields[key].options;
+    let readings: Vec<String> = document.read(record)?.into_iter().flatten().collect();
+    if let Target::Choice(label) = &record.target {
+        let checked = document.choices(key, label, |group| {
+            let value_boxes = field.values.iter().filter_map(|value| {
+                checkbox::position(group, profile.option_for(key, value), options)
+            });
+            value_boxes.collect()
+        })?;
+        let mut readings = readings.into_iter();
+        return Ok(readings.find(|text| !text.is_empty() && checked.contains(text)));
+    }
+    let shows = |value: &str| readings.iter().any(|text| text.trim() == value.trim());
+    if shows(&field.text) {
+        return Ok(None);
+    }
+    if shows(typeset) {
+        return Ok(Some(typeset.to_owned()));
+    }
+    let Target::ContentControl(name) = &record.target else {
+        return Ok(None);
+    };
+    let default = profile.option_for(key, &field.text);
+    for part in &document.parts {
+        for sdt in controls(part, name)? {
+            let ControlKind::DropDown(items) = ControlKind::of(sdt, &part.xml) else {
+                continue;
+            };
+            let text = control_text(sdt, &part.xml);
+            let item = item_named(&items, &text);
+            if item.is_some() && item == item_named(&items, default) {
+                return Ok(Some(text));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The item of a drop-down list that `text` names: the one with this very text, else the
+/// only one that differs by its case.
+fn item_named<'i>(items: &'i [String], text: &str) -> Option<&'i String> {
+    match checkbox::named(items.iter().map(String::as_str), text)[..] {
+        [one] => items.get(one),
+        _ => None,
+    }
 }
 
 /// The record of `field` before what the document shows is known: its key, source and
@@ -531,10 +607,7 @@ impl Context<'_> {
                 .profile
                 .as_ref()
                 .and_then(|p| p.lang.as_deref());
-            let lang = variant.unwrap_or("");
-            let rules = self.profile.typography.rules(lang)?;
-            let made = Typographer::new(rules, lang).value;
-            Some(made.keep_code_tags(&self.metadata.source))
+            typographer(self.profile, variant.unwrap_or(""), &self.metadata.source)
         });
         // A value its format shaped, or a version, keeps its dates and numbers.
         let shaped = record.format.is_some() || record.source == "version";
@@ -542,6 +615,13 @@ impl Context<'_> {
             .as_ref()
             .map_or_else(Vec::new, |made| made.texts(pieces, !shaped))
     }
+}
+
+/// The typography MD → DOCX applies to the fields of a document of the variant `lang` with
+/// the body `source`; `None` when the profile has none.
+fn typographer(profile: &Profile, lang: &str, source: &str) -> Option<Typographer> {
+    let rules = profile.typography.rules(lang)?;
+    Some(Typographer::new(rules, lang).value.keep_code_tags(source))
 }
 
 /// The value a differing reading gives: for a `choice:` target, its only checked option,
@@ -965,28 +1045,19 @@ impl<'a> Document<'a> {
             }
             Target::ContentControl(name) => {
                 for part in &self.parts {
-                    readings.extend(control_texts(part, name)?.into_iter().map(Ok));
+                    let controls = controls(part, name)?.into_iter();
+                    readings.extend(controls.map(|sdt| Ok(control_text(sdt, &part.xml))));
                 }
                 if readings.is_empty() {
                     readings = not_found();
                 }
             }
             Target::Choice(label) => {
-                for part in &self.parts {
-                    let paragraphs = paragraphs(part.root()?, &part.xml);
-                    let groups = checkbox::groups(&paragraphs, &part.xml);
-                    readings.extend(checkbox::find(groups, &record.key, label).into_iter().map(
-                        |group| {
-                            let checked: Vec<String> = group
-                                .options
-                                .into_iter()
-                                .filter(|o| o.checked)
-                                .map(|o| o.label)
-                                .collect();
-                            Ok(checked.join("\n"))
-                        },
-                    ));
-                }
+                let checked = self.choices(&record.key, label, |group| {
+                    let boxes = group.options.iter().enumerate();
+                    boxes.filter(|(_, o)| o.checked).map(|(at, _)| at).collect()
+                })?;
+                readings.extend(checked.into_iter().map(Ok));
                 if readings.is_empty() {
                     readings = not_found();
                 }
@@ -996,6 +1067,29 @@ impl<'a> Document<'a> {
             .into_iter()
             .map(|reading| reading.map(|text| lf_breaks(&text)))
             .collect())
+    }
+
+    /// For each checkbox group of the field `key` next to `label`, the options at the
+    /// positions `chosen` gives, one per line in the order of the group.
+    fn choices(
+        &self,
+        key: &str,
+        label: &str,
+        chosen: impl Fn(&checkbox::Group) -> Vec<usize>,
+    ) -> Result<Vec<String>, Error> {
+        let mut texts = Vec::new();
+        for part in &self.parts {
+            let paragraphs = paragraphs(part.root()?, &part.xml);
+            let groups = checkbox::groups(&paragraphs, &part.xml);
+            for group in checkbox::find(groups, key, label) {
+                let chosen = chosen(&group);
+                let boxes = group.options.iter().enumerate();
+                let labels = boxes.filter(|(at, _)| chosen.contains(at));
+                let labels: Vec<&str> = labels.map(|(_, o)| o.label.as_str()).collect();
+                texts.push(labels.join("\n"));
+            }
+        }
+        Ok(texts)
     }
 
     /// Reads one `text:` occurrence: the paragraph at its recorded position among those
@@ -1027,10 +1121,9 @@ impl<'a> Document<'a> {
     }
 }
 
-/// The text of every content control tagged or titled `name` in a part, but those that
-/// filling leaves as they are (TPL-24). A control that shows its placeholder is empty;
-/// paragraphs are joined with line breaks, and a `w:br` is one too (TPL-41).
-fn control_texts(part: &Part, name: &str) -> Result<Vec<String>, Error> {
+/// Every content control tagged or titled `name` in a part, but those that filling leaves
+/// as they are (TPL-24).
+fn controls<'p>(part: &'p Part, name: &str) -> Result<Vec<&'p Element>, Error> {
     let xml = part.xml.as_str();
     let controls = part.root()?.descendants().into_iter().filter(|sdt| {
         sdt.name == "w:sdt"
@@ -1038,22 +1131,26 @@ fn control_texts(part: &Part, name: &str) -> Result<Vec<String>, Error> {
             && control_name(sdt, xml).as_deref() == Some(name)
             && !holds_no_text(sdt, xml)
     });
-    Ok(controls
-        .map(|sdt| match sdt.child("w:sdtContent") {
-            Some(content) if !shows_placeholder(sdt) => {
-                let lines: Vec<String> = paragraphs(content, xml)
-                    .into_iter()
-                    .map(|p| p.text_with_breaks(0..p.text.len()))
-                    .collect();
-                if lines.is_empty() {
-                    content.text_with_breaks(xml)
-                } else {
-                    lines.join("\n")
-                }
+    Ok(controls.collect())
+}
+
+/// The text of a content control. One that shows its placeholder is empty; paragraphs are
+/// joined with line breaks, and a `w:br` is one too (TPL-41).
+fn control_text(sdt: &Element, xml: &str) -> String {
+    match sdt.child("w:sdtContent") {
+        Some(content) if !shows_placeholder(sdt) => {
+            let lines: Vec<String> = paragraphs(content, xml)
+                .into_iter()
+                .map(|p| p.text_with_breaks(0..p.text.len()))
+                .collect();
+            if lines.is_empty() {
+                content.text_with_breaks(xml)
+            } else {
+                lines.join("\n")
             }
-            _ => String::new(),
-        })
-        .collect())
+        }
+        _ => String::new(),
+    }
 }
 
 /// `text` with each line ending Word saves (`\r\n` in a property, or a lone `\r`) as

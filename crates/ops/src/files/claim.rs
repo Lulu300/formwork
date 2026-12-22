@@ -53,7 +53,7 @@ impl Claim {
             return Ok(false);
         }
         // An output replaced on request needs no comparison.
-        let written = write_keeping_flushed(path, data, || Ok(true)).map_err(|e| match e {
+        let written = write_keeping_flushed(path, data, None).map_err(|e| match e {
             Error::Io(e) => named(e, path),
             other => other,
         })?;

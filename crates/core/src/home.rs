@@ -116,40 +116,223 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
 /// that a caller with a warning channel can warn (ENC-06.flush-weakened).
 pub fn write_atomic_flushed(path: &Path, bytes: &[u8]) -> Result<bool, Error> {
     let (temp, _, full_flush) = stage(path, &mut &*bytes, false)?;
-    temp.persist(path).map_err(|e| Error::Io(e.error))?;
+    persist(temp, path)?;
     Ok(full_flush)
 }
 
+/// Says whether the file at the given path is still the one that the new bytes of
+/// [`write_keeping_flushed`] were made from.
+///
+/// It may run twice, the second time on the replaced file under its temporary name. So it
+/// must compare neither the path nor the change time (`ctime`), which a rename updates.
+pub type Unchanged<'a> = dyn Fn(&Path) -> io::Result<bool> + 'a;
+
 /// Replaces the existing file `path` with what `data` reads, keeping what makes it that
 /// file (ENC-06). Returns what could not be kept and whether every flush was a full one, so
-/// that the caller can warn (ENC-06.flush-weakened), or `None` when `ready` said no and the
-/// file was left alone.
+/// that the caller can warn (ENC-06.flush-weakened), or `None` when `unchanged` said no and
+/// the file was left alone.
 ///
-/// The new bytes are first written in full beside the file and flushed to disk. Then
-/// `ready` runs, just before they take its place, e.g. to check that nobody saved the
-/// file meanwhile. The file is then replaced atomically, as by [`write_atomic`], with
-/// its permissions and extended attributes (Finder tags) copied onto the new one. A file
-/// with other hard links (macOS, Linux and Windows) is written in place instead, so that
-/// the other names see the new content: the new bytes are copied over it in one pass. A
-/// crash during that copy leaves it half written, but the new bytes stay complete in the
+/// The new bytes are first written in full beside the file and flushed to disk. The file is
+/// then replaced atomically, as by [`write_atomic`], with its permissions and extended
+/// attributes (Finder tags) copied onto the new one.
+///
+/// [`Unchanged`] runs just before the replacement and, on macOS and Linux where the file
+/// system can swap two files, a second time just after, on the replaced file: a save made in
+/// between is put back. When it cannot be, both versions stay on disk and the error names
+/// them. `None` replaces whatever is there.
+///
+/// A file with other hard links (macOS, Linux and Windows) is written in place instead, so
+/// that the other names see the new content: the new bytes are copied over it in one pass.
+/// A crash during that copy leaves it half written, but the new bytes stay complete in the
 /// `.formwork-*.tmp` file beside it, as they do when the copy fails.
 pub fn write_keeping_flushed(
     path: &Path,
     mut data: impl Read,
-    ready: impl FnOnce() -> io::Result<bool>,
+    unchanged: Option<&Unchanged<'_>>,
 ) -> Result<Option<Written>, Error> {
     let linked = other_names(path);
     let (temp, lost, staged) = stage(path, &mut data, !linked)?;
-    if !ready()? {
+    if let Some(unchanged) = unchanged
+        && !unchanged(path)?
+    {
         return Ok(None);
     }
-    let mut full_flush = staged;
-    if linked {
-        full_flush &= copy_over(temp, path)?;
-    } else {
-        temp.persist(path).map_err(|e| Error::Io(e.error))?;
+    let mut written = Written {
+        lost,
+        full_flush: staged,
+        left: None,
+    };
+    match unchanged {
+        _ if linked => written.full_flush &= copy_over(temp, path)?,
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Some(unchanged) if known_to_swap(temp.path()) => {
+            return exchange(temp, path, unchanged, swap, written);
+        }
+        _ => persist(temp, path)?,
     }
-    Ok(Some(Written { lost, full_flush }))
+    Ok(Some(written))
+}
+
+/// Renames `temp` over `path`.
+fn persist(temp: tempfile::NamedTempFile, path: &Path) -> Result<(), Error> {
+    temp.persist(path).map_err(|e| Error::Io(e.error))?;
+    Ok(())
+}
+
+/// Whether the volume of `path` may be asked for a [`swap`]. On macOS only APFS: on a FAT32
+/// volume the call once blocked for good, in a process that could not be killed.
+#[cfg(target_os = "macos")]
+fn known_to_swap(path: &Path) -> bool {
+    is_apfs(rustix::fs::statfs(path).map(|volume| volume.f_fstypename))
+}
+
+/// Linux file systems that cannot swap say so.
+#[cfg(target_os = "linux")]
+fn known_to_swap(_: &Path) -> bool {
+    true
+}
+
+/// Whether statfs(2) names the file system `apfs`; not when it failed.
+#[cfg(target_os = "macos")]
+fn is_apfs(name: rustix::io::Result<[std::ffi::c_char; 16]>) -> bool {
+    name.is_ok_and(|name| name.map(i8::cast_unsigned).starts_with(b"apfs\0"))
+}
+
+/// Swaps the files `a` and `b` in one step. A file system that cannot (ENC-06 lists them)
+/// fails and leaves both as they were.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn swap(a: &Path, b: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    Ok(renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)?)
+}
+
+/// Whether the error of [`swap`] says that the file system cannot swap these files, though it
+/// can still rename one over the other.
+///
+/// - Both: `ENOTSUP` (rename(2) of macOS, for an APFS volume that would refuse, as the others
+///   are not asked, see [`known_to_swap`]; a FUSE server on Linux) and `ENOSYS` (macOS or
+///   Linux older than the call).
+/// - Linux: `EINVAL` (rename(2): "the filesystem does not support one of the flags") and
+///   `EXDEV` (ext4 and fscrypt, for two files of one folder with another project or key).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn cannot_swap(error: &io::Error) -> bool {
+    use rustix::io::Errno;
+    let code = Errno::from_io_error(error);
+    matches!(code, Some(Errno::NOTSUP | Errno::NOSYS))
+        || cfg!(target_os = "linux") && matches!(code, Some(Errno::INVAL | Errno::XDEV))
+}
+
+/// What a file name holds while [`exchange`] replaces a file.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    /// The new file, as Formwork wrote it.
+    New,
+    /// Anything else: what was there before, or a save by another program.
+    Other,
+    Nothing,
+    /// It could not be looked up.
+    Unknown,
+}
+
+/// The new file: its [`stamp`] and its bytes. A save may hold the same bytes.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+type New = ((u64, u64, i64, i64), Vec<u8>);
+
+/// The identity and the modification time of a file.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn stamp(meta: &fs::Metadata) -> (u64, u64, i64, i64) {
+    use std::os::unix::fs::MetadataExt;
+    (meta.dev(), meta.ino(), meta.mtime(), meta.mtime_nsec())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+impl Holds {
+    fn of(name: &Path, (new, bytes): &New) -> Self {
+        match fs::symlink_metadata(name) {
+            Ok(meta) if stamp(&meta) == *new && fs::read(name).is_ok_and(|b| b == *bytes) => {
+                Self::New
+            }
+            Ok(_) => Self::Other,
+            Err(e) if e.kind() == ErrorKind::NotFound => Self::Nothing,
+            Err(_) => Self::Unknown,
+        }
+    }
+}
+
+/// Swaps `temp` and `path`, then removes the replaced file, now under the temporary name,
+/// if it is `unchanged`. Else another program saved it just before the swap: it is swapped
+/// back, and the answer is `None`. Where the file system cannot swap them, `temp` is renamed
+/// over `path`.
+///
+/// Both files are complete on disk at every step, so a crash loses neither: one of them is
+/// then left under the temporary name. After an error, what each name holds decides: the
+/// temporary file is removed only when it is the new file, untouched, and `path` is there or
+/// was removed before the swap (`None` too). Else it is kept, and the error names it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn exchange(
+    temp: tempfile::NamedTempFile,
+    path: &Path,
+    unchanged: &Unchanged<'_>,
+    swap: impl Fn(&Path, &Path) -> io::Result<()>,
+    written: Written,
+) -> Result<Option<Written>, Error> {
+    let new = (stamp(&temp.as_file().metadata()?), fs::read(temp.path())?);
+    let error = match swap(temp.path(), path) {
+        Ok(()) => match unchanged(temp.path()) {
+            Ok(true) => {
+                let left = remove(temp);
+                return Ok(Some(Written { left, ..written }));
+            }
+            compared => {
+                let back = swap(temp.path(), path);
+                compared.err().or(back.err())
+            }
+        },
+        Err(e) if cannot_swap(&e) && Holds::of(temp.path(), &new) == Holds::New => {
+            return persist(temp, path).map(|()| Some(written));
+        }
+        // Removed since the comparison: there is no version to keep.
+        Err(e) if e.kind() == ErrorKind::NotFound && Holds::of(temp.path(), &new) == Holds::New => {
+            return Ok(None);
+        }
+        Err(e) => Some(e),
+    };
+    let (kept, reason) = (temp.path().display(), reason(error.as_ref()));
+    let text = match (Holds::of(temp.path(), &new), Holds::of(path, &new)) {
+        // The file is as another program left it. Not found: it was gone for a moment.
+        (Holds::New, Holds::Other) => {
+            return match error {
+                Some(e) if e.kind() != ErrorKind::NotFound => Err(Error::Io(e)),
+                _ => Ok(None),
+            };
+        }
+        (Holds::Nothing, Holds::Nothing) => return Ok(None),
+        (Holds::Nothing, _) => message::usage_replaced_gone(path.display()),
+        (Holds::New | Holds::Other, Holds::Nothing) => {
+            message::usage_only_copy(path.display(), kept, reason)
+        }
+        (Holds::Other, Holds::New) => message::usage_save_set_aside(path.display(), kept, reason),
+        _ => message::usage_two_saves(path.display(), kept, reason),
+    };
+    temp.into_temp_path().keep().map_err(|e| e.error)?;
+    Err(Error::Usage(text))
+}
+
+/// ` (error)` for a message, empty without one.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn reason(error: Option<&io::Error>) -> String {
+    error.map_or_else(String::new, |e| format!(" ({e})"))
+}
+
+/// Removes `temp`; its name when it is still there.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn remove(temp: tempfile::NamedTempFile) -> Option<PathBuf> {
+    let name = temp.path().to_path_buf();
+    match temp.close() {
+        Err(e) if e.kind() != ErrorKind::NotFound => Some(name),
+        _ => None,
+    }
 }
 
 /// What [`write_keeping_flushed`] wrote and what it could not keep of the replaced file.
@@ -161,6 +344,10 @@ pub struct Written {
     /// flush as unsupported (an SMB share on macOS) and a plain `fsync` was used instead
     /// (ENC-06.flush-weakened).
     pub full_flush: bool,
+    /// The `.formwork-*.tmp` file that still holds the replaced version, complete, because
+    /// removing it failed after the new one took its place, e.g. in a folder that became
+    /// read-only (ENC-06.replaced-left). `None` when nothing is left.
+    pub left: Option<PathBuf>,
 }
 
 /// Flushes `file` to disk, as fully as the file system allows: `Ok(true)` after a full
@@ -313,6 +500,8 @@ fn unreachable(dir: &Path, reason: impl std::fmt::Display) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
 
     #[test]
@@ -356,7 +545,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("out.bin");
         fs::write(&path, b"old").unwrap();
-        let written = write_keeping_flushed(&path, &b"new"[..], || Ok(true))
+        let written = write_keeping_flushed(&path, &b"new"[..], None)
             .unwrap()
             .unwrap();
         assert!(written.full_flush);
@@ -450,10 +639,10 @@ mod tests {
         names
     }
 
-    /// The new bytes are complete beside the file before `ready` runs and before the file
+    /// The new bytes are complete beside the file before `unchanged` runs and before the file
     /// is touched. A file with another name, on every platform (link count from
     /// `GetFileInformationByHandle` on Windows), is then written in place, so both names
-    /// see them; a file alone is replaced. `ready` saying no leaves either alone.
+    /// see them; a file alone is replaced. `unchanged` saying no leaves either alone.
     #[test]
     fn enc_06_guarded_writes_stage_beside_then_replace_or_copy_over_hard_links() {
         for linked in [false, true] {
@@ -466,29 +655,363 @@ mod tests {
             }
             let before = names(dir.path());
 
-            let refused = write_keeping_flushed(&path, &b"new"[..], || Ok(false)).unwrap();
+            let refused = write_keeping_flushed(&path, &b"new"[..], Some(&|_| Ok(false))).unwrap();
             assert!(refused.is_none());
             assert_eq!(fs::read(&path).unwrap(), b"old and longer");
             assert_eq!(names(dir.path()), before);
 
-            let mut staged = None;
-            let kept = write_keeping_flushed(&path, &b"new"[..], || {
+            let staged = RefCell::new(None);
+            let unchanged = |file: &Path| {
+                if file != path {
+                    // The second time, on the replaced file.
+                    return Ok(fs::read(file)? == b"old and longer");
+                }
                 let temp = names(dir.path())
                     .into_iter()
                     .find(|name| name.starts_with(".formwork-"))
                     .expect("the new bytes are staged beside the file");
-                staged = Some(fs::read(dir.path().join(temp)).unwrap());
+                staged.replace(Some(fs::read(dir.path().join(temp)).unwrap()));
                 assert_eq!(fs::read(&path).unwrap(), b"old and longer");
                 Ok(true)
-            })
-            .unwrap();
+            };
+            let kept = write_keeping_flushed(&path, &b"new"[..], Some(&unchanged)).unwrap();
             assert_eq!(kept.map(|written| written.lost), Some(Vec::new()));
-            assert_eq!(staged.as_deref(), Some(&b"new"[..]));
+            assert_eq!(staged.take().as_deref(), Some(&b"new"[..]));
             assert_eq!(fs::read(&path).unwrap(), b"new");
             if linked {
                 assert_eq!(fs::read(&other).unwrap(), b"new");
             }
             assert_eq!(names(dir.path()), before);
         }
+    }
+
+    /// A replacement of `doc.md`, read as `old`, by `new`, through [`exchange`].
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    struct Exchange {
+        dir: tempfile::TempDir,
+        path: PathBuf,
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    impl Exchange {
+        fn new() -> Self {
+            let dir = tempfile::Builder::new()
+                .prefix("formwork-")
+                .tempdir()
+                .unwrap();
+            let path = dir.path().join("doc.md");
+            fs::write(&path, "old").unwrap();
+            Self { dir, path }
+        }
+
+        /// Saves `text` as an editor does: through a rename when `atomic`, else in place.
+        fn save(&self, text: &str, atomic: bool) {
+            if atomic {
+                let saving = self.dir.path().join("saving");
+                fs::write(&saving, text).unwrap();
+                fs::rename(saving, &self.path).unwrap();
+            } else {
+                fs::write(&self.path, text).unwrap();
+            }
+        }
+
+        fn run(&self, swap: impl Fn(&Path, &Path) -> io::Result<()>) -> Result<bool, Error> {
+            self.compare(&|file| Ok(fs::read(file)? == b"old"), swap)
+                .map(|written| written.is_some())
+        }
+
+        fn compare(
+            &self,
+            unchanged: &Unchanged<'_>,
+            swap: impl Fn(&Path, &Path) -> io::Result<()>,
+        ) -> Result<Option<Written>, Error> {
+            let (temp, lost, full_flush) = stage(&self.path, &mut &b"new"[..], true).unwrap();
+            let written = Written {
+                lost,
+                full_flush,
+                left: None,
+            };
+            exchange(temp, &self.path, unchanged, swap, written)
+        }
+
+        /// The contents of `doc.md`, then of the other files: what a crash would leave now.
+        fn contents(&self) -> Vec<String> {
+            let mut names = names(self.dir.path());
+            names.sort_by_key(|name| name != "doc.md");
+            let read = |name| fs::read_to_string(self.dir.path().join(name)).unwrap();
+            names.into_iter().map(read).collect()
+        }
+    }
+
+    /// A save made after the last comparison, just before the swap, is put back, and every
+    /// step leaves both versions complete on disk, as a crash there would.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn enc_06_a_save_just_before_the_swap_is_put_back() {
+        for saved in [None, Some(false), Some(true)] {
+            let doc = Exchange::new();
+            let steps = RefCell::new(Vec::new());
+            let done = doc.run(|a, b| {
+                if let (Some(atomic), true) = (saved, steps.borrow().is_empty()) {
+                    doc.save("saved", atomic);
+                }
+                steps.borrow_mut().push(doc.contents());
+                swap(a, b)?;
+                steps.borrow_mut().push(doc.contents());
+                Ok(())
+            });
+            let steps = steps.into_inner();
+            if saved.is_some() {
+                assert!(!done.unwrap());
+                let (theirs, ours) = (["saved", "new"], ["new", "saved"]);
+                assert_eq!(steps, [theirs, ours, ours, theirs]);
+                assert_eq!(doc.contents(), ["saved"]);
+            } else {
+                assert!(done.unwrap());
+                assert_eq!(steps, [["old", "new"], ["new", "old"]]);
+                assert_eq!(doc.contents(), ["new"]);
+            }
+        }
+    }
+
+    /// Only an APFS volume is asked for a swap on macOS: no other name, and none when the
+    /// question fails.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn enc_06_macos_swaps_on_apfs_only() {
+        let named = |name: &str| {
+            let mut field = [0; 16];
+            for (to, from) in field.iter_mut().zip(name.bytes()) {
+                *to = from.cast_signed();
+            }
+            is_apfs(Ok(field))
+        };
+        assert!(named("apfs"));
+        for other in ["", "msdos", "exfat", "hfs", "smbfs", "nfs", "apfs2", "ntfs"] {
+            assert!(!named(other), "{other}");
+        }
+        assert!(!is_apfs(Err(rustix::io::Errno::IO)));
+        assert!(!known_to_swap(Path::new("/formwork-no-such-file")));
+    }
+
+    /// Only the errors that say the file system cannot swap lead to the plain rename; any
+    /// other leaves the file as it is and is reported.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn enc_06_only_a_file_system_without_a_swap_gets_the_plain_rename() {
+        use rustix::io::Errno;
+        let linux = cfg!(target_os = "linux");
+        for (code, renamed) in [
+            (Errno::NOTSUP, true),
+            (Errno::NOSYS, true),
+            (Errno::INVAL, linux),
+            (Errno::XDEV, linux),
+            (Errno::IO, false),
+            (Errno::DQUOT, false),
+            (Errno::PERM, false),
+        ] {
+            let doc = Exchange::new();
+            let done = doc.run(|_, _| Err(code.into()));
+            if renamed {
+                assert!(done.unwrap());
+                assert_eq!(doc.contents(), ["new"]);
+            } else {
+                let Err(Error::Io(error)) = done else {
+                    panic!("{code} is reported");
+                };
+                assert_eq!(error.raw_os_error(), Some(code.raw_os_error()));
+                assert_eq!(doc.contents(), ["old"]);
+            }
+        }
+    }
+
+    /// A file removed just before the swap is left removed, as one removed earlier.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn enc_06_a_file_removed_just_before_the_swap_is_not_made_again() {
+        let doc = Exchange::new();
+        let done = doc.run(|a, b| {
+            fs::remove_file(b)?;
+            swap(a, b)
+        });
+        assert!(!done.unwrap());
+        assert_eq!(doc.contents(), [""; 0]);
+    }
+
+    /// How a replacement goes wrong, and what is left.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    struct Mishap {
+        /// The second comparison.
+        compare: fn(&Exchange, &Path) -> io::Result<bool>,
+        /// The swap, given its number, from 1.
+        swap: fn(&Exchange, u32, &Path, &Path) -> io::Result<()>,
+        /// The key of the error, `None` for the system's own.
+        key: Option<&'static str>,
+        /// The contents of `doc.md`, if it is there, then of the temporary file.
+        left: &'static [&'static str],
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    impl Mishap {
+        /// Replaces a file and checks what is left. The error names the file, and the
+        /// temporary one only if it is there; its text is returned.
+        fn check(&self) -> String {
+            let doc = Exchange::new();
+            let calls = RefCell::new(0);
+            let error = doc
+                .compare(&|file| (self.compare)(&doc, file), |a, b| {
+                    *calls.borrow_mut() += 1;
+                    (self.swap)(&doc, *calls.borrow(), a, b)
+                })
+                .unwrap_err();
+            let text = error.to_string();
+            assert_eq!(doc.contents(), self.left, "{text}");
+            let key = match &error {
+                Error::Usage(text) => Some(text.key()),
+                _ => None,
+            };
+            assert_eq!(key, self.key, "{text}");
+            assert_eq!(text.contains("doc.md"), key.is_some(), "{text}");
+            let there = names(doc.dir.path());
+            let kept = there.iter().any(|name| name.starts_with(".formwork-"));
+            assert_eq!(text.contains(".formwork-"), kept, "{text}");
+            text
+        }
+    }
+
+    /// A comparison that fails after the swap puts the file back and gives its own error,
+    /// also when the file cannot be put back: both versions then stay, and are named.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn enc_06_a_comparison_that_fails_after_the_swap_reports_its_own_error() {
+        use rustix::io::Errno;
+        let unreadable = |_: &Exchange, _: &Path| Err(Errno::IO.into());
+        let put_back = Mishap {
+            compare: unreadable,
+            swap: |_, _, a, b| swap(a, b),
+            key: None,
+            left: &["old"],
+        };
+        let refused_back = Mishap {
+            compare: unreadable,
+            swap: |_, call, a, b| match call {
+                1 => swap(a, b),
+                _ => Err(Errno::ACCESS.into()),
+            },
+            key: Some("usage.save-set-aside"),
+            left: &["new", "old"],
+        };
+        for mishap in [put_back, refused_back] {
+            let text = mishap.check();
+            assert!(
+                text.contains(&io::Error::from(Errno::IO).to_string()),
+                "{text}"
+            );
+        }
+    }
+
+    /// Whatever goes wrong around the swap, no version but Formwork's own is removed.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn enc_06_an_error_around_the_swap_keeps_and_names_the_files_that_are_there() {
+        use rustix::io::Errno;
+        let mishaps = [
+            // A save that cannot be put back.
+            Mishap {
+                compare: |_, _| Ok(false),
+                swap: |_, call, a, b| match call {
+                    1 => swap(a, b),
+                    _ => Err(Errno::ACCESS.into()),
+                },
+                key: Some("usage.save-set-aside"),
+                left: &["new", "old"],
+            },
+            // The swap took effect, yet reports an error.
+            Mishap {
+                compare: |_, _| Ok(true),
+                swap: |_, _, a, b| swap(a, b).and(Err(Errno::IO.into())),
+                key: Some("usage.save-set-aside"),
+                left: &["new", "old"],
+            },
+            // A second save between the two swaps, as long as the new bytes, through a
+            // rename or in place.
+            Mishap {
+                compare: |doc, _| {
+                    doc.save("2nd", true);
+                    Ok(false)
+                },
+                swap: |_, _, a, b| swap(a, b),
+                key: Some("usage.two-saves"),
+                left: &["old", "2nd"],
+            },
+            Mishap {
+                compare: |doc, _| {
+                    doc.save("2nd", false);
+                    Ok(false)
+                },
+                swap: |_, _, a, b| swap(a, b),
+                key: Some("usage.two-saves"),
+                left: &["old", "2nd"],
+            },
+            // That second save holds the very bytes of the new version.
+            Mishap {
+                compare: |doc, _| {
+                    doc.save("new", true);
+                    Ok(false)
+                },
+                swap: |_, _, a, b| swap(a, b),
+                key: Some("usage.two-saves"),
+                left: &["old", "new"],
+            },
+            Mishap {
+                compare: |doc, _| {
+                    doc.save("new", false);
+                    // Later, whatever the clock of the file system.
+                    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
+                    let file = fs::OpenOptions::new().write(true).open(&doc.path)?;
+                    file.set_modified(later).map(|()| false)
+                },
+                swap: |_, _, a, b| swap(a, b),
+                key: Some("usage.two-saves"),
+                left: &["old", "new"],
+            },
+            // The file is removed between the two swaps.
+            Mishap {
+                compare: |doc, _| fs::remove_file(&doc.path).map(|()| false),
+                swap: |_, _, a, b| swap(a, b),
+                key: Some("usage.only-copy"),
+                left: &["old"],
+            },
+            // The replaced file is removed by another program.
+            Mishap {
+                compare: |_, replaced| fs::remove_file(replaced).map(|()| false),
+                swap: |_, _, a, b| swap(a, b),
+                key: Some("usage.replaced-gone"),
+                left: &["new"],
+            },
+        ];
+        for mishap in mishaps {
+            mishap.check();
+        }
+    }
+
+    /// A replaced file that cannot be removed is named, here with a folder in its place, as
+    /// permissions do not stop root.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn enc_06_a_replaced_file_that_cannot_be_removed_is_named() {
+        let doc = Exchange::new();
+        let blocked = |file: &Path| {
+            fs::remove_file(file)?;
+            fs::create_dir(file)?;
+            Ok(true)
+        };
+        let left = doc.compare(&blocked, swap).unwrap().unwrap().left.unwrap();
+        assert!(left.is_dir());
+        assert_eq!(fs::read(&doc.path).unwrap(), b"new");
+        // Removed by another program: nothing is left to name.
+        let doc = Exchange::new();
+        let removed = |file: &Path| fs::remove_file(file).map(|()| true);
+        assert_eq!(doc.compare(&removed, swap).unwrap().unwrap().left, None);
     }
 }
