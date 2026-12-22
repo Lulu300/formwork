@@ -5,7 +5,8 @@ import type { ConvertRequest, Converted, OnExisting, PdfEngine } from "./api/con
 import type { Output } from "./api/results";
 import * as convertApi from "./api/convert";
 import * as resultsApi from "./api/results";
-import { folderOf, inputFormat, pdfFailure, retryEngine, withExtension, withPdf } from "./convert";
+import { pdfFailure, withPdf } from "./conversion-result";
+import { folderOf, inputFormat, retryEngine, withExtension } from "./convert";
 
 /**
  * The PDF of a document just written, made apart: with its result, or with its failure.

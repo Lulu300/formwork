@@ -3,7 +3,7 @@
      language and where that comes from, then every front matter key that holds a text. -->
 <script lang="ts">
   import type * as api from "$lib/api/home";
-  import { fileName } from "$lib/convert";
+  import { fileName } from "../convert";
   import { languageSource } from "$lib/document-tools";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";

@@ -1,7 +1,7 @@
 <!-- The picker stage of the Convert tab (D19): the profile picker on the file just opened, or
      on the file of the work screen to change its profile. What it picks starts the work screen. -->
 <script lang="ts">
-  import { inputFormat } from "$lib/convert";
+  import { inputFormat } from "../convert";
   import { builtInThemes } from "$lib/parts.svelte";
   import { profileList } from "$lib/profiles.svelte";
   import { appSettings } from "$lib/settings.svelte";

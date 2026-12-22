@@ -13,7 +13,7 @@
   import type { Output } from "$lib/api/results";
   import * as documentsApi from "$lib/api/documents";
   import * as resultsApi from "$lib/api/results";
-  import { fileName } from "$lib/convert";
+  import { fileName } from "../convert";
   import {
     afterRefusal,
     historyColumns,

@@ -30,7 +30,8 @@ import {
   withPinned,
 } from "./home";
 import { FolderTree } from "./tree.svelte";
-import { type ExistingAnswer, type Format, folderOutputDir } from "$lib/convert";
+import type { ExistingAnswer } from "$lib/conversion-result";
+import { type Format, folderOutputDir } from "$lib/convert";
 import { mostUsed } from "$lib/history.svelte";
 
 function conversion(input: string, change: Partial<Conversion> = {}): Conversion {

@@ -7,14 +7,12 @@ import type { Conversion, FolderOutput, FolderProfile, PinnedFolder } from "$lib
 import type { ProfileFamily } from "$lib/api/profile";
 import type { Output } from "$lib/api/results";
 import { clockTime, dayMonthShort, dayMonthYearShort, listFormat, numericDate, numericDayMonth, relativeTime } from "$lib/intl";
+import { type ExistingAnswer, type ExistingChoice, existingByKind } from "$lib/conversion-result";
 import {
-  type ExistingAnswer,
-  type ExistingChoice,
   type Format,
   type OpenOptions,
   allowedOnly,
   allowedOutputs,
-  existingByKind,
   fileName,
   folderOf,
   inputFormat,

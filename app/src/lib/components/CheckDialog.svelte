@@ -7,7 +7,7 @@
   import type { Warning } from "$lib/api/results";
   import * as documentsApi from "$lib/api/documents";
   import * as resultsApi from "$lib/api/results";
-  import { fileName } from "$lib/convert";
+  import { fileName } from "../convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";

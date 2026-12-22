@@ -10,7 +10,8 @@
      the authors, one per line (FMT-06), the table of contents and the language, shown only. -->
 <script lang="ts">
   import type { FormField, HistoryEntry } from "$lib/api/documents";
-  import { fileName, filledCount, isDefaultShown, shownValue, valueLines } from "$lib/convert";
+  import { fileName } from "../convert";
+  import { filledCount, isDefaultShown, shownValue, valueLines } from "../form-values";
   import { type DocumentKeys, newestEntry } from "$lib/document-tools";
   import { dateFormatOf } from "$lib/form-dates";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";

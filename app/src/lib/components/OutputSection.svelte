@@ -6,7 +6,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  import { type DocumentFormat, type Outputs, type PdfSource, fileName, folderOf } from "$lib/convert";
+  import { type DocumentFormat, type Outputs, type PdfSource, fileName, folderOf } from "../convert";
   import { t } from "$lib/i18n/current.svelte";
   import { fileStem } from "../profiles/files";
   import Button from "$lib/ui/Button.svelte";

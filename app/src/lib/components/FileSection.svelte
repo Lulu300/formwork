@@ -4,7 +4,7 @@
      whole summary and, for a Markdown file, "Check" (WP-187b). -->
 <script lang="ts">
   import type { DocumentSummary } from "$lib/api/home";
-  import { fileName, folderOf } from "$lib/convert";
+  import { fileName, folderOf } from "../convert";
   import { languageSource } from "$lib/document-tools";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";

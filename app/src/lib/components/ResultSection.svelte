@@ -5,7 +5,7 @@
 <script lang="ts">
   import type { Converted } from "$lib/api/convert";
   import type { Output } from "$lib/api/results";
-  import { type ResultFile, fileName, resultFiles } from "$lib/convert";
+  import { type ResultFile, fileName, resultFiles } from "../convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";

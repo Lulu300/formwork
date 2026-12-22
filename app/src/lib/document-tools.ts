@@ -4,7 +4,7 @@
 
 import type { FormField, HistoryEntry, LanguageSource } from "./api/documents";
 import type { HistoryColumn, ProfileField, VersionTable } from "./api/profile";
-import { valueLines } from "./convert";
+import { valueLines } from "./form-values";
 import type { MessageKey } from "./i18n/format";
 
 /** Every key of a history entry, in the order the CLI writes them. */

@@ -29,11 +29,17 @@
   import ProfileSection from "$lib/components/ProfileSection.svelte";
   import ResultSection from "$lib/components/ResultSection.svelte";
   import {
+    type ExistingAnswer,
+    type Outcome,
+    conversionSteps,
+    existingByKind,
+    keptNames,
+    outcomeOf,
+  } from "../conversion-result";
+  import {
     type ConversionChoices,
     ENGINE_NAMES,
-    type ExistingAnswer,
     INPUT_EXTENSIONS,
-    type Outcome,
     type Outputs,
     type PdfSource,
     allowedOnly,
@@ -42,22 +48,15 @@
     freshChoices,
     switchDefault,
     wrongExtension,
-    conversionSteps,
     engineChoices,
     sourceOfChoice,
     defaultPdfSource,
-    existingByKind,
     fileName,
     folderOf,
     folderOutputDir,
-    copiesOf,
-    formValues,
-    keptNames,
     inputFormat,
     makesThemeOutput,
-    missingFields,
     newestOnly,
-    outcomeOf,
     outputFormat,
     outputFormats,
     outputTarget,
@@ -66,13 +65,12 @@
     pdfSourceKey,
     themeKey,
     profileStamp,
-    loadedValues,
     rerunFolder,
-    splitProperties,
     toggleWanted,
     usedFields,
     wantedOutputs,
-  } from "$lib/convert";
+  } from "../convert";
+  import { copiesOf, formValues, missingFields, loadedValues, splitProperties } from "../form-values";
   import {
     type DocumentKeys,
     type DocumentTool,

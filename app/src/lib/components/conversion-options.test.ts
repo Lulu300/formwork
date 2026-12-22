@@ -1,7 +1,7 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 
-import { freshChoices } from "$lib/convert";
+import { freshChoices } from "../convert";
 import ConversionOptions from "./ConversionOptions.svelte";
 
 /** The options area, with the defaults of a profile that has typography off and no formulas. */

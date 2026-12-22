@@ -4,7 +4,8 @@
 <script lang="ts">
   import type { PdfError } from "$lib/api/convert";
   import TechnicalDetail from "$lib/components/TechnicalDetail.svelte";
-  import { fileName, folderOf, isWebPage } from "$lib/convert";
+  import { isWebPage } from "../conversion-result";
+  import { fileName, folderOf } from "../convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import { CopyFeedback } from "$lib/ui/copy.svelte";
