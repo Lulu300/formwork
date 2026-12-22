@@ -381,6 +381,26 @@ fn english_texts_are_unchanged() {
             "doc.md cannot be written: another program holds it (ENC-06); close it there and try again",
         ),
         (
+            usage_save_set_aside("doc.md", ".formwork-1.tmp", " (I/O error)"),
+            "doc.md holds Formwork's new version, but the version it replaced could not be checked and put back (I/O error) (ENC-06): it is in .formwork-1.tmp and may hold a save by another program; keep the one you want",
+        ),
+        (
+            usage_two_saves("doc.md", ".formwork-1.tmp", ""),
+            "doc.md may have changed while Formwork replaced it (ENC-06): doc.md and .formwork-1.tmp may hold two different versions; compare them and keep the one you want",
+        ),
+        (
+            usage_only_copy("doc.md", ".formwork-1.tmp", ""),
+            "doc.md was removed while Formwork replaced it (ENC-06); a version of it is in .formwork-1.tmp: rename that file to doc.md to get it back",
+        ),
+        (
+            usage_replaced_gone("doc.md"),
+            "another program removed a temporary file of Formwork while doc.md was replaced (ENC-06), so a save made at that moment may be lost; check doc.md",
+        ),
+        (
+            enc_06_replaced_left("doc.md", ".formwork-1.tmp"),
+            "doc.md was replaced, but the version before could not be removed and is still in .formwork-1.tmp; delete that file if you do not need it",
+        ),
+        (
             usage_source_read_only("doc.md"),
             "doc.md cannot be written: it is read-only or you may not change it (ENC-06); allow writing and try again",
         ),
