@@ -15,7 +15,8 @@
 # before any schema is read. The manifest (`manifest <document> <validated parts>`, sorted)
 # is printed, so that two runs can be compared (docs/corpus-checks.md).
 #
-# The schemas are the XML Schema files of ECMA-376 Part 4, 5th edition (2016). They are
+# The schemas are the XML Schema files of ECMA-376 Part 4, 5th edition (2016), in the folder
+# FORMWORK_ECMA_376: the CI image holds them (ci/Dockerfile). Without it, they are
 # downloaded once from a pinned Ecma URL, checked against a SHA-256 and kept in
 # target/ecma-376/, rather than committed: the repository then holds no third-party files.
 # schema-check/ holds the entry schema and the XML namespace attributes the ECMA files
@@ -23,7 +24,8 @@
 #
 # Usage: scripts/schema-check.sh
 # Environment: FORMWORK_CORPUS (a corpus sealed by `scripts/convert-fixtures.sh --corpus`,
-# read instead of converting).
+# read instead of converting), FORMWORK_ECMA_376 (folder of the schemas, which must hold
+# them; else downloaded).
 # Requires curl, unzip, xmllint and xsltproc.
 set -euo pipefail
 
@@ -32,7 +34,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 source "$root/scripts/convert-fixtures.sh"
 url=https://ecma-international.org/wp-content/uploads/ECMA-376-4_5th_edition_december_2016.zip
 sha256=bd25da1109f73762356596918bf5ff8b74a1331642dba5f1c1d1dfc6bed34ecd
-schemas="$root/target/ecma-376"
+schemas=${FORMWORK_ECMA_376:-$root/target/ecma-376}
 
 for tool in curl unzip xmllint xsltproc; do
     if ! command -v "$tool" >/dev/null; then
@@ -41,7 +43,12 @@ for tool in curl unzip xmllint xsltproc; do
     fi
 done
 
-work=$(mktemp -d)
+if [[ -n ${FORMWORK_ECMA_376:-} && ! -f $schemas/wml.xsd ]]; then
+    echo "error: no wml.xsd in FORMWORK_ECMA_376, $schemas" >&2
+    exit 1
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/formwork-XXXXXX")
 trap 'finish_check $? "Schema check" "$work"' EXIT
 
 status=0
@@ -74,8 +81,10 @@ if [[ ! -f "$schemas/wml.xsd" ]]; then
     mv "$work/xsd" "$schemas"
 fi
 
-# The XML namespace attributes and the entry schema: see schema-check/*.xsd.
-cp "$root/scripts/schema-check/xml.xsd" "$root/scripts/schema-check/wordprocessingml.xsd" "$schemas/"
+# The XML namespace attributes and the entry schema join a copy of the schemas: see
+# schema-check/*.xsd.
+mkdir "$work/schemas"
+cp "$schemas"/*.xsd "$root"/scripts/schema-check/*.xsd "$work/schemas/"
 
 count=0
 : >"$work/manifest.txt"
@@ -98,7 +107,7 @@ done
 LC_ALL=C sort "$work/manifest.txt"
 
 # One xmllint run for every part: the schemas are read once.
-if ! xmllint --noout --schema "$schemas/wordprocessingml.xsd" "$work"/parts/*/*.xml 2>"$work/errors.txt"; then
+if ! xmllint --noout --schema "$work/schemas/wordprocessingml.xsd" "$work"/parts/*/*.xml 2>"$work/errors.txt"; then
     status=1
 fi
 # Errors name `<document>/<part>:<line>`; the per-file summary lines are left out.

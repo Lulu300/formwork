@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -64,8 +64,21 @@ test("a missing or mismatched linter leaves the named suite unavailable", unix, 
   assert.equal(result.ok, false);
 });
 
+test("the CI image pins what the checks require, and checks every download", () => {
+  const read = path => readFileSync(join(import.meta.dirname, "../..", path), "utf8");
+  const image = read("ci/Dockerfile");
+  for (const [name, version] of Object.entries(scriptTools)) {
+    assert.ok(image.includes("ARG " + name.toUpperCase() + "_VERSION=" + version + "\n"), name);
+  }
+  const [, url, sha256] = /^url=(\S+)\nsha256=([0-9a-f]{64})$/m.exec(read("scripts/schema-check.sh"));
+  assert.ok(image.includes("ARG ECMA_376_URL=" + url + "\nARG ECMA_376_SHA256=" + sha256 + "\n"));
+  assert.equal(image.match(/\bcurl --proto '=https'/g).length, image.match(/\| sha256sum -c -/g).length);
+  // The TPL-28 test of the marks is skipped without it.
+  assert.match(image, /\bpoppler-utils\b/);
+});
+
 test("tooling installs both pinned releases before the named scripts suite", () => {
-  const job = workflow("ci").split("\n  tooling:\n")[1].split("\n  cli:\n")[0];
+  const job = workflow("ci").split("\n  tooling:\n")[1].split("\n  linux:\n")[0];
   for (const [name, version] of Object.entries(scriptTools)) {
     assert.ok(job.includes("/" + name + "/releases/download/v" + version + "/"));
     assert.match(job, new RegExp("[a-f0-9]{64}  " + name + "\\.tar\\.gz"));

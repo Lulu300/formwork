@@ -284,8 +284,12 @@ fn corpus_output_is_well_formed_and_reads_back() {
     }
 }
 
-/// The ECMA-376 schemas that `scripts/schema-check.sh` downloads into `target/ecma-376`.
+/// The ECMA-376 schemas in the folder `FORMWORK_ECMA_376`, which must then hold them, or
+/// those that `scripts/schema-check.sh` downloads into `target/ecma-376`.
 fn schemas() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("FORMWORK_ECMA_376").filter(|dir| !dir.is_empty()) {
+        return Some(dir.into());
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ecma-376");
     dir.join("wml.xsd").is_file().then_some(dir)
 }
@@ -331,7 +335,7 @@ fn validate(schemas: &Path, body: &str) -> Result<(), String> {
 #[test]
 fn corpus_output_is_schema_valid() {
     let Some(schemas) = schemas() else {
-        eprintln!("skipped: no ECMA-376 schemas in target/ecma-376 (scripts/schema-check.sh)");
+        eprintln!("skipped: no ECMA-376 schemas (scripts/schema-check.sh, FORMWORK_ECMA_376)");
         return;
     };
     if Command::new("xmllint").arg("--version").output().is_err() {
