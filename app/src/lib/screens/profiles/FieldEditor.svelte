@@ -7,8 +7,9 @@
   import Spinner from "$lib/ui/Spinner.svelte";
   import { onDestroy } from "svelte";
 
-  import * as api from "$lib/api";
-  import type { Join } from "$lib/api";
+  import type { ProfilePlace } from "$lib/api/templates";
+  import * as profilesApi from "$lib/api/profiles";
+  import type { Join } from "$lib/api/profile";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import {
     DATE_FORMATS,
@@ -47,7 +48,7 @@
     row: FieldRow;
     /** Every row of the variant, this one included: the keys it can read. */
     rows: FieldRow[];
-    places: api.ProfilePlace[];
+    places: ProfilePlace[];
     /** The other keys of the variant: a key generated from the label avoids them. */
     taken: string[];
     labels: Record<string, string>;
@@ -187,7 +188,7 @@
   // The key follows the label once typing pauses: the engine writes the slug.
   const suggestKey = debounced(() => {
     const label = row.label;
-    api.slug(label).then(
+    profilesApi.slug(label).then(
       (slug) => {
         if (!keyTyped && row.label === label) row.key = uniqueKey(slug, taken);
       },

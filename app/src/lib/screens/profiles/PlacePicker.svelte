@@ -4,7 +4,7 @@
      occurrence), checked as the profile reader checks it. The raw target stays visible,
      small. Links lead to the help on marking a place in Word or LibreOffice. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type * as api from "$lib/api/templates";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import {

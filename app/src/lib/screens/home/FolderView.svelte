@@ -6,7 +6,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import * as api from "$lib/api";
+  import * as api from "$lib/api/home";
   import { fileName, inputFormat } from "$lib/convert";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { findProfile } from "$lib/profiles.svelte";

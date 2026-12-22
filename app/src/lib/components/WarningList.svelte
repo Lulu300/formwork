@@ -1,6 +1,6 @@
 <!-- Warnings as `ID: message`, with the line when the warning has one. -->
 <script lang="ts">
-  import type { Warning } from "$lib/api";
+  import type { Warning } from "$lib/api/results";
   import { t } from "$lib/i18n/current.svelte";
 
   interface Props {

@@ -2,7 +2,9 @@
 // of the Fields tab and their conversion to and from profile fields, date format letters,
 // the summary of unsaved changes, and the import choices.
 
-import type * as api from "./api";
+import type { Join, OptionAliases, ProfileFamily, ProfileField, Variant, VariantOptions } from "./api/profile";
+import type { BundleEntry, ImportChoice } from "./api/profiles";
+import type { LinkBlock, PlaceKind, ProfilePlace, PropertyLink } from "./api/templates";
 import { fileName } from "./convert";
 import type { MessageKey } from "./i18n";
 
@@ -14,7 +16,7 @@ export type GroupBy = "organization" | "kind";
 /** A group of the profile list; `name` is `null` for the profiles without one. */
 export interface ProfileGroup {
   name: string | null;
-  profiles: api.ProfileFamily[];
+  profiles: ProfileFamily[];
 }
 
 /** What narrows the profile list. */
@@ -26,7 +28,7 @@ export interface ProfileFilter {
 }
 
 /** What names a profile in a list: its name, organization and kind. */
-type ProfileLabels = Pick<api.ProfileFamily, "name" | "organization" | "kind">;
+type ProfileLabels = Pick<ProfileFamily, "name" | "organization" | "kind">;
 
 /** A profile's full name: `Acme — Rapport technique`, or the name alone without an organization. */
 export function profileTitle(profile: ProfileLabels): string {
@@ -52,9 +54,9 @@ export function folded(text: string): string {
 
 /** The profiles that `filter` keeps, in their order. */
 export function filterProfiles(
-  profiles: api.ProfileFamily[],
+  profiles: ProfileFamily[],
   filter: ProfileFilter,
-): api.ProfileFamily[] {
+): ProfileFamily[] {
   const words = folded(filter.search).split(/\s+/).filter(Boolean);
   return profiles.filter((profile) => {
     if (filter.lang && !(filter.lang in profile.variants)) return false;
@@ -64,7 +66,7 @@ export function filterProfiles(
 }
 
 /** The value `by` of a profile, `null` when it has none. */
-function groupValue(profile: api.ProfileFamily, by: GroupBy): string | null {
+function groupValue(profile: ProfileFamily, by: GroupBy): string | null {
   const value = profile[by]?.trim();
   return value ? value : null;
 }
@@ -74,7 +76,7 @@ function groupValue(profile: api.ProfileFamily, by: GroupBy): string | null {
  * profiles without one last, and each group's profiles by name. Values that differ only
  * by case or accents form one group, named as its first profile writes it.
  */
-export function groupProfiles(profiles: api.ProfileFamily[], by: GroupBy): ProfileGroup[] {
+export function groupProfiles(profiles: ProfileFamily[], by: GroupBy): ProfileGroup[] {
   const groups = new Map<string, ProfileGroup>();
   for (const profile of profiles) {
     const name = groupValue(profile, by);
@@ -90,7 +92,7 @@ export function groupProfiles(profiles: api.ProfileFamily[], by: GroupBy): Profi
 }
 
 /** Each language of the profiles with how many profiles have it, most used first. */
-export function languageCounts(profiles: api.ProfileFamily[]): { lang: string; count: number }[] {
+export function languageCounts(profiles: ProfileFamily[]): { lang: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const profile of profiles) {
     for (const lang of Object.keys(profile.variants)) counts.set(lang, (counts.get(lang) ?? 0) + 1);
@@ -101,7 +103,7 @@ export function languageCounts(profiles: api.ProfileFamily[]): { lang: string; c
 }
 
 /** The organizations or kinds already used, once each, in alphabetical order: what input suggests (D4). */
-export function usedValues(profiles: api.ProfileFamily[], by: GroupBy): string[] {
+export function usedValues(profiles: ProfileFamily[], by: GroupBy): string[] {
   return groupProfiles(profiles, by)
     .map((group) => group.name)
     .filter((name): name is string => name !== null);
@@ -163,20 +165,20 @@ export interface FieldRow {
   /** The field holds several values (TPL-41). */
   multiple: boolean;
   /** How the values of a `multiple` field show in a text place. */
-  join: api.Join;
+  join: Join;
   /**
    * The Markdown key the field reads when it is not its own (`source`, SPEC §6.1): `null`
    * reads its own key; an empty text is a key still to type, which saving refuses.
    */
   source: string | null;
   /** The field as loaded, for what changed since: its options and format. */
-  base: api.ProfileField;
+  base: ProfileField;
 }
 
 let nextUid = 0;
 
 /** A row for `field` under `key`; `added` rows have no loaded key. */
-function row(key: string, field: api.ProfileField, added: boolean): FieldRow {
+function row(key: string, field: ProfileField, added: boolean): FieldRow {
   const fallback = field.default;
   nextUid += 1;
   return {
@@ -199,12 +201,12 @@ function row(key: string, field: api.ProfileField, added: boolean): FieldRow {
 }
 
 /** The rows of a variant's fields, in field order. */
-export function toRows(fields: Record<string, api.ProfileField>): FieldRow[] {
+export function toRows(fields: Record<string, ProfileField>): FieldRow[] {
   return Object.entries(fields).map(([key, field]) => row(key, field, false));
 }
 
 /** A row for a field the user adds: optional (README, 08-12) or a suggestion taken as it is. */
-export function newRow(key: string, field: api.ProfileField): FieldRow {
+export function newRow(key: string, field: ProfileField): FieldRow {
   return row(key, { ...field, required: false, disabled: false }, true);
 }
 
@@ -215,8 +217,8 @@ export function copyRow(source: FieldRow): FieldRow {
 }
 
 /** The field a row stands for. Empty texts leave the part unset, and so does a `source` equal to the key. */
-export function toField(row: FieldRow): api.ProfileField {
-  const field: api.ProfileField = {};
+export function toField(row: FieldRow): ProfileField {
+  const field: ProfileField = {};
   const source = row.source?.trim();
   if (source && source !== row.key.trim()) field.source = source;
   if (row.label.trim()) field.label = row.label.trim();
@@ -251,8 +253,8 @@ export interface RowsError {
 export function toFields(
   rows: FieldRow[],
   needsPlace = true,
-): { fields: Record<string, api.ProfileField> } | RowsError {
-  const fields: Record<string, api.ProfileField> = {};
+): { fields: Record<string, ProfileField> } | RowsError {
+  const fields: Record<string, ProfileField> = {};
   for (const row of rows) {
     const key = row.key.trim();
     if (key === "") return { key: "fields.errorEmptyKey", params: {} };
@@ -328,7 +330,7 @@ export function uniqueKey(base: string, taken: string[]): string {
  * `cc:formwork:<key>` on several controls, in document order. Empty for any other field,
  * such as a check box group or a control of another tool.
  */
-export function splitPlaces(row: Pick<FieldRow, "key" | "target">, places: api.ProfilePlace[]): api.ProfilePlace[] {
+export function splitPlaces(row: Pick<FieldRow, "key" | "target">, places: ProfilePlace[]): ProfilePlace[] {
   const target = row.target.trim();
   const splittable = targetKind(target) === "text" || target.startsWith("cc:formwork:");
   if (!splittable || /#\d+$/.test(target)) return [];
@@ -342,8 +344,8 @@ export function splitPlaces(row: Pick<FieldRow, "key" | "target">, places: api.P
  * a key `<key>-2`, `<key>-3`… not in `taken` and the label `name 2`, `name 3`… with the
  * same number, `name` being what the field shows. Format, options, state and default stay.
  */
-export function splitRow(row: FieldRow, places: api.ProfilePlace[], taken: string[], name: string): FieldRow[] {
-  const target = (place: api.ProfilePlace) => `${row.target.trim()}#${place.occurrence}`;
+export function splitRow(row: FieldRow, places: ProfilePlace[], taken: string[], name: string): FieldRow[] {
+  const target = (place: ProfilePlace) => `${row.target.trim()}#${place.occurrence}`;
   const [first, ...others] = places;
   if (!first) return [row];
   const used = [...taken, row.key];
@@ -366,11 +368,11 @@ export function splitRow(row: FieldRow, places: api.ProfilePlace[], taken: strin
  * the option wins. Lists of different lengths change nothing.
  */
 export function aliasOptions(
-  aliases: api.OptionAliases,
+  aliases: OptionAliases,
   key: string,
   from: string[],
   to: string[],
-): api.OptionAliases {
+): OptionAliases {
   if (from.length !== to.length) return aliases;
   const entry = Object.fromEntries(
     Object.entries(aliases[key] ?? {}).map(([alias, option]) => {
@@ -389,7 +391,7 @@ export function aliasOptions(
  * (same count, other texts) keeps its old text as an alias of the new one, so the Markdown
  * and the other languages that name it still reach it (TPL-22).
  */
-export function renamedAliases(aliases: api.OptionAliases, rows: FieldRow[]): api.OptionAliases {
+export function renamedAliases(aliases: OptionAliases, rows: FieldRow[]): OptionAliases {
   return rows.reduce((kept, row) => {
     const from = row.base.options ?? [];
     const renamed = from.length === row.options.length && from.some((option) => !row.options.includes(option));
@@ -403,7 +405,7 @@ export function aliasKey(row: Pick<FieldRow, "key" | "origKey">): string {
 }
 
 /** `aliases` with those of each renamed row (`aliasKey`) under its new key, as saved. */
-export function rekeyedAliases(aliases: api.OptionAliases, rows: FieldRow[]): api.OptionAliases {
+export function rekeyedAliases(aliases: OptionAliases, rows: FieldRow[]): OptionAliases {
   const renamed = rows.filter((row) => row.origKey !== null && row.origKey !== row.key.trim());
   const kept = { ...aliases };
   for (const row of renamed) delete kept[row.origKey!];
@@ -457,7 +459,7 @@ export function aliasError(
  * another tool's control that is one in the template. A `cc:formwork:` mark is left out:
  * Formwork makes it a drop-down list only for a field with one value (TPL-28).
  */
-export function isDropDown(row: Pick<FieldRow, "target">, places: api.ProfilePlace[]): boolean {
+export function isDropDown(row: Pick<FieldRow, "target">, places: ProfilePlace[]): boolean {
   if (targetKind(row.target) !== "cc" || row.target.startsWith("cc:formwork:")) return false;
   return places.some((place) => place.target === row.target && place.drop_down === true);
 }
@@ -472,7 +474,7 @@ export type OptionsMapping = "mapped" | "differ" | null;
  * the default with them, when both lists are as long (`mapped`); else the row takes the
  * new options and keeps its default (`differ`).
  */
-export function associateRow(row: FieldRow, field: api.ProfileField): { row: FieldRow; options: OptionsMapping } {
+export function associateRow(row: FieldRow, field: ProfileField): { row: FieldRow; options: OptionsMapping } {
   const state: FieldState = row.state !== "disabled" ? row.state : row.base.required ? "required" : "optional";
   const moved: FieldRow = { ...row, target: field.target ?? "", state };
   // A date shown as free text (an empty format) stays so.
@@ -520,8 +522,8 @@ export function targetError(target: string): TargetError | null {
 }
 
 /** The kind of target that writes to a place of this kind. */
-export function placeTargetKind(kind: api.PlaceKind): TargetKind {
-  const kinds: Record<api.PlaceKind, TargetKind> = {
+export function placeTargetKind(kind: PlaceKind): TargetKind {
+  const kinds: Record<PlaceKind, TargetKind> = {
     control: "cc",
     property: "prop",
     choice: "choice",
@@ -616,7 +618,7 @@ export function propertyRow(name: string, taken: string[], labelOf: (key: string
   const usual = PROPERTY_FIELDS.find((p) => p.name === standardName(name))!;
   const reads = usual.source ?? usual.key;
   const key = uniqueKey(usual.key, taken);
-  const field: api.ProfileField = { target: `prop:${usual.name}` };
+  const field: ProfileField = { target: `prop:${usual.name}` };
   // Under another key the field still shows the property's name, not `title-2`.
   if (key !== reads) Object.assign(field, { source: reads, label: labelOf(usual.key) });
   return newRow(key, field);
@@ -637,7 +639,7 @@ function valueShape(key: string): "single" | "lines" | "list" {
  * Whether "Several values" can be turned on for `row`, whose template has `places`. An
  * incompatible setting stays editable until the user turns it off (TPL-41).
  */
-export function multipleSwitch(row: FieldRow, places: api.ProfilePlace[]): { disabled: boolean; hint: MessageKey } {
+export function multipleSwitch(row: FieldRow, places: ProfilePlace[]): { disabled: boolean; hint: MessageKey } {
   if (valueShape(fieldSource(row)) === "single") return { disabled: !row.multiple, hint: "fields.multipleReserved" };
   if (isDropDown(row, places)) return { disabled: !row.multiple, hint: "fields.multipleDropdown" };
   return { disabled: false, hint: "fields.multipleHint" };
@@ -679,7 +681,7 @@ interface LinkReason {
  * `block`: no field writes it (or its field is disabled), no Word input box shows its
  * value, or the one that does cannot follow it; or it is a custom property.
  */
-function linkReason(name: string, block: api.LinkBlock, rows: FieldRow[]): LinkReason {
+function linkReason(name: string, block: LinkBlock, rows: FieldRow[]): LinkReason {
   switch (block.reason) {
     case "custom":
       return { key: "fields.linkCustom", params: { name }, add: false };
@@ -710,7 +712,7 @@ export interface LinkSwitch {
  */
 export function linkSwitch(
   name: string,
-  state: api.PropertyLink | undefined,
+  state: PropertyLink | undefined,
   linked: string[],
   rows: FieldRow[],
 ): LinkSwitch {
@@ -788,7 +790,7 @@ export function kindChange(row: FieldRow, kind: ValueKind): Pick<FieldRow, "form
 }
 
 /** How many fields a variant has, and how many of them are disabled. */
-export function fieldCounts(fields: Record<string, api.ProfileField>): { all: number; disabled: number } {
+export function fieldCounts(fields: Record<string, ProfileField>): { all: number; disabled: number } {
   const all = Object.values(fields);
   return { all: all.length, disabled: all.filter((field) => field.disabled).length };
 }
@@ -840,10 +842,10 @@ const SWITCHES = ["math", "mermaid"] as const;
 export type Switchable = (typeof SWITCHES)[number];
 
 /** Whether `option` is on for a variant: the default when the option is absent. */
-export const isOn = (options: api.VariantOptions, option: Switchable) => options[option] !== false;
+export const isOn = (options: VariantOptions, option: Switchable) => options[option] !== false;
 
 /** Turns `option` on or off for a variant; on removes the option, the default. */
-export function setOn(variant: api.Variant, option: Switchable, on: boolean) {
+export function setOn(variant: Variant, option: Switchable, on: boolean) {
   if (on) delete variant.options[option];
   else variant.options[option] = false;
 }
@@ -863,14 +865,14 @@ export type Change =
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const text = (value: string | undefined) => value?.trim() ?? "";
 /** The values a field offers and whether it holds several, as one comparable value. */
-const valuesOf = (field: api.ProfileField) => [
+const valuesOf = (field: ProfileField) => [
   field.options ?? [],
   field.multiple === true,
   field.multiple === true && field.join === "comma",
 ];
 
 /** The parts of the field `key` that differ between `a` and `b`. */
-function fieldParts(key: string, a: api.ProfileField, b: api.ProfileField): FieldPart[] {
+function fieldParts(key: string, a: ProfileField, b: ProfileField): FieldPart[] {
   const parts: [FieldPart, boolean][] = [
     ["label", text(a.label) !== text(b.label)],
     ["source", (text(a.source) || key) !== (text(b.source) || key)],
@@ -884,9 +886,9 @@ function fieldParts(key: string, a: api.ProfileField, b: api.ProfileField): Fiel
 }
 
 /** What differs between the fields of two states of a variant, but their order; `lang` names it when the profile has several. */
-function fieldChanges(before: api.Variant, after: api.Variant, lang: string | null): Change[] {
+function fieldChanges(before: Variant, after: Variant, lang: string | null): Change[] {
   const out: Change[] = [];
-  const name = (key: string, field: api.ProfileField) => text(field.label) || key;
+  const name = (key: string, field: ProfileField) => text(field.label) || key;
   for (const [key, field] of Object.entries(after.fields)) {
     const old = before.fields[key];
     if (!old) {
@@ -904,10 +906,10 @@ function fieldChanges(before: api.Variant, after: api.Variant, lang: string | nu
 }
 
 /** What differs between two states of the variant `lang` besides its fields: their order, typography and options. */
-function variantChanges(before: api.Variant, after: api.Variant, lang: string): Change[] {
+function variantChanges(before: Variant, after: Variant, lang: string): Change[] {
   const out: Change[] = [];
   // The order of the fields kept, which the conversion form and the starter follow.
-  const kept = (from: string[], within: Record<string, api.ProfileField>) => from.filter((key) => key in within);
+  const kept = (from: string[], within: Record<string, ProfileField>) => from.filter((key) => key in within);
   if (!same(kept(Object.keys(before.fields), after.fields), kept(Object.keys(after.fields), before.fields))) {
     out.push({ kind: "order", lang });
   }
@@ -925,12 +927,12 @@ function variantChanges(before: api.Variant, after: api.Variant, lang: string): 
  * leaving the editor. Fields are named by label, else key; with several languages each
  * field change names its variant. Only the variants both have are compared.
  */
-export function changes(saved: api.ProfileFamily, edited: api.ProfileFamily): Change[] {
+export function changes(saved: ProfileFamily, edited: ProfileFamily): Change[] {
   const out: Change[] = [];
   if (text(saved.name) !== text(edited.name)) out.push({ kind: "name" });
   if (text(saved.organization) !== text(edited.organization)) out.push({ kind: "organization" });
   if (text(saved.kind) !== text(edited.kind)) out.push({ kind: "kind" });
-  const cleaning = (family: api.ProfileFamily) =>
+  const cleaning = (family: ProfileFamily) =>
     Object.values(family.variants).map((variant) => variant.options.clean_file_names !== false);
   if (text(saved.output_name) !== text(edited.output_name) || !same(cleaning(saved), cleaning(edited))) {
     out.push({ kind: "outputName" });
@@ -945,13 +947,13 @@ export function changes(saved: api.ProfileFamily, edited: api.ProfileFamily): Ch
 }
 
 /** Whether the fields of a variant differ between `before` and `after`: one added, removed or changed. */
-function fieldsChanged(before: Record<string, api.ProfileField>, after: Record<string, api.ProfileField>): boolean {
+function fieldsChanged(before: Record<string, ProfileField>, after: Record<string, ProfileField>): boolean {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
   return [...keys].some((key) => !before[key] || !after[key] || fieldParts(key, before[key], after[key]).length > 0);
 }
 
 /** Whether a variant is marked (TPL-28): it keeps the user's original, or a field targets a mark. */
-function isMarked(variant: api.Variant): boolean {
+function isMarked(variant: Variant): boolean {
   return variant.original !== undefined || Object.values(variant.fields).some((field) => field.target?.startsWith("cc:formwork:"));
 }
 
@@ -960,7 +962,7 @@ function isMarked(variant: api.Variant): boolean {
  * save does for a marked variant whose fields changed (TPL-29): the template changes, so
  * its preview goes out of date although its pages look the same.
  */
-export function remarkedLanguages(saved: api.ProfileFamily, edited: api.ProfileFamily): string[] {
+export function remarkedLanguages(saved: ProfileFamily, edited: ProfileFamily): string[] {
   return Object.entries(edited.variants)
     .filter(([lang, after]) => {
       const before = saved.variants[lang];
@@ -976,10 +978,10 @@ export function remarkedLanguages(saved: api.ProfileFamily, edited: api.ProfileF
  * loses nothing (08-06). New profiles need none.
  */
 export function importChoices(
-  entries: api.BundleEntry[],
-  picked: Record<string, api.ImportChoice>,
-): Record<string, api.ImportChoice> {
-  const choices: Record<string, api.ImportChoice> = {};
+  entries: BundleEntry[],
+  picked: Record<string, ImportChoice>,
+): Record<string, ImportChoice> {
+  const choices: Record<string, ImportChoice> = {};
   for (const entry of entries) {
     if (entry.status === "installed") choices[entry.id] = picked[entry.id] ?? "keep_both";
   }
@@ -987,7 +989,7 @@ export function importChoices(
 }
 
 /** How many profiles of a bundle the choices import: all but the skipped ones. */
-export function importCount(entries: api.BundleEntry[], choices: Record<string, api.ImportChoice>): number {
+export function importCount(entries: BundleEntry[], choices: Record<string, ImportChoice>): number {
   return entries.filter((entry) => choices[entry.id] !== "skip").length;
 }
 

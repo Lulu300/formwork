@@ -7,13 +7,15 @@
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 
-import * as api from "$lib/api";
+import type { ProfileFamily } from "$lib/api/profile";
+import type { ThemeCatalog, WordRow } from "$lib/api/themes";
+import * as themesApi from "$lib/api/themes";
 import type { Language } from "$lib/i18n";
 
 /** The theme data read so far. Each read replaces a field whole: no deep proxy over the lists. */
 export const themes = new (class {
   /** The built-in themes and the shipped fonts, in `language`. */
-  catalog = $state.raw<api.ThemeCatalog | null>(null);
+  catalog = $state.raw<ThemeCatalog | null>(null);
   language = $state<Language | null>(null);
   /** The language of `thumbs`, read when a gallery is shown. */
   galleryLanguage = $state<Language | null>(null);
@@ -36,7 +38,7 @@ export function releaseThemeData(): void {
 export function loadCatalog(language: Language): void {
   if (themes.language === language) return;
   themes.language = language;
-  api
+  themesApi
     .themeCatalog()
     .then((catalog) => themes.language === language && (themes.catalog = catalog))
     .catch(() => {});
@@ -47,7 +49,7 @@ export function loadGallery(language: Language): void {
   if (themes.galleryLanguage === language) return;
   themes.galleryLanguage = language;
   themes.thumbs = {};
-  api
+  themesApi
     .themeGallery(language)
     .then((pages) => themes.galleryLanguage === language && (themes.thumbs = Object.fromEntries(pages)))
     .catch(() => {});
@@ -75,7 +77,7 @@ function loadSystemFonts(): void {
   systemFontsStale = false;
   const token = ++systemFontsToken;
   themes.system ??= [];
-  api
+  themesApi
     .systemFonts(refresh)
     .then((families) => {
       if (token === systemFontsToken) themes.system = families;
@@ -104,13 +106,13 @@ export function useSystemFonts(): () => void {
 }
 
 /** The built-in theme words of each language read so far; `undefined` until read. Reactive. */
-export const builtInWords = new SvelteMap<string, api.WordRow[]>();
+export const builtInWords = new SvelteMap<string, WordRow[]>();
 
 /** Reads the built-in theme words of `lang` once per session. */
 export function loadBuiltInWords(lang: string): void {
   if (builtInWords.has(lang)) return;
   builtInWords.set(lang, []);
-  api
+  themesApi
     .builtInWords(lang)
     .then((words) => builtInWords.set(lang, words))
     .catch(() => builtInWords.delete(lang));
@@ -131,13 +133,13 @@ export function builtInTexts(lang: string): Record<string, string> {
 /** The first theme page of a profile variant, by `id/lang/modified`; `null` when it cannot be made. */
 const covers = new SvelteMap<string, string | null>();
 
-const coverKey = (profile: api.ProfileFamily, lang: string) => `${profile.id}/${lang}/${profile.modified ?? ""}`;
+const coverKey = (profile: ProfileFamily, lang: string) => `${profile.id}/${lang}/${profile.modified ?? ""}`;
 
 /**
  * The first theme page of the variant `lang` of an installed profile: `undefined` until
  * `loadThemeCover` read it, `null` when it cannot be made. Reactive.
  */
-export function themeCover(profile: api.ProfileFamily, lang: string): string | null | undefined {
+export function themeCover(profile: ProfileFamily, lang: string): string | null | undefined {
   return covers.get(coverKey(profile, lang));
 }
 
@@ -164,13 +166,13 @@ function startCovers(): void {
 }
 
 /** Makes the first theme page of the variant `lang` of `profile`, unless made since its last save; at most `MAX_COVERS` at a time. */
-export function loadThemeCover(profile: api.ProfileFamily, lang: string): void {
+export function loadThemeCover(profile: ProfileFamily, lang: string): void {
   const key = coverKey(profile, lang);
   if (covers.has(key) || making.has(key) || waiting.some((cover) => cover.key === key)) return;
   waiting.push({
     key,
     make: () =>
-      api
+      themesApi
         .themePreview(profile, lang)
         .then((preview) => void covers.set(key, preview.value.thumbs?.[0] ?? preview.value.files[0] ?? null))
         .catch(() => void covers.set(key, null)),
@@ -179,7 +181,7 @@ export function loadThemeCover(profile: api.ProfileFamily, lang: string): void {
 }
 
 /** Forgets the covers of profile variants that are no longer in `profiles` or were saved since: their keys would stay for the session. */
-export function forgetStaleCovers(profiles: api.ProfileFamily[]): void {
+export function forgetStaleCovers(profiles: ProfileFamily[]): void {
   const live = profiles.flatMap((profile) => Object.keys(profile.variants).map((lang) => coverKey(profile, lang)));
   for (const key of [...covers.keys()]) if (!live.includes(key)) covers.delete(key);
 }

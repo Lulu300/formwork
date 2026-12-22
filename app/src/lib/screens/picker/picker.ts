@@ -1,7 +1,8 @@
 // Profile picker logic that does not touch the UI (D19): the profile shown first and
 // preselected, the variant a click picks, and the groups of cards.
 
-import type * as api from "$lib/api";
+import type { BuiltInTheme } from "$lib/api/convert";
+import type { ProfileFamily } from "$lib/api/profile";
 import { type PartsFilter, filterByParts } from "$lib/parts";
 import { filterProfiles, folded, type GroupBy, groupProfiles } from "$lib/profiles";
 
@@ -69,7 +70,7 @@ const primary = (tag: string) => tag.toLowerCase().split(/[-_]/)[0];
  * The variant of `profile` to use: `wanted` when the profile has it, else the variant of
  * the detected language (exact tag, then its primary subtag), else the default one.
  */
-export function variantFor(profile: api.ProfileFamily, detected?: string | null, wanted?: string): string {
+export function variantFor(profile: ProfileFamily, detected?: string | null, wanted?: string): string {
   const languages = Object.keys(profile.variants);
   if (wanted && languages.includes(wanted)) return wanted;
   if (detected) {
@@ -88,7 +89,7 @@ export interface PickerGroup {
   kind: "most-used" | "group";
   /** The organization or kind; `null` for the profiles without one and for "most used". */
   name: string | null;
-  profiles: api.ProfileFamily[];
+  profiles: ProfileFamily[];
 }
 
 /** How many profiles "Most used" shows at most. */
@@ -101,7 +102,7 @@ export const MOST_USED_MAX = 8;
  * the built-in `default` and the profiles `keep` names.
  */
 export function pickerGroups(
-  profiles: api.ProfileFamily[],
+  profiles: ProfileFamily[],
   options: {
     by: GroupBy;
     search: string;
@@ -129,7 +130,7 @@ export function pickerGroups(
  * The built-in themes the picker shows under "Built-in themes" (V4-D12): none with the
  * "Word" filter, else those whose name or purpose the search matches, in their order.
  */
-export function pickerThemes(themes: api.BuiltInTheme[], search: string, parts: PartsFilter): api.BuiltInTheme[] {
+export function pickerThemes(themes: BuiltInTheme[], search: string, parts: PartsFilter): BuiltInTheme[] {
   if (parts === "word") return [];
   const words = folded(search).split(/\s+/).filter(Boolean);
   return themes.filter((theme) => {

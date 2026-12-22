@@ -3,7 +3,8 @@
 // between each language's Word and theme typography (4.2), and the summary of unsaved
 // theme changes.
 
-import type * as api from "$lib/api";
+import type { ProfileFamily, ThemeRecord, Typography, Variant, VariantTheme } from "$lib/api/profile";
+import type { CatalogTheme, ThemeCatalog } from "$lib/api/themes";
 import type { MessageKey } from "$lib/i18n";
 import { isMessageKey, t } from "$lib/i18n/current.svelte";
 import { DEFAULT_THEME } from "$lib/parts";
@@ -20,7 +21,7 @@ export const MAX_TOC_DEPTH = 6;
 export const isAccent = (text: string) => /^#[0-9a-f]{6}$/i.test(text);
 
 /** The built-in theme `part` starts from, as the catalog describes it. */
-export function baseOf(part: api.ThemeRecord | undefined, catalog: api.ThemeCatalog | null): api.CatalogTheme | undefined {
+export function baseOf(part: ThemeRecord | undefined, catalog: ThemeCatalog | null): CatalogTheme | undefined {
   const id = part?.base ?? DEFAULT_THEME;
   return catalog?.themes.find((theme) => theme.id === id);
 }
@@ -75,7 +76,7 @@ export const THEME_TEXTS: ThemeText[] = ["header", "footer", "notice", "cover_no
 export const PROSE_TEXTS: ThemeText[] = ["cover_note", "closing"];
 
 /** The text `which` the language `lang` shows: its own, else the family's; empty when neither sets one. */
-export function textOf(family: api.ProfileFamily, lang: string, which: ThemeText): string {
+export function textOf(family: ProfileFamily, lang: string, which: ThemeText): string {
   return family.variants[lang]?.theme?.[which] ?? family.theme?.[which] ?? "";
 }
 
@@ -84,7 +85,7 @@ export function textOf(family: api.ProfileFamily, lang: string, which: ThemeText
  * language without a text of its own, while the default language sets one. A text cleared
  * (`""`) is its own.
  */
-export const inherits = (family: api.ProfileFamily, lang: string, which: ThemeText) =>
+export const inherits = (family: ProfileFamily, lang: string, which: ThemeText) =>
   lang !== family.default_lang && family.variants[lang]?.theme?.[which] === undefined && !!family.theme?.[which];
 
 /**
@@ -92,7 +93,7 @@ export const inherits = (family: api.ProfileFamily, lang: string, which: ThemeTe
  * language's text it takes, as "As FR: {title}" (no tag of its own), that it is empty on
  * purpose, or an example.
  */
-export function textPlaceholder(family: api.ProfileFamily, lang: string, which: ThemeText): string {
+export function textPlaceholder(family: ProfileFamily, lang: string, which: ThemeText): string {
   if (inherits(family, lang, which)) {
     return t("appearance.asDefault", { lang: family.default_lang.toUpperCase(), text: family.theme?.[which] ?? "" });
   }
@@ -105,7 +106,7 @@ export function textPlaceholder(family: api.ProfileFamily, lang: string, which: 
  * keeps its own text, dropped once it equals the family's. Clearing a text another
  * language takes from the family stores `""`: nothing in this language.
  */
-export function setText(family: api.ProfileFamily, lang: string, which: ThemeText, text: string): void {
+export function setText(family: ProfileFamily, lang: string, which: ThemeText, text: string): void {
   const variant = family.variants[lang];
   if (!family.theme || !variant) return;
   const own = variant.theme?.[which] !== undefined;
@@ -122,11 +123,11 @@ export function setText(family: api.ProfileFamily, lang: string, which: ThemeTex
 }
 
 /** Whether the language `lang` sets a theme text of its own. */
-export const ownTexts = (family: api.ProfileFamily, lang: string) =>
+export const ownTexts = (family: ProfileFamily, lang: string) =>
   THEME_TEXTS.some((which) => family.variants[lang]?.theme?.[which] !== undefined);
 
 /** Sets the theme of the variant `variant` to `theme`, or removes it when it sets nothing. */
-function setVariantTheme(variant: api.Variant, theme: api.VariantTheme): void {
+function setVariantTheme(variant: Variant, theme: VariantTheme): void {
   if (Object.keys(theme).length > 0) variant.theme = theme;
   else delete variant.theme;
 }
@@ -135,7 +136,7 @@ function setVariantTheme(variant: api.Variant, theme: api.VariantTheme): void {
  * Makes the PDF of the language `lang` come from the theme (`pdf: default`) or back from
  * the Word template: off removes the key, as the profile stores it.
  */
-export function setThemePdf(family: api.ProfileFamily, lang: string, on: boolean): void {
+export function setThemePdf(family: ProfileFamily, lang: string, on: boolean): void {
   const variant = family.variants[lang];
   if (!variant) return;
   const { pdf: _dropped, ...rest } = variant.theme ?? {};
@@ -143,7 +144,7 @@ export function setThemePdf(family: api.ProfileFamily, lang: string, on: boolean
 }
 
 /** Drops the theme texts of the language `lang`: it takes the family's again. */
-export function resetTexts(family: api.ProfileFamily, lang: string): void {
+export function resetTexts(family: ProfileFamily, lang: string): void {
   const variant = family.variants[lang];
   if (!variant?.theme) return;
   const theme = { ...variant.theme };
@@ -155,7 +156,7 @@ export function resetTexts(family: api.ProfileFamily, lang: string): void {
  * Gives the language `lang` the texts of the default language, as its own, to translate:
  * the ones it set itself are replaced. The default language is left as it is.
  */
-export function copyTexts(family: api.ProfileFamily, lang: string): void {
+export function copyTexts(family: ProfileFamily, lang: string): void {
   const variant = family.variants[lang];
   const from = family.variants[family.default_lang];
   if (!variant || !family.theme || lang === family.default_lang) return;
@@ -169,7 +170,7 @@ export function copyTexts(family: api.ProfileFamily, lang: string): void {
 }
 
 /** The theme without the texts and words, for a language added as a copy of another. */
-export function withoutTexts(theme: api.VariantTheme | undefined): api.VariantTheme | undefined {
+export function withoutTexts(theme: VariantTheme | undefined): VariantTheme | undefined {
   if (!theme) return undefined;
   const rest = { ...theme };
   for (const which of THEME_TEXTS) delete rest[which];
@@ -178,7 +179,7 @@ export function withoutTexts(theme: api.VariantTheme | undefined): api.VariantTh
 }
 
 /** The words the language `lang` changes: each word key with its text. */
-export const ownWords = (family: api.ProfileFamily, lang: string): Record<string, string> =>
+export const ownWords = (family: ProfileFamily, lang: string): Record<string, string> =>
   family.variants[lang]?.theme?.words ?? {};
 
 /**
@@ -186,7 +187,7 @@ export const ownWords = (family: api.ProfileFamily, lang: string): Record<string
  * equal to the language's built-in word in `builtIn`, as the profile stores them.
  */
 export function setWords(
-  family: api.ProfileFamily,
+  family: ProfileFamily,
   lang: string,
   words: Record<string, string>,
   builtIn: Record<string, string>,
@@ -227,7 +228,7 @@ export const changedWords = (words: Record<string, string>, builtIn: Record<stri
   Object.entries(words).filter(([key, text]) => text !== "" && text !== builtIn[key]).length;
 
 /** How many of the five texts the language `lang` sets itself, and how many it takes from the default language. */
-function textCounts(family: api.ProfileFamily, lang: string): { own: number; inherited: number } {
+function textCounts(family: ProfileFamily, lang: string): { own: number; inherited: number } {
   const inherited = THEME_TEXTS.filter((which) => inherits(family, lang, which)).length;
   const own = THEME_TEXTS.filter((which) =>
     lang === family.default_lang
@@ -242,7 +243,7 @@ function textCounts(family: api.ProfileFamily, lang: string): { own: number; inh
  * 2 as FR · Words: built in, 2 changed". `builtIn` tells whether the language has built-in
  * words; without them the theme writes English (SMP-19).
  */
-export function themeLine(family: api.ProfileFamily, lang: string, builtIn: boolean): string {
+export function themeLine(family: ProfileFamily, lang: string, builtIn: boolean): string {
   const { own, inherited } = textCounts(family, lang);
   const changed = Object.keys(ownWords(family, lang)).length;
   const words = [
@@ -257,8 +258,8 @@ export function themeLine(family: api.ProfileFamily, lang: string, builtIn: bool
 }
 
 /** `part` without the records that set nothing, as the profile stores it. */
-export function pruned(part: api.ThemeRecord): api.ThemeRecord {
-  const out: api.ThemeRecord = { ...part };
+export function pruned(part: ThemeRecord): ThemeRecord {
+  const out: ThemeRecord = { ...part };
   for (const key of ["fonts", "toc", "html", "custom"] as const) {
     const record = out[key];
     if (record && Object.values(record).every((value) => value === undefined)) delete out[key];
@@ -271,7 +272,7 @@ export function pruned(part: api.ThemeRecord): api.ThemeRecord {
  * save reads an override that sets nothing as "unset" and removes the installed one,
  * which a variant without the key would keep (`VariantTheme::over`).
  */
-export function clearedTexts(saved: api.ProfileFamily, edited: api.ProfileFamily): void {
+export function clearedTexts(saved: ProfileFamily, edited: ProfileFamily): void {
   for (const [lang, variant] of Object.entries(edited.variants)) {
     if (!variant.theme && saved.variants[lang]?.theme) variant.theme = {};
   }
@@ -281,7 +282,7 @@ export function clearedTexts(saved: api.ProfileFamily, edited: api.ProfileFamily
  * `rules` with every rule turned off (`enabled: false`) or back on; on removes the key, the
  * default. The individual rules stay as they are, so turning them on again loses nothing.
  */
-export function withTypographyEnabled(rules: api.Typography, on: boolean): api.Typography {
+export function withTypographyEnabled(rules: Typography, on: boolean): Typography {
   const { enabled: _dropped, ...rest } = rules;
   return on ? rest : { ...rest, enabled: false };
 }
@@ -305,15 +306,15 @@ export type TypographyRule = (typeof TYPOGRAPHY_RULES)[number];
  * Whether the theme outputs of `variant` follow its Word typography: linked, the default,
  * while its theme has no `typography` of its own.
  */
-export const typographyLinked = (variant: api.Variant | undefined) => variant?.theme?.typography === undefined;
+export const typographyLinked = (variant: Variant | undefined) => variant?.theme?.typography === undefined;
 
 /** Unlinks the theme typography of `variant`: it gets a copy of the Word rules, so nothing changes yet. */
-export function unlinkTypography(variant: api.Variant): void {
+export function unlinkTypography(variant: Variant): void {
   variant.theme = { ...variant.theme, typography: { ...variant.typography } };
 }
 
 /** Relinks the theme typography of `variant` to Word: the theme's own rules go. */
-export function relinkTypography(variant: api.Variant): void {
+export function relinkTypography(variant: Variant): void {
   if (!variant.theme) return;
   const { typography: _own, ...rest } = variant.theme;
   if (Object.keys(rest).length > 0) variant.theme = rest;
@@ -332,12 +333,12 @@ export interface RuleDifference {
  * rule unset taking the language default in `defaults`. None while they are linked.
  */
 export function typographyDifferences(
-  variant: api.Variant | undefined,
-  defaults: api.Typography | null,
+  variant: Variant | undefined,
+  defaults: Typography | null,
 ): RuleDifference[] {
   const own = variant?.theme?.typography;
   if (!variant || own === undefined) return [];
-  const valueIn = (rules: api.Typography | undefined, rule: TypographyRule) => rules?.[rule] ?? defaults?.[rule];
+  const valueIn = (rules: Typography | undefined, rule: TypographyRule) => rules?.[rule] ?? defaults?.[rule];
   return TYPOGRAPHY_RULES.map((rule) => ({ rule, word: valueIn(variant.typography, rule), theme: valueIn(own, rule) })).filter(
     (difference) => difference.word !== difference.theme,
   );
@@ -347,14 +348,14 @@ export function typographyDifferences(
 export type ThemeChange = { kind: "theme" } | { kind: "themeText" | "themeWords" | "themeTypography" | "themePdf"; lang: string };
 
 /** What differs in the theme part between the profile as saved and as edited. */
-export function themeChanges(saved: api.ProfileFamily, edited: api.ProfileFamily): ThemeChange[] {
+export function themeChanges(saved: ProfileFamily, edited: ProfileFamily): ThemeChange[] {
   const out: ThemeChange[] = [];
   const json = (value: unknown) => JSON.stringify(value ?? null);
   if (json(saved.theme && pruned(saved.theme)) !== json(edited.theme && pruned(edited.theme))) out.push({ kind: "theme" });
   for (const [lang, after] of Object.entries(edited.variants)) {
     const before = saved.variants[lang];
     if (!before) continue;
-    const texts = (theme: api.VariantTheme | undefined) => json(THEME_TEXTS.map((which) => theme?.[which]));
+    const texts = (theme: VariantTheme | undefined) => json(THEME_TEXTS.map((which) => theme?.[which]));
     if (texts(before.theme) !== texts(after.theme)) out.push({ kind: "themeText", lang });
     if (json(before.theme?.words) !== json(after.theme?.words)) out.push({ kind: "themeWords", lang });
     if (json(before.theme?.typography) !== json(after.theme?.typography)) out.push({ kind: "themeTypography", lang });

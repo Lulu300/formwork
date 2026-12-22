@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { Conversion, Converted, FormField, Output, ProfileFamily, ProfileField, Variant } from "./api";
+import type { Converted } from "./api/convert";
+import type { FormField } from "./api/documents";
+import type { Conversion } from "./api/home";
+import type { ProfileFamily, ProfileField, Variant } from "./api/profile";
+import type { Output } from "./api/results";
 import {
   allowedOnly,
   allowedOutputs,

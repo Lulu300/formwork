@@ -1,7 +1,7 @@
 // What a profile can produce (V4-D12): from its Word templates, its theme, or both. The
 // chips of the profile lists, the "Outputs" filter and the work screen's formats read it.
 
-import type * as api from "./api";
+import type * as api from "./api/profile";
 
 /** What a profile, or one of its languages, can produce (`formwork_core::theme::Parts`). */
 export type Parts = "word" | "theme" | "word+theme";

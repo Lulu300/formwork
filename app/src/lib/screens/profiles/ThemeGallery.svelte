@@ -1,7 +1,7 @@
 <!-- The gallery of the 7 built-in themes (V4-D11): the first page of each, its name and,
      with `purposes`, what it is for. The chosen one has a tick. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type * as api from "$lib/api/themes";
   import { isMessageKey, t, uiLanguage } from "$lib/i18n/current.svelte";
   import { imageUrl } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";

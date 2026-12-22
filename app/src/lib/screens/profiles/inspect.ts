@@ -3,7 +3,10 @@
 
 import { open } from "@tauri-apps/plugin-dialog";
 
-import * as api from "$lib/api";
+import type { Profile, StyleRole, Variant } from "$lib/api/profile";
+import type { Warning } from "$lib/api/results";
+import type { ProfilePlace } from "$lib/api/templates";
+import * as templatesApi from "$lib/api/templates";
 import { t } from "$lib/i18n/current.svelte";
 import { TEMPLATE_EXTENSIONS } from "$lib/profiles";
 
@@ -13,10 +16,10 @@ export interface Inspection {
   /** The language a variant made from the file gets, e.g. `fr`; `und` when it states none. */
   lang: string;
   /** The proposed variant: fields, styles, body start. Nothing of it is saved. */
-  variant: api.Profile;
+  variant: Profile;
   /** Every place of the template a field could write to, with the proposed fields that use it. */
-  places: api.ProfilePlace[];
-  warnings: api.Warning[];
+  places: ProfilePlace[];
+  warnings: Warning[];
 }
 
 /** Asks for a Word template file; `null` when the user cancels. */
@@ -30,8 +33,8 @@ export async function pickTemplate(): Promise<string | null> {
 
 /** Reads `file` with the engine's inspection and writes nothing. A failure rejects with the command error. */
 export async function inspectFile(file: string): Promise<Inspection> {
-  const [inspected, lang] = await Promise.all([api.inspectTemplate(file), api.templateLanguage(file)]);
-  const places = await api.templatePlaces(file, inspected.value.fields);
+  const [inspected, lang] = await Promise.all([templatesApi.inspectTemplate(file), templatesApi.templateLanguage(file)]);
+  const places = await templatesApi.templatePlaces(file, inspected.value.fields);
   return { file, lang, variant: inspected.value, places, warnings: inspected.warnings };
 }
 
@@ -51,8 +54,8 @@ export function takeStartFile(): string | null {
 }
 
 /** The style roles a template's inspection names, in role order, each with the style it maps to. */
-export function namedStyles(variant: Pick<api.Variant, "styles">): [api.StyleRole, string][] {
-  return Object.entries(variant.styles ?? {}) as [api.StyleRole, string][];
+export function namedStyles(variant: Pick<Variant, "styles">): [StyleRole, string][] {
+  return Object.entries(variant.styles ?? {}) as [StyleRole, string][];
 }
 
 /**

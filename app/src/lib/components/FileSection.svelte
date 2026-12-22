@@ -3,7 +3,7 @@
      it (its language and where that comes from, the profile it names), with "Info" for the
      whole summary and, for a Markdown file, "Check" (WP-187b). -->
 <script lang="ts">
-  import type { DocumentSummary } from "$lib/api";
+  import type { DocumentSummary } from "$lib/api/home";
   import { fileName, folderOf } from "$lib/convert";
   import { languageSource } from "$lib/document-tools";
   import { t } from "$lib/i18n/current.svelte";

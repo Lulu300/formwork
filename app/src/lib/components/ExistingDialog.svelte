@@ -2,7 +2,7 @@
      keep both (the new file gets a number) or replace, "Do the same for the PDF" when the
      PDF exists too (else the window asks again for it), and "Don't ask again". -->
 <script lang="ts">
-  import type { ExistingOutput } from "$lib/api";
+  import type { ExistingOutput } from "$lib/api/convert";
   import { type ExistingAnswer, type ExistingState, existingAnswer, fileName, folderOf } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";

@@ -3,23 +3,20 @@
 // entry point `openFile` opens a file in the Convert tab.
 
 import type {
-  CommandError,
   ConvertRequest,
   Converted,
   ExistingOutput,
-  FolderOutput,
-  FormField,
   OnExisting,
-  Output,
   PdfChoice,
   PdfEngine,
   PdfError,
   PdfMaker,
-  ProfileFamily,
-  ProfileField,
-  Variant,
   WordEngine,
-} from "./api";
+} from "./api/convert";
+import type { FormField } from "./api/documents";
+import type { FolderOutput } from "./api/home";
+import type { ProfileFamily, ProfileField, Variant } from "./api/profile";
+import type { CommandError, Output } from "./api/results";
 import { type Parts, hasTheme, hasWord } from "./parts";
 
 export { type OpenOptions, openFile, reconvertFile } from "./work.svelte";

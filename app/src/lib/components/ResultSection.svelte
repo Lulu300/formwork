@@ -3,7 +3,8 @@
      comes from, what else happened, and the warnings by ID. A partial result (D18) says that the PDF
      was not written, with its error and "Retry the PDF": it never looks like a success. -->
 <script lang="ts">
-  import type { Converted, Output } from "$lib/api";
+  import type { Converted } from "$lib/api/convert";
+  import type { Output } from "$lib/api/results";
   import { type ResultFile, fileName, resultFiles } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";

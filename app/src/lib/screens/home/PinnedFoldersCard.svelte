@@ -5,7 +5,7 @@
   import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
   import { onMount } from "svelte";
 
-  import type * as api from "$lib/api";
+  import type * as api from "$lib/api/home";
   import { t } from "$lib/i18n/current.svelte";
   import {
     defaultProfileId,

@@ -1,7 +1,9 @@
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 
-import type * as api from "$lib/api";
+import type { Variant } from "$lib/api/profile";
+import type { Warning } from "$lib/api/results";
+import type { CheckProblem } from "$lib/api/templates";
 import type { ProfileEditor } from "./profile-editor.svelte";
 import { type PendingCheck, pendingCheck } from "./replace";
 import ReplaceCheck from "./ReplaceCheck.svelte";
@@ -10,7 +12,7 @@ import ReplaceCheck from "./ReplaceCheck.svelte";
 vi.stubGlobal("document", { documentElement: { lang: "en" } });
 
 /** The panel for `checked`, in an editor whose French variant has the field "version" labelled "Version". */
-function panel(checked: PendingCheck, variant: Partial<api.Variant> = {}): string {
+function panel(checked: PendingCheck, variant: Partial<Variant> = {}): string {
   const editor = {
     checked,
     rows: { fr: [{ key: "version", label: "Version" }] },
@@ -19,7 +21,7 @@ function panel(checked: PendingCheck, variant: Partial<api.Variant> = {}): strin
   return render(ReplaceCheck, { props: { editor, attempt: async () => {} } }).body;
 }
 
-const problems: api.CheckProblem[] = [
+const problems: CheckProblem[] = [
   { id: "TPL-21", message: "the new template has no table of contents", location: null, fix: { kind: "body_start" } },
   { id: "TPL-20", message: "field version writes nowhere", location: null, fix: { kind: "field", key: "version" } },
 ];
@@ -55,7 +57,7 @@ describe("replace check panel", () => {
   });
 
   it("tpl_36 counts the texts a copy left untranslated, with the button to their window", () => {
-    const untranslated: api.Warning = { id: "TPL-36", message: "12 fixed texts of the EN template are the same as in FR", location: null };
+    const untranslated: Warning = { id: "TPL-36", message: "12 fixed texts of the EN template are the same as in FR", location: null };
     const check = { problems: [], matched: [], preview: true, pending: true };
     const body = panel(pendingCheck("fr", check, {}, true, [], untranslated));
     expect(body).toContain("1 problem found:");
@@ -64,7 +66,7 @@ describe("replace check panel", () => {
   });
 
   it("tpl_39 offers to repair a broken SharePoint part", () => {
-    const broken: api.CheckProblem = {
+    const broken: CheckProblem = {
       id: "TPL-39",
       message: "the SharePoint properties part customXml/item1.xml lost its root",
       location: null,
@@ -77,7 +79,7 @@ describe("replace check panel", () => {
   });
 
   it("tpl_14 offers one proofing language for styles proofed in another language, then says it is on", () => {
-    const other: api.CheckProblem = {
+    const other: CheckProblem = {
       id: "TPL-14",
       key: "TPL-14.other-languages",
       message: "styles of the template proof their text in another language than fr: Heading 2",

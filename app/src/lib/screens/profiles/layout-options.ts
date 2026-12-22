@@ -1,6 +1,6 @@
 // What the selects and switches of the Layout tab offer, in the UI language.
 
-import type * as api from "$lib/api";
+import type * as api from "$lib/api/layout";
 import { t, uiLanguage } from "$lib/i18n/current.svelte";
 import { formatNumber } from "$lib/ui/number";
 import {

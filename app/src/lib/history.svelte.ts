@@ -3,7 +3,11 @@
 // profiles. Converting again goes through the work screen (`reconvertFile`); a failed PDF
 // is retried from here (`retryPdf`, `pdfRetries`).
 
-import * as api from "./api";
+import type { ConvertRequest, ExistingOutput } from "./api/convert";
+import type { Conversion, ProfileUse } from "./api/home";
+import * as convertApi from "./api/convert";
+import * as homeApi from "./api/home";
+import * as resultsApi from "./api/results";
 import { type ExistingAnswer, fileName, pdfFailure, retryEngine } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { closePdfFailure, showPdfFailure } from "./pdf-failure.svelte";
@@ -23,38 +27,38 @@ export const MOST_RECENTS = 20;
  */
 export const history = new (class {
   // Each read replaces them whole: no deep proxy over the list.
-  recents = $state.raw<api.Conversion[]>([]);
-  uses = $state.raw<api.ProfileUse[]>([]);
+  recents = $state.raw<Conversion[]>([]);
+  uses = $state.raw<ProfileUse[]>([]);
 })();
 
 /** Reads the recent files, their status and the profile counts again. */
 async function reloadHistory(): Promise<void> {
-  const [recents, uses] = await Promise.all([api.recentFiles(MOST_RECENTS), api.mostUsedProfiles()]);
+  const [recents, uses] = await Promise.all([homeApi.recentFiles(MOST_RECENTS), homeApi.mostUsedProfiles()]);
   history.recents = recents;
   history.uses = uses;
 }
 
 /** The "Les plus utilisés" group of the profile picker; empty before the first conversion. */
-export const mostUsed = (uses: api.ProfileUse[]) => uses.map((use) => ({ id: use.profile, count: use.count }));
+export const mostUsed = (uses: ProfileUse[]) => uses.map((use) => ({ id: use.profile, count: use.count }));
 
 pickerHooks.mostUsed = () => mostUsed(history.uses);
 
 /** Removes a file from the recent files ("Remove from list"). */
 export async function forgetFile(input: string): Promise<void> {
-  await api.forgetFile(input);
+  await homeApi.forgetFile(input);
   await reloadHistory();
 }
 
 /** Says where a missing file went ("Locate…"): its conversions follow it. */
 export async function relocateFile(from: string, to: string): Promise<void> {
-  await api.relocateFile(from, to);
+  await homeApi.relocateFile(from, to);
   await reloadHistory();
 }
 
 /** The existing-file window of "Retry the PDF" while it asks (D17); the shell shows it. */
 export const retryQuestion = $state<{
   current: {
-    existing: { pdf?: api.ExistingOutput };
+    existing: { pdf?: ExistingOutput };
     kept: { pdf?: string };
     resolve: (answer: ExistingAnswer | null) => void;
   } | null;
@@ -77,14 +81,14 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
   const { pdf_engine, on_existing } = appSettings.settings;
   // The Settings engine, else the one the conversion used or was asked of: never the theme.
   const wordEngine = retryEngine(pdf_engine, retry.engine);
-  const request: api.ConvertRequest = retry.theme
+  const request: ConvertRequest = retry.theme
     ? { ...retry.theme, to: ["pdf"], pdf_engine: "theme" }
     : { input: retry.docx, to: ["pdf"], pdf_engine: wordEngine, output_dir: retry.outputDir };
   try {
     const exported = await retryPdfWith(on_existing, {
-      existing: () => api.existingOutputs(request),
+      existing: () => convertApi.existingOutputs(request),
       keptName: async () => {
-        const names = await api.outputPaths({ ...request, on_existing: "keep_both" }).catch(() => []);
+        const names = await convertApi.outputPaths({ ...request, on_existing: "keep_both" }).catch(() => []);
         return names.length > 0 ? fileName(names[names.length - 1]) : undefined;
       },
       ask: (existing, kept) =>
@@ -94,8 +98,8 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
       remember: (choice) => changeSettings({ on_existing: choice }),
       exportPdf: (onExisting) =>
         retry.theme
-          ? api.exportThemePdf({ ...request, on_existing: onExisting })
-          : api.exportPdf(retry.docx, wordEngine, onExisting, retry.outputDir),
+          ? convertApi.exportThemePdf({ ...request, on_existing: onExisting })
+          : convertApi.exportPdf(retry.docx, wordEngine, onExisting, retry.outputDir),
     });
     if (!exported) return;
     closePdfFailure(retry.document);
@@ -106,13 +110,13 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
       detail: [engine && engine !== "auto" ? fileName(file) : null, retry.changed ? t("home.retryChanged") : null]
         .filter(Boolean)
         .join(" · ") || undefined,
-      actions: [{ label: t("convert.open"), run: () => void api.openPath(file).catch(showFailure) }],
+      actions: [{ label: t("convert.open"), run: () => void convertApi.openPath(file).catch(showFailure) }],
     });
   } catch (failure) {
     showPdfFailure({
       input: retry.input,
       document: retry.document,
-      failure: pdfFailure(api.commandError(failure)),
+      failure: pdfFailure(resultsApi.commandError(failure)),
       retry: () => retryPdf(retry),
     });
   } finally {
@@ -123,7 +127,7 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
 
 /** Empties the history; the files stay on disk. */
 export async function clearHistory(): Promise<void> {
-  await api.clearHistory();
+  await homeApi.clearHistory();
   history.recents = [];
   history.uses = [];
 }

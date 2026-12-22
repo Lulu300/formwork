@@ -2,7 +2,7 @@
      its profile count, the profiles without one, and no filter. The choice filters the
      profile lists everywhere and is saved. -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import * as api from "$lib/api/results";
   import { plural } from "$lib/screens/profiles/shared";
   import { t } from "$lib/i18n/current.svelte";
   import { NO_ORGANIZATION, organizationCounts } from "$lib/organization";

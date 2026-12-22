@@ -2,7 +2,8 @@
 // the version history editor, and the front matter keys that are not profile fields
 // (`author`, `toc`), sent with the other values of a conversion (SPEC §6.2, FMT-06).
 
-import type { FormField, HistoryColumn, HistoryEntry, LanguageSource, ProfileField, VersionTable } from "./api";
+import type { FormField, HistoryEntry, LanguageSource } from "./api/documents";
+import type { HistoryColumn, ProfileField, VersionTable } from "./api/profile";
 import { valueLines } from "./convert";
 import type { MessageKey } from "./i18n/format";
 

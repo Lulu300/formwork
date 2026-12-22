@@ -7,7 +7,7 @@
 <script lang="ts">
   import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
 
-  import type * as api from "$lib/api";
+  import type * as api from "$lib/api/home";
   import PartsChip from "$lib/components/PartsChip.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { type Parts, familyParts, filterByParts } from "$lib/parts";

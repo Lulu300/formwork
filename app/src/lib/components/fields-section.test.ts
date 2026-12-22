@@ -1,7 +1,7 @@
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 
-import type { FormField } from "$lib/api";
+import type { FormField } from "$lib/api/documents";
 import FieldsSection from "./FieldsSection.svelte";
 
 vi.stubGlobal("document", { documentElement: { lang: "en" } });

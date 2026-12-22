@@ -2,7 +2,8 @@
      and languages. A click on the cover picks the profile in `lang`; a language pill picks
      another variant. A built-in theme shows its sketch, name and purpose, without languages. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type { BuiltInTheme } from "$lib/api/convert";
+  import type { ProfileFamily } from "$lib/api/profile";
   import PartsChip from "$lib/components/PartsChip.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { familyParts } from "$lib/parts";
@@ -14,9 +15,9 @@
 
   interface Props {
     /** The profile, or a built-in theme with `theme`. */
-    profile?: api.ProfileFamily;
+    profile?: ProfileFamily;
     /** A built-in theme, shown instead of a profile. */
-    theme?: api.BuiltInTheme;
+    theme?: BuiltInTheme;
     /** The variant a click on the cover picks, and the cover shows. */
     lang: string;
     /** A mark on the cover, e.g. "Current". */

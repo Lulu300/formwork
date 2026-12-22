@@ -4,7 +4,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import * as api from "$lib/api";
+  import type { Warning } from "$lib/api/results";
+  import * as documentsApi from "$lib/api/documents";
+  import * as resultsApi from "$lib/api/results";
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -22,16 +24,16 @@
   let { input, onclose }: Props = $props();
 
   let open = $state(true);
-  let warnings = $state.raw<api.Warning[] | null>(null);
+  let warnings = $state.raw<Warning[] | null>(null);
   let failure = $state<string | null>(null);
 
   async function check() {
     warnings = null;
     failure = null;
     try {
-      warnings = await api.checkFile(input);
+      warnings = await documentsApi.checkFile(input);
     } catch (e) {
-      failure = t("error.prefix", { message: api.commandError(e).message });
+      failure = t("error.prefix", { message: resultsApi.commandError(e).message });
     }
   }
 

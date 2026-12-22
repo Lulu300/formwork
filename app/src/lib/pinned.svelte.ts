@@ -2,7 +2,7 @@
 // Home section and the delete-profile window: each folder with its profile and output,
 // and its state (reachable, files, files modified since their conversion).
 
-import * as api from "./api";
+import * as api from "./api/home";
 import { fileName } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { findTheme } from "./parts.svelte";

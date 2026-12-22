@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as api from "./api";
+import type { ProfileFamily } from "./api/profile";
+import type { Preview } from "./api/profiles";
+import type { CommandError } from "./api/results";
+import * as profilesApi from "./api/profiles";
+import * as settingsApi from "./api/settings";
 import {
   loadPreview,
   previewOf,
@@ -15,16 +19,19 @@ import {
 } from "./profiles.svelte";
 import { appSettings } from "./settings.svelte";
 
-vi.mock("./api", async (original) => ({
-  ...(await original<typeof import("./api")>()),
+vi.mock("./api/profiles", async (original) => ({
+  ...(await original<typeof import("./api/profiles")>()),
   renderPreview: vi.fn(),
   listProfiles: vi.fn(),
   isInstalled: vi.fn(),
   profilePreviews: vi.fn(),
+}));
+vi.mock("./api/settings", async (original) => ({
+  ...(await original<typeof import("./api/settings")>()),
   settings: vi.fn(),
 }));
 
-const failure: api.CommandError = {
+const failure: CommandError = {
   message: "No table of contents",
   summary: "No table of contents",
   detail: "after-toc",
@@ -42,7 +49,7 @@ async function failWith(start: (id: string, lang: string) => void) {
 describe("a preview render that fails again", () => {
   beforeEach(() => {
     renders.clear();
-    vi.mocked(api.renderPreview).mockReset().mockRejectedValue(failure);
+    vi.mocked(profilesApi.renderPreview).mockReset().mockRejectedValue(failure);
   });
 
   it("says it failed the same way after a retry", async () => {
@@ -58,8 +65,8 @@ describe("a preview render that fails again", () => {
   it("clears failed render entries when profiles reload while keeping running ones", async () => {
     await failWith(renderInBackground);
     renders.set("busy/en", { status: "running" });
-    vi.mocked(api.listProfiles).mockResolvedValue({ value: [], warnings: [] });
-    vi.mocked(api.isInstalled).mockResolvedValue(false);
+    vi.mocked(profilesApi.listProfiles).mockResolvedValue({ value: [], warnings: [] });
+    vi.mocked(profilesApi.isInstalled).mockResolvedValue(false);
     await reloadProfiles();
     expect(renderOf("corp", "en")).toBeUndefined();
     expect(renderOf("busy", "en")).toEqual({ status: "running" });
@@ -67,18 +74,18 @@ describe("a preview render that fails again", () => {
 });
 
 describe("changes made outside the app", () => {
-  const family = (id: string, name = id): api.ProfileFamily => ({ id, name, default_lang: "en", variants: {} });
-  const preview = (file: string): api.Preview => ({ lang: "en", pages: 1, engine: "word", date: "", files: [file] });
-  const listed = (...profiles: api.ProfileFamily[]) =>
-    vi.mocked(api.listProfiles).mockResolvedValue({ value: profiles, warnings: [] });
+  const family = (id: string, name = id): ProfileFamily => ({ id, name, default_lang: "en", variants: {} });
+  const preview = (file: string): Preview => ({ lang: "en", pages: 1, engine: "word", date: "", files: [file] });
+  const listed = (...profiles: ProfileFamily[]) =>
+    vi.mocked(profilesApi.listProfiles).mockResolvedValue({ value: profiles, warnings: [] });
 
   beforeEach(async () => {
-    vi.mocked(api.isInstalled).mockResolvedValue(false);
-    vi.mocked(api.profilePreviews).mockReset().mockResolvedValue({ value: preview("old.png"), warnings: [] });
+    vi.mocked(profilesApi.isInstalled).mockResolvedValue(false);
+    vi.mocked(profilesApi.profilePreviews).mockReset().mockResolvedValue({ value: preview("old.png"), warnings: [] });
     listed(family("corp"), family("memo"));
     await reloadProfiles();
     await Promise.all([loadPreview("corp", "en"), loadPreview("memo", "en")]);
-    vi.mocked(api.profilePreviews).mockClear().mockResolvedValue({ value: preview("new.png"), warnings: [] });
+    vi.mocked(profilesApi.profilePreviews).mockClear().mockResolvedValue({ value: preview("new.png"), warnings: [] });
   });
 
   it("reads again the previews of the profiles changed elsewhere only, in place", async () => {
@@ -87,7 +94,7 @@ describe("changes made outside the app", () => {
     expect(profileList.profiles[0].name).toBe("Corp 2");
     expect(previewOf("corp", "en")?.files).toEqual(["new.png"]);
     expect(previewOf("memo", "en")?.files).toEqual(["old.png"]);
-    expect(api.profilePreviews).toHaveBeenCalledTimes(1);
+    expect(profilesApi.profilePreviews).toHaveBeenCalledTimes(1);
   });
 
   it("leaves the profile list as it is when a read finds nothing new", async () => {
@@ -95,7 +102,7 @@ describe("changes made outside the app", () => {
     listed(family("corp"), family("memo"));
     await refreshProfiles();
     expect(profileList.profiles).toBe(before);
-    expect(api.profilePreviews).not.toHaveBeenCalled();
+    expect(profilesApi.profilePreviews).not.toHaveBeenCalled();
   });
 
   it("reads again the previews an event names, even when the profile data is the same", async () => {
@@ -106,7 +113,7 @@ describe("changes made outside the app", () => {
 
   it("drops a removed profile and lets the default profile fall back as at load", async () => {
     appSettings.settings.default_profile = "memo";
-    vi.mocked(api.settings).mockResolvedValue({
+    vi.mocked(settingsApi.settings).mockResolvedValue({
       ...appSettings,
       settings: { ...appSettings.settings, default_profile: null },
       missing_profile: "memo",

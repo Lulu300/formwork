@@ -1,7 +1,10 @@
 // The PDF of a converted document made as a step of its own: after the document when the user
 // chose differently for the two existing files, or again after a failure.
 
-import * as api from "./api";
+import type { ConvertRequest, Converted, OnExisting, PdfEngine } from "./api/convert";
+import type { Output } from "./api/results";
+import * as convertApi from "./api/convert";
+import * as resultsApi from "./api/results";
 import { folderOf, inputFormat, pdfFailure, retryEngine, withExtension, withPdf } from "./convert";
 
 /**
@@ -10,11 +13,11 @@ import { folderOf, inputFormat, pdfFailure, retryEngine, withExtension, withPdf 
  * the DOCX, with the engine of the settings now, e.g. LibreOffice chosen after Word failed.
  */
 export async function exportPdfOf(
-  document: api.Output<api.Converted>,
-  asked: api.ConvertRequest,
-  onExisting: api.OnExisting,
-  settingsEngine: api.PdfEngine | null,
-): Promise<api.Output<api.Converted>> {
+  document: Output<Converted>,
+  asked: ConvertRequest,
+  onExisting: OnExisting,
+  settingsEngine: PdfEngine | null,
+): Promise<Output<Converted>> {
   // A Markdown input gives the DOCX the PDF comes from; a Word input is that DOCX.
   const markdown = inputFormat(asked.input) === "md";
   const docx = markdown ? document.value.output : asked.input;
@@ -23,8 +26,8 @@ export async function exportPdfOf(
     const pdf =
       // The source the conversion used or attempted, else the one it asked for.
       (document.value.pdf_engine ?? asked.pdf_engine) === "theme"
-        ? await api.exportThemePdf({ ...asked, output: withExtension(document.value.output, "pdf"), on_existing: onExisting })
-        : await api.exportPdf(
+        ? await convertApi.exportThemePdf({ ...asked, output: withExtension(document.value.output, "pdf"), on_existing: onExisting })
+        : await convertApi.exportPdf(
             docx,
             retryEngine(settingsEngine, document.value.pdf_engine, asked.pdf_engine),
             onExisting,
@@ -32,6 +35,6 @@ export async function exportPdfOf(
           );
     return withPdf(document, pdf);
   } catch (e) {
-    return withPdf(document, pdfFailure(api.commandError(e)));
+    return withPdf(document, pdfFailure(resultsApi.commandError(e)));
   }
 }

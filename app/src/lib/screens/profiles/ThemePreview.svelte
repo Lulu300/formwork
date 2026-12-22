@@ -7,7 +7,8 @@
   import type { Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
 
-  import * as api from "$lib/api";
+  import * as resultsApi from "$lib/api/results";
+  import * as themesApi from "$lib/api/themes";
   import { t } from "$lib/i18n/current.svelte";
   import { imageUrl } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -57,12 +58,12 @@
         const key = `${shown}\n${code}\n${JSON.stringify(draft)}`;
         if (view.rendered === key) return;
         if (shown === "pdf") {
-          const made = await api.themePreview(draft, code);
+          const made = await themesApi.themePreview(draft, code);
           if (!current) return;
           view.preview = made.value;
           view.warnings = made.warnings;
         } else {
-          const made = await api.themePage(draft, code);
+          const made = await themesApi.themePage(draft, code);
           if (!current) return;
           view.web = { file: made.value, at: Date.now() };
           view.warnings = made.warnings;
@@ -70,7 +71,7 @@
         view.rendered = key;
         failure = null;
       } catch (e) {
-        if (current) failure = api.commandError(e).message;
+        if (current) failure = resultsApi.commandError(e).message;
       } finally {
         if (current) busy = false;
       }

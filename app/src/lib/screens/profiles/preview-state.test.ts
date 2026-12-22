@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type * as api from "$lib/api";
+import type * as api from "$lib/api/profiles";
 import { debounced } from "$lib/ui/debounce";
 import { type PreviewPart, type Section, previewRule, previewState } from "./preview-state";
 

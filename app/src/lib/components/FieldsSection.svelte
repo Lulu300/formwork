@@ -9,7 +9,7 @@
      button that opens the whole history, then the front matter keys that no field fills:
      the authors, one per line (FMT-06), the table of contents and the language, shown only. -->
 <script lang="ts">
-  import type { FormField, HistoryEntry } from "$lib/api";
+  import type { FormField, HistoryEntry } from "$lib/api/documents";
   import { fileName, filledCount, isDefaultShown, shownValue, valueLines } from "$lib/convert";
   import { type DocumentKeys, newestEntry } from "$lib/document-tools";
   import { dateFormatOf } from "$lib/form-dates";

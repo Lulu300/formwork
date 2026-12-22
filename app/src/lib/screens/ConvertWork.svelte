@@ -12,7 +12,15 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
 
-  import * as api from "$lib/api";
+  import type { ConvertRequest, Converted, OnExisting, PdfChoice, PdfEngine } from "$lib/api/convert";
+  import type { Form } from "$lib/api/documents";
+  import type { DocumentSummary } from "$lib/api/home";
+  import type { Warning } from "$lib/api/results";
+  import * as convertApi from "$lib/api/convert";
+  import * as documentsApi from "$lib/api/documents";
+  import * as eventsApi from "$lib/api/events";
+  import * as homeApi from "$lib/api/home";
+  import * as resultsApi from "$lib/api/results";
   import DocumentToolDialog from "$lib/components/DocumentToolDialog.svelte";
   import FieldsSection from "$lib/components/FieldsSection.svelte";
   import FileSection from "$lib/components/FileSection.svelte";
@@ -139,13 +147,13 @@
     return id ? (findTheme(id)?.name ?? id) : null;
   });
 
-  let form = $state.raw<api.Form | null>(null);
+  let form = $state.raw<Form | null>(null);
   let values = $state<Record<string, string>>({});
   /** The front matter keys no field fills, as the user sees them, and as the document holds them. */
   let keys = $state<DocumentKeys>();
   let loadedKeys: DocumentKeys | null = null;
   /** What the open file says about itself (`formwork info`). */
-  let summary = $state.raw<api.DocumentSummary | null>(null);
+  let summary = $state.raw<DocumentSummary | null>(null);
   /** The document tool window open, if any. */
   let tool = $state<DocumentTool | null>(null);
   let writeBack = $state(true);
@@ -154,7 +162,7 @@
   /** What the options area sets for this file's conversion; reset with each new file. */
   let choices = $state<ConversionChoices>(freshChoices());
   /** The PDF engines found on this computer; `null` until the look-up answers or when it fails. */
-  let foundEngines = $state<api.PdfEngine[] | null>(null);
+  let foundEngines = $state<PdfEngine[] | null>(null);
   /** The folder chosen with "Modify…" for this file; `null` for the Settings one. */
   let chosenFolder = $state<string | null>(null);
   /** The files the conversion will write. */
@@ -177,7 +185,7 @@
   let zooming = $state(false);
   let feedback = $state<HTMLElement>();
   /** How the last conversion asked for its PDF: for "Retry the PDF". */
-  let lastPdf: { onExisting: api.OnExisting; request: api.ConvertRequest } | null = null;
+  let lastPdf: { onExisting: OnExisting; request: ConvertRequest } | null = null;
   /** Drops the forms of a profile or file that is no longer the chosen one. */
   const loads = newestOnly();
   let shownSession = 0;
@@ -243,7 +251,7 @@
   });
 
   /** What Convert runs, without `allow_missing`. */
-  const request = $derived<api.ConvertRequest | null>(
+  const request = $derived<ConvertRequest | null>(
     session && input && format
       ? {
           input,
@@ -352,7 +360,7 @@
     }
     let stale = false;
     const read = debounced(() => {
-      api.outputPaths(JSON.parse(key) as api.ConvertRequest).then(
+      convertApi.outputPaths(JSON.parse(key) as ConvertRequest).then(
         (paths) => {
           if (!stale) planned = paths;
         },
@@ -390,15 +398,15 @@
     const path = watched;
     if (!path) return;
     const failed = () => undefined;
-    void api.watchOpenFile(path).catch(failed);
-    const unlisten = api.onFileChanged((change) => {
+    void eventsApi.watchOpenFile(path).catch(failed);
+    const unlisten = eventsApi.onFileChanged((change) => {
       const current = work.session;
       if (change.path !== path || !current) return;
       if (change.exists) void reload(path, current.profile);
       else loadError = t("work.fileGone", { name: fileName(path) });
     });
     return () => {
-      void api.watchOpenFile(null).catch(failed);
+      void eventsApi.watchOpenFile(null).catch(failed);
       void unlisten.then((stop) => stop());
     };
   });
@@ -414,7 +422,7 @@
   });
 
   /** The engine of the options area: the PDF source follows it, as the PDF row of the output says. */
-  function chooseEngine(engine: api.PdfChoice | null) {
+  function chooseEngine(engine: PdfChoice | null) {
     choices.engine = engine;
     const chosen = sourceOfChoice(engine);
     if (chosen && switchable) pdfSource = chosen;
@@ -428,7 +436,7 @@
 
   /** The text shown for a failed command. */
   function describe(failure: unknown): string {
-    return t("error.prefix", { message: api.commandError(failure).message });
+    return t("error.prefix", { message: resultsApi.commandError(failure).message });
   }
 
   /**
@@ -444,7 +452,7 @@
       return true;
     }
     try {
-      const loaded = await api.form(path, profile.id, profile.lang);
+      const loaded = await documentsApi.form(path, profile.id, profile.lang);
       if (!fresh()) return false;
       // The fields shown before the file changed, taken before `form` is replaced.
       const shown = form?.fields ?? [];
@@ -464,7 +472,7 @@
 
   /** Reads what the file says about itself; a failure leaves the summary out. */
   async function loadSummary(path: string) {
-    const read = await api.documentSummary(path).catch(() => null);
+    const read = await homeApi.documentSummary(path).catch(() => null);
     if (work.session?.file.path === path) summary = read;
   }
 
@@ -475,13 +483,13 @@
   }
 
   /** The form read again from the file, e.g. for the history editor after a refused save. */
-  async function freshForm(): Promise<api.Form | null> {
+  async function freshForm(): Promise<Form | null> {
     if (session && input) await reload(input, session.profile);
     return form;
   }
 
   /** After a new version or a saved history: the form and summary again, and a message with any warning. */
-  function toolDone(message: string, warnings: api.Warning[]) {
+  function toolDone(message: string, warnings: Warning[]) {
     if (session && input) void reload(input, session.profile);
     showToast({
       message,
@@ -510,7 +518,7 @@
   async function convert(allowMissing = false) {
     if (!request || busy) return;
     // Taken once: what changes on the screen meanwhile does not apply to this conversion.
-    const asked: api.ConvertRequest = { ...request, allow_missing: allowMissing };
+    const asked: ConvertRequest = { ...request, allow_missing: allowMissing };
     outcome = null;
     busy = true;
     exporting = asked.to?.includes("pdf") ?? false;
@@ -533,28 +541,28 @@
    * and different choices for the document and the PDF run as two steps. `null` when the
    * user cancels.
    */
-  async function convertAsking(asked: api.ConvertRequest): Promise<api.Output<api.Converted> | null> {
+  async function convertAsking(asked: ConvertRequest): Promise<resultsApi.Output<Converted> | null> {
     const policy = asked.on_existing ?? "fail";
     lastPdf = { onExisting: policy, request: asked };
-    if (policy !== "fail") return api.convert(asked);
-    const existing = await api.existingOutputs(asked);
-    if (existing.length === 0) return api.convert(asked);
+    if (policy !== "fail") return convertApi.convert(asked);
+    const existing = await convertApi.existingOutputs(asked);
+    if (existing.length === 0) return convertApi.convert(asked);
     const answer = await askExisting(asked, existingByKind(existing));
     if (!answer) return null;
     if (answer.remember) await changeSettings({ on_existing: answer.remember });
     const [first, pdfStep] = conversionSteps(asked.to ?? [], answer);
     lastPdf.onExisting = (pdfStep ?? first).on_existing;
-    const document = await api.convert({ ...asked, to: first.to, on_existing: first.on_existing });
+    const document = await convertApi.convert({ ...asked, to: first.to, on_existing: first.on_existing });
     if (!pdfStep) return document;
     return exportPdfOf(document, asked, pdfStep.on_existing, settings.pdf_engine);
   }
 
   /** Shows the existing-file window and resolves with the answer, `null` when cancelled. */
   async function askExisting(
-    asked: api.ConvertRequest,
+    asked: ConvertRequest,
     existing: ReturnType<typeof existingByKind>,
   ): Promise<ExistingAnswer | null> {
-    const names = await api.outputPaths({ ...asked, on_existing: "keep_both" }).catch(() => []);
+    const names = await convertApi.outputPaths({ ...asked, on_existing: "keep_both" }).catch(() => []);
     const kept = keptNames(existing, names);
     return new Promise((resolve) => {
       asking = { existing, kept, resolve };
@@ -570,8 +578,8 @@
     if (done.status !== "done") return;
     const main = done.result.value.output;
     const action = settings.after_conversion;
-    if (action === "open_file") void attempt(() => api.openPath(main));
-    if (action === "open_folder") void attempt(() => api.revealPath(main));
+    if (action === "open_file") void attempt(() => convertApi.openPath(main));
+    if (action === "open_folder") void attempt(() => convertApi.revealPath(main));
     const seen = active && work.stage === "work" && action === "show_result";
     if (seen) feedback?.scrollIntoView({ block: "nearest" });
     else toastConverted(done.input, done.result.value);
@@ -757,8 +765,8 @@
             input={shown.input}
             at={shown.at}
             {retrying}
-            onopen={(path) => attempt(() => api.openPath(path))}
-            onreveal={(path) => attempt(() => api.revealPath(path))}
+            onopen={(path) => attempt(() => convertApi.openPath(path))}
+            onreveal={(path) => attempt(() => convertApi.revealPath(path))}
             onretry={retryPdf}
             ondetail={() => showFailureOf(shown)}
           />

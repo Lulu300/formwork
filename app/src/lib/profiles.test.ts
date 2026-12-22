@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type * as api from "./api";
+import type { ProfileFamily, ProfileField, Variant } from "./api/profile";
+import type { BundleEntry } from "./api/profiles";
+import type { LinkBlock, ProfilePlace, PropertyLink } from "./api/templates";
 import {
   aliasError,
   aliasOptions,
@@ -50,7 +52,7 @@ import {
   yamlExample,
 } from "./profiles";
 
-const variant = (fields: Record<string, api.ProfileField> = {}): api.Variant => ({
+const variant = (fields: Record<string, ProfileField> = {}): Variant => ({
   template: "templates/fr.docx",
   body: { start: "marker" },
   fields,
@@ -60,9 +62,9 @@ const variant = (fields: Record<string, api.ProfileField> = {}): api.Variant => 
 const family = (
   id: string,
   name: string,
-  more: Partial<api.ProfileFamily> = {},
+  more: Partial<ProfileFamily> = {},
   langs = ["fr"],
-): api.ProfileFamily => ({
+): ProfileFamily => ({
   id,
   name,
   default_lang: langs[0],
@@ -124,7 +126,7 @@ describe("the profile list", () => {
 });
 
 describe("field rows", () => {
-  const FIELDS: Record<string, api.ProfileField> = {
+  const FIELDS: Record<string, ProfileField> = {
     title: { label: "Titre", target: "cc:Titre", required: true },
     date: { target: "text:JJ/MM/AAAA#1", format: "dd/MM/yyyy", default: { date: "conversion" } },
     issued: { source: "date", target: "text:XX juin 2026", format: "d MMMM yyyy", default: { date: "file" } },
@@ -190,7 +192,7 @@ describe("field rows", () => {
   });
 
   /** A place of the template for `target`; `drop_down` for a Word drop-down list. */
-  const control = (target: string, drop_down?: boolean): api.ProfilePlace => ({
+  const control = (target: string, drop_down?: boolean): ProfilePlace => ({
     target,
     kind: "control",
     part: "cover",
@@ -486,7 +488,7 @@ describe("unsaved changes", () => {
 });
 
 describe("import choices", () => {
-  const entry = (id: string, status: api.BundleEntry["status"]): api.BundleEntry => ({
+  const entry = (id: string, status: BundleEntry["status"]): BundleEntry => ({
     id,
     name: id,
     languages: ["fr"],
@@ -529,7 +531,7 @@ describe("render failure", () => {
 });
 
 describe("splitting a field over its places (TPL-29)", () => {
-  const place = (occurrence: number, used_by: string[]): api.ProfilePlace => ({
+  const place = (occurrence: number, used_by: string[]): ProfilePlace => ({
     target: occurrence === 1 ? "text:Prénom NOM et rôle" : `text:Prénom NOM et rôle#${occurrence}`,
     kind: "text",
     part: "cover",
@@ -547,7 +549,7 @@ describe("splitting a field over its places (TPL-29)", () => {
   });
 
   it("is offered for a mark on several controls, which the split addresses by `#n`", () => {
-    const control = (occurrence: number): api.ProfilePlace => ({
+    const control = (occurrence: number): ProfilePlace => ({
       ...place(occurrence, ["signature"]),
       target: `cc:formwork:signature#${occurrence}`,
       kind: "control",
@@ -587,8 +589,8 @@ describe("splitting a field over its places (TPL-29)", () => {
 });
 
 describe("linking a property field (TPL-40)", () => {
-  const rows = (fields: Record<string, api.ProfileField>) => toRows(fields);
-  const FIELDS: Record<string, api.ProfileField> = {
+  const rows = (fields: Record<string, ProfileField>) => toRows(fields);
+  const FIELDS: Record<string, ProfileField> = {
     title: { target: "cc:formwork:title" },
     "title-2": { source: "title", target: "prop:Title" },
     company: { target: "prop:Company" },
@@ -597,12 +599,12 @@ describe("linking a property field (TPL-40)", () => {
   };
   const all = rows(FIELDS);
 
-  const state = (property: string, blocked: api.LinkBlock | null = null): api.PropertyLink => ({
+  const state = (property: string, blocked: LinkBlock | null = null): PropertyLink => ({
     property,
     linked: false,
     blocked,
   });
-  const reasonOf = (name: string, blocked: api.LinkBlock, rows = all) =>
+  const reasonOf = (name: string, blocked: LinkBlock, rows = all) =>
     linkSwitch(name, state(name, blocked), ["Title"], rows).reason;
 
   it("lists the properties every conversion writes, those a field writes and those linked", () => {
@@ -681,7 +683,7 @@ describe("linking a property field (TPL-40)", () => {
   it("lists a changed link as an unsaved change", () => {
     const saved = {
       variants: { fr: { fields: {}, options: {} } },
-    } as unknown as api.ProfileFamily;
+    } as unknown as ProfileFamily;
     const edited = structuredClone(saved);
     edited.variants.fr.linked_properties = ["Title"];
     expect(changes(saved, edited)).toEqual([{ kind: "links", lang: "fr" }]);
@@ -689,7 +691,7 @@ describe("linking a property field (TPL-40)", () => {
 });
 
 describe("every field attribute in the editor", () => {
-  const FIELDS: Record<string, api.ProfileField> = {
+  const FIELDS: Record<string, ProfileField> = {
     title: { label: "Titre", target: "cc:formwork:title" },
     "title-2": { source: "title", target: "prop:Title" },
     issued: { source: "date", target: "text:XX juin 2026", format: "d MMMM yyyy" },

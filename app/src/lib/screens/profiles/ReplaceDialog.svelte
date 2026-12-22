@@ -6,7 +6,8 @@
      fields it has no place for, which will be disabled. A copy of another language's
      template (`from`, TPL-36) asks its question first, then lists the same. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type { Output } from "$lib/api/results";
+  import type { TemplateReport } from "$lib/api/templates";
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import { targetName } from "$lib/profiles";
@@ -23,7 +24,7 @@
     /** The language whose template is copied, instead of a file. */
     from?: string;
     /** What the dry run of the replace found, with its warnings. */
-    dryRun: api.Output<api.TemplateReport>;
+    dryRun: Output<TemplateReport>;
     /** The label of each field, by key. */
     labels: Record<string, string>;
     /** The language has no Word template yet: this is its first. */

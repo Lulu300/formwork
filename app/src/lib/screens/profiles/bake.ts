@@ -2,7 +2,17 @@
 // UI: the rules it offers with their template changes, the rules that stay in the
 // profile, what a bake of the chosen rules takes, and the rules the variant keeps after.
 
-import type * as api from "$lib/api";
+import type {
+  BakeChange,
+  BakeOutcome,
+  BakeRequest,
+  KeptReason,
+  Layout,
+  LayoutKey,
+  PageNumbers,
+  StyleProperty,
+} from "$lib/api/layout";
+import type { Warning } from "$lib/api/results";
 import type { Language, MessageKey } from "$lib/i18n";
 import { type EditorChange, styleName } from "./layout";
 
@@ -11,18 +21,18 @@ type Translate = (key: MessageKey, params?: Record<string, string | number>) => 
 
 /** The layout rules of a variant, as a bake takes them. */
 export interface Rules {
-  layout: api.Layout;
-  pageNumbers: api.PageNumbers;
+  layout: Layout;
+  pageNumbers: PageNumbers;
 }
 
 /** No rule set. */
 export const NO_RULES: Rules = { layout: {}, pageNumbers: {} };
 
 /** The body rules, which a bake moves into one style, `Formwork Body` (LAY-17). */
-const BODY_RULES: api.LayoutKey[] = ["first_line_indent", "justify", "line_spacing"];
+const BODY_RULES: LayoutKey[] = ["first_line_indent", "justify", "line_spacing"];
 
 /** Every rule, in the order the window lists them: the order of the Layout tab. */
-const RULES: api.LayoutKey[] = [
+const RULES: LayoutKey[] = [
   "table_width",
   "split_rows",
   "cell_padding",
@@ -43,7 +53,7 @@ const RULES: api.LayoutKey[] = [
 ];
 
 /** Where each rule of the `layout` record is: its group and, inside it, its key. */
-const LAYOUT_PATHS: Record<Exclude<api.LayoutKey, "page_numbers">, [string] | [string, string]> = {
+const LAYOUT_PATHS: Record<Exclude<LayoutKey, "page_numbers">, [string] | [string, string]> = {
   table_width: ["tables", "width"],
   split_rows: ["tables", "split_rows"],
   cell_padding: ["tables", "cell_padding"],
@@ -65,7 +75,7 @@ const LAYOUT_PATHS: Record<Exclude<api.LayoutKey, "page_numbers">, [string] | [s
 };
 
 /** The name of each rule, as the Layout tab shows it. */
-export const RULE_NAMES: Record<api.LayoutKey, MessageKey> = {
+export const RULE_NAMES: Record<LayoutKey, MessageKey> = {
   table_width: "layout.tableWidth",
   split_rows: "layout.splitRows",
   cell_padding: "layout.cellPadding",
@@ -88,7 +98,7 @@ export const RULE_NAMES: Record<api.LayoutKey, MessageKey> = {
 };
 
 /** Why a rule stays in the profile. */
-export const REASONS: Record<api.KeptReason, MessageKey> = {
+export const REASONS: Record<KeptReason, MessageKey> = {
   tables: "bake.reasonTables",
   no_table_style: "bake.reasonNoTableStyle",
   images: "bake.reasonImages",
@@ -101,7 +111,7 @@ export const REASONS: Record<api.KeptReason, MessageKey> = {
   still_needed: "bake.reasonStillNeeded",
 };
 
-const PROPERTIES: Record<api.StyleProperty, MessageKey> = {
+const PROPERTIES: Record<StyleProperty, MessageKey> = {
   page_break_before: "bake.pageBreak",
   keep_with_next: "bake.keepNext",
   keep_lines: "bake.keepLines",
@@ -113,7 +123,7 @@ const PROPERTIES: Record<api.StyleProperty, MessageKey> = {
  * The `Formwork Body` style holds every body rule: it goes with each one the bake
  * `outcome` names, removed or kept.
  */
-export function changeRules(change: api.BakeChange, outcome: api.BakeOutcome): api.LayoutKey[] {
+export function changeRules(change: BakeChange, outcome: BakeOutcome): LayoutKey[] {
   switch (change.kind) {
     case "table_borders":
       return ["table_borders"];
@@ -146,11 +156,11 @@ export function changeRules(change: api.BakeChange, outcome: api.BakeOutcome): a
 }
 
 /** A template change that comes from a rule: all but the language changes. */
-export type RuleChange = Exclude<api.BakeChange, { kind: "language" | "language_kept" }>;
+export type RuleChange = Exclude<BakeChange, { kind: "language" | "language_kept" }>;
 
 /** A rule the window offers to bake: its template changes, and whether it leaves the profile. */
 export interface BakeRow {
-  rule: api.LayoutKey;
+  rule: LayoutKey;
   changes: RuleChange[];
   /** The template then does what it asks: the rule leaves the profile. */
   removed: boolean;
@@ -160,7 +170,7 @@ export interface BakeRow {
  * The rules a bake changes the template for or removes from the profile, in the order of
  * the Layout tab. A rule that changes the template but stays (LAY-11) is listed too.
  */
-export function bakeRows(outcome: api.BakeOutcome): BakeRow[] {
+export function bakeRows(outcome: BakeOutcome): BakeRow[] {
   return RULES.flatMap((rule) => {
     const changes = outcome.changes.filter(
       (change): change is RuleChange => changeRules(change, outcome).includes(rule),
@@ -180,7 +190,7 @@ export const changesTableStyle = (rows: BakeRow[]): boolean =>
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? {})) as T;
 
 /** `rules` with each rule of `keys` as `from` has it: set as there, removed when unset there. */
-export function withRules(rules: Rules, from: Rules, keys: api.LayoutKey[]): Rules {
+export function withRules(rules: Rules, from: Rules, keys: LayoutKey[]): Rules {
   const layout = copy(rules.layout) as Record<string, unknown>;
   let pageNumbers = copy(rules.pageNumbers);
   const source = copy(from.layout) as Record<string, Record<string, unknown> | unknown>;
@@ -202,7 +212,7 @@ export function withRules(rules: Rules, from: Rules, keys: api.LayoutKey[]): Rul
     if (Object.keys(inner).length > 0) layout[group] = inner;
     else delete layout[group];
   }
-  return { layout: layout as api.Layout, pageNumbers };
+  return { layout: layout as Layout, pageNumbers };
 }
 
 /** The warnings of the page numbers: a number that cannot change, or a text that goes. */
@@ -212,14 +222,14 @@ const PAGE_WARNINGS = ["LAY-06", "LAY-07", "LAY-08"];
  * The warnings of a dry run that the window shows with the rule `rule`: those of the page
  * numbers with `page_numbers`, the others with `null`, before the rules.
  */
-export function warningsOf(warnings: api.Warning[], rule: api.LayoutKey | null): api.Warning[] {
-  const page = (warning: api.Warning) => PAGE_WARNINGS.includes(warning.id);
+export function warningsOf(warnings: Warning[], rule: LayoutKey | null): Warning[] {
+  const page = (warning: Warning) => PAGE_WARNINGS.includes(warning.id);
   if (rule === "page_numbers") return warnings.filter(page);
   return rule === null ? warnings.filter((warning) => !page(warning)) : [];
 }
 
 /** Whether `rules` set the rule `key`. */
-function isSet(rules: Rules, key: api.LayoutKey): boolean {
+function isSet(rules: Rules, key: LayoutKey): boolean {
   const only = withRules(NO_RULES, rules, [key]);
   return Object.keys(only.layout).length > 0 || Object.keys(only.pageNumbers).length > 0;
 }
@@ -231,7 +241,7 @@ function isSet(rules: Rules, key: api.LayoutKey): boolean {
  * pending bake with one that holds both, so a reopened window never loses what the first
  * one took; dropping the pending bake gives the variant these rules back.
  */
-export function windowDraft(current: Rules, pending: api.BakeRequest | undefined): { rules: Rules; align: string[] } {
+export function windowDraft(current: Rules, pending: BakeRequest | undefined): { rules: Rules; align: string[] } {
   const rules = withRules(current, NO_RULES, []);
   if (!pending) return { rules, align: [] };
   const baked: Rules = { layout: pending.layout, pageNumbers: pending.pageNumbers };
@@ -246,10 +256,10 @@ export function windowDraft(current: Rules, pending: api.BakeRequest | undefined
  */
 export function bakePlan(
   draft: Rules,
-  outcome: api.BakeOutcome,
-  excluded: api.LayoutKey[],
+  outcome: BakeOutcome,
+  excluded: LayoutKey[],
   align: string[],
-): { request: api.BakeRequest; after: Rules } {
+): { request: BakeRequest; after: Rules } {
   const baked = withRules(draft, NO_RULES, excluded);
   const kept = { layout: outcome.layout, pageNumbers: outcome.page_numbers };
   return {
@@ -265,7 +275,7 @@ export function bakePlan(
 export function changeLines(changes: RuleChange[], lang: Language, t: Translate): string[] {
   const value = (on: boolean) => t(on ? "layout.yes" : "layout.no");
   const lines: string[] = [];
-  const styles = new Map<string, { property: api.StyleProperty; on: boolean; names: string[] }>();
+  const styles = new Map<string, { property: StyleProperty; on: boolean; names: string[] }>();
   for (const change of changes) {
     switch (change.kind) {
       case "style": {
@@ -336,7 +346,7 @@ export interface Choice {
   kept: number;
   /** The styles in another language the window lists. */
   languages: number;
-  excluded: api.LayoutKey[];
+  excluded: LayoutKey[];
   align: string[];
   rulesOn: boolean;
 }

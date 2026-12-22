@@ -6,7 +6,16 @@
      the version table (TPL-07: columns, date format, order, or removal) and the style the
      template gives each role (SPEC section 7). -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import type {
+    FirstH1,
+    HistoryColumn,
+    ProfilePdfEngine,
+    StyleRole,
+    ThematicBreak,
+    VariantOptions,
+  } from "$lib/api/profile";
+  import type { TemplateStyle } from "$lib/api/templates";
+  import * as templatesApi from "$lib/api/templates";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { DATE_FORMATS } from "$lib/profiles";
@@ -60,7 +69,7 @@
   });
 
   /** The styles of the variant's template, once read: the mapping picks from them (TPL-15). */
-  let templateStyles = $state<api.TemplateStyle[] | null>(null);
+  let templateStyles = $state<TemplateStyle[] | null>(null);
 
   // Read for an installed profile; a new one has no template to read yet, so it types names.
   $effect(() => {
@@ -70,7 +79,7 @@
     templateStyles = null;
     if (id === null || !current || !editor.family.variants[current]?.template) return;
     let stale = false;
-    api.templateStyles(id, current).then(
+    templatesApi.templateStyles(id, current).then(
       (read) => !stale && (templateStyles = read),
       () => undefined,
     );
@@ -78,7 +87,7 @@
   });
 
   /** The role names a style that the template, once read, does not have: Formwork makes it (TPL-15). */
-  function absent(role: api.StyleRole): boolean {
+  function absent(role: StyleRole): boolean {
     const name = variant?.styles?.[role];
     return Boolean(name && templateStyles && !templateStyles.some((style) => style.name === name));
   }
@@ -95,23 +104,23 @@
   }
 
   const choose = <K extends AdvancedOption>(key: K, next: string) =>
-    variant && setOption(variant, key, (next === DEFAULT ? undefined : next) as api.VariantOptions[K]);
+    variant && setOption(variant, key, (next === DEFAULT ? undefined : next) as VariantOptions[K]);
 
-  const FIRST_H1_LABELS: Record<api.FirstH1, MessageKey> = {
+  const FIRST_H1_LABELS: Record<FirstH1, MessageKey> = {
     title: "advanced.firstH1Title",
     heading: "advanced.firstH1Heading",
     keep: "advanced.firstH1Keep",
   };
-  const BREAK_LABELS: Record<api.ThematicBreak, MessageKey> = {
+  const BREAK_LABELS: Record<ThematicBreak, MessageKey> = {
     rule: "advanced.breakRule",
     hidden: "advanced.breakHidden",
   };
-  const ENGINE_LABELS: Record<api.ProfilePdfEngine, MessageKey> = {
+  const ENGINE_LABELS: Record<ProfilePdfEngine, MessageKey> = {
     auto: "advanced.engineAuto",
     word: "advanced.engineWord",
     libreoffice: "advanced.engineLibreoffice",
   };
-  const COLUMN_LABELS: Record<api.HistoryColumn, MessageKey> = {
+  const COLUMN_LABELS: Record<HistoryColumn, MessageKey> = {
     version: "advanced.columnVersion",
     date: "advanced.columnDate",
     author: "advanced.columnAuthor",
@@ -229,7 +238,7 @@
               options={COLUMNS}
               value={column}
               labelledby={`adv-column-${index}`}
-              onchange={(next) => setColumn(variant, index, next as api.HistoryColumn)}
+              onchange={(next) => setColumn(variant, index, next as HistoryColumn)}
             />
             <span class="sr-only" id={`adv-column-${index}`}>{t("advanced.tableColumn", { number: index + 1 })}</span>
           </Rule>

@@ -1,6 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as api from "$lib/api";
+import type { BakeOutcome, BakeRequest, LayoutKey } from "$lib/api/layout";
+import type { ProfileFamily } from "$lib/api/profile";
+import type { Warning } from "$lib/api/results";
+import type {
+  EditedTexts,
+  MarkReport,
+  PreviewsAfterMark,
+  ProfilePlace,
+  Replaced,
+  ReplacedField,
+  TemplateCheck,
+} from "$lib/api/templates";
+import * as profilesApi from "$lib/api/profiles";
+import * as templatesApi from "$lib/api/templates";
+import * as themesApi from "$lib/api/themes";
 import { renderInBackground } from "$lib/profiles.svelte";
 import { alerts, answer } from "$lib/ui/alerts.svelte";
 import { toasts } from "$lib/ui/toasts.svelte";
@@ -8,7 +22,7 @@ import { bakePlan } from "./bake";
 import { ProfileEditor } from "./profile-editor.svelte";
 
 /** An installed profile with one French variant and layout rules. Acme is made up. */
-function acme(): api.ProfileFamily {
+function acme(): ProfileFamily {
   return {
     id: "acme",
     name: "Acme report",
@@ -22,30 +36,36 @@ function acme(): api.ProfileFamily {
         layout: { headings: { page_break_before: [1], keep_with_next: true }, widow_control: true },
       },
     },
-  } as api.ProfileFamily;
+  } as ProfileFamily;
 }
 
 let installed = acme();
 
-vi.mock("$lib/api", async (original) => ({
-  ...(await original<typeof import("$lib/api")>()),
+vi.mock("$lib/api/profiles", async (original) => ({
+  ...(await original<typeof import("$lib/api/profiles")>()),
+  saveProfile: vi.fn(),
+  listProfiles: vi.fn(async () => ({ value: [], warnings: [] })),
+  removeVariant: vi.fn(),
+  slug: vi.fn(),
+}));
+vi.mock("$lib/api/templates", async (original) => ({
+  ...(await original<typeof import("$lib/api/templates")>()),
   acceptTemplate: vi.fn(),
   bakeTemplate: vi.fn(),
   checkTemplate: vi.fn(),
   pendingTemplates: vi.fn(),
   restoreTemplate: vi.fn(),
-  saveProfile: vi.fn(),
-  listProfiles: vi.fn(async () => ({ value: [], warnings: [] })),
   replaceTemplate: vi.fn(),
   copyTemplate: vi.fn(),
   editTemplateTexts: vi.fn(),
   markTemplate: vi.fn(),
-  removeVariant: vi.fn(),
+}));
+vi.mock("$lib/api/themes", async (original) => ({
+  ...(await original<typeof import("$lib/api/themes")>()),
   addThemeVariant: vi.fn(),
   saveThemeProfile: vi.fn(),
   setThemeFile: vi.fn(),
   themeProfileDraft: vi.fn(),
-  slug: vi.fn(),
 }));
 
 vi.mock("$lib/profiles.svelte", () => ({
@@ -61,11 +81,11 @@ vi.mock("$lib/profiles.svelte", () => ({
  * The dry run of every rule of the window: the template follows them all once baked, and
  * none while the rules are turned off, as the backend answers.
  */
-function dryRun(rules: api.BakeRequest): api.BakeOutcome {
+function dryRun(rules: BakeRequest): BakeOutcome {
   if (rules.layout.enabled === false) {
     return { ...dryRun({ ...rules, layout: {} }), layout: rules.layout, page_numbers: rules.pageNumbers };
   }
-  const removed: api.LayoutKey[] = [];
+  const removed: LayoutKey[] = [];
   if (rules.layout.headings?.page_break_before) removed.push("page_break_before");
   if (rules.layout.headings?.keep_with_next !== undefined) removed.push("keep_with_next");
   if (rules.layout.widow_control !== undefined) removed.push("widow_control");
@@ -92,8 +112,8 @@ describe("a bake waiting for Save", () => {
   beforeEach(() => {
     installed = acme();
     toasts.current = null;
-    vi.mocked(api.bakeTemplate).mockReset();
-    vi.mocked(api.saveProfile).mockReset();
+    vi.mocked(templatesApi.bakeTemplate).mockReset();
+    vi.mocked(profilesApi.saveProfile).mockReset();
   });
 
   it("keeps its rules and styles when the window is opened and confirmed again", async () => {
@@ -111,17 +131,17 @@ describe("a bake waiting for Save", () => {
     expect(editor.bakeDraft("fr").align).toEqual(["Quote"]);
     confirm(editor, ["Quote", "heading 1"]);
 
-    vi.mocked(api.bakeTemplate).mockResolvedValue({ value: dryRun({ ...reopened.rules, align: [] }), warnings: [] });
-    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    vi.mocked(templatesApi.bakeTemplate).mockResolvedValue({ value: dryRun({ ...reopened.rules, align: [] }), warnings: [] });
+    vi.mocked(profilesApi.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
     const saved = await editor.save();
     expect(saved).toHaveProperty("saved");
     // One bake, with every rule and both styles, before the profile is saved.
-    expect(api.bakeTemplate).toHaveBeenCalledTimes(1);
-    const [id, lang, request, target] = vi.mocked(api.bakeTemplate).mock.calls[0];
+    expect(templatesApi.bakeTemplate).toHaveBeenCalledTimes(1);
+    const [id, lang, request, target] = vi.mocked(templatesApi.bakeTemplate).mock.calls[0];
     expect([id, lang, target]).toEqual(["acme", "fr", { install: true }]);
     expect(request.layout).toEqual(acme().variants.fr.layout);
     expect(request.align).toEqual(["Quote", "heading 1"]);
-    const family = vi.mocked(api.saveProfile).mock.calls[0][0];
+    const family = vi.mocked(profilesApi.saveProfile).mock.calls[0][0];
     expect(family.variants.fr.layout).toBeUndefined();
     expect(editor.bakes).toEqual({});
   });
@@ -129,18 +149,18 @@ describe("a bake waiting for Save", () => {
   it("is dropped with a message when its template is replaced", async () => {
     const editor = new ProfileEditor("acme");
     confirm(editor, []);
-    const check: api.TemplateCheck = { problems: [], matched: [], preview: true, pending: true };
-    const report: api.Replaced = { found: [], matched: [], lost: [], new: {}, check };
-    vi.mocked(api.replaceTemplate).mockResolvedValue({ value: report, warnings: [] });
+    const check: TemplateCheck = { problems: [], matched: [], preview: true, pending: true };
+    const report: Replaced = { found: [], matched: [], lost: [], new: {}, check };
+    vi.mocked(templatesApi.replaceTemplate).mockResolvedValue({ value: report, warnings: [] });
     await editor.replaceTemplate("fr", "/w/new.docx");
     expect(editor.bakes).toEqual({});
     expect(toasts.current?.message).toContain("FR");
     expect(editor.changes).not.toContainEqual({ kind: "bake", lang: "fr" });
     // The rules the bake had taken out stay in the profile.
-    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    vi.mocked(profilesApi.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
     await editor.save();
-    expect(api.bakeTemplate).not.toHaveBeenCalled();
-    const family = vi.mocked(api.saveProfile).mock.calls[0][0];
+    expect(templatesApi.bakeTemplate).not.toHaveBeenCalled();
+    const family = vi.mocked(profilesApi.saveProfile).mock.calls[0][0];
     expect(family.variants.fr.layout).toEqual(acme().variants.fr.layout);
   });
 
@@ -153,13 +173,13 @@ describe("a bake waiting for Save", () => {
     // Reopened, the rules are still off.
     expect(editor.bakeDraft("fr").rules.layout.enabled).toBe(false);
 
-    vi.mocked(api.bakeTemplate).mockResolvedValue({ value: dryRun({ ...editor.bakeDraft("fr").rules, align: [] }), warnings: [] });
-    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    vi.mocked(templatesApi.bakeTemplate).mockResolvedValue({ value: dryRun({ ...editor.bakeDraft("fr").rules, align: [] }), warnings: [] });
+    vi.mocked(profilesApi.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
     await editor.save();
-    const request = vi.mocked(api.bakeTemplate).mock.calls[0][2];
+    const request = vi.mocked(templatesApi.bakeTemplate).mock.calls[0][2];
     expect(request.layout.enabled).toBe(false);
     expect(request.align).toEqual(["Quote"]);
-    const family = vi.mocked(api.saveProfile).mock.calls[0][0];
+    const family = vi.mocked(profilesApi.saveProfile).mock.calls[0][0];
     expect(family.variants.fr.layout).toEqual(installed.variants.fr.layout);
   });
 
@@ -170,14 +190,14 @@ describe("a bake waiting for Save", () => {
     const left = acme();
     left.variants = { en: installed.variants.en };
     left.default_lang = "en";
-    vi.mocked(api.removeVariant).mockResolvedValue({ value: left, warnings: [] });
+    vi.mocked(profilesApi.removeVariant).mockResolvedValue({ value: left, warnings: [] });
     await editor.removeLanguage("fr");
     expect(editor.bakes).toEqual({});
     expect(toasts.current?.message).toContain("FR");
     // Save makes no bake of a language that is gone.
-    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    vi.mocked(profilesApi.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
     await editor.save();
-    expect(api.bakeTemplate).not.toHaveBeenCalled();
+    expect(templatesApi.bakeTemplate).not.toHaveBeenCalled();
   });
 
   it("is dropped, its rules back, when the rules are turned off", () => {
@@ -193,7 +213,7 @@ describe("a bake waiting for Save", () => {
 
 describe("the theme part", () => {
   /** A theme profile draft as the backend makes it, in `langs`. */
-  function draft(langs: string[]): api.ProfileFamily {
+  function draft(langs: string[]): ProfileFamily {
     const fields = { title: {}, author: {} };
     return {
       id: "formwork-draft",
@@ -206,9 +226,9 @@ describe("the theme part", () => {
 
   beforeEach(() => {
     installed = acme();
-    vi.mocked(api.saveThemeProfile).mockReset();
-    vi.mocked(api.saveProfile).mockReset();
-    vi.mocked(api.themeProfileDraft).mockImplementation(async (base, langs) => {
+    vi.mocked(themesApi.saveThemeProfile).mockReset();
+    vi.mocked(profilesApi.saveProfile).mockReset();
+    vi.mocked(themesApi.themeProfileDraft).mockImplementation(async (base, langs) => {
       const family = draft(langs);
       family.theme = { base };
       return family;
@@ -228,10 +248,10 @@ describe("the theme part", () => {
     editor.family.id = "acme-notes";
     expect(editor.canSave).toBe(true);
 
-    vi.mocked(api.saveThemeProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    vi.mocked(themesApi.saveThemeProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
     const saved = await editor.save();
     expect(saved).toHaveProperty("saved");
-    const [family] = vi.mocked(api.saveThemeProfile).mock.calls[0];
+    const [family] = vi.mocked(themesApi.saveThemeProfile).mock.calls[0];
     expect(family.theme).toEqual({ base: "memo" });
     expect(Object.keys(family.variants)).toEqual(["fr", "en"]);
   });
@@ -240,7 +260,7 @@ describe("the theme part", () => {
     const editor = new ProfileEditor(null);
     await editor.startFromTheme("paper", "fr");
     let made: (id: string) => void = () => {};
-    vi.mocked(api.slug).mockImplementation(() => new Promise((resolve) => (made = resolve)));
+    vi.mocked(profilesApi.slug).mockImplementation(() => new Promise((resolve) => (made = resolve)));
     editor.family.name = "Acme notes";
     const naming = editor.nameChanged();
     expect(editor.canSave).toBe(false);
@@ -256,9 +276,9 @@ describe("the theme part", () => {
     const added = acme();
     added.theme = { base: "report" };
     added.variants.es = { body: null, fields: {}, options: {} };
-    vi.mocked(api.addThemeVariant).mockResolvedValue({ value: added, warnings: [] });
+    vi.mocked(themesApi.addThemeVariant).mockResolvedValue({ value: added, warnings: [] });
     await editor.addLanguage("es", undefined, {}, true);
-    expect(api.addThemeVariant).toHaveBeenCalledWith("acme", "es", "fr");
+    expect(themesApi.addThemeVariant).toHaveBeenCalledWith("acme", "es", "fr");
     expect(editor.family.variants.es.template).toBeUndefined();
     expect(editor.wordLanguages).toEqual(["fr"]);
     expect(editor.parts).toBe("word+theme");
@@ -285,7 +305,7 @@ describe("the theme part", () => {
     editor.family.theme!.accent = "#7A1F3D";
     const stored = acme();
     stored.theme = { base: "report", logo: "theme/logo.png" };
-    vi.mocked(api.setThemeFile).mockResolvedValue({ value: stored, warnings: [] });
+    vi.mocked(themesApi.setThemeFile).mockResolvedValue({ value: stored, warnings: [] });
     await editor.setThemeFile("logo", "/w/logo.png");
     expect(editor.family.theme).toEqual({ base: "report", accent: "#7A1F3D", logo: "theme/logo.png" });
     expect(editor.saved.theme).toEqual(stored.theme);
@@ -298,16 +318,16 @@ describe("the theme part", () => {
     const editor = new ProfileEditor("acme");
     delete editor.family.variants.fr.theme;
     expect(editor.changes).toEqual([{ kind: "themeText", lang: "fr" }]);
-    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    vi.mocked(profilesApi.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
     await editor.save();
-    const [family] = vi.mocked(api.saveProfile).mock.calls[0];
+    const [family] = vi.mocked(profilesApi.saveProfile).mock.calls[0];
     expect(family.variants.fr.theme).toEqual({});
   });
 });
 
 describe("the check of a replaced template", () => {
-  const moved: api.ReplacedField = { key: "title", target: "text:TITLE", moved_from: "text:TITRE" };
-  const check = (pending: boolean): api.TemplateCheck => ({
+  const moved: ReplacedField = { key: "title", target: "text:TITLE", moved_from: "text:TITRE" };
+  const check = (pending: boolean): TemplateCheck => ({
     problems: [
       { id: "TPL-20", message: "field version has no place", location: null, fix: { kind: "field", key: "version" } },
     ],
@@ -325,8 +345,8 @@ describe("the check of a replaced template", () => {
 
   it("tpl_23 shows the check after a replace, and a match can be undone in it", async () => {
     const editor = new ProfileEditor("acme");
-    const report: api.Replaced = { found: [], matched: [moved], lost: [], new: {}, disabled: [], check: check(true) };
-    vi.mocked(api.replaceTemplate).mockResolvedValue({ value: report, warnings: [] });
+    const report: Replaced = { found: [], matched: [moved], lost: [], new: {}, disabled: [], check: check(true) };
+    vi.mocked(templatesApi.replaceTemplate).mockResolvedValue({ value: report, warnings: [] });
     installed.variants.fr.fields = { title: { target: "text:TITLE" }, version: { target: "text:VERSION" } };
     await editor.replaceTemplate("fr", "/w/new.docx", { title: "Titre" });
     expect(editor.checked?.matched).toEqual([{ key: "title", label: "Titre", from: "text:TITRE", to: "text:TITLE" }]);
@@ -348,32 +368,32 @@ describe("the check of a replaced template", () => {
   });
 
   it("tpl_23 shows a pending check on the next visit, keeps the new template, then shows the next language", async () => {
-    vi.mocked(api.pendingTemplates).mockResolvedValueOnce(["fr", "en"]).mockResolvedValueOnce(["en"]);
-    vi.mocked(api.checkTemplate).mockResolvedValue(check(true));
+    vi.mocked(templatesApi.pendingTemplates).mockResolvedValueOnce(["fr", "en"]).mockResolvedValueOnce(["en"]);
+    vi.mocked(templatesApi.checkTemplate).mockResolvedValue(check(true));
     const editor = new ProfileEditor("acme");
     await editor.loadPending();
-    expect(api.checkTemplate).toHaveBeenCalledWith("acme", "fr");
+    expect(templatesApi.checkTemplate).toHaveBeenCalledWith("acme", "fr");
     // The rows of before the replace are gone with the restart: no Undo.
     expect(editor.checked?.undoable).toBe(false);
 
     await editor.acceptTemplate();
-    expect(api.acceptTemplate).toHaveBeenCalledWith("acme", "fr");
+    expect(templatesApi.acceptTemplate).toHaveBeenCalledWith("acme", "fr");
     expect(toasts.current?.message).toContain("FR");
     // The other pending language shows at once.
     expect(editor.checked?.lang).toBe("en");
   });
 
   it("tpl_23 goes back to the previous template and its fields", async () => {
-    vi.mocked(api.pendingTemplates).mockResolvedValueOnce(["fr"]).mockResolvedValueOnce([]);
-    vi.mocked(api.checkTemplate).mockResolvedValue(check(true));
+    vi.mocked(templatesApi.pendingTemplates).mockResolvedValueOnce(["fr"]).mockResolvedValueOnce([]);
+    vi.mocked(templatesApi.checkTemplate).mockResolvedValue(check(true));
     const editor = new ProfileEditor("acme");
     await editor.loadPending();
     const previous = acme();
     previous.variants.fr.fields = { title: { target: "text:TITRE" } };
-    vi.mocked(api.restoreTemplate).mockResolvedValue({ value: previous, warnings: [] });
+    vi.mocked(templatesApi.restoreTemplate).mockResolvedValue({ value: previous, warnings: [] });
 
     await editor.restoreTemplate();
-    expect(api.restoreTemplate).toHaveBeenCalledWith("acme", "fr");
+    expect(templatesApi.restoreTemplate).toHaveBeenCalledWith("acme", "fr");
     expect(editor.family.variants.fr.fields).toEqual({ title: { target: "text:TITRE" } });
     expect(editor.rows.fr.map((row) => row.key)).toEqual(["title"]);
     expect(editor.checked).toBeNull();
@@ -382,12 +402,12 @@ describe("the check of a replaced template", () => {
 
   it("tpl_36 shows the check of a copy, its untranslated texts apart from the other warnings", async () => {
     const editor = new ProfileEditor("acme");
-    const copied: api.Replaced = { found: [], matched: [], lost: [], new: {}, check: check(true) };
-    const untranslated: api.Warning = { id: "TPL-36", message: "3 fixed texts are the same as in EN", location: null };
-    const other: api.Warning = { id: "TPL-14", message: "styles in another language", location: null };
-    vi.mocked(api.copyTemplate).mockResolvedValue({ value: copied, warnings: [other, untranslated] });
+    const copied: Replaced = { found: [], matched: [], lost: [], new: {}, check: check(true) };
+    const untranslated: Warning = { id: "TPL-36", message: "3 fixed texts are the same as in EN", location: null };
+    const other: Warning = { id: "TPL-14", message: "styles in another language", location: null };
+    vi.mocked(templatesApi.copyTemplate).mockResolvedValue({ value: copied, warnings: [other, untranslated] });
     await editor.copyTemplate("fr", "en");
-    expect(api.copyTemplate).toHaveBeenCalledWith("acme", "fr", "en", false);
+    expect(templatesApi.copyTemplate).toHaveBeenCalledWith("acme", "fr", "en", false);
     expect(editor.checked?.untranslated).toEqual(untranslated);
     expect(editor.warnings).toEqual([other]);
   });
@@ -401,8 +421,8 @@ describe("the check of a replaced template", () => {
     stored.variants.fr.fields.access = { target: "choice:Access", options: ["Libre", "Restricted"] };
     stored.variants.fr.option_aliases = { access: { Limitée: "Restricted" } };
     stored.variants.fr.version_table = { header: ["Version", "Date"], columns: ["version", "date"], order: "oldest-first" };
-    const edited: api.EditedTexts = { changed: ["document:1"], texts: [], profile: stored };
-    vi.mocked(api.editTemplateTexts).mockResolvedValue({ value: edited, warnings: [] });
+    const edited: EditedTexts = { changed: ["document:1"], texts: [], profile: stored };
+    vi.mocked(templatesApi.editTemplateTexts).mockResolvedValue({ value: edited, warnings: [] });
     await editor.editTemplateTexts("fr", [{ id: "document:1", text: "Access: {checkbox} Libre {checkbox} Restricted" }]);
     const access = editor.rows.fr[0];
     expect([access.target, access.options]).toEqual(["choice:Access", ["Libre", "Restricted"]]);
@@ -413,7 +433,7 @@ describe("the check of a replaced template", () => {
   });
 
   describe("marking the fields (TPL-28)", () => {
-    const report = (previews: api.PreviewsAfterMark): api.MarkReport => ({
+    const report = (previews: PreviewsAfterMark): MarkReport => ({
       lang: "fr",
       marked: ["title"],
       changed: true,
@@ -431,9 +451,9 @@ describe("the check of a replaced template", () => {
       const editor = new ProfileEditor("acme");
       expect(editor.family.variants.fr.original).toBeUndefined();
       marked();
-      vi.mocked(api.markTemplate).mockResolvedValue({ value: report("kept"), warnings: [] });
+      vi.mocked(templatesApi.markTemplate).mockResolvedValue({ value: report("kept"), warnings: [] });
       const done = await editor.markTemplate("fr");
-      expect(api.markTemplate).toHaveBeenCalledWith("acme", "fr", false);
+      expect(templatesApi.markTemplate).toHaveBeenCalledWith("acme", "fr", false);
       expect(done?.marked).toEqual(["title"]);
       expect(editor.rows.fr.map((row) => [row.key, row.target])).toEqual([
         ["title", "cc:formwork:title"],
@@ -447,7 +467,7 @@ describe("the check of a replaced template", () => {
     it("makes the previews again when marking left them stale", async () => {
       const editor = new ProfileEditor("acme");
       marked();
-      vi.mocked(api.markTemplate).mockResolvedValue({ value: report("stale"), warnings: [] });
+      vi.mocked(templatesApi.markTemplate).mockResolvedValue({ value: report("stale"), warnings: [] });
       await editor.markTemplate("fr");
       expect(renderInBackground).toHaveBeenCalledWith("acme", "fr");
     });
@@ -455,7 +475,7 @@ describe("the check of a replaced template", () => {
     it("tpl_29 says why the previews went stale after a save that marked the template again", async () => {
       marked();
       const editor = new ProfileEditor("acme");
-      vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+      vi.mocked(profilesApi.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
       await editor.save();
       expect(editor.remarked).toEqual([]);
       editor.rows.fr[0].label = "Titre du document";
@@ -467,8 +487,8 @@ describe("the check of a replaced template", () => {
 
     it("shows the fields marked by a replace in the check", async () => {
       const editor = new ProfileEditor("acme");
-      const replaced: api.Replaced = { found: [], matched: [], lost: [], new: {}, marked: ["title"], check: check(false) };
-      vi.mocked(api.replaceTemplate).mockResolvedValue({ value: replaced, warnings: [] });
+      const replaced: Replaced = { found: [], matched: [], lost: [], new: {}, marked: ["title"], check: check(false) };
+      vi.mocked(templatesApi.replaceTemplate).mockResolvedValue({ value: replaced, warnings: [] });
       await editor.replaceTemplate("fr", "/w/new.docx", { title: "Titre" });
       expect(editor.checked?.marked).toEqual(["Titre"]);
     });
@@ -476,11 +496,11 @@ describe("the check of a replaced template", () => {
 
   it("tpl_14 turns the one proofing language of a variant on in the draft, and off without the key", async () => {
     const editor = new ProfileEditor("acme");
-    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    vi.mocked(profilesApi.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
     editor.setAlignProofing("fr", true);
     expect(editor.changes).toEqual([{ kind: "proofing", lang: "fr" }]);
     await editor.save();
-    expect(vi.mocked(api.saveProfile).mock.calls[0][0].variants.fr.align_proofing).toBe(true);
+    expect(vi.mocked(profilesApi.saveProfile).mock.calls[0][0].variants.fr.align_proofing).toBe(true);
     editor.setAlignProofing("fr", false);
     expect(editor.family.variants.fr).not.toHaveProperty("align_proofing");
   });
@@ -519,11 +539,11 @@ describe("the check of a replaced template", () => {
       "author-2": { source: "author", target: "prop:Author" },
     };
     installed.variants.fr.linked_properties = ["creator"];
-    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    vi.mocked(profilesApi.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
     const editor = new ProfileEditor("acme");
     editor.setLinked("fr", "Title", true);
     await editor.save();
-    expect(vi.mocked(api.saveProfile).mock.calls[0][0].variants.fr.linked_properties).toEqual(["creator"]);
+    expect(vi.mocked(profilesApi.saveProfile).mock.calls[0][0].variants.fr.linked_properties).toEqual(["creator"]);
     editor.setLinked("fr", "Author", false);
     expect(editor.family.variants.fr).not.toHaveProperty("linked_properties");
   });
@@ -532,7 +552,7 @@ describe("the check of a replaced template", () => {
     installed.variants.fr.fields = { signature: { label: "Signature", target: "text:Prénom NOM et rôle" } };
     const editor = new ProfileEditor("acme");
     const place = (occurrence: number) =>
-      ({ target: "text:Prénom NOM et rôle", kind: "text", occurrence, used_by: ["signature"] }) as api.ProfilePlace;
+      ({ target: "text:Prénom NOM et rôle", kind: "text", occurrence, used_by: ["signature"] }) as ProfilePlace;
     const [first] = editor.rows.fr;
     expect(editor.split(first.uid, [place(1)], "Signature")).toEqual([]);
     const uids = editor.split(first.uid, [place(1), place(2)], "Signature");
@@ -548,7 +568,7 @@ describe("the check of a replaced template", () => {
     installed.variants.fr.fields = { signature: { label: "Signature", target: "cc:formwork:signature" } };
     const editor = new ProfileEditor("acme");
     const control = (occurrence: number) =>
-      ({ target: `cc:formwork:signature#${occurrence}`, kind: "control", occurrence, used_by: ["signature"] }) as api.ProfilePlace;
+      ({ target: `cc:formwork:signature#${occurrence}`, kind: "control", occurrence, used_by: ["signature"] }) as ProfilePlace;
     const [first] = editor.rows.fr;
     editor.split(first.uid, [control(1), control(2)], "Signature");
     expect(editor.rows.fr.map((row) => [row.key, row.target])).toEqual([
@@ -564,7 +584,7 @@ describe("a profile changed outside the app", () => {
 
   beforeEach(() => {
     installed = { ...acme(), modified: "2026-12-11T10:00:00Z" };
-    vi.mocked(api.saveProfile).mockReset();
+    vi.mocked(profilesApi.saveProfile).mockReset();
   });
 
   it("reloads in place when nothing is unsaved", () => {
@@ -592,19 +612,19 @@ describe("a profile changed outside the app", () => {
   it("asks before saving over a newer profile", async () => {
     const editor = new ProfileEditor("acme");
     editor.family.name = "Mine";
-    vi.mocked(api.listProfiles).mockResolvedValue({ value: [elsewhere("Theirs")], warnings: [] });
-    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    vi.mocked(profilesApi.listProfiles).mockResolvedValue({ value: [elsewhere("Theirs")], warnings: [] });
+    vi.mocked(profilesApi.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
     const declined = editor.save();
     await vi.waitFor(() => expect(alerts.current).not.toBeNull());
     answer(false);
     expect(await declined).toBeNull();
-    expect(api.saveProfile).not.toHaveBeenCalled();
+    expect(profilesApi.saveProfile).not.toHaveBeenCalled();
 
     const accepted = editor.save();
     await vi.waitFor(() => expect(alerts.current).not.toBeNull());
     answer(true);
     expect(await accepted).toHaveProperty("saved");
-    expect(api.saveProfile).toHaveBeenCalledTimes(1);
+    expect(profilesApi.saveProfile).toHaveBeenCalledTimes(1);
   });
 
   it("closes a removed profile only when nothing is unsaved", () => {
@@ -630,8 +650,8 @@ describe("field order and option aliases", () => {
     };
     installed.variants.fr.option_aliases = { access: { Public: "Libre" } };
     vi.clearAllMocks();
-    vi.mocked(api.listProfiles).mockResolvedValue({ value: [], warnings: [] });
-    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    vi.mocked(profilesApi.listProfiles).mockResolvedValue({ value: [], warnings: [] });
+    vi.mocked(profilesApi.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
   });
 
   it("saves the fields in the order the rows were moved to, which the form and the starter follow", async () => {
@@ -643,7 +663,7 @@ describe("field order and option aliases", () => {
     expect(editor.moveRow(scope.uid, -1)).toBe(false);
     expect(editor.changes).toEqual([{ kind: "order", lang: "fr" }]);
     await editor.save();
-    const saved = vi.mocked(api.saveProfile).mock.calls[0][0];
+    const saved = vi.mocked(profilesApi.saveProfile).mock.calls[0][0];
     expect(Object.keys(saved.variants.fr.fields)).toEqual(["scope", "title", "access"]);
   });
 
@@ -655,7 +675,7 @@ describe("field order and option aliases", () => {
     editor.removeAlias(access, "Public");
     access.key = "level";
     await editor.save();
-    const saved = vi.mocked(api.saveProfile).mock.calls[0][0];
+    const saved = vi.mocked(profilesApi.saveProfile).mock.calls[0][0];
     expect(saved.variants.fr.option_aliases).toEqual({ level: { Restricted: "Limitée" } });
     editor.removeAlias(editor.rows.fr[1], "Restricted");
     expect(editor.edited.variants.fr).not.toHaveProperty("option_aliases");
@@ -667,7 +687,7 @@ describe("field order and option aliases", () => {
     editor.rows.fr[1].source = "title";
     editor.setLinked("fr", "Title", true);
     await editor.save();
-    const saved = vi.mocked(api.saveProfile).mock.calls[0][0];
+    const saved = vi.mocked(profilesApi.saveProfile).mock.calls[0][0];
     expect(saved.variants.fr.fields["title-2"]).toEqual({ source: "title", target: "prop:Title" });
     expect(saved.variants.fr.linked_properties).toEqual(["Title"]);
   });
@@ -700,7 +720,7 @@ describe("an untouched profile (WP-188)", () => {
           theme: { pdf: "default" },
         },
       },
-    } as api.ProfileFamily;
+    } as ProfileFamily;
     const editor = new ProfileEditor("acme");
     expect(JSON.stringify(editor.edited)).toBe(JSON.stringify(installed));
     expect(editor.changes).toEqual([]);

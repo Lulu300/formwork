@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type * as api from "$lib/api";
+import type { ProfileFamily, Typography, Variant } from "$lib/api/profile";
+import type { StyleKind, TemplateStyle } from "$lib/api/templates";
 import {
   advancedChanges,
   ADVANCED_OPTIONS,
@@ -15,7 +16,7 @@ import {
 import { setThemePdf, themeChanges, withTypographyEnabled } from "./theme";
 
 /** A variant with a version table of three columns. Synthetic. */
-function variant(): api.Variant {
+function variant(): Variant {
   return {
     template: "templates/fr.docx",
     body: { start: "marker" },
@@ -25,7 +26,7 @@ function variant(): api.Variant {
   };
 }
 
-const family = (v: api.Variant): api.ProfileFamily => ({ id: "acme", name: "Acme", default_lang: "fr", variants: { fr: v } });
+const family = (v: Variant): ProfileFamily => ({ id: "acme", name: "Acme", default_lang: "fr", variants: { fr: v } });
 
 describe("options of the Advanced tab (WP-188 item 1)", () => {
   it("writes a value and removes the key when it is unset, so nothing stays written", () => {
@@ -95,7 +96,7 @@ describe("styles (WP-188 item 4)", () => {
   });
 
   it("offers the template styles of the role's kind, each name once", () => {
-    const style = (name: string, kind: api.StyleKind, id = name): api.TemplateStyle => ({ id, name, kind, built_in: true });
+    const style = (name: string, kind: StyleKind, id = name): TemplateStyle => ({ id, name, kind, built_in: true });
     const styles = [
       style("Heading 1", "paragraph"),
       style("Hyperlink", "character"),
@@ -146,7 +147,7 @@ describe("theme PDF default (WP-188 item 2)", () => {
 
 describe("typography switch (WP-188 item 5)", () => {
   it("turns every rule off without touching them, and back on by removing the key", () => {
-    const rules: api.Typography = { quotes: "english", hyphenation: true };
+    const rules: Typography = { quotes: "english", hyphenation: true };
     const off = withTypographyEnabled(rules, false);
     expect(off).toEqual({ quotes: "english", hyphenation: true, enabled: false });
     expect(withTypographyEnabled(off, true)).toEqual(rules);

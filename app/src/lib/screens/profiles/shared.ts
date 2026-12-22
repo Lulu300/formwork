@@ -1,7 +1,7 @@
 // What several views of the Profiles tab show the same way: the kinds of template place,
 // date format examples, and texts that agree with a count.
 
-import * as api from "$lib/api";
+import * as api from "$lib/api/profiles";
 import type { MessageKey } from "$lib/i18n";
 import { t, uiLanguage } from "$lib/i18n/current.svelte";
 import { pluralRules } from "$lib/intl";

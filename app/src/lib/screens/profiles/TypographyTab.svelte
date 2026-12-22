@@ -10,7 +10,9 @@
 <script lang="ts">
   import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
-  import * as api from "$lib/api";
+  import type { EmDash, Numbers, Quotes, SpaceBefore } from "$lib/api/profile";
+  import type * as profileApi from "$lib/api/profile";
+  import * as profilesApi from "$lib/api/profiles";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { DATE_FORMATS, fromLdml, isOn, setOn } from "$lib/profiles";
@@ -42,7 +44,7 @@
 
   let { editor, attempt, part = $bindable() }: Props = $props();
 
-  type Rules = Required<Omit<api.Typography, "enabled">>;
+  type Rules = Required<Omit<profileApi.Typography, "enabled">>;
 
   /** The sample sentence of each language, as typed: straight quotes, three dots, digits. */
   const SAMPLES: Record<string, string> = {
@@ -79,7 +81,7 @@
     const current = lang;
     if (!current) return;
     let stale = false;
-    api
+    profilesApi
       .typographyDefaults(current)
       .then((read) => !stale && (defaults = read))
       .catch(() => !stale && (defaults = null));
@@ -94,7 +96,7 @@
     if (!current) return;
     let stale = false;
     const timer = setTimeout(() => {
-      api
+      profilesApi
         .typesetSample(rules, current, text)
         .then((written) => !stale && (sample = written.value))
         .catch(() => !stale && (sample = text));
@@ -111,7 +113,7 @@
   }
 
   /** Gives the rules edited, Word's or the theme's own, the record `rules`. */
-  function write(rules: api.Typography) {
+  function write(rules: profileApi.Typography) {
     if (!variant) return;
     if (editsTheme) variant.theme = { ...variant.theme, typography: rules };
     else variant.typography = rules;
@@ -287,7 +289,7 @@
         {@render origin("space_before")}
       </div>
       <div class="control">
-        <Select options={SPACE} value={value("space_before") ?? ""} onchange={(next) => set("space_before", next as api.SpaceBefore)} />
+        <Select options={SPACE} value={value("space_before") ?? ""} onchange={(next) => set("space_before", next as SpaceBefore)} />
       </div>
       {@render other("space_before")}
     </div>
@@ -299,7 +301,7 @@
         {@render origin("quotes")}
       </div>
       <div class="control">
-        <Select options={QUOTES} value={value("quotes") ?? ""} onchange={(next) => set("quotes", next as api.Quotes)} />
+        <Select options={QUOTES} value={value("quotes") ?? ""} onchange={(next) => set("quotes", next as Quotes)} />
       </div>
       {@render other("quotes")}
     </div>
@@ -343,7 +345,7 @@
           options={DASH}
           value={value("em_dash") === "keep" ? "" : (value("em_dash") ?? "")}
           disabled={value("em_dash") === "keep"}
-          onchange={(next) => set("em_dash", next as api.EmDash)}
+          onchange={(next) => set("em_dash", next as EmDash)}
         />
       </div>
       {@render other("em_dash")}
@@ -368,7 +370,7 @@
         {@render origin("numbers")}
       </div>
       <div class="control">
-        <Select options={NUMBERS} value={value("numbers") ?? ""} onchange={(next) => set("numbers", next as api.Numbers)} />
+        <Select options={NUMBERS} value={value("numbers") ?? ""} onchange={(next) => set("numbers", next as Numbers)} />
       </div>
       {@render other("numbers")}
     </div>

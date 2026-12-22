@@ -2,7 +2,7 @@
      the PDF was not. It shows the engine's error with its technical detail, which can be
      copied, and "Retry the PDF". -->
 <script lang="ts">
-  import type { PdfError } from "$lib/api";
+  import type { PdfError } from "$lib/api/convert";
   import TechnicalDetail from "$lib/components/TechnicalDetail.svelte";
   import { fileName, folderOf, isWebPage } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";

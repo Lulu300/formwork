@@ -4,7 +4,7 @@
      app restarts. A refused or failed install says so in the banner. "Later" hides it until
      the next check. -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import * as api from "$lib/api/app";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { percentFormat } from "$lib/intl";
   import LinkButton from "$lib/ui/LinkButton.svelte";

@@ -4,7 +4,7 @@
 
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
-import type * as api from "$lib/api";
+import type * as api from "$lib/api/home";
 import { oneAtATime } from "./home";
 
 /** A line of the tree: an item and its depth, from 0 for the pinned folder's own items. */

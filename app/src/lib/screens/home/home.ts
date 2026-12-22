@@ -2,7 +2,10 @@
 // of the lists, the files a conversion lets the user open, the pinned folder holding a
 // file and its profile, and the choices of the pin dialog.
 
-import type * as api from "$lib/api";
+import type { ConvertRequest, Converted, ExistingOutput, OnExisting, PdfMaker } from "$lib/api/convert";
+import type { Conversion, FolderOutput, FolderProfile, PinnedFolder } from "$lib/api/home";
+import type { ProfileFamily } from "$lib/api/profile";
+import type { Output } from "$lib/api/results";
 import { clockTime, dayMonthShort, dayMonthYearShort, listFormat, numericDate, numericDayMonth, relativeTime } from "$lib/intl";
 import {
   type ExistingAnswer,
@@ -57,7 +60,7 @@ export function oneAtATime(read: () => Promise<void>): () => Promise<void> {
 }
 
 /** The recent files the home page lists: the `count` converted last. */
-export function shownRecents(recents: api.Conversion[], count: number): api.Conversion[] {
+export function shownRecents(recents: Conversion[], count: number): Conversion[] {
   return recents.slice(0, Math.max(0, count));
 }
 
@@ -73,7 +76,7 @@ const FORMAT_WORDS: Record<Language, { html: string; theme: string; word: string
  * a theme was in play, "PDF (thème)" or "PDF (Word)" (V4-D12); `tagWord` asks for the
  * Word tag, e.g. when the conversion also wrote a web page.
  */
-export function formatName(format: Format, language: string, maker?: api.PdfMaker | "auto", tagWord = false): string {
+export function formatName(format: Format, language: string, maker?: PdfMaker | "auto", tagWord = false): string {
   const words = FORMAT_WORDS[pickLanguage(language)];
   if (format === "html") return words.html;
   if (format === "pdf" && maker === "theme") return `PDF (${words.theme})`;
@@ -84,7 +87,7 @@ export function formatName(format: Format, language: string, maker?: api.PdfMake
 /** The name of each format a conversion wrote, in `language`, its PDF tagged by its source. */
 export function conversionFormatName(
   format: Format,
-  conversion: Pick<api.Conversion, "pdf_engine" | "html">,
+  conversion: Pick<Conversion, "pdf_engine" | "html">,
   language: string,
 ): string {
   return formatName(format, language, conversion.pdf_engine, conversion.html !== undefined);
@@ -101,7 +104,7 @@ export function formatList(formats: Format[], language: string, name = (format: 
  * "Written from …" for a file a conversion wrote (`source`), or "Never converted".
  */
 export function statusText(
-  conversion: Pick<api.Conversion, "status" | "output" | "pdf" | "pdf_error" | "html" | "pdf_engine"> | null,
+  conversion: Pick<Conversion, "status" | "output" | "pdf" | "pdf_error" | "html" | "pdf_engine"> | null,
   language: string,
   source: string | null = null,
 ): Text {
@@ -129,25 +132,25 @@ export interface PdfRetry {
   /** The document the conversion wrote: the DOCX, the Markdown of a Word input, or the web page. */
   document: string;
   /** For a theme PDF, the conversion that makes it again, beside the document. */
-  theme?: api.ConvertRequest;
+  theme?: ConvertRequest;
   /** For a theme PDF, the Markdown changed since the conversion: the PDF follows the new text. */
   changed?: boolean;
   /** For a PDF from Word, the engine the conversion used or was asked of. */
-  engine?: api.PdfMaker | "auto";
+  engine?: PdfMaker | "auto";
 }
 
 /** What "Retry the PDF" from the home page needs from the app, so its steps can be tested. */
 export interface PdfRetrySteps {
   /** The outputs the PDF export would write over. */
-  existing: () => Promise<api.ExistingOutput[]>;
+  existing: () => Promise<ExistingOutput[]>;
   /** The name the PDF gets when both are kept. */
   keptName: () => Promise<string | undefined>;
   /** Shows the existing-file window (08-01) and resolves with the answer, `null` when cancelled. */
-  ask: (existing: { pdf?: api.ExistingOutput }, kept: { pdf?: string }) => Promise<ExistingAnswer | null>;
+  ask: (existing: { pdf?: ExistingOutput }, kept: { pdf?: string }) => Promise<ExistingAnswer | null>;
   /** Saves "Don't ask again" as the Settings rule. */
   remember: (choice: ExistingChoice) => Promise<void>;
   /** Exports the PDF with a rule for an existing file. */
-  exportPdf: (onExisting: api.OnExisting) => Promise<api.Output<api.Converted>>;
+  exportPdf: (onExisting: OnExisting) => Promise<Output<Converted>>;
 }
 
 /**
@@ -156,9 +159,9 @@ export interface PdfRetrySteps {
  * another rule it applies. `null` when the user cancels.
  */
 export async function retryPdfWith(
-  rule: api.OnExisting,
+  rule: OnExisting,
   steps: PdfRetrySteps,
-): Promise<api.Output<api.Converted> | null> {
+): Promise<Output<Converted> | null> {
   let onExisting = rule;
   if (rule === "fail") {
     const { pdf } = existingByKind(await steps.existing());
@@ -177,7 +180,7 @@ export async function retryPdfWith(
  * after a restart too: its DOCX while it exists; `null` when no PDF failed or the DOCX is
  * gone.
  */
-export function pdfRetry(conversion: api.Conversion | null): PdfRetry | null {
+export function pdfRetry(conversion: Conversion | null): PdfRetry | null {
   if (!conversion?.pdf_error) return null;
   const { input, output: document } = conversion;
   if (conversion.pdf_engine === "theme") {
@@ -201,7 +204,7 @@ export function pdfRetry(conversion: api.Conversion | null): PdfRetry | null {
  * The formats a conversion wrote: its document, unless it wrote a PDF or a web page alone,
  * then its PDF, then its web page.
  */
-export function writtenFormats(conversion: Pick<api.Conversion, "output" | "pdf" | "html">): Format[] {
+export function writtenFormats(conversion: Pick<Conversion, "output" | "pdf" | "html">): Format[] {
   const formats: Format[] = [];
   const document = conversion.output !== conversion.pdf ? inputFormat(conversion.output) : null;
   if (document) formats.push(document);
@@ -214,7 +217,7 @@ export function writtenFormats(conversion: Pick<api.Conversion, "output" | "pdf"
  * The colour of a status dot: jade when up to date, the warning colour when it changed, is
  * gone or its PDF failed.
  */
-export function statusTone(conversion: Pick<api.Conversion, "status" | "pdf_error"> | null): "ok" | "changed" | "none" {
+export function statusTone(conversion: Pick<Conversion, "status" | "pdf_error"> | null): "ok" | "changed" | "none" {
   if (!conversion) return "none";
   return conversion.status === "up_to_date" && !conversion.pdf_error ? "ok" : "changed";
 }
@@ -272,7 +275,7 @@ export function dayAndTime(time: number, language: string): { date: string; time
  * of `family`, the folder's profile (or the default one), in its language when the pin
  * names one; Word when the profile is not installed.
  */
-export function folderParts(profile: api.FolderProfile | null, family: api.ProfileFamily | undefined): Parts {
+export function folderParts(profile: FolderProfile | null, family: ProfileFamily | undefined): Parts {
   if (profile?.theme) return "theme";
   if (!family) return "word";
   return languageParts(family, profile?.lang);
@@ -296,7 +299,7 @@ export function languageTag(lang: string): string | null {
  * How the home page names a profile: the `name` it shows, so that a long organization never
  * hides it, and the full `title` (`profileTitle`) for tooltips; its id when it is not installed.
  */
-export function profileLabel(profile: api.ProfileFamily | undefined, id: string): { name: string; title: string } {
+export function profileLabel(profile: ProfileFamily | undefined, id: string): { name: string; title: string } {
   return profile ? { name: profile.name, title: profileTitle(profile) } : { name: id, title: id };
 }
 
@@ -310,7 +313,7 @@ export interface OpenTarget {
  * The Markdown, Word, PDF and web page files of a file and its last conversion that exist,
  * at most one of each: the file itself, then what the conversion wrote.
  */
-export function openTargets(path: string, conversion: api.Conversion | null): OpenTarget[] {
+export function openTargets(path: string, conversion: Conversion | null): OpenTarget[] {
   const targets: OpenTarget[] = [];
   const add = (format: OpenTarget["format"], file: string | null | undefined) => {
     if (file && !targets.some((target) => target.format === format)) targets.push({ format, path: file });
@@ -334,7 +337,7 @@ function isInside(path: string, folder: string): boolean {
 }
 
 /** The pinned folder holding `path`, the innermost when pinned folders nest. */
-export function folderHolding(folders: api.PinnedFolder[], path: string): api.PinnedFolder | undefined {
+export function folderHolding(folders: PinnedFolder[], path: string): PinnedFolder | undefined {
   return folders
     .filter((folder) => isInside(path, folder.path))
     .sort((a, b) => b.path.length - a.path.length)[0];
@@ -346,7 +349,7 @@ export function folderHolding(folders: api.PinnedFolder[], path: string): api.Pi
  * deleted. A built-in theme stays: the picker checks it against the themes Formwork ships
  * once they are read, and uses it for Markdown files only.
  */
-export function folderProfile(folder: api.PinnedFolder, installed: string[]): api.FolderProfile | null {
+export function folderProfile(folder: PinnedFolder, installed: string[]): FolderProfile | null {
   const profile = folder.profile;
   if (!profile) return null;
   return profile.theme || installed.includes(profile.id) ? profile : null;
@@ -357,7 +360,7 @@ export function folderProfile(folder: api.PinnedFolder, installed: string[]): ap
  * it is installed (`installed` holds the listed ids), or its built-in theme, and with the
  * folder's output.
  */
-export function openOptions(folder: api.PinnedFolder | undefined, installed: string[]): OpenOptions {
+export function openOptions(folder: PinnedFolder | undefined, installed: string[]): OpenOptions {
   if (!folder) return {};
   const profile = folderProfile(folder, installed);
   return {
@@ -375,13 +378,13 @@ export interface PinChoices {
   theme: boolean;
   /** The language of its variant; `null` for the document's. */
   lang: string | null;
-  output: api.FolderOutput["kind"];
+  output: FolderOutput["kind"];
   /** The other folder, when `output` is `folder`. */
   outputPath: string | null;
 }
 
 /** The choices a dialog starts from: those of `folder`, else the default profile next to the original. */
-export function pinChoices(folder?: api.PinnedFolder): PinChoices {
+export function pinChoices(folder?: PinnedFolder): PinChoices {
   return {
     profile: folder?.profile ? "folder" : "default",
     profileId: folder?.profile?.id ?? null,
@@ -393,13 +396,13 @@ export function pinChoices(folder?: api.PinnedFolder): PinChoices {
 }
 
 /** The pinned folder `path` with `choices`; `null` while a profile or a folder is still to choose. */
-export function pinnedFrom(path: string, choices: PinChoices): api.PinnedFolder | null {
-  let profile: api.FolderProfile | null = null;
+export function pinnedFrom(path: string, choices: PinChoices): PinnedFolder | null {
+  let profile: FolderProfile | null = null;
   if (choices.profile === "folder") {
     if (!choices.profileId) return null;
     profile = choices.theme ? { id: choices.profileId, lang: null, theme: true } : { id: choices.profileId, lang: choices.lang };
   }
-  let output: api.FolderOutput;
+  let output: FolderOutput;
   if (choices.output === "folder") {
     if (!choices.outputPath) return null;
     output = { kind: "folder", path: choices.outputPath };
@@ -410,7 +413,7 @@ export function pinnedFrom(path: string, choices: PinChoices): api.PinnedFolder 
 }
 
 /** `folders` with `folder` added at the end, or in place of the pinned folder with its path. */
-export function withPinned(folders: api.PinnedFolder[], folder: api.PinnedFolder): api.PinnedFolder[] {
+export function withPinned(folders: PinnedFolder[], folder: PinnedFolder): PinnedFolder[] {
   const index = folders.findIndex((pinned) => pinned.path === folder.path);
   if (index < 0) return [...folders, folder];
   return folders.map((pinned, at) => (at === index ? folder : pinned));

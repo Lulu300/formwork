@@ -9,7 +9,8 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
 
-  import type * as api from "$lib/api";
+  import type { DetectedLanguage } from "$lib/api/documents";
+  import type { ProfileFamily } from "$lib/api/profile";
   import FoldHeading from "$lib/components/FoldHeading.svelte";
   import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
   import ProfileFilters from "$lib/components/ProfileFilters.svelte";
@@ -36,7 +37,7 @@
     /** The file the profile is for, in "use" mode. */
     file?: string;
     /** The language of the file, if known. */
-    detected?: api.DetectedLanguage | null;
+    detected?: DetectedLanguage | null;
     /** The profile shown first, ready to confirm. */
     preselected?: Preselection | null;
     /** The profile in use, marked "Current" ("Default" in "default" mode). */
@@ -110,7 +111,7 @@
   );
 
   /** The variant a click on the card picks: the file's for the preselected profile, else the detected language's. */
-  const langOf = (profile: api.ProfileFamily, wanted?: string) => variantFor(profile, detected?.lang, wanted);
+  const langOf = (profile: ProfileFamily, wanted?: string) => variantFor(profile, detected?.lang, wanted);
 
   function groupName(group: (typeof groups)[number]): string {
     if (group.kind === "most-used") return t("picker.mostUsed");

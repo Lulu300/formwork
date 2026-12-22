@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import type * as api from "$lib/api";
+import type { Output, Warning } from "$lib/api/results";
+import type { ReplacedField, TemplateCheck, TemplateReport } from "$lib/api/templates";
 import { pendingCheck, replaceSummary } from "./replace";
 
-const warning = (id: string, message: string): api.Warning => ({ id, message, location: null });
+const warning = (id: string, message: string): Warning => ({ id, message, location: null });
 
 const replaced = (
   lost: string[],
-  warnings: api.Warning[] = [],
-  matched: api.ReplacedField[] = [],
-): api.Output<api.TemplateReport> => ({
+  warnings: Warning[] = [],
+  matched: ReplacedField[] = [],
+): Output<TemplateReport> => ({
   value: {
     found: [{ key: "title", target: "cc:title" }],
     matched,
@@ -56,7 +57,7 @@ describe("replace summary", () => {
 
 describe("pending check", () => {
   it("tpl_23 names the matched fields of the check and keeps its problems", () => {
-    const check: api.TemplateCheck = {
+    const check: TemplateCheck = {
       problems: [{ id: "TPL-21", message: "no table of contents", location: null, fix: { kind: "body_start" } }],
       matched: [{ key: "date", target: "cc:date", moved_from: "cc:datum" }],
       preview: false,

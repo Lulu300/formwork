@@ -3,7 +3,10 @@
      `formwork version bump` runs: the next version, today's date and a history entry, written
      into the Markdown file with only those lines changed (ENC-06). -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import type { BumpRequest } from "$lib/api/documents";
+  import type { Output } from "$lib/api/results";
+  import * as documentsApi from "$lib/api/documents";
+  import * as resultsApi from "$lib/api/results";
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -16,7 +19,7 @@
     /** The author the window starts with. */
     author: string;
     /** Runs with the bump's result once it is written. */
-    ondone: (bumped: api.Output<string>) => void;
+    ondone: (bumped: Output<string>) => void;
     onclose: () => void;
   }
 
@@ -35,13 +38,13 @@
     busy = true;
     failure = null;
     try {
-      const request: api.BumpRequest = { changes: changes.trim(), major: kind === "major" };
+      const request: BumpRequest = { changes: changes.trim(), major: kind === "major" };
       if (writer.trim()) request.author = writer.trim();
-      const bumped = await api.bumpVersion(input, request);
+      const bumped = await documentsApi.bumpVersion(input, request);
       open = false;
       ondone(bumped);
     } catch (e) {
-      failure = t("error.prefix", { message: api.commandError(e).message });
+      failure = t("error.prefix", { message: resultsApi.commandError(e).message });
     } finally {
       busy = false;
     }

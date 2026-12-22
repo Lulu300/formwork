@@ -35,9 +35,4 @@ export default defineConfig(
     files: ["**/*.svelte", "**/*.svelte.ts"],
     languageOptions: { parserOptions: { parser: ts.parser, svelteConfig } },
   },
-  {
-    // One typed call per command of the app. Issue #10 splits it by domain and removes this exception.
-    files: ["src/lib/api.ts"],
-    rules: { "max-lines": maxLines(1000) },
-  },
 );

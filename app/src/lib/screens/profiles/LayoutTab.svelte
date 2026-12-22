@@ -14,7 +14,9 @@
 <script lang="ts">
   import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
-  import * as api from "$lib/api";
+  import type { LayoutReport, PageNumberFormat, PageNumberPosition } from "$lib/api/layout";
+  import * as resultsApi from "$lib/api/results";
+  import * as templatesApi from "$lib/api/templates";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { languageInText } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -79,7 +81,7 @@
   let baking = $state<string | null>(null);
 
   /** What the template of the variant shown already does; `null` until read. */
-  let report = $state.raw<api.LayoutReport | null>(null);
+  let report = $state.raw<LayoutReport | null>(null);
   let reportError = $state<string | null>(null);
 
   const variant = $derived(editor.variant);
@@ -104,10 +106,10 @@
     reportError = null;
     if (id === null || !lang) return;
     let current = true;
-    api
+    templatesApi
       .templateLayout(id, lang)
       .then((read) => current && (report = read))
-      .catch((e) => current && (reportError = api.commandError(e).message));
+      .catch((e) => current && (reportError = resultsApi.commandError(e).message));
     return () => {
       current = false;
     };
@@ -567,7 +569,7 @@
               options={lists.pageFormats}
               value={pageRows.format ?? "template"}
               labelledby="layout-page-format"
-              onchange={(next) => updatePages({ format: next === "template" ? null : (next as api.PageNumberFormat) })}
+              onchange={(next) => updatePages({ format: next === "template" ? null : (next as PageNumberFormat) })}
             />
             <span class="sr-only" id="layout-page-format">{t("layout.pageFormat")}</span>
           </Rule>
@@ -582,7 +584,7 @@
               options={lists.pagePositions}
               value={pageRows.position ?? "template"}
               labelledby="layout-page-position"
-              onchange={(next) => updatePages({ position: next === "template" ? null : (next as api.PageNumberPosition) })}
+              onchange={(next) => updatePages({ position: next === "template" ? null : (next as PageNumberPosition) })}
             />
             <span class="sr-only" id="layout-page-position">{t("layout.pagePosition")}</span>
           </Rule>

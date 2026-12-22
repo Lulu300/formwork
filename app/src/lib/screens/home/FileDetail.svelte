@@ -4,7 +4,9 @@
      open (Markdown, Word, PDF), "Retry the PDF" after a failed PDF, and "Convert again", or
      "Convert" for a file never converted. -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import type { DocumentSummary, FolderItem, FolderProfile } from "$lib/api/home";
+  import * as convertApi from "$lib/api/convert";
+  import * as homeApi from "$lib/api/home";
   import { inputFormat } from "$lib/convert";
   import { pdfRetries, retryPdf } from "$lib/history.svelte";
   import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
@@ -20,20 +22,20 @@
   import { conversionFormatName, dayAndTime, documentDate, formatName, openTargets, pdfRetry, profileLabel } from "./home";
 
   interface Props {
-    item: api.FolderItem;
+    item: FolderItem;
     /** The profile of the pinned folder; `null` for the default profile. */
-    folderProfile: api.FolderProfile | null;
+    folderProfile: FolderProfile | null;
   }
 
   let { item, folderProfile }: Props = $props();
 
-  let summary = $state<api.DocumentSummary | null>(null);
+  let summary = $state<DocumentSummary | null>(null);
 
   $effect(() => {
     const path = item.path;
     let stale = false;
     summary = null;
-    api.documentSummary(path).then(
+    homeApi.documentSummary(path).then(
       (read) => {
         if (!stale) summary = read;
       },
@@ -77,7 +79,7 @@
 
   async function open(path: string) {
     try {
-      await api.openPath(path);
+      await convertApi.openPath(path);
     } catch (failure) {
       showFailure(failure);
     }

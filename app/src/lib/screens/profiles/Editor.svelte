@@ -8,7 +8,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import { commandError } from "$lib/api";
+  import { commandError } from "$lib/api/results";
   import WarningList from "$lib/components/WarningList.svelte";
   import type { MessageKey } from "$lib/i18n";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";

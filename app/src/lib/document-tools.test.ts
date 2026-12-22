@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { FormField, HistoryEntry, VersionTable } from "./api";
+import type { FormField, HistoryEntry } from "./api/documents";
+import type { VersionTable } from "./api/profile";
 import {
   afterRefusal,
   compareVersions,
