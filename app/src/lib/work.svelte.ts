@@ -3,11 +3,12 @@
 // call `openFile`; "Convert again" calls `reconvertFile`.
 
 import * as api from "./api";
-import { ENGINE_NAMES, type Format, type PdfSource, fileName, inputFormat, sourceOf } from "./convert";
+import { ENGINE_NAMES, type Format, type PdfSource, fileName, folderOf, inputFormat, resultFiles, sourceOf } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { nav } from "./nav.svelte";
-import { knownLanguage } from "./profiles";
+import { fileStem, knownLanguage } from "./profiles";
 import type { PreselectReason } from "./screens/picker/picker";
+import { showFailure } from "./screens/settings/save.svelte";
 import { showToast } from "./ui/toasts.svelte";
 
 /** How a file is opened. */
@@ -236,4 +237,24 @@ export function revealLabel(): string {
   if (/Mac OS X|Macintosh/.test(agent)) return t("work.revealFinder");
   if (/Windows/.test(agent)) return t("work.revealExplorer");
   return t("work.revealFolder");
+}
+
+/** The message of a conversion of `input` done, with Open and Show in folder (08-03). */
+export function toastConverted(input: string, converted: api.Converted): void {
+  const formats = resultFiles(converted)
+    .filter((file) => file.kind === "document" || file.kind === "pdf" || file.kind === "html")
+    .map((file) => {
+      if (file.kind === "pdf") return file.engine ? `PDF (${pdfSourceTag(file.engine)})` : "PDF";
+      if (file.kind === "html") return t("work.webPage");
+      return t(inputFormat(input) === "md" ? "work.word" : "work.markdown");
+    });
+  const main = converted.output;
+  showToast({
+    message: t("work.converted", { name: fileStem(input) }),
+    detail: `${formats.join(" · ")} · ${fileName(folderOf(main))}`,
+    actions: [
+      { label: t("convert.open"), run: () => void api.openPath(main).catch(showFailure) },
+      { label: revealLabel(), run: () => void api.revealPath(main).catch(showFailure) },
+    ],
+  });
 }

@@ -66,21 +66,17 @@
 
 <Card title={t("settings.aboutHeading")}>
   <SettingRow label={t("settings.version", { version })} hint={t("settings.updatesHint")}>
-    {#snippet children()}
-      <Button size="small" disabled={checking} onclick={check}>
-        {checking ? t("settings.updatesChecking") : t("settings.updatesCheck")}
-      </Button>
-    {/snippet}
+    <Button size="small" disabled={checking} onclick={check}>
+      {checking ? t("settings.updatesChecking") : t("settings.updatesCheck")}
+    </Button>
   </SettingRow>
   <SettingRow>
-    {#snippet children()}
-      <Switch
-        checked={appSettings.settings.check_updates}
-        onchange={(check_updates) => save({ check_updates })}
-      >
-        {t("settings.updatesAuto")}
-      </Switch>
-    {/snippet}
+    <Switch
+      checked={appSettings.settings.check_updates}
+      onchange={(check_updates) => save({ check_updates })}
+    >
+      {t("settings.updatesAuto")}
+    </Switch>
   </SettingRow>
 
   <ActionBar>

@@ -256,7 +256,7 @@ export function choicesSet(choices: ConversionChoices): number {
  * them (`ensure_extension`): only with a PDF or a web page the name is checked, against
  * the first output it names (the document, else the PDF, else the page). `null`: any.
  */
-export function outputExtensions(format: DocumentFormat, outputs: Outputs): string[] | null {
+function outputExtensions(format: DocumentFormat, outputs: Outputs): string[] | null {
   if (!outputs.pdf && !outputs.html) return null;
   if (outputs.document) return format === "md" ? ["docx"] : ["md", "markdown"];
   return outputs.pdf ? ["pdf"] : ["html", "htm"];

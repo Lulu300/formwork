@@ -667,7 +667,7 @@ export function yamlExample(row: FieldRow, name: string, today: string): string 
 }
 
 /** What the Fields tab says about a property that cannot be linked, and what to do about it. */
-export interface LinkReason {
+interface LinkReason {
   key: MessageKey;
   params: Record<string, string>;
   /** The fix is to add the field that writes the property (`propertyRow`). */
@@ -679,7 +679,7 @@ export interface LinkReason {
  * `block`: no field writes it (or its field is disabled), no Word input box shows its
  * value, or the one that does cannot follow it; or it is a custom property.
  */
-export function linkReason(name: string, block: api.LinkBlock, rows: FieldRow[]): LinkReason {
+function linkReason(name: string, block: api.LinkBlock, rows: FieldRow[]): LinkReason {
   switch (block.reason) {
     case "custom":
       return { key: "fields.linkCustom", params: { name }, add: false };
@@ -834,7 +834,7 @@ export function fromLdml(ldml: string): string {
  * The variant options the editor switches on or off: `math` writes formulas as Word
  * equations (MTH-01), `mermaid` draws diagrams as pictures (MER-01). Both are on by default.
  */
-export const SWITCHES = ["math", "mermaid"] as const;
+const SWITCHES = ["math", "mermaid"] as const;
 
 /** One of `SWITCHES`. */
 export type Switchable = (typeof SWITCHES)[number];
@@ -883,6 +883,43 @@ function fieldParts(key: string, a: api.ProfileField, b: api.ProfileField): Fiel
   return parts.filter(([, changed]) => changed).map(([part]) => part);
 }
 
+/** What differs between the fields of two states of a variant, but their order; `lang` names it when the profile has several. */
+function fieldChanges(before: api.Variant, after: api.Variant, lang: string | null): Change[] {
+  const out: Change[] = [];
+  const name = (key: string, field: api.ProfileField) => text(field.label) || key;
+  for (const [key, field] of Object.entries(after.fields)) {
+    const old = before.fields[key];
+    if (!old) {
+      out.push({ kind: "fieldAdded", name: name(key, field), lang });
+      continue;
+    }
+    const parts = fieldParts(key, old, field);
+    if (!same(before.option_aliases?.[key], after.option_aliases?.[key])) parts.push("aliases");
+    if (parts.length > 0) out.push({ kind: "field", name: name(key, field), lang, parts });
+  }
+  for (const [key, field] of Object.entries(before.fields)) {
+    if (!(key in after.fields)) out.push({ kind: "fieldRemoved", name: name(key, field), lang });
+  }
+  return out;
+}
+
+/** What differs between two states of the variant `lang` besides its fields: their order, typography and options. */
+function variantChanges(before: api.Variant, after: api.Variant, lang: string): Change[] {
+  const out: Change[] = [];
+  // The order of the fields kept, which the conversion form and the starter follow.
+  const kept = (from: string[], within: Record<string, api.ProfileField>) => from.filter((key) => key in within);
+  if (!same(kept(Object.keys(before.fields), after.fields), kept(Object.keys(after.fields), before.fields))) {
+    out.push({ kind: "order", lang });
+  }
+  if (!same(before.typography ?? {}, after.typography ?? {})) out.push({ kind: "typography", lang });
+  for (const option of SWITCHES) {
+    if (isOn(before.options, option) !== isOn(after.options, option)) out.push({ kind: option, lang });
+  }
+  if (!!before.align_proofing !== !!after.align_proofing) out.push({ kind: "proofing", lang });
+  if (!same(before.linked_properties ?? [], after.linked_properties ?? [])) out.push({ kind: "links", lang });
+  return out;
+}
+
 /**
  * What differs between the profile as saved and as edited, for the summary shown before
  * leaving the editor. Fields are named by label, else key; with several languages each
@@ -902,33 +939,7 @@ export function changes(saved: api.ProfileFamily, edited: api.ProfileFamily): Ch
   const several = Object.keys(edited.variants).length > 1;
   for (const [lang, after] of Object.entries(edited.variants)) {
     const before = saved.variants[lang];
-    if (!before) continue;
-    const variant = several ? lang : null;
-    const name = (key: string, field: api.ProfileField) => text(field.label) || key;
-    for (const [key, field] of Object.entries(after.fields)) {
-      const old = before.fields[key];
-      if (!old) {
-        out.push({ kind: "fieldAdded", name: name(key, field), lang: variant });
-        continue;
-      }
-      const parts = fieldParts(key, old, field);
-      if (!same(before.option_aliases?.[key], after.option_aliases?.[key])) parts.push("aliases");
-      if (parts.length > 0) out.push({ kind: "field", name: name(key, field), lang: variant, parts });
-    }
-    for (const [key, field] of Object.entries(before.fields)) {
-      if (!(key in after.fields)) out.push({ kind: "fieldRemoved", name: name(key, field), lang: variant });
-    }
-    // The order of the fields kept, which the conversion form and the starter follow.
-    const kept = (from: string[], within: Record<string, api.ProfileField>) => from.filter((key) => key in within);
-    if (!same(kept(Object.keys(before.fields), after.fields), kept(Object.keys(after.fields), before.fields))) {
-      out.push({ kind: "order", lang });
-    }
-    if (!same(before.typography ?? {}, after.typography ?? {})) out.push({ kind: "typography", lang });
-    for (const option of SWITCHES) {
-      if (isOn(before.options, option) !== isOn(after.options, option)) out.push({ kind: option, lang });
-    }
-    if (!!before.align_proofing !== !!after.align_proofing) out.push({ kind: "proofing", lang });
-    if (!same(before.linked_properties ?? [], after.linked_properties ?? [])) out.push({ kind: "links", lang });
+    if (before) out.push(...fieldChanges(before, after, several ? lang : null), ...variantChanges(before, after, lang));
   }
   return out;
 }
@@ -940,7 +951,7 @@ function fieldsChanged(before: Record<string, api.ProfileField>, after: Record<s
 }
 
 /** Whether a variant is marked (TPL-28): it keeps the user's original, or a field targets a mark. */
-export function isMarked(variant: api.Variant): boolean {
+function isMarked(variant: api.Variant): boolean {
   return variant.original !== undefined || Object.values(variant.fields).some((field) => field.target?.startsWith("cc:formwork:"));
 }
 
