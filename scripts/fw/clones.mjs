@@ -27,8 +27,8 @@ function occurrences(text, part) {
 
 /**
  * Keep the clones of a jscpd report whose shape occurs more often in the source text `head` than in `base`.
- * Moving, renaming or reformatting a copy adds none. jscpd's own baseline compares the text with its
- * indentation, so taking a test module out of its file would fail.
+ * Moving, renaming or reformatting a copy adds none. jscpd's own baseline compares the exact text of the
+ * match, so it also fails when the code around an old clone, a name in it or its line breaks change.
  */
 export function newClones(clones, base, head) {
   const [before, after] = [shape(base), shape(head)];
