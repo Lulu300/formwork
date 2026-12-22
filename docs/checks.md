@@ -2,7 +2,7 @@
 
 `./fw verify` checks the committed tree of a clean worktree. It compares `HEAD` with `origin/main`, runs the suites that the changed paths need and prints the test counts. A failure also prints the end of `target/fw.log`.
 
-`./fw ci <suite>` runs one suite whatever changed. The CI jobs use it too. On Windows, replace `./fw` with `node scripts/fw.mjs`. The exact commands are in `scripts/fw/checks.mjs`, and nowhere else.
+`./fw ci <suite>` runs one suite whatever changed. The CI jobs use it too. On Windows, replace `./fw` with `node scripts/fw.mjs`. The exact commands are only in `scripts/fw/checks.mjs`.
 
 ## Suites
 

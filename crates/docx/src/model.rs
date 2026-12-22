@@ -171,6 +171,37 @@ pub enum Inline {
     Math(String),
 }
 
+impl Inline {
+    /// The inlines inside a formatting element or a link; empty for any other. Not the
+    /// blocks of a footnote.
+    pub fn children(&self) -> &[Inline] {
+        match self {
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => content,
+            _ => &[],
+        }
+    }
+
+    /// [`Inline::children`], to change.
+    pub(crate) fn children_mut(&mut self) -> &mut [Inline] {
+        match self {
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => content,
+            _ => &mut [],
+        }
+    }
+}
+
 /// Pushes an inline onto a sequence, merging it into a `Text` just before it and
 /// skipping empty text, so the sequence keeps one form per meaning.
 pub fn push_inline(inlines: &mut Vec<Inline>, inline: Inline) {

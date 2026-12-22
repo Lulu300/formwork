@@ -377,15 +377,8 @@ fn each_inline(
     for inline in inlines {
         f(Spot::Inline(inline));
         match inline {
-            Inline::Emphasis(content)
-            | Inline::Strong(content)
-            | Inline::Strikethrough(content)
-            | Inline::Underline(content)
-            | Inline::Subscript(content)
-            | Inline::Superscript(content)
-            | Inline::Link { content, .. } => each_inline(content, tables, f),
             Inline::Footnote(blocks) => each_spot(blocks, tables, f),
-            _ => {}
+            other => each_inline(other.children_mut(), tables, f),
         }
     }
 }
