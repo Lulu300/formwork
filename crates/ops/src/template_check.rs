@@ -402,7 +402,7 @@ pub fn restore_template(
         let template = template.ok_or_else(|| Error::Profile(format!("package has no {path}")))?;
         restored.templates.insert(path.clone(), template.clone());
     }
-    // The original goes back with its template (D2).
+    // The original goes back with its template.
     let current = restored
         .family
         .variants

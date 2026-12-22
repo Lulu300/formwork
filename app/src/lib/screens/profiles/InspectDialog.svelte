@@ -3,12 +3,15 @@
      styles it names and its warnings. Nothing is saved; "Create a profile from it" hands
      the same file to the creation flow. -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import type { BodyStart, ProfileField } from "$lib/api/profile";
+  import type { ProfilePlace } from "$lib/api/templates";
+  import * as resultsApi from "$lib/api/results";
   import WarningList from "$lib/components/WarningList.svelte";
   import { fileName } from "$lib/convert";
   import type { MessageKey } from "$lib/i18n";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import { languageName, targetKind, targetName } from "$lib/profiles";
+  import { languageName } from "$lib/profiles/list";
+  import { targetKind, targetName } from "$lib/profiles/targets";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -27,13 +30,13 @@
 
   let { file, oncreate, onclose }: Props = $props();
 
-  const BODY_STARTS: Record<api.BodyStart, MessageKey> = {
+  const BODY_STARTS: Record<BodyStart, MessageKey> = {
     marker: "body.marker",
     "after-toc": "body.afterToc",
     "first-heading": "body.firstHeading",
     "replace-all": "body.replaceAll",
   };
-  const PARTS: Record<api.ProfilePlace["part"], MessageKey> = {
+  const PARTS: Record<ProfilePlace["part"], MessageKey> = {
     cover: "place.cover",
     header: "place.header",
     footer: "place.footer",
@@ -46,7 +49,7 @@
   $effect(() => {
     inspectFile(file)
       .then((inspection) => (found = inspection))
-      .catch((e) => (failure = api.commandError(e).message));
+      .catch((e) => (failure = resultsApi.commandError(e).message));
   });
 
   const fields = $derived(Object.entries(found?.variant.fields ?? {}));
@@ -54,10 +57,10 @@
   const bodyStart = $derived(found?.variant.body?.start);
 
   /** The text shown for a field: its label, else the usual name of its key. */
-  const label = (key: string, field: api.ProfileField) => field.label?.trim() || fieldLabel(key);
+  const label = (key: string, field: ProfileField) => field.label?.trim() || fieldLabel(key);
 
   /** Where a place is: its part, the label next to it, and its rank among identical texts. */
-  function where(place: api.ProfilePlace): string {
+  function where(place: ProfilePlace): string {
     const named = place.label && place.label !== place.text ? `, ${place.label}` : "";
     const rank = place.occurrence > 1 ? ` · #${place.occurrence}` : "";
     return `${t(PARTS[place.part])}${named}${rank}`;

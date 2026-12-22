@@ -1,5 +1,5 @@
-//! V3 values and outputs on real files: field defaults (D8), date names (D9), clean output
-//! names (D16), existing outputs (D17), and document summaries and languages.
+//! Values and outputs on real files: field defaults, date names, clean output
+//! names, existing outputs, and document summaries and languages.
 
 use crate::common;
 
@@ -138,7 +138,7 @@ fn d8_date_defaults_give_the_conversion_or_file_day_in_the_variant_language() {
 }
 
 #[test]
-fn d16_names_from_the_pattern_are_cleaned_unless_the_profile_says_no() {
+fn names_from_the_pattern_are_cleaned_unless_the_profile_says_no() {
     let home = Home::new();
     let store = home.store();
     let accents =
@@ -188,7 +188,7 @@ fn d16_names_from_the_pattern_are_cleaned_unless_the_profile_says_no() {
 }
 
 #[test]
-fn d17_keep_both_gives_every_output_the_same_free_suffix() {
+fn keep_both_gives_every_output_the_same_free_suffix() {
     let home = Home::new();
     let store = home.store();
 
@@ -342,7 +342,7 @@ fn enc_06_a_stale_reservation_is_swept_before_keep_both_and_fail_choose_names() 
 }
 
 #[test]
-fn d17_keep_both_names_the_docx_and_its_pdf_alike() {
+fn keep_both_names_the_docx_and_its_pdf_alike() {
     if !libreoffice_available() {
         return;
     }
@@ -556,7 +556,7 @@ fn prf_02_a_clean_name_that_comes_out_empty_names_the_output_after_the_input() {
 
 #[test]
 fn prf_02_a_value_without_letter_or_digit_once_cleaned_names_the_output_after_the_input() {
-    // O4: `{title}-V{version}` never gives `-V…`.
+    // `{title}-V{version}` never gives `-V…`.
     let mut profile = common::corp_profile();
     profile.output_name = Some("{title}-V{version}".into());
     let values = |title: &str, version: &str| {

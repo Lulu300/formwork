@@ -86,6 +86,8 @@ export function requiredSuites(metadata, paths) {
 
 // Tests may unwrap, and their helpers are `pub` across test modules: production targets only.
 const production = " -- -D warnings -D unreachable_pub -D clippy::unwrap_used";
+// Agents follow the links between comments, private ones included.
+const docLinks = ["cargo doc --locked --no-deps --document-private-items --config build.rustdocflags=[\"-Drustdoc::broken_intra_doc_links\"]"];
 // The whole workspace in both suites: with a package selection, cargo-shear skips [workspace.dependencies].
 const unusedDependencies = ["cargo shear --locked --deny-warnings"];
 // CI jobs and local verification run exactly these commands, in this order.
@@ -94,6 +96,7 @@ export const commands = {
     ["cargo fmt --all -- --check"],
     ["cargo clippy --locked --all-targets -- -D warnings"],
     ["cargo clippy --locked" + production],
+    docLinks,
     unusedDependencies,
     ["cargo test --locked", "cargo"],
   ],
@@ -114,6 +117,7 @@ export const commands = {
     ["cargo fmt -p formwork-app -- --check"],
     ["cargo clippy --locked -p formwork-app --all-targets -- -D warnings"],
     ["cargo clippy --locked -p formwork-app" + production],
+    [docLinks[0] + " -p formwork-app"],
     unusedDependencies,
     ["cargo test --locked -p formwork-app", "cargo"],
   ],

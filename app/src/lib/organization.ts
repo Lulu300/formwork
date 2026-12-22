@@ -1,8 +1,8 @@
-// The organization filter of the top bar (D23), without the UI: which profiles a chosen
+// The organization filter of the top bar, without the UI: which profiles a chosen
 // organization keeps, and the organizations its menu offers.
 
-import type * as api from "./api";
-import { folded } from "./profiles";
+import type * as api from "./api/profile";
+import { folded } from "./profiles/list";
 
 /** The filter value for the profiles without an organization; `null` stands for all. */
 export const NO_ORGANIZATION = "";

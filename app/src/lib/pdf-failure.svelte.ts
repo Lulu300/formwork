@@ -1,8 +1,8 @@
-// The window of a PDF that could not be made (08-02, D18). The shell shows it above
+// The window of a PDF that could not be made (08-02). The shell shows it above
 // whatever tab is on screen (`PdfFailureHost`): a conversion of the work screen or a
 // "Retry the PDF" of the home page may end while the user is on another tab.
 
-import type { PdfError } from "./api";
+import type { PdfError } from "./api/convert";
 
 /** A PDF that could not be made, as its window shows it. */
 export interface PdfFailure {

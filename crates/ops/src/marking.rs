@@ -1,8 +1,7 @@
-//! Marking in profiles (4.1, STUDY-74, TPL-28, TPL-29): the copy of a template that a
-//! profile works with carries its fields as invisible content controls, and the profile
-//! keeps the user's file as given next to it (D2). New profiles, new languages and
-//! replaced templates are marked by themselves; an existing profile is marked on request
-//! ([`mark_template`]), never silently (D3).
+//! Marking in profiles (TPL-28, TPL-29): the copy of a template that a profile works with
+//! carries its fields as invisible content controls, and the profile keeps the user's file
+//! as given next to it. New profiles, new languages and replaced templates are marked by
+//! themselves; an existing profile is marked on request ([`mark_template`]), never silently.
 
 use std::path::Path;
 
@@ -20,7 +19,7 @@ use crate::profiles::{save_with_flush_warning, variant_key, variant_template};
 /// The prefix of the tag of a mark: `formwork:<key>`.
 const MARK_PREFIX: &str = "formwork:";
 
-/// What happened to the previews of a variant when its template was marked (R4).
+/// What happened to the previews of a variant when its template was marked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PreviewsAfterMark {
@@ -55,7 +54,7 @@ pub struct MarkReport {
 /// warning, and its fields without a mark are disabled (TPL-20). Fields whose place is
 /// marked target `cc:formwork:<key>`; a place that cannot be marked stays as it is with a
 /// TPL-28 warning. A variant already marked, or whose lost fields are disabled already, changes
-/// nothing. Marks are invisible, so the variant's previews stay current (R4).
+/// nothing. Marks are invisible, so the variant's previews stay current.
 /// With `dry_run`, nothing is saved and the report tells what would be.
 pub fn mark_template(
     store: &ProfileStore,
@@ -191,7 +190,7 @@ pub(crate) struct Marks {
 
 /// Marks the places of the fields of the variant `key` in its template in `package`, and
 /// gives each field whose places are all marked the target `cc:formwork:<key>` (`choice:`
-/// groups keep theirs, D1). Marks the template has already come in step with the profile.
+/// groups keep theirs). Marks the template has already come in step with the profile.
 pub(crate) fn mark_variant(package: &mut FamilyPackage, key: &str) -> Result<Output<Marks>, Error> {
     rewrite(package, key, formwork_docx::mark)
 }
@@ -322,7 +321,7 @@ pub(crate) fn has_marks(template: &[u8]) -> Result<bool, Error> {
 /// Gives the fields of `profile` that target a mark of `old` a `text:` target for the
 /// sample text of that mark, and returns `old` without its marks: the frame in which
 /// [`formwork_docx::match_targets`] pairs the places with a new template that has no
-/// marks (STUDY-74 §1.4). A text shown in several places takes `#n` in the order of the
+/// marks. A text shown in several places takes `#n` in the order of the
 /// marks, as filling counts them. An `old` without marks comes back as it is. Also returns
 /// the marks the fields had, by key, for those that are lost to give back.
 pub(crate) fn marks_as_text(
@@ -400,7 +399,7 @@ fn is_field_tag(profile: &Profile, tag: &str) -> bool {
 }
 
 /// Re-stamps the previews of `package` rendered from the hashes `word` and `all` of the
-/// package before marking, since marks do not change what a page looks like (R4): they
+/// package before marking, since marks do not change what a page looks like: they
 /// stay current. Previews that were out of date stay so.
 fn keep_previews(
     package: &mut FamilyPackage,

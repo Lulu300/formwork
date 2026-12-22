@@ -1,4 +1,4 @@
-//! Compiles the theme PDF of Formwork with Typst (V4-D10, SPEC §11). Only the `formwork`
+//! Compiles the theme PDF of Formwork with Typst (SPEC §11). Only the `formwork`
 //! CLI links this crate: the app and the other callers reach it through the CLI's helper.
 //!
 //! The [`TypstEngine`] compiles a [`TypstJob`] in an in-memory world: the job's files and

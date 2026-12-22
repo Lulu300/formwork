@@ -1,7 +1,7 @@
-<!-- The profile picker (02-01 to 02-03, 07-03, D19), full screen. In "use" mode it follows
+<!-- The profile picker (02-01 to 02-03, 07-03), full screen. In "use" mode it follows
      a file: its header, the language found in it, the profile preselected first (Enter or
      one click confirms it), then "Most used", the groups, and the built-in themes, folded
-     at the end (V4-D12). In "default" mode it chooses the Settings default profile, among
+     at the end. In "default" mode it chooses the Settings default profile, among
      profiles only; in "starter" mode, the profile and language of a new Markdown
      document, among profiles only too. The organization of the top bar and the "Outputs"
      filter of the session narrow the cards; each cover says what its profile produces.
@@ -9,7 +9,8 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
 
-  import type * as api from "$lib/api";
+  import type { DetectedLanguage } from "$lib/api/documents";
+  import type { ProfileFamily } from "$lib/api/profile";
   import FoldHeading from "$lib/components/FoldHeading.svelte";
   import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
   import ProfileFilters from "$lib/components/ProfileFilters.svelte";
@@ -18,7 +19,7 @@
   import { t } from "$lib/i18n/current.svelte";
   import { shownProfiles } from "$lib/organization.svelte";
   import { builtInThemes, findTheme, outputsFilter } from "$lib/parts.svelte";
-  import type { GroupBy } from "$lib/profiles";
+  import type { GroupBy } from "$lib/profiles/list";
   import { findProfile, languageInText } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -36,14 +37,14 @@
     /** The file the profile is for, in "use" mode. */
     file?: string;
     /** The language of the file, if known. */
-    detected?: api.DetectedLanguage | null;
+    detected?: DetectedLanguage | null;
     /** The profile shown first, ready to confirm. */
     preselected?: Preselection | null;
     /** The profile in use, marked "Current" ("Default" in "default" mode). */
     current?: string | null;
     /** The built-in theme in use, marked "Current". */
     currentTheme?: string | null;
-    /** How often each profile was used, from the history (WP-38); no "Most used" without it. */
+    /** How often each profile was used, from the history; no "Most used" without it. */
     mostUsed?: { id: string; count: number }[];
     /** Picks a profile in a language. */
     onpick: (id: string, lang: string) => void;
@@ -84,7 +85,7 @@
     default: "picker.fromDefault",
   };
 
-  // The profile the file names stays listed whatever the organization (D23) and the filter.
+  // The profile the file names stays listed whatever the organization and the filter.
   const named = $derived(preselected?.reason === "file" ? [preselected.id] : []);
   const profiles = $derived(shownProfiles(named));
   const groups = $derived(
@@ -110,7 +111,7 @@
   );
 
   /** The variant a click on the card picks: the file's for the preselected profile, else the detected language's. */
-  const langOf = (profile: api.ProfileFamily, wanted?: string) => variantFor(profile, detected?.lang, wanted);
+  const langOf = (profile: ProfileFamily, wanted?: string) => variantFor(profile, detected?.lang, wanted);
 
   function groupName(group: (typeof groups)[number]): string {
     if (group.kind === "most-used") return t("picker.mostUsed");

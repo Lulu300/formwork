@@ -28,7 +28,7 @@
     cursor: pointer;
   }
 
-  /* Its full text: the window scrolls, not a small box inside it (D15). */
+  /* Its full text: the window scrolls, not a small box inside it. */
   pre {
     margin: 8px 0 2px;
     font-family: var(--font-mono);

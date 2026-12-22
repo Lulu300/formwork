@@ -1,4 +1,4 @@
-//! Tests of the body paragraph rules (4.7, LAY-17): the style `Formwork Body` a conversion
+//! Tests of the body paragraph rules (LAY-17): the style `Formwork Body` a conversion
 //! adds and the body paragraphs take, on variants of the synthetic template. All content
 //! is made up.
 

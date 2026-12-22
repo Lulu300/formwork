@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type * as api from "$lib/api";
+import type * as api from "$lib/api/profile";
 import {
   bundleName,
   confirmationMatches,

@@ -1,19 +1,21 @@
 <!-- The profile editor (05-01 to 05-08): a compact header (back, path, what the profile
      produces, Cancel, Save), the section rail, the section, and the preview. The rail shows
      "Pages" for a Word part and "Appearance" for a theme part, under small WORD and THEME
-     labels when the profile has both (V4-D12); the preview column shows the Word template
+     labels when the profile has both; the preview column shows the Word template
      or the theme, with a switch when both exist, by the rule of each section (4.2). In a
      narrow window the preview hides behind a button of the header. Leaving with unsaved
      changes asks first (08-08), through the navigation guard. -->
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import { commandError } from "$lib/api";
+  import { commandError } from "$lib/api/results";
   import WarningList from "$lib/components/WarningList.svelte";
   import type { MessageKey } from "$lib/i18n";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { type RenderFailure, fieldCounts, profileDetails } from "$lib/profiles";
+  import type { RenderFailure } from "$lib/profiles/files";
+  import { profileDetails } from "$lib/profiles/list";
+  import { fieldCounts } from "$lib/profiles/rows";
   import { type Parts } from "$lib/parts";
   import { findProfile, onProfilesChangedOutside, renderOf, renders } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";

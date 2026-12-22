@@ -22,7 +22,7 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   `Cargo.toml` of the published package are not kept.
 - Formwork's lints apply instead of upstream's pedantic set.
 
-## LaTeX → OMML (`src/latex_to_omml.rs`)
+## LaTeX → OMML (`src/latex_to_omml.rs`, `src/latex_to_omml/`)
 
 - F3: a character XML forbids (C0 controls, U+FFFE, U+FFFF) is refused, not dropped or
   written.
@@ -91,7 +91,7 @@ Apache-2.0 licence.
 - Both show `-` as a minus, `*` as an asterisk operator and `'` as a prime, and `\not`
   on a relation as its negated symbol (`≠`).
 
-## OMML → LaTeX (`src/omml_to_latex.rs`, `src/latex_dict.rs`)
+## OMML → LaTeX (`src/omml_to_latex.rs`, `src/omml_to_latex/`, `src/latex_dict.rs`)
 
 - F1: a first pass without recursion refuses elements nested deeper than 256, an
   element left open, more than one `m:oMath` and an attribute named twice; the

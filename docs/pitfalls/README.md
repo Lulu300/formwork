@@ -8,8 +8,6 @@ Each pitfall has an ID and a rule. `crates/core/src/message.rs` holds their mess
 
 [`evidence.json`](evidence.json) links an ID to its tests (file and test name) and to dated manual checks. A fixture folder name is only a name match. It is not coverage. `node scripts/fw/pitfalls.mjs` prints the counts and `node --test scripts/fw/*.test.mjs` runs the check. It fails on a missing file or test name, an unresolved ID, an expired manual check or exception, and on an ID added after the index with no passing test or dated manual check. The older IDs listed under `baseline` stay advisory until they gain evidence. A skipped test (`#[ignore]` or a printed `skipped:`) is not evidence. A moved or retired row keeps its ID and gets no new evidence.
 
-Decisions cited in the rules: `V4-Dn`, `D1` and `D5` (marked fields) are in the [V4 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/V4.md), `D18` in the [V3 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/archive/V3.md).
-
 Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 
 ## Files

@@ -28,7 +28,8 @@ pub(crate) struct Context<'a> {
     /// Authors joined with the profile separator (FMT-06).
     pub authors: &'a str,
     pub fields: &'a [ResolvedField],
-    /// The language of month and day names ([`front_matter::date_lang`]).
+    /// The language of month and day names, from
+    /// [`date_lang`](formwork_core::front_matter::date_lang).
     pub date_lang: Option<&'a str>,
     /// The variant language, the proofing language of a document without `lang` when
     /// no language was asked for (TPL-14).

@@ -112,7 +112,7 @@ pub(crate) fn chain(package: &Package, profile: &Profile) -> Result<Option<Chain
     Ok(chain)
 }
 
-/// Turns the numbering of the heading styles of levels 1–6 on or off (4.7, LAY-18), after
+/// Turns the numbering of the heading styles of levels 1–6 on or off (LAY-18), after
 /// style learning and before the deep headings, so that HDG-04, HDG-08 and the TOC numbers
 /// (TPL-16) see the result. A paragraph's own numbering is never changed.
 ///

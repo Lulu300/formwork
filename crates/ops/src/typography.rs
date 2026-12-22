@@ -1,5 +1,5 @@
 //! Typography for the profile editor: the rules a language gets by default, and a sample
-//! text as a variant's rules write it (SPEC §7.1, V3 D15).
+//! text as a variant's rules write it (SPEC §7.1).
 
 use formwork_core::Output;
 use formwork_core::typography::{Typography, TypographyRules};

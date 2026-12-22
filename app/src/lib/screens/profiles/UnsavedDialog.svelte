@@ -2,7 +2,7 @@
 <script lang="ts">
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
-  import type { FieldPart } from "$lib/profiles";
+  import type { FieldPart } from "$lib/profiles/changes";
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";
   import type { EditorChange } from "./layout";

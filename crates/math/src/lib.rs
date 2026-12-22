@@ -6,11 +6,11 @@
 //! LaTeX ↔ OMML (Office Math Markup Language, the format of Word equations), and LaTeX →
 //! Typst math and MathML for the theme outputs.
 //!
-//! - [`latex_to_omml`] writes a Markdown formula as a Word equation.
-//! - [`omml_to_latex`] reads a Word equation back as LaTeX.
-//! - [`fingerprint`] gives the canonical form of a Word equation, which a Word save keeps.
-//! - [`latex_to_typst`] writes a formula as Typst math, for the theme PDF.
-//! - [`latex_to_mathml`] writes a formula as MathML Core, for the HTML page.
+//! - [`latex_to_omml()`] writes a Markdown formula as a Word equation.
+//! - [`omml_to_latex()`] reads a Word equation back as LaTeX.
+//! - [`fingerprint()`] gives the canonical form of a Word equation, which a Word save keeps.
+//! - [`latex_to_typst()`] writes a formula as Typst math, for the theme PDF.
+//! - [`latex_to_mathml()`] writes a formula as MathML Core, for the HTML page.
 //!
 //! The LaTeX writers read one parse tree, so they accept and refuse the same formulas.
 //! All refuse what they cannot convert without loss, and never panic: the caller keeps
@@ -93,7 +93,7 @@ pub fn latex_to_omml(latex: &str, display: Display) -> Result<String, Refused> {
 /// Converts LaTeX math to a Typst equation, `$` signs included: `$x$` inline, `$ x $`
 /// for a display block.
 ///
-/// It accepts and refuses what [`latex_to_omml`] does. The equation is safe to put in a
+/// It accepts and refuses what [`latex_to_omml()`] does. The equation is safe to put in a
 /// Typst document: no character of the formula can become Typst code or end the
 /// equation.
 pub fn latex_to_typst(latex: &str, display: Display) -> Result<String, Refused> {
@@ -107,7 +107,7 @@ pub fn latex_to_typst(latex: &str, display: Display) -> Result<String, Refused> 
 /// Converts LaTeX math to a MathML Core `<math>` element, with `display="block"` for a
 /// display block.
 ///
-/// It accepts and refuses what [`latex_to_omml`] does. All text is escaped, and no
+/// It accepts and refuses what [`latex_to_omml()`] does. All text is escaped, and no
 /// attribute outside MathML Core is written.
 pub fn latex_to_mathml(latex: &str, display: Display) -> Result<String, Refused> {
     let elements = latex_to_mathml::write(&latex_to_omml::parse(latex, display)?);

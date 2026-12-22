@@ -1,4 +1,4 @@
-//! The Typst and MathML writers (WP-61): what they write for the constructs the corpus
+//! The Typst and MathML writers: what they write for the constructs the corpus
 //! does not show, and that a formula can never inject Typst code or HTML.
 
 use crate::common;

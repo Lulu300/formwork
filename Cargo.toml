@@ -48,16 +48,15 @@ directories = "6"
 # The HTML character references comrak decodes; already in the tree as its build dependency.
 entities = "1"
 # System fonts for the theme PDF, only when a theme names a font Formwork does not ship.
-# `memmap`: the font files are mapped, not read whole, as for `resvg` below (FIX-25).
+# `memmap`: the font files are mapped, not read whole, as for `resvg` below.
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig", "memmap"] }
-# Pinned: renders PDF pages to PNG for profile previews (WP-36); 0.x releases break the API.
+# Pinned: renders PDF pages to PNG for profile previews; 0.x releases break the API.
 hayro = "=0.9.0"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 indexmap = { version = "2", features = ["serde"] }
 lopdf = { version = "0.47", default-features = false }
-# Pinned: Mermaid diagrams (V4-D9); one author and API breaks between minor versions
-# (WP-50). Every family, the Cytoscape layout and font measuring from bytes; no ELK
-# layout (EPL-2.0).
+# Pinned: Mermaid diagrams; one author and API breaks between minor versions. Every family,
+# the Cytoscape layout and font measuring from bytes; no ELK layout (EPL-2.0).
 merman = { version = "=0.11.0", default-features = false, features = ["all-diagrams", "svg", "layout-cytoscape", "native-fonts"] }
 percent-encoding = "2"
 quick-xml = "0.42"
@@ -69,23 +68,21 @@ rmcp = { version = "3.12", default-features = false, features = ["macros", "serv
 same-file = "1"
 schemars = "1"
 # `memmap-fonts`: indexing the system fonts and drawing SVG text map the font files
-# instead of reading each one whole, which took about 460 MB in the converting process
-# (FIX-25).
+# instead of reading each one whole, which took about 460 MB in the converting process.
 resvg = { version = "0.49", default-features = false, features = ["system-fonts", "text", "memmap-fonts"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = "2"
 serde_json = "1"
 sha2 = "0.10"
 similar = { version = "2", default-features = false }
-# Font subsetting for the web page (WP-63): a port of HarfBuzz's subsetter that keeps
+# Font subsetting for the web page: a port of HarfBuzz's subsetter that keeps
 # `cmap` and the layout tables, which browsers need.
 skera = { version = "0.10", default-features = false }
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "io-util"] }
-# Pinned: the theme PDF engine (V4-D10, WP-62), linked by the CLI only; 0.x releases
-# break the API. No `typst-kit`: Formwork serves its own files and fonts, and never
-# downloads a package. Typst's embedded fonts stay out (one is GPL).
+# Pinned: the theme PDF engine, linked by the CLI only; 0.x releases break the API. No
+# `typst-kit`: Formwork serves its own files and fonts, and never downloads a package. Typst's embedded fonts stay out (one is GPL).
 typst = "=0.15.1"
 typst-layout = "=0.15.1"
 typst-pdf = "=0.15.1"
@@ -95,7 +92,7 @@ unicode-normalization = "0.1"
 # Names the scripts the theme PDF has no font for (SMP-08); already in Typst's tree.
 unicode-script = "0.5"
 usvg = { version = "0.49", default-features = false, features = ["text", "writer"] }
-# Offline language guess for documents without a `lang` (V3 D19); pinned, MIT.
+# Offline language guess for documents without a `lang`; pinned, MIT.
 whatlang = { version = "=0.18.0", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 

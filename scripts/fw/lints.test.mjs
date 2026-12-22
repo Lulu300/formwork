@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
@@ -45,4 +46,45 @@ test("a lint missing, added or changed in a copy is found", () => {
   change('todo = "warn"', 'todo = "allow"');
   change('unsafe_code = "forbid"\n', "");
   change("[lints.clippy]\n", '[lints.clippy]\nunwrap_used = "warn"\n');
+});
+
+const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
+
+/** The lines that cite a work package, a fix, a study or a decision by number, as `path:line`. */
+function taskNumbers(path, text) {
+  const number = /\b(?:WP|FIX|STUDY)-\d|\bV\d[- ][DF]\d|[(,] ?D\d{1,2}[,)]/;
+  return text.split("\n").flatMap((line, i) => number.test(line) ? [path + ":" + (i + 1)] : []);
+}
+
+test("a comment or a page states its purpose, not the task or decision it came from", () => {
+  const written = /(?:\.(?:md|expect|rs|ts|svelte|js|mjs|css|typ|awk|sh|ps1|nsh|toml|ya?ml|html)|(?:^|\/)(?:fw|Dockerfile))$/;
+  // Change logs tell the past.
+  const logs = ["CHANGELOG.md", "crates/math/CHANGES.md"];
+  const sample = ["// See WP-" + "12b.", "// TPL-07", "fn a() {} // FIX-" + "3", "Kept (" + "D18).", "As V4-" + "D3 says", "(STUDY-" + "7)", "(TPL-28, " + "D5)", "=SUM(D2:D9)"];
+  assert.deepEqual(taskNumbers("a", sample.join("\n")), ["a:1", "a:3", "a:4", "a:5", "a:6", "a:7"]);
+  const files = tracked.filter(path => written.test(path) && !logs.includes(path));
+  assert.deepEqual(files.flatMap(path => taskNumbers(path, readFileSync(path, "utf8"))), []);
+});
+
+/** The source files that stay over the limit, each with its reason. */
+const longFiles = {
+  "crates/core/src/message.rs": "one catalog: every message with its texts, looked up by key",
+  "crates/core/src/message/tests.rs": "one table: each message with its expected English text",
+};
+
+/** What is wrong with the length of the `files` (path to line count): over the limit, or allowed for nothing. */
+function lengthProblems(files, allowed, limit = 1000) {
+  const long = Object.keys(files).filter(path => files[path] > limit && !(path in allowed));
+  const stale = Object.keys(allowed).filter(path => !(files[path] > limit));
+  return [...long.map(path => path + " has " + files[path] + " lines: split it, or give a reason in longFiles"),
+    ...stale.map(path => path + " is not over " + limit + " lines: remove it from longFiles")];
+}
+
+test("a source file has at most 1,000 lines, or a reason to have more", () => {
+  const problems = lengthProblems({ "a.rs": 1001, "b.rs": 1000, "c.rs": 1001, "d.rs": 9 }, { "c.rs": "why", "d.rs": "why", "e.rs": "why" });
+  assert.deepEqual(problems.map(text => text.split(" ")[0]), ["a.rs", "d.rs", "e.rs"]);
+  const files = Object.fromEntries(tracked.filter(path => /\.(?:rs|ts|svelte|js|mjs)$/.test(path))
+    .map(path => [path, readFileSync(path, "utf8").split("\n").length - 1]));
+  assert.ok(Object.values(longFiles).every(reason => reason.trim()));
+  assert.deepEqual(lengthProblems(files, longFiles), []);
 });

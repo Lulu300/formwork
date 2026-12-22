@@ -5,11 +5,12 @@
      language. A built-in theme shows its sketch and name, and the language it writes in,
      the document's as found, which a list changes; it has no starter. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type { BuiltInTheme } from "$lib/api/convert";
+  import type { ProfileFamily } from "$lib/api/profile";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { type Parts, familyParts } from "$lib/parts";
-  import { knownLanguage, LANGUAGES, languageName, profileDetails, profileTitle } from "$lib/profiles";
+  import { knownLanguage, LANGUAGES, languageName, profileDetails, profileTitle } from "../profiles/list";
   import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
@@ -18,9 +19,9 @@
 
   interface Props {
     /** The profile, or a built-in theme with `theme`. */
-    profile?: api.ProfileFamily;
+    profile?: ProfileFamily;
     /** A built-in theme, used instead of a profile. */
-    theme?: api.BuiltInTheme;
+    theme?: BuiltInTheme;
     lang: string;
     /** Why this profile is used: shown after the heading. */
     reason: WorkProfile["reason"];

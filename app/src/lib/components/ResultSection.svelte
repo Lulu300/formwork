@@ -1,10 +1,11 @@
 <!-- The result card under Convert (03-03): every file written with Open and Show in folder
      (a web page opens in the default browser), the PDF tagged "Word" or "thème" by where it
-     comes from, what else happened, and the warnings by ID. A partial result (D18) says that the PDF
+     comes from, what else happened, and the warnings by ID. A partial result says that the PDF
      was not written, with its error and "Retry the PDF": it never looks like a success. -->
 <script lang="ts">
-  import type { Converted, Output } from "$lib/api";
-  import { type ResultFile, fileName, resultFiles } from "$lib/convert";
+  import type { Converted } from "$lib/api/convert";
+  import type { Output } from "$lib/api/results";
+  import { type ResultFile, fileName, resultFiles } from "../convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";

@@ -6,7 +6,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import * as api from "$lib/api";
+  import type { PdfEngine } from "$lib/api/convert";
+  import type { PdfEngines } from "$lib/api/settings";
   import { ENGINE_NAMES } from "$lib/convert";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -26,14 +27,14 @@
 
   let { active }: Props = $props();
 
-  const ENGINES: { id: api.PdfEngine; hint: MessageKey }[] = [
+  const ENGINES: { id: PdfEngine; hint: MessageKey }[] = [
     { id: "word", hint: "settings.engineWordHint" },
     { id: "libreoffice", hint: "settings.engineLibreOfficeHint" },
     { id: "onlyoffice", hint: "settings.engineOnlyOfficeHint" },
   ];
 
   /** The engines found; `null` while looking, `"failed"` when the look-up failed. */
-  let detected = $state<api.PdfEngines | "failed" | null>(null);
+  let detected = $state<PdfEngines | "failed" | null>(null);
   const found = $derived(detected === null || detected === "failed" ? null : detected.found);
   let checkedAt = $state<Date | null>(null);
 
@@ -58,7 +59,7 @@
     checkedAt = looked?.at ?? new Date();
   }
 
-  function engineState(engine: api.PdfEngine): string {
+  function engineState(engine: PdfEngine): string {
     if (detected === "failed") return t("settings.engineUnknown");
     if (found === null) return t("settings.engineLooking");
     const match = found.find((item) => item.engine === engine);

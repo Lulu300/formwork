@@ -33,7 +33,7 @@
 </div>
 
 <style>
-  /* `position` keeps the screen reader's status inside the block (FIX-29 S1). */
+  /* `position` keeps the screen reader's status inside the block. */
   .block {
     position: relative;
     display: flex;

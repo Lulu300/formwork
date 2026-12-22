@@ -1,31 +1,31 @@
-//! Template inspection, profile files (list, new, save, import, export, remove) and the
-//! profile folder (SPEC §6.1, §10, §12).
+//! Template inspection and profile files: list, new, save, export and remove (SPEC §6.1,
+//! §10, §12). The profile folder is in [`folder`].
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::io::ErrorKind;
+mod folder;
+
+pub use folder::{FolderChange, FolderMode, OnConflict, change_profiles_dir, set_profiles_dir};
+
 use std::path::{Path, PathBuf};
 
 use formwork_core::family::{
     Mapping, VariantSettings, built_in_default, merge_unknown_keys, primary_subtag, template_lang,
 };
-use formwork_core::home::{Config, default_profiles_dir, profiles_dir, write_atomic};
-use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, package_id};
+use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore};
 use formwork_core::theme::Part;
 use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily, Warning, message};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use crate::bundles::ImportChoice;
 use crate::files::{ensure_absent, read, read_text, write};
 use crate::marking::{
     is_marked_variant, mark_variant, numbered_mark, remark_variant, set_original,
 };
+use crate::profiles::folder::packages_in;
 use crate::template_check::{follow_replaces, pending_hashes};
 use crate::templates::template_warnings;
 use crate::themes::{ThemeEdit, apply_theme};
 
-/// The family data of a new profile that its mapping does not hold (D4, D5).
+/// The family data of a new profile that its mapping does not hold.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FamilyInfo {
@@ -48,52 +48,8 @@ pub struct ProfileFilter {
     pub kind: Option<String>,
     /// Has a variant for this language, compared by primary subtag.
     pub lang: Option<String>,
-    /// Holds this part: Word templates, or a theme (V4-D12).
+    /// Holds this part: Word templates, or a theme.
     pub part: Option<Part>,
-}
-
-/// What [`set_profiles_dir`] does with the profiles of the current folder (D12).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FolderMode {
-    /// Use the new folder as it is; the current profiles stay where they are.
-    #[default]
-    UseAsIs,
-    /// Copy the current profiles into the new folder.
-    Copy,
-    /// Copy the current profiles, check each copy, then delete the originals.
-    Move,
-}
-
-/// What [`set_profiles_dir`] does with a profile id that both folders hold.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OnConflict {
-    /// Change nothing and report the ids, for the caller to decide.
-    #[default]
-    Ask,
-    /// The current profile replaces the one in the new folder.
-    Replace,
-    /// The new folder keeps its profile; the current one is not copied, nor deleted.
-    Keep,
-}
-
-/// The outcome of [`set_profiles_dir`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum FolderChange {
-    /// The profile folder is now `dir`; `copied` lists the ids copied or moved there.
-    Changed {
-        /// The folder in use.
-        dir: PathBuf,
-        /// Ids of the profiles copied or moved, in file name order.
-        copied: Vec<String>,
-    },
-    /// Both folders hold these profile ids: nothing was changed.
-    Conflicts {
-        /// The ids, in file name order.
-        ids: Vec<String>,
-    },
 }
 
 /// The installed profile families and the built-in `default` that `filter` keeps, sorted
@@ -184,7 +140,7 @@ pub fn save_profile(
 }
 
 /// Installs a new profile started from the built-in `default` and edited before its first
-/// save (D14): `family` as given, each of its variants with the built-in template whatever
+/// save: `family` as given, each of its variants with the built-in template whatever
 /// its language and a field per standard document property that no field targets yet
 /// ([`formwork_docx::add_property_fields`]), and no previews (it renders its own). Nothing is written when a field is
 /// wrong; an installed profile with the same id fails with [`Error::ProfileExists`] unless
@@ -443,7 +399,7 @@ pub fn remove_profile(store: &ProfileStore, id: &str) -> Result<(), Error> {
     store.remove(id)
 }
 
-/// Deletes every installed profile (D13) and returns their ids, in file name order. The
+/// Deletes every installed profile and returns their ids, in file name order. The
 /// built-in `default` stays.
 pub fn remove_all_profiles(store: &ProfileStore) -> Result<Vec<String>, Error> {
     let packages = packages_in(&store.dir()?)?;
@@ -537,158 +493,6 @@ pub fn profile_name(id: &str, name: Option<String>, stem: &str) -> String {
             stem.to_owned()
         }
     })
-}
-
-/// Changes the profile folder of the Formwork folder `home` to `dir`, or back to the
-/// default `profiles/` when `None`, and records it in `config.json` (D12).
-///
-/// The new folder is created when missing; one that cannot be created or written fails
-/// with an [`Error::Usage`] naming it, before anything changes. With [`FolderMode::Copy`] or
-/// [`FolderMode::Move`], the profile files of the current folder go there first; a
-/// moved file is deleted only after every copy was read back and found identical. When
-/// both folders hold a profile id and `on_conflict` is [`OnConflict::Ask`], nothing is
-/// changed and the ids are returned.
-pub fn set_profiles_dir(
-    home: &Path,
-    dir: Option<&Path>,
-    mode: FolderMode,
-    on_conflict: OnConflict,
-) -> Result<FolderChange, Error> {
-    let target = match dir {
-        Some(dir) => std::path::absolute(dir)?,
-        None => default_profiles_dir(home),
-    };
-    let mut config = Config::load(home)?;
-    ensure_writable(&target)?;
-    let mut copied = Vec::new();
-    // Originals to delete once the new folder is recorded (move).
-    let mut moved = Vec::new();
-    let source = match mode {
-        FolderMode::UseAsIs => None,
-        FolderMode::Copy | FolderMode::Move => Some(profiles_dir(home)?),
-    };
-    match source {
-        Some(source) if !same_file::is_same_file(&source, &target).unwrap_or(false) => {
-            let packages = packages_in(&source)?;
-            let conflicts: Vec<String> = packages
-                .iter()
-                .filter(|(_, file)| target.join(file).exists())
-                .map(|(id, _)| id.clone())
-                .collect();
-            if !conflicts.is_empty() && on_conflict == OnConflict::Ask {
-                return Ok(FolderChange::Conflicts { ids: conflicts });
-            }
-            for (id, file) in &packages {
-                if on_conflict == OnConflict::Keep && conflicts.contains(id) {
-                    continue;
-                }
-                copy_checked(&source.join(file), &target.join(file))?;
-                copied.push(id.clone());
-                if mode == FolderMode::Move {
-                    moved.push(source.join(file));
-                }
-            }
-        }
-        _ => {}
-    }
-    config.profiles_dir = (target != default_profiles_dir(home)).then(|| target.clone());
-    config.save(home)?;
-    // After the switch, a failed delete only leaves a duplicate in the old folder.
-    for original in moved {
-        fs::remove_file(original)?;
-    }
-    Ok(FolderChange::Changed {
-        dir: target,
-        copied,
-    })
-}
-
-/// [`set_profiles_dir`] with a choice per profile id that both folders hold (the app's
-/// folder change, CLI `profile dir`, MCP `profile_folder`). Until `choices` gives every such
-/// id [`OnConflict::Replace`] (the current profile replaces the other one) or
-/// [`OnConflict::Keep`] (the new folder keeps its own), nothing changes and the ids are
-/// returned as [`FolderChange::Conflicts`]. `set_profiles_dir` takes one choice for every
-/// id, so when the choices differ, the new folder keeps its own profiles first, then the
-/// profiles to replace go over through a bundle; an id without an entry in `choices` takes
-/// `default` (the app and `Ask` leave it to the caller). Returns the warnings of that bundle.
-pub fn change_profiles_dir(
-    home: &Path,
-    store: &ProfileStore,
-    dir: Option<&Path>,
-    mode: FolderMode,
-    choices: &BTreeMap<String, OnConflict>,
-    default: OnConflict,
-) -> Result<Output<FolderChange>, Error> {
-    let plain = |value| Output {
-        value,
-        warnings: Vec::new(),
-    };
-    let current = store.dir();
-    let ids = match set_profiles_dir(home, dir, mode, OnConflict::Ask)? {
-        FolderChange::Conflicts { ids } => ids,
-        changed => return Ok(plain(changed)),
-    };
-    let choice = |id: &String| choices.get(id).copied().unwrap_or(default);
-    if ids.iter().any(|id| choice(id) == OnConflict::Ask) {
-        return Ok(plain(FolderChange::Conflicts { ids }));
-    }
-    let replaced: Vec<String> = ids
-        .iter()
-        .filter(|id| choice(id) == OnConflict::Replace)
-        .cloned()
-        .collect();
-    if replaced.is_empty() || replaced.len() == ids.len() {
-        let all = choice(&ids[0]);
-        return set_profiles_dir(home, dir, mode, all).map(plain);
-    }
-    let current = ProfileStore::new(current?);
-    let mut change = set_profiles_dir(home, dir, mode, OnConflict::Keep)?;
-    let warnings = replace_profiles(&current, store, &replaced, mode)?;
-    if let FolderChange::Changed { copied, .. } = &mut change {
-        copied.extend(replaced);
-        copied.sort();
-    }
-    Ok(Output {
-        value: change,
-        warnings,
-    })
-}
-
-/// Copies the profiles `ids` of `from` over those of `to` through a temporary bundle, and
-/// with [`FolderMode::Move`] deletes them from `from`. Returns the warnings of the bundle.
-fn replace_profiles(
-    from: &ProfileStore,
-    to: &ProfileStore,
-    ids: &[String],
-    mode: FolderMode,
-) -> Result<Vec<Warning>, Error> {
-    let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
-    let bundle = work.path().join("profiles.formwork-profiles");
-    let mut warnings = crate::bundles::export_profiles(from, Some(ids), &bundle, false)?.warnings;
-    let replace = ids
-        .iter()
-        .map(|id| (id.clone(), ImportChoice::Replace))
-        .collect();
-    warnings.extend(crate::bundles::import_profiles(to, &bundle, &replace)?.warnings);
-    if mode == FolderMode::Move {
-        for id in ids {
-            from.remove(id)?;
-        }
-    }
-    Ok(warnings)
-}
-
-/// Creates the profile folder `dir` when missing and checks that a file can be written
-/// there; either failure is an [`Error::Usage`] that names the folder.
-fn ensure_writable(dir: &Path) -> Result<(), Error> {
-    let unusable =
-        |e: std::io::Error| Error::Usage(message::usage_profiles_dir_unusable(dir.display(), e));
-    fs::create_dir_all(dir).map_err(unusable)?;
-    // A plain file probe: its error is the OS message alone, without the probe's path.
-    let probe = dir.join(format!(".formwork-write-probe-{}", std::process::id()));
-    fs::File::create_new(&probe).map_err(unusable)?;
-    fs::remove_file(&probe).map_err(unusable)?;
-    Ok(())
 }
 
 impl ProfileFilter {
@@ -803,7 +607,7 @@ fn install_new(
     let mut package = FamilyPackage::single(profile, lang.clone(), template);
     package.family.organization = non_blank(&info.organization);
     package.family.kind = non_blank(&info.kind);
-    // The file as the user gave it stays as the original; the copy is marked (D2, D3).
+    // The file as the user gave it stays as the original; the copy is marked.
     let path = package.family.variants[&lang].template.clone();
     set_original(&mut package, &lang, &path.expect("a template path"), given);
     let marked = mark_variant(&mut package, &lang)?;
@@ -837,116 +641,5 @@ pub(crate) fn non_blank(text: &Option<String>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The profile packages of `dir` as (id, file name), in file name order. A missing folder
-/// holds none.
-fn packages_in(dir: &Path) -> Result<Vec<(String, String)>, Error> {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e.into()),
-    };
-    let mut packages = Vec::new();
-    for entry in entries {
-        let name = entry?.file_name().to_string_lossy().into_owned();
-        if let Some(id) = package_id(&name) {
-            packages.push((id.to_owned(), name));
-        }
-    }
-    packages.sort();
-    Ok(packages)
-}
-
-/// Copies `from` to `to`, then reads the copy back and fails unless it is identical.
-fn copy_checked(from: &Path, to: &Path) -> Result<(), Error> {
-    let bytes = fs::read(from)?;
-    write_atomic(to, &bytes)?;
-    if fs::read(to)? != bytes {
-        return Err(Error::Io(std::io::Error::other(format!(
-            "{}: the copy differs from {}",
-            to.display(),
-            from.display()
-        ))));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
-mod tests {
-    use formwork_core::family::built_in_default;
-
-    use super::*;
-
-    #[test]
-    fn an_output_name_needs_closed_keys_with_a_name() {
-        for good in ["", "plain", "{title}-V{version}", "{a}{b}"] {
-            assert!(malformed_output_name(good).is_none(), "{good}");
-        }
-        for bad in ["{title", "a-{}", "{ }", "{a}{"] {
-            let warning = malformed_output_name(bad).expect(bad);
-            assert_eq!(warning.id, "PRF-02", "{bad}");
-        }
-    }
-
-    /// A profile `id` named `name`, made from the built-in one.
-    fn package(id: &str, name: &str) -> FamilyPackage {
-        let mut package = built_in_default().unwrap();
-        package.family.id = id.into();
-        package.family.name = name.into();
-        package
-    }
-
-    #[test]
-    fn a_folder_change_takes_a_choice_per_conflicting_id() {
-        let home = tempfile::tempdir().unwrap();
-        let store = ProfileStore::in_home(home.path());
-        let other = tempfile::tempdir().unwrap();
-        let theirs = ProfileStore::new(other.path());
-        for id in ["a", "b", "c"] {
-            store.install(&package(id, "current")).unwrap();
-        }
-        for id in ["a", "b"] {
-            theirs.install(&package(id, "other")).unwrap();
-        }
-        let change = |choices: &[(&str, OnConflict)], default| {
-            let choices = choices.iter().map(|(id, c)| (id.to_string(), *c)).collect();
-            change_profiles_dir(
-                home.path(),
-                &store,
-                Some(other.path()),
-                FolderMode::Copy,
-                &choices,
-                default,
-            )
-            .unwrap()
-            .value
-        };
-        // A missing choice changes nothing.
-        let ask = change(&[("a", OnConflict::Replace)], OnConflict::Ask);
-        assert_eq!(
-            ask,
-            FolderChange::Conflicts {
-                ids: vec!["a".into(), "b".into()]
-            }
-        );
-        assert_eq!(
-            profiles_dir(home.path()).unwrap(),
-            home.path().join("profiles")
-        );
-
-        let done = change(
-            &[("a", OnConflict::Replace), ("b", OnConflict::Keep)],
-            OnConflict::Ask,
-        );
-        let FolderChange::Changed { copied, .. } = done else {
-            panic!("changed");
-        };
-        assert_eq!(copied, ["a", "c"]);
-        let name = |id: &str| store.load(id).unwrap().family.name;
-        assert_eq!(
-            (name("a"), name("b"), name("c")),
-            ("current".into(), "other".into(), "current".into())
-        );
-        // The old folder keeps its profiles on a copy.
-        assert!(home.path().join("profiles/b.formwork-profile").is_file());
-    }
-}
+mod tests;

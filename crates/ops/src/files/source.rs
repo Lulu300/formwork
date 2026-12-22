@@ -77,7 +77,7 @@ impl Source {
             }
             // The rename alone would also replace a read-only file.
             OpenOptions::new().write(true).open(&target)?;
-            // Windows cannot rename over a file that is open.
+            // Windows may refuse to rename over a file that is open.
             let compared = cfg!(unix).then_some(compared);
             let unchanged = |file: &Path| self.holds(file, &stamp);
             let Some(written) = write_keeping_flushed(&target, data, Some(&unchanged))? else {

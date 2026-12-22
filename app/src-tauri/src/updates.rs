@@ -229,7 +229,7 @@ pub(crate) async fn open_release_page(version: String) -> Result<(), UpdateFailu
     };
     let version = Version::parse(&version).map_err(|error| failure(error.to_string()))?;
     blocking(move || {
-        crate::commands::open_in_browser(&release_page(&version.to_string()))
+        crate::commands::open::open_in_browser(&release_page(&version.to_string()))
             .map_err(|error| failure(error.to_string()))
     })
     .await

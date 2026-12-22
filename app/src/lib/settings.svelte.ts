@@ -1,13 +1,15 @@
 // The app settings (SPEC §14), shared by the screens: the Settings screen changes them,
 // the other screens and the appearance read them.
 
-import * as api from "./api";
+import type { LoadedSettings, Settings } from "./api/settings";
+import * as appApi from "./api/app";
+import * as settingsApi from "./api/settings";
 import { pickLanguage } from "./i18n/format";
 import { loadLanguage } from "./i18n/current.svelte";
 import { reloadProfiles } from "./profiles.svelte";
 
 /** The settings of a missing file, as the backend gives them (`settings::Settings::default`). */
-export const DEFAULT_SETTINGS: api.Settings = {
+export const DEFAULT_SETTINGS: Settings = {
   default_profile: null,
   pdf_engine: null,
   output_folder: null,
@@ -29,7 +31,7 @@ export const DEFAULT_SETTINGS: api.Settings = {
 };
 
 /** The settings in effect, and what loading them found. Change them with `changeSettings`. */
-export const appSettings = $state<api.LoadedSettings>({
+export const appSettings = $state<LoadedSettings>({
   settings: { ...DEFAULT_SETTINGS },
   file: "",
   unreadable: false,
@@ -39,7 +41,7 @@ export const appSettings = $state<api.LoadedSettings>({
 
 /** Reads the settings file again. */
 export async function loadSettings(): Promise<void> {
-  Object.assign(appSettings, await api.settings());
+  Object.assign(appSettings, await settingsApi.settings());
 }
 
 /**
@@ -47,7 +49,7 @@ export async function loadSettings(): Promise<void> {
  * installed, as at load: after a profile was added or removed outside the app.
  */
 export async function reloadDefaultProfile(): Promise<void> {
-  const loaded = await api.settings();
+  const loaded = await settingsApi.settings();
   appSettings.settings.default_profile = loaded.settings.default_profile;
   appSettings.missing_profile = loaded.missing_profile;
 }
@@ -57,9 +59,9 @@ export async function reloadDefaultProfile(): Promise<void> {
  * file or a default profile that is gone is no longer reported. A new language applies at
  * once, to the profile notes too.
  */
-export async function changeSettings(change: Partial<api.Settings>): Promise<void> {
+export async function changeSettings(change: Partial<Settings>): Promise<void> {
   const next = { ...appSettings.settings, ...change };
-  await api.saveSettings(next);
+  await settingsApi.saveSettings(next);
   appSettings.settings = next;
   appSettings.unreadable = false;
   appSettings.missing_profile = null;
@@ -73,7 +75,7 @@ export async function changeSettings(change: Partial<api.Settings>): Promise<voi
  * Puts settings the backend wrote in effect, e.g. after an import or a reset: the
  * language and the profile notes follow them.
  */
-export async function useSettings(loaded: api.LoadedSettings): Promise<void> {
+export async function useSettings(loaded: LoadedSettings): Promise<void> {
   Object.assign(appSettings, loaded);
   await languageChanged();
 }
@@ -81,8 +83,8 @@ export async function useSettings(loaded: api.LoadedSettings): Promise<void> {
 /** Applies the UI language of the settings, else the OS one, to the window and the engine messages. */
 export async function applyLanguage(): Promise<void> {
   const language =
-    appSettings.settings.language ?? pickLanguage(await api.locale().catch(() => ""));
-  await Promise.all([loadLanguage(language), api.setLanguage(language)]);
+    appSettings.settings.language ?? pickLanguage(await appApi.locale().catch(() => ""));
+  await Promise.all([loadLanguage(language), appApi.setLanguage(language)]);
 }
 
 async function languageChanged(): Promise<void> {

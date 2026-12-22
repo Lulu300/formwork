@@ -32,7 +32,7 @@ Each warning and engine error has a message per language, chosen by its ID, with
 
 ## Conversions run in the CLI
 
-The app links neither the Mermaid renderer nor the conversion engines (V4-D9). Every conversion (work screen, "Convert again", a file of a pinned folder) and every Word preview render runs in the hidden `app-job` helper of the `formwork` CLI installed with the app. That helper sends the diagrams to its own `render-diagrams` helper, so the output is the CLI's.
+The app links neither the Mermaid renderer nor the conversion engines. Every conversion (work screen, "Convert again", a file of a pinned folder) and every Word preview render runs in the hidden `app-job` helper of the `formwork` CLI installed with the app. That helper sends the diagrams to its own `render-diagrams` helper, so the output is the CLI's.
 
 - The app looks for the CLI next to its own executable, never on `PATH`: `Contents/MacOS/formwork` in the macOS bundle, `/usr/bin/formwork` beside `/usr/bin/formwork-app` in the `.deb`, `bin\formwork.exe` in the Windows install folder, `target/<profile>/formwork` in development.
 - A CLI that is missing, fails or has another version stops the conversion or the preview with an error (`error.helper`). It never falls back to leaving the diagrams as code.

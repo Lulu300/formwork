@@ -1,4 +1,4 @@
-//! Profiles with a theme part (V4-D12) and forward compatibility (PRF-06): a theme keeps
+//! Profiles with a theme part and forward compatibility (PRF-06): a theme keeps
 //! through import, edit, template replace and export, a language without a Word template
 //! makes format 3, and a bundle with a package of a later format imports the others. Acme,
 //! Orbis and Globex are made up.
@@ -20,8 +20,8 @@ use formwork_ops::{
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
-/// Acme's profile of model B (WP-56 §1): a family `theme` record and an `en` override,
-/// with a Word template for each language, so format 2.
+/// Acme's profile, with a family `theme` record, an `en` override and a Word template for
+/// each language, so format 2.
 const ACME_YAML: &str = r##"format_version: 2
 id: acme
 name: Rapport Acme

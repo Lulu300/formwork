@@ -1,4 +1,4 @@
-//! Marks in LibreOffice (TPL-28, STUDY-74 §1.2, §1.3): the marked template prints as the
+//! Marks in LibreOffice (TPL-28): the marked template prints as the
 //! plain one, a LibreOffice save keeps every mark, and a document saved by LibreOffice
 //! without the Formwork part reads its fields back through the marks (WRD-09). Runs
 //! where LibreOffice (`$SOFFICE`, `soffice` on `PATH` or the macOS app) is installed, with
@@ -17,7 +17,7 @@ use common::{back, convert, plain};
 use formwork_docx::{mark, read_metadata, remark};
 
 /// The share of pixels that may differ between the pages of the plain and marked
-/// templates: anti-aliasing only (STUDY-74 §1.3 measured 0.045 %).
+/// templates: anti-aliasing only, measured at 0.045 %.
 const MAX_DIFFERENT: f64 = 0.005;
 
 /// `soffice`, found as `scripts/libreoffice-check.sh` finds it, when Poppler is there too.

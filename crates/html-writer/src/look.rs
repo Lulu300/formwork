@@ -1,6 +1,6 @@
 //! The CSS of a page from its theme's [`Look`]: the `fw-*` design tokens, the base CSS
 //! every theme shares, the theme's own CSS, and their dark colours when the page has
-//! them (V4-D11). The tokens come from the theme's manifest, so that the page and the
+//! them. The tokens come from the theme's manifest, so that the page and the
 //! theme PDF agree.
 
 use formwork_core::theme::ColorScheme;

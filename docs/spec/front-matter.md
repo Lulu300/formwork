@@ -34,7 +34,7 @@ Besides the options, `formwork:` holds two document choices: `theme`, a built-in
 
 ## Which value wins
 
-Explicit value (app form, `--set`, MCP argument) → front matter → profile default → empty. The document's value always wins over a default, whatever its kind: fixed text, conversion day or file day (V3 D8).
+Explicit value (app form, `--set`, MCP argument) → front matter → profile default → empty. The document's value always wins over a default, whatever its kind: fixed text, conversion day or file day.
 
 - **Empty explicit value.** For a profile field it is no value: the field falls back as above. For a key that no profile field is keyed by, it removes that key from the front matter, at conversion and in the write-back (the authors cleared in the app's Document group), unless a field of another variant of the same profile reads it: the key stays, with an FMT-06 warning naming it. `history` and `formwork` take no value, empty or not.
 - **Missing required field.** The app asks for it. CLI and MCP return an error listing the missing keys, unless `--allow-missing` is set.

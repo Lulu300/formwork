@@ -2,7 +2,8 @@
 // fixed text as pieces of text and tokens that an edit keeps (TPL-32), the groups of the
 // list, the places of the profile a line also renames (TPL-35), and the edits and warnings of each line.
 
-import type * as api from "$lib/api";
+import type { Warning } from "$lib/api/results";
+import type { TemplateText, TextEdit, TextPart } from "$lib/api/templates";
 import type { MessageKey } from "$lib/i18n";
 
 /** A translation function, as `t` of the UI. */
@@ -123,21 +124,21 @@ export interface TextGroup {
   /** `cover`, `toc`, `version_table`, `header1`, `footer2`… */
   key: string;
   title: string;
-  texts: api.TemplateText[];
+  texts: TemplateText[];
 }
 
 /** The order of the parts in the list; the headers and footers then follow their number. */
-const PART_ORDER: api.TextPart[] = ["cover", "toc", "version_table", "header", "footer"];
+const PART_ORDER: TextPart[] = ["cover", "toc", "version_table", "header", "footer"];
 
 /** The number of the header or footer a text is in, from its id (`footer2:0` → 2); 0 for the others. */
-const partNumber = (text: api.TemplateText) => Number(/^(?:header|footer)(\d+):/.exec(text.id)?.[1] ?? 0);
+const partNumber = (text: TemplateText) => Number(/^(?:header|footer)(\d+):/.exec(text.id)?.[1] ?? 0);
 
 /**
  * The texts in groups by part: Page de garde, Table des matières, Tableau des versions,
  * then each header and footer by its number ("En-tête 1"), each in template order.
  */
-export function textGroups(texts: api.TemplateText[], t: Translate): TextGroup[] {
-  const titles: Record<api.TextPart, MessageKey> = {
+export function textGroups(texts: TemplateText[], t: Translate): TextGroup[] {
+  const titles: Record<TextPart, MessageKey> = {
     cover: "texts.partCover",
     toc: "texts.partToc",
     version_table: "texts.partVersions",
@@ -168,7 +169,7 @@ export function textGroups(texts: api.TemplateText[], t: Translate): TextGroup[]
  */
 export type Rename = { kind: "column" } | { kind: "choice"; field: string };
 
-export function renamed(text: api.TemplateText): Rename | null {
+export function renamed(text: TemplateText): Rename | null {
   if (!text.renames) return null;
   return text.renames === "version_table.header"
     ? { kind: "column" }
@@ -176,13 +177,13 @@ export function renamed(text: api.TemplateText): Rename | null {
 }
 
 /** Whether the line can go back to its original: there is one, with the same tokens. */
-export function canRevert(text: api.TemplateText): boolean {
+export function canRevert(text: TemplateText): boolean {
   if (text.original === null) return false;
   return lostTokens(text.text, text.original) === null;
 }
 
 /** The edits of `drafts` (new texts by id) that change their line, in list order. */
-export function editsOf(texts: api.TemplateText[], drafts: Record<string, string>): api.TextEdit[] {
+export function editsOf(texts: TemplateText[], drafts: Record<string, string>): TextEdit[] {
   return texts.flatMap((text) => {
     const draft = drafts[text.id];
     return draft !== undefined && draft !== text.text ? [{ id: text.id, text: draft }] : [];
@@ -198,8 +199,8 @@ export function lineNamed(message: string, ids: string[]): string {
 }
 
 /** The warnings of an edit, by the id of the line they name; the others under `""`, for the top of the window. */
-export function warningsByText(warnings: api.Warning[], ids: string[]): Record<string, api.Warning[]> {
-  const byText: Record<string, api.Warning[]> = {};
+export function warningsByText(warnings: Warning[], ids: string[]): Record<string, Warning[]> {
+  const byText: Record<string, Warning[]> = {};
   for (const warning of warnings) (byText[lineNamed(warning.message, ids)] ??= []).push(warning);
   return byText;
 }

@@ -1,9 +1,9 @@
 <!-- The language variant the Fields, Typography and Layout tabs edit, and "+" to add a
-     language by copying the variant shown: its template, fields, typography and layout
-     (D5), saved at once. The Layout tab lists only the languages with a Word template. -->
+     language by copying the variant shown: its template, fields, typography and layout,
+     saved at once. The Layout tab lists only the languages with a Word template. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
-  import { LANGUAGES, languageName } from "$lib/profiles";
+  import { LANGUAGES, languageName } from "$lib/profiles/list";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu from "$lib/ui/Menu.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";

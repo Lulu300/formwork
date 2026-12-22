@@ -15,7 +15,8 @@ use tauri::State;
 use tauri::utils::config::BundleType;
 use tauri::utils::platform::bundle_type;
 
-use crate::commands::{CommandError, DiagramCli};
+use crate::commands::CommandError;
+use crate::commands::job::DiagramCli;
 
 /// The link the macOS installer makes to the CLI inside the app, on the terminal's `PATH`.
 const MACOS_LINK: &str = "/usr/local/bin/formwork";

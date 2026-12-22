@@ -7,7 +7,7 @@ describe("middleEllipsis", () => {
     expect(middleEllipsis("report.docx", 20)).toBe("report.docx");
   });
 
-  it("cuts a long name in the middle, keeping its end and extension (D11)", () => {
+  it("cuts a long name in the middle, keeping its end and extension", () => {
     const name = "Note de synthèse préparatoire au comité de direction - version 2.docx";
     const short = middleEllipsis(name, 40);
     expect(Array.from(short).length).toBeLessThanOrEqual(40);

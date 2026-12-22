@@ -2,7 +2,7 @@
      recent files, which the home page of the Convert tab reads; clearing the history;
      the pinned folders. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type * as api from "$lib/api/settings";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import HistoryRow from "$lib/screens/home/HistoryRow.svelte";

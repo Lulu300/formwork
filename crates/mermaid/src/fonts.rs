@@ -1,4 +1,4 @@
-//! The font a diagram measures and draws its text with (V4-D9): the caller's font as real
+//! The font a diagram measures and draws its text with: the caller's font as real
 //! text when its licence allows embedding, otherwise the bundled Liberation Sans, drawn as
 //! outlines. A font is read and parsed once and shared by the diagrams that ask for it.
 

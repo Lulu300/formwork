@@ -3,7 +3,8 @@
 // "Redetect"), kept as a few bytes so that a Settings section shown again does not ask the
 // engine again, e.g. to start `formwork --version` or to look for each PDF engine.
 
-import * as api from "./api";
+import * as appApi from "./api/app";
+import * as settingsApi from "./api/settings";
 import { commandLine } from "./screens/settings/agents";
 
 /** A probe that asks once: `reset` makes the next call ask again. A failed answer is not kept. */
@@ -25,10 +26,10 @@ export function once<T>(load: () => Promise<T>): Probe<T> {
   return probe;
 }
 
-export const appVersion = once(api.appVersion);
-export const locale = once(api.locale);
-export const defaultFontFolders = once(api.defaultFontFolders);
+export const appVersion = once(appApi.appVersion);
+export const locale = once(appApi.locale);
+export const defaultFontFolders = once(settingsApi.defaultFontFolders);
 export const cliLookup = once(commandLine);
 
 /** The PDF engines found and when they were looked up; again after `pdfEngines.reset()`. */
-export const pdfEngines = once(async () => ({ engines: await api.detectPdfEngines(), at: new Date() }));
+export const pdfEngines = once(async () => ({ engines: await settingsApi.detectPdfEngines(), at: new Date() }));

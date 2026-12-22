@@ -1,7 +1,7 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 
-import { freshChoices } from "$lib/convert";
+import { freshChoices } from "../convert";
 import ConversionOptions from "./ConversionOptions.svelte";
 
 /** The options area, with the defaults of a profile that has typography off and no formulas. */
@@ -21,7 +21,7 @@ const page = (props: Record<string, unknown> = {}) =>
     },
   }).body;
 
-describe("options of one conversion (WP-187a)", () => {
+describe("options of one conversion", () => {
   it("is closed by default, so that a user who never opens it sees one line", () => {
     const body = page();
     expect(body).toContain("Options for this conversion");

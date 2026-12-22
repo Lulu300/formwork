@@ -1,15 +1,16 @@
-<!-- Replacing a variant's Word template (08-09, D10): what comparing the new template with
+<!-- Replacing a variant's Word template (08-09): what comparing the new template with
      the old one found before anything changes: the fields found, the ones matched at the
      same position (TPL-22), the ones lost (they will be disabled), the new texts
      (suggested), and a body start the new template lacks (TPL-21). The first Word
-     template of a language that had the theme only (`first`, V4-D12) lists instead the
+     template of a language that had the theme only (`first`) lists instead the
      fields it has no place for, which will be disabled. A copy of another language's
      template (`from`, TPL-36) asks its question first, then lists the same. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type { Output } from "$lib/api/results";
+  import type { TemplateReport } from "$lib/api/templates";
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
-  import { targetName } from "$lib/profiles";
+  import { targetName } from "$lib/profiles/targets";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Modal from "$lib/ui/Modal.svelte";
@@ -23,7 +24,7 @@
     /** The language whose template is copied, instead of a file. */
     from?: string;
     /** What the dry run of the replace found, with its warnings. */
-    dryRun: api.Output<api.TemplateReport>;
+    dryRun: Output<TemplateReport>;
     /** The label of each field, by key. */
     labels: Record<string, string>;
     /** The language has no Word template yet: this is its first. */

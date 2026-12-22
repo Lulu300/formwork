@@ -1,4 +1,4 @@
-//! Mermaid diagrams to safe SVG, with merman (V4-D9). The only crate that depends on
+//! Mermaid diagrams to safe SVG, with merman. The only crate that depends on
 //! `merman`, so that the renderer can be replaced behind it; only the CLI links it.
 
 mod fonts;

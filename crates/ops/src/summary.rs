@@ -1,5 +1,5 @@
 //! What a document says about itself, read without converting it: its summary for a
-//! file list, and its language (V3 D19, D20).
+//! file list, and its language.
 
 use std::io::Cursor;
 use std::path::Path;

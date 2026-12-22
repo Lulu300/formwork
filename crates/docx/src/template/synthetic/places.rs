@@ -1,4 +1,4 @@
-//! Template places (D10) and targets found again in a replaced template (TPL-20), on the
+//! Template places and targets found again in a replaced template (TPL-20), on the
 //! synthetic template with a footer.
 
 use formwork_core::profile::Target;
@@ -151,7 +151,7 @@ fn short_fixed_texts_are_places_but_body_toc_fields_and_samples_are_not() {
 
 #[test]
 fn version_table_header_cells_are_labelled_by_their_own_text() {
-    // O3: not by the cell on their left.
+    // Not by the cell on their left.
     let places = places();
     for header in ["Version", "Date", "Suivi des versions"] {
         let cell = places
@@ -252,7 +252,7 @@ fn tpl_20_targets_are_found_moved_or_lost_in_a_new_template() {
 
 #[test]
 fn tpl_20_a_text_found_only_inside_a_longer_target_is_lost() {
-    // D4: the new template has `JJ/MM/AAAA` only; filling gives it to the longer target.
+    // The new template has `JJ/MM/AAAA` only; filling gives it to the longer target.
     let dated = |text: &str| template_with(&document().replacen(">TITRE<", text, 1));
     let old = dated(">Le JJ/MM/AAAA, revu le JJ/MM/AA<");
     let new = dated(">Le JJ/MM/AAAA<");

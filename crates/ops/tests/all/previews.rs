@@ -1,4 +1,4 @@
-//! Profile previews (V3 D11): render, store, cache, import and export. The renders name
+//! Profile previews: render, store, cache, import and export. The renders name
 //! LibreOffice and skip without it; Word renders are opt-in with `FORMWORK_TEST_WORD=1`.
 
 use crate::common;

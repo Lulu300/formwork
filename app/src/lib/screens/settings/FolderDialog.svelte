@@ -3,7 +3,9 @@
      hold a profile id, the window asks for each one: mine replaces theirs, or the folder
      keeps its own. -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import type { Warning } from "$lib/api/results";
+  import type { FolderChange, FolderChoice, FolderMode } from "$lib/api/settings";
+  import * as settingsApi from "$lib/api/settings";
   import { t } from "$lib/i18n/current.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -21,19 +23,19 @@
     mine: number;
     /** Runs after the folder changed, with the outcome and how the profiles went there. */
     onchanged: (
-      change: Extract<api.FolderChange, { status: "changed" }>,
-      mode: api.FolderMode,
-      warnings: api.Warning[],
+      change: Extract<FolderChange, { status: "changed" }>,
+      mode: FolderMode,
+      warnings: Warning[],
     ) => void;
   }
 
   let { open = $bindable(), target, mine, onchanged }: Props = $props();
 
-  let mode = $state<api.FolderMode>("use_as_is");
+  let mode = $state<FolderMode>("use_as_is");
   /** How many profiles the new folder holds; `null` while counting. */
   let theirs = $state<number | null>(null);
   /** The ids in both folders and the choice for each, once the first try found them. */
-  let conflicts = $state<Record<string, api.FolderChoice> | null>(null);
+  let conflicts = $state<Record<string, FolderChoice> | null>(null);
   let busy = $state(false);
 
   $effect(() => {
@@ -41,13 +43,13 @@
     mode = "use_as_is";
     conflicts = null;
     theirs = null;
-    void api.installedProfiles(target).then(
+    void settingsApi.installedProfiles(target).then(
       (ids) => (theirs = ids.length),
       () => (theirs = 0),
     );
   });
 
-  const MODES = $derived<{ value: api.FolderMode; name: string; hint: string }[]>([
+  const MODES = $derived<{ value: FolderMode; name: string; hint: string }[]>([
     { value: "use_as_is", name: t("settings.folderUseAsIs"), hint: t("settings.folderUseAsIsHint", { count: mine }) },
     { value: "copy", name: t("settings.folderCopy", { count: mine }), hint: t("settings.folderCopyHint") },
     { value: "move", name: t("settings.folderMove", { count: mine }), hint: t("settings.folderMoveHint") },
@@ -56,7 +58,7 @@
   async function change() {
     busy = true;
     try {
-      const result = await api.changeProfilesDir(target, mode, conflicts ?? {});
+      const result = await settingsApi.changeProfilesDir(target, mode, conflicts ?? {});
       if (result.value.status === "conflicts") {
         conflicts = Object.fromEntries(result.value.ids.map((id) => [id, "keep" as const]));
       } else {
@@ -88,8 +90,8 @@
           <SegmentedControl
             labelledby="conflict-{id}"
             options={[
-              { value: "replace" as api.FolderChoice, label: t("settings.folderReplaceMine") },
-              { value: "keep" as api.FolderChoice, label: t("settings.folderKeepTheirs") },
+              { value: "replace" as FolderChoice, label: t("settings.folderReplaceMine") },
+              { value: "keep" as FolderChoice, label: t("settings.folderKeepTheirs") },
             ]}
             value={conflicts[id]}
             onchange={(choice) => conflicts && (conflicts[id] = choice)}

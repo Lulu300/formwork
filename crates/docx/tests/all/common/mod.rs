@@ -157,7 +157,7 @@ pub fn minimal_docx(body_xml: &str) -> Vec<u8> {
     zip_parts(&parts)
 }
 
-/// SharePoint's properties part as an ONLYOFFICE save leaves it (V4.10 point 9, TPL-39):
+/// SharePoint's properties part as an ONLYOFFICE save leaves it (TPL-39):
 /// the `p:properties` root and its namespace declarations are gone, and `xsi:nil` on an
 /// empty column has an unbound prefix. Made-up columns.
 #[allow(dead_code, reason = "unused by some test binaries")]

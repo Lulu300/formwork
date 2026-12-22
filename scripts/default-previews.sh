@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Renders the preview images shipped with the built-in profile (SPEC §6.1, V3 D11).
+# Renders the preview images shipped with the built-in profile (SPEC §6.1).
 #
 # Renders the built-in `default` through `formwork profile preview`, in a temporary
 # Formwork folder, and writes its record and images to profiles/default/previews/en/.
 # The record names the engine and the hash of the profile it was rendered from. Run it
 # whenever profiles/default/ changes: a test fails until the previews match the profile.
-# When the page count changes, update DEFAULT_PREVIEW_IMAGES in crates/core/src/family.rs.
+# When the page count changes, update DEFAULT_PREVIEW_IMAGES in crates/core/src/family/package.rs.
 #
 # Usage: scripts/default-previews.sh [word|libreoffice]
 # Default engine: Word when it is installed (macOS), else LibreOffice.

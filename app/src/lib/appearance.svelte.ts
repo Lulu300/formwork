@@ -6,7 +6,7 @@ import { Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/men
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import * as api from "./api";
+import * as api from "./api/results";
 import { type ZoomCommand, isMac, resolveTheme, snapScale, zoom, zoomShortcut } from "./appearance";
 import { t } from "./i18n/current.svelte";
 import { appSettings, changeSettings } from "./settings.svelte";

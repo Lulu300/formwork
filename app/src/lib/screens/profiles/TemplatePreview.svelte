@@ -7,7 +7,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  import * as api from "$lib/api";
+  import * as convertApi from "$lib/api/convert";
+  import * as templatesApi from "$lib/api/templates";
   import { t } from "$lib/i18n/current.svelte";
   import { loadPreview, previewOf, renderInBackground, renderOf, retryRender } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -52,8 +53,8 @@
   /** Opens the template of the shown language in Word: a copy for an installed profile. */
   const openInWord = () =>
     attempt(async () => {
-      const file = id === null ? editor.template?.file : await api.templateCopy(id, lang);
-      if (file) await api.openPath(file);
+      const file = id === null ? editor.template?.file : await templatesApi.templateCopy(id, lang);
+      if (file) await convertApi.openPath(file);
     });
 </script>
 

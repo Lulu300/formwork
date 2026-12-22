@@ -1,7 +1,12 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as api from "$lib/api";
+import type { ProfileFamily } from "$lib/api/profile";
+import type { CheckProblem, TemplateCheck } from "$lib/api/templates";
+import * as convertApi from "$lib/api/convert";
+import * as documentsApi from "$lib/api/documents";
+import * as profilesApi from "$lib/api/profiles";
+import * as templatesApi from "$lib/api/templates";
 import { reloadProfiles } from "$lib/profiles.svelte";
 import { toasts } from "$lib/ui/toasts.svelte";
 import { checkTemplateNow, deleteProfile, newMarkdownDocument } from "./actions";
@@ -21,14 +26,23 @@ const installed = {
   variants: {
     fr: { template: "templates/fr.docx", body: { start: "marker" }, fields: { version: { target: "cc:version", label: "Version" } }, options: {} },
   },
-} as unknown as api.ProfileFamily;
+} as unknown as ProfileFamily;
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
-vi.mock("$lib/api", async (original) => ({
-  ...(await original<typeof import("$lib/api")>()),
-  newDocument: vi.fn(),
+vi.mock("$lib/api/convert", async (original) => ({
+  ...(await original<typeof import("$lib/api/convert")>()),
   revealPath: vi.fn(),
+}));
+vi.mock("$lib/api/documents", async (original) => ({
+  ...(await original<typeof import("$lib/api/documents")>()),
+  newDocument: vi.fn(),
+}));
+vi.mock("$lib/api/profiles", async (original) => ({
+  ...(await original<typeof import("$lib/api/profiles")>()),
   removeProfile: vi.fn(),
+}));
+vi.mock("$lib/api/templates", async (original) => ({
+  ...(await original<typeof import("$lib/api/templates")>()),
   acceptTemplate: vi.fn(),
   checkTemplate: vi.fn(),
   pendingTemplates: vi.fn(),
@@ -39,20 +53,20 @@ describe("a new Markdown document", () => {
   beforeEach(() => {
     toasts.current = null;
     vi.mocked(save).mockReset();
-    vi.mocked(api.newDocument).mockReset();
-    vi.mocked(api.revealPath).mockReset().mockResolvedValue();
+    vi.mocked(documentsApi.newDocument).mockReset();
+    vi.mocked(convertApi.revealPath).mockReset().mockResolvedValue();
   });
 
   it("is saved where the user says, then offers its folder", async () => {
     vi.mocked(save).mockResolvedValue("/docs/note.md");
-    vi.mocked(api.newDocument).mockResolvedValue({ value: "/docs/note.md", warnings: [] });
+    vi.mocked(documentsApi.newDocument).mockResolvedValue({ value: "/docs/note.md", warnings: [] });
     await newMarkdownDocument("acme-note", "fr");
     expect(vi.mocked(save).mock.calls[0][0]).toMatchObject({ defaultPath: "acme-note-fr.md" });
-    expect(api.newDocument).toHaveBeenCalledWith("acme-note", "fr", "/docs/note.md");
+    expect(documentsApi.newDocument).toHaveBeenCalledWith("acme-note", "fr", "/docs/note.md");
     expect(toasts.current?.message).toContain("note.md");
     expect(toasts.current?.detail).toBeUndefined();
     toasts.current?.actions?.[0].run();
-    expect(api.revealPath).toHaveBeenCalledWith("/docs/note.md");
+    expect(convertApi.revealPath).toHaveBeenCalledWith("/docs/note.md");
   });
 
   it("opens the save dialog in the folder of the open file", async () => {
@@ -66,36 +80,36 @@ describe("a new Markdown document", () => {
   it("lists the warnings, and writes nothing when the dialog is cancelled", async () => {
     vi.mocked(save).mockResolvedValue("/docs/note.md");
     const warning = { id: "PRF-03", message: "no de variant", location: null };
-    vi.mocked(api.newDocument).mockResolvedValue({ value: "/docs/note.md", warnings: [warning] });
+    vi.mocked(documentsApi.newDocument).mockResolvedValue({ value: "/docs/note.md", warnings: [warning] });
     await newMarkdownDocument("acme-note", "de");
     expect(toasts.current?.detail).toBe("PRF-03: no de variant");
 
     vi.mocked(save).mockResolvedValue(null);
-    vi.mocked(api.newDocument).mockClear();
+    vi.mocked(documentsApi.newDocument).mockClear();
     await newMarkdownDocument("acme-note", "fr");
-    expect(api.newDocument).not.toHaveBeenCalled();
+    expect(documentsApi.newDocument).not.toHaveBeenCalled();
   });
 });
 
 describe("deleting a profile", () => {
-  const family = { id: "acme", name: "Acme" } as api.ProfileFamily;
+  const family = { id: "acme", name: "Acme" } as ProfileFamily;
 
   beforeEach(() => {
     toasts.current = null;
-    vi.mocked(api.removeProfile).mockReset();
+    vi.mocked(profilesApi.removeProfile).mockReset();
     vi.mocked(reloadProfiles).mockReset().mockResolvedValue();
   });
 
   it("removes it, reloads the list, then says so", async () => {
-    vi.mocked(api.removeProfile).mockResolvedValue(undefined as never);
+    vi.mocked(profilesApi.removeProfile).mockResolvedValue(undefined as never);
     await deleteProfile(family);
-    expect(api.removeProfile).toHaveBeenCalledWith("acme");
+    expect(profilesApi.removeProfile).toHaveBeenCalledWith("acme");
     expect(reloadProfiles).toHaveBeenCalled();
     expect(toasts.current?.message).toContain("Acme");
   });
 
   it("keeps the list and says nothing when the removal fails", async () => {
-    vi.mocked(api.removeProfile).mockRejectedValue(new Error("busy"));
+    vi.mocked(profilesApi.removeProfile).mockRejectedValue(new Error("busy"));
     await expect(deleteProfile(family)).rejects.toThrow("busy");
     expect(reloadProfiles).not.toHaveBeenCalled();
     expect(toasts.current).toBeNull();
@@ -103,22 +117,22 @@ describe("deleting a profile", () => {
 });
 
 describe("checking a template on demand", () => {
-  const problem: api.CheckProblem = { id: "TPL-20", message: "field version writes nowhere", location: null, fix: { kind: "field", key: "version" } };
-  const check = (pending: boolean): api.TemplateCheck => ({ problems: [problem], matched: [], preview: true, pending });
+  const problem: CheckProblem = { id: "TPL-20", message: "field version writes nowhere", location: null, fix: { kind: "field", key: "version" } };
+  const check = (pending: boolean): TemplateCheck => ({ problems: [problem], matched: [], preview: true, pending });
 
   beforeEach(() => {
     toasts.current = null;
-    for (const call of [api.acceptTemplate, api.checkTemplate, api.pendingTemplates, api.restoreTemplate]) {
+    for (const call of [templatesApi.acceptTemplate, templatesApi.checkTemplate, templatesApi.pendingTemplates, templatesApi.restoreTemplate]) {
       vi.mocked(call).mockReset();
     }
     vi.mocked(reloadProfiles).mockReset().mockResolvedValue();
   });
 
   it("tpl_23 shows the result of the stored template with the fields named by their labels", async () => {
-    vi.mocked(api.checkTemplate).mockResolvedValue(check(false));
+    vi.mocked(templatesApi.checkTemplate).mockResolvedValue(check(false));
     const editor = new ProfileEditor("acme");
     await checkTemplateNow(editor, "fr");
-    expect(api.checkTemplate).toHaveBeenCalledWith("acme", "fr");
+    expect(templatesApi.checkTemplate).toHaveBeenCalledWith("acme", "fr");
     expect(editor.checked?.lang).toBe("fr");
     expect(editor.checked?.check.problems).toEqual([problem]);
     // Nothing was replaced: no previous template to go back to.
@@ -127,34 +141,34 @@ describe("checking a template on demand", () => {
   });
 
   it("tpl_23 checks again in place, keeping what the check of the same language showed", async () => {
-    vi.mocked(api.checkTemplate).mockResolvedValue(check(true));
+    vi.mocked(templatesApi.checkTemplate).mockResolvedValue(check(true));
     const editor = new ProfileEditor("acme");
     await checkTemplateNow(editor, "fr");
     const shown = editor.checked;
-    vi.mocked(api.checkTemplate).mockResolvedValue({ ...check(true), problems: [] });
+    vi.mocked(templatesApi.checkTemplate).mockResolvedValue({ ...check(true), problems: [] });
     await checkTemplateNow(editor, "fr");
     expect(editor.checked).toEqual({ ...shown, check: { ...check(true), problems: [] } });
   });
 
   it("tpl_23 accepts or restores a template whose replace is still pending", async () => {
-    vi.mocked(api.pendingTemplates).mockResolvedValue([]);
-    vi.mocked(api.checkTemplate).mockResolvedValue(check(true));
+    vi.mocked(templatesApi.pendingTemplates).mockResolvedValue([]);
+    vi.mocked(templatesApi.checkTemplate).mockResolvedValue(check(true));
     const editor = new ProfileEditor("acme");
     await checkTemplateNow(editor, "fr");
     await editor.acceptTemplate();
-    expect(api.acceptTemplate).toHaveBeenCalledWith("acme", "fr");
+    expect(templatesApi.acceptTemplate).toHaveBeenCalledWith("acme", "fr");
     expect(editor.checked).toBeNull();
 
     await checkTemplateNow(editor, "fr");
-    vi.mocked(api.restoreTemplate).mockResolvedValue({ value: structuredClone(installed), warnings: [] });
+    vi.mocked(templatesApi.restoreTemplate).mockResolvedValue({ value: structuredClone(installed), warnings: [] });
     await editor.restoreTemplate();
-    expect(api.restoreTemplate).toHaveBeenCalledWith("acme", "fr");
+    expect(templatesApi.restoreTemplate).toHaveBeenCalledWith("acme", "fr");
   });
 
   it("checks nothing for a profile not installed yet, and rejects with the command error on failure", async () => {
     await checkTemplateNow(new ProfileEditor(null), "fr");
-    expect(api.checkTemplate).not.toHaveBeenCalled();
-    vi.mocked(api.checkTemplate).mockRejectedValue({ message: "no template" });
+    expect(templatesApi.checkTemplate).not.toHaveBeenCalled();
+    vi.mocked(templatesApi.checkTemplate).mockRejectedValue({ message: "no template" });
     const editor = new ProfileEditor("acme");
     await expect(checkTemplateNow(editor, "fr")).rejects.toMatchObject({ message: "no template" });
     expect(editor.checked).toBeNull();

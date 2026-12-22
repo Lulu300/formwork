@@ -3,7 +3,8 @@
      PDF, a button to convert again, and the "Last N" menu, which the Settings count
      follows. -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import type { Conversion } from "$lib/api/home";
+  import * as convertApi from "$lib/api/convert";
   import { fileName, inputFormat } from "$lib/convert";
   import { history, pdfRetries, retryPdf } from "$lib/history.svelte";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
@@ -29,7 +30,7 @@
 
   interface Props {
     /** Opens a recent file, or asks what to do when it is missing. */
-    onopen: (conversion: api.Conversion) => void;
+    onopen: (conversion: Conversion) => void;
   }
 
   let { onopen }: Props = $props();
@@ -42,7 +43,7 @@
    * (`rest`), or "Word to Markdown" and when; `title` names the profile in full, with its
    * organization.
    */
-  function meta(conversion: api.Conversion): { lead: string; rest: string; title: string } {
+  function meta(conversion: Conversion): { lead: string; rest: string; title: string } {
     const when = shortWhen(conversion.time, Date.now(), uiLanguage());
     if (inputFormat(conversion.input) === "docx") {
       const lead = t("home.wordToMarkdown");
@@ -58,7 +59,7 @@
 
   async function open(path: string) {
     try {
-      await api.openPath(path);
+      await convertApi.openPath(path);
     } catch (failure) {
       showFailure(failure);
     }

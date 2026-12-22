@@ -10,7 +10,7 @@
 # schema error is printed with its document, part and line; the script exits with 1 when
 # there is one.
 #
-# Every document is accounted for (WP-164a): an archive that is not a ZIP or lacks
+# Every document is accounted for: an archive that is not a ZIP or lacks
 # word/document.xml, a part that cannot be stripped and an empty corpus fail and are named
 # before any schema is read. The manifest (`manifest <document> <validated parts>`, sorted)
 # is printed, so that two runs can be compared (docs/corpus-checks.md).

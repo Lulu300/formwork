@@ -1,6 +1,6 @@
 //! The seven built-in themes on the theme sample (`tests/themes/sample.md`): each makes
 //! its PDF with no warning the sample does not explain, the same bytes each time, and
-//! its words in the document's language (V4-D11, SPEC §12).
+//! its words in the document's language (SPEC §12).
 
 use std::path::{Path, PathBuf};
 

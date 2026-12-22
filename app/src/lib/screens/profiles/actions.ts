@@ -4,10 +4,15 @@
 
 import { save } from "@tauri-apps/plugin-dialog";
 
-import * as api from "$lib/api";
+import type { ProfileFamily } from "$lib/api/profile";
+import * as convertApi from "$lib/api/convert";
+import * as documentsApi from "$lib/api/documents";
+import * as profilesApi from "$lib/api/profiles";
+import * as resultsApi from "$lib/api/results";
+import * as templatesApi from "$lib/api/templates";
 import { fileName } from "$lib/convert";
 import { fieldLabel, t } from "$lib/i18n/current.svelte";
-import { PROFILE_EXTENSIONS } from "$lib/profiles";
+import { PROFILE_EXTENSIONS } from "$lib/profiles/files";
 import { noteWarnings, reloadProfiles } from "$lib/profiles.svelte";
 import { showToast } from "$lib/ui/toasts.svelte";
 import type { ProfileEditor } from "./profile-editor.svelte";
@@ -15,8 +20,8 @@ import { pendingCheck } from "./replace";
 import { revealLabel } from "$lib/work.svelte";
 
 /** Deletes the installed profile, refreshes the list and says so. A failure rejects with the command error. */
-export async function deleteProfile(profile: api.ProfileFamily): Promise<void> {
-  await api.removeProfile(profile.id);
+export async function deleteProfile(profile: ProfileFamily): Promise<void> {
+  await profilesApi.removeProfile(profile.id);
   await reloadProfiles();
   showToast({ message: t("delete.done", { name: profile.name }) });
 }
@@ -27,13 +32,13 @@ export async function deleteProfile(profile: api.ProfileFamily): Promise<void> {
  * says where it went; its warnings join the list notes. A failure rejects with the
  * command error.
  */
-export async function exportProfileFile(profile: api.ProfileFamily): Promise<void> {
+export async function exportProfileFile(profile: ProfileFamily): Promise<void> {
   const out = await save({
     defaultPath: `${profile.id}.formwork-profile`,
     filters: [{ name: t("profile.exportFilter"), extensions: ["formwork-profile"] }],
   });
   if (!out) return;
-  const written = await api.exportProfile(profile.id, out);
+  const written = await profilesApi.exportProfile(profile.id, out);
   noteWarnings(written.warnings);
   showToast({ message: t("profiles.exported", { name: profile.name }) });
 }
@@ -52,9 +57,9 @@ export async function newMarkdownDocument(id: string, lang: string, folder?: str
     filters: [{ name: t("starter.filter"), extensions: ["md"] }],
   });
   if (!out) return;
-  const { value: path, warnings } = await api.newDocument(id, lang, out);
+  const { value: path, warnings } = await documentsApi.newDocument(id, lang, out);
   const reveal = () =>
-    api.revealPath(path).catch((e) => showToast({ tone: "error", message: api.commandError(e).message }));
+    convertApi.revealPath(path).catch((e) => showToast({ tone: "error", message: resultsApi.commandError(e).message }));
   showToast({
     message: t("starter.written", { name: fileName(path) }),
     detail: warnings.map((warning) => `${warning.id}: ${warning.message}`).join("\n") || undefined,
@@ -76,7 +81,7 @@ export function isProfileFile(path: string): boolean {
  */
 export async function checkTemplateNow(editor: ProfileEditor, lang: string): Promise<void> {
   if (editor.id === null) return;
-  const check = await api.checkTemplate(editor.id, lang);
+  const check = await templatesApi.checkTemplate(editor.id, lang);
   const shown = editor.checked;
   if (shown?.lang === lang) {
     editor.checked = { ...shown, check };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ProfileFamily } from "./api";
+import type { ProfileFamily } from "./api/profile";
 import { NO_ORGANIZATION, filterByOrganization, organizationCounts } from "./organization";
 
 function family(id: string, organization?: string): ProfileFamily {
@@ -17,7 +17,7 @@ const profiles = [
 ];
 const ids = (list: ProfileFamily[]) => list.map((profile) => profile.id);
 
-describe("organization filter (D23)", () => {
+describe("organization filter", () => {
   it("keeps every profile without a filter", () => {
     expect(filterByOrganization(profiles, null)).toEqual(profiles);
   });

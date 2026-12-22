@@ -8,7 +8,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import * as api from "$lib/api";
+  import type { Warning } from "$lib/api/results";
+  import type { TemplateText } from "$lib/api/templates";
+  import * as resultsApi from "$lib/api/results";
+  import * as templatesApi from "$lib/api/templates";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -46,7 +49,7 @@
   let { editor, id, lang, onclose }: Props = $props();
 
   let open = $state(true);
-  let texts = $state.raw<api.TemplateText[] | null>(null);
+  let texts = $state.raw<TemplateText[] | null>(null);
   let failure = $state<string | null>(null);
   /** The new texts typed, by id, until applied. */
   let drafts = $state<Record<string, string>>({});
@@ -54,7 +57,7 @@
   let changedOnly = $state(false);
   let busy = $state(false);
   /** The warnings of the last apply, by the id of the line they name; `""` for the others. */
-  let warned = $state<Record<string, api.Warning[]>>({});
+  let warned = $state<Record<string, Warning[]>>({});
   /** Why the last apply failed, by the id of the line it names; `""` when it names none. */
   let refused = $state<Record<string, string>>({});
 
@@ -63,18 +66,18 @@
     Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, row.label.trim() || fieldLabel(row.key)])),
   );
   const edits = $derived(texts ? editsOf(texts, drafts) : []);
-  const now = (text: api.TemplateText) => drafts[text.id] ?? text.text;
+  const now = (text: TemplateText) => drafts[text.id] ?? text.text;
   /** A line that differs from its original: it has a button back to it. */
-  const differs = (text: api.TemplateText) => text.original !== null && now(text) !== text.original;
+  const differs = (text: TemplateText) => text.original !== null && now(text) !== text.original;
 
   onMount(() => void load());
 
   /** Reads the texts. */
   async function load() {
     try {
-      texts = await api.templateTexts(id, lang);
+      texts = await templatesApi.templateTexts(id, lang);
     } catch (e) {
-      failure = api.commandError(e).message;
+      failure = resultsApi.commandError(e).message;
     }
   }
 
@@ -93,7 +96,7 @@
   const name = (token: string) => tokenName(token, labels, t);
 
   /** What else editing the line renames, as it reads under the row. */
-  function renameText(text: api.TemplateText): string | null {
+  function renameText(text: TemplateText): string | null {
     const rename = renamed(text);
     if (!rename) return null;
     if (rename.kind === "column") return t("texts.renamesColumn");
@@ -101,7 +104,7 @@
   }
 
   /** The new text of a line; equal to the template's, it is no edit. */
-  function edit(text: api.TemplateText, value: string) {
+  function edit(text: TemplateText, value: string) {
     const { [text.id]: _old, ...others } = drafts;
     drafts = value === text.text ? others : { ...others, [text.id]: value };
     const { [text.id]: _refused, ...rest } = refused;
@@ -130,7 +133,7 @@
       const count = done.value.changed.length;
       showToast({ message: plural(count, "texts.appliedOne", "texts.appliedOther", { lang: lang.toUpperCase() }) });
     } catch (e) {
-      const message = api.commandError(e).message;
+      const message = resultsApi.commandError(e).message;
       refused = { [lineNamed(message, texts.map((text) => text.id))]: message };
     } finally {
       busy = false;
@@ -138,7 +141,7 @@
   }
 </script>
 
-{#snippet notes(list: api.Warning[])}
+{#snippet notes(list: Warning[])}
   {#each list as warning, index (index)}
     <p class="warning"><Icon name="warn" size={14} /><span><b>{warning.id}</b> {warning.message}</span></p>
   {/each}

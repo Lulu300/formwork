@@ -1,7 +1,7 @@
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 
-import type { FormField } from "$lib/api";
+import type { FormField } from "$lib/api/documents";
 import FieldsSection from "./FieldsSection.svelte";
 
 vi.stubGlobal("document", { documentElement: { lang: "en" } });
@@ -34,7 +34,7 @@ const page = (values: Record<string, string>) =>
     },
   }).body;
 
-describe("fields that copy another field (WP-184)", () => {
+describe("fields that copy another field", () => {
   const body = page({ title: "Live title", date: "1 May", issued: "", "title-2": "", company: "" });
 
   it("lists the copied property read-only with the source value and the field it follows", () => {
@@ -59,7 +59,7 @@ describe("fields that copy another field (WP-184)", () => {
   });
 });
 
-describe("a copy of a multi-value field (WP-188)", () => {
+describe("a copy of a multi-value field", () => {
   /** `related` holds several values; its copy `related-2` has no `multiple` flag of its own. */
   const body = render(FieldsSection, {
     props: {
@@ -84,7 +84,7 @@ describe("a copy of a multi-value field (WP-188)", () => {
   });
 });
 
-describe("the Document group (WP-187b)", () => {
+describe("the Document group", () => {
   const group = (props: Record<string, unknown>) =>
     render(FieldsSection, {
       props: {

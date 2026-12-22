@@ -1,11 +1,13 @@
 <!-- A profile's template in large (04-02, 03-02): the preview pages of the chosen language,
      with "Export…" and "Edit" when the screen offers them, and an update for pages made
      before a change in the profile, with its progress and its failure. A language without
-     a Word template shows the pages of its theme (V4-D12). -->
+     a Word template shows the pages of its theme. -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import type { ProfileFamily } from "$lib/api/profile";
+  import type { Preview } from "$lib/api/profiles";
+  import * as themesApi from "$lib/api/themes";
   import { t } from "$lib/i18n/current.svelte";
-  import { profileDetails, profileTitle } from "$lib/profiles";
+  import { profileDetails, profileTitle } from "$lib/profiles/list";
   import {
     imageUrl,
     loadPageThumbs,
@@ -25,7 +27,7 @@
   import { previewState } from "./preview-state";
 
   interface Props {
-    profile: api.ProfileFamily;
+    profile: ProfileFamily;
     /** The language shown first; the default one when absent. */
     initialLang?: string;
     onclose: () => void;
@@ -42,7 +44,7 @@
   const languages = $derived(Object.keys(profile.variants));
   /** The language has the theme only: its pages are the theme's, made by the CLI. */
   const themed = $derived(!!profile.theme && !profile.variants[lang]?.template);
-  let themePages = $state<api.Preview | null | undefined>(undefined);
+  let themePages = $state<Preview | null | undefined>(undefined);
   const preview = $derived(themed ? themePages : previewOf(profile.id, lang));
   const render = $derived(renderOf(profile.id, lang));
   const shown = $derived(previewState(preview, render));
@@ -65,7 +67,7 @@
     }
     let current = true;
     themePages = undefined;
-    api
+    themesApi
       .themePreview(profile, lang)
       .then((made) => current && (themePages = made.value))
       .catch(() => current && (themePages = null));
@@ -159,7 +161,7 @@
     outline-offset: 2px;
   }
 
-  /* Centred, but scrollable from the first page when the pages overflow (D18). */
+  /* Centred, but scrollable from the first page when the pages overflow. */
   .pages > :global(:first-child) {
     margin-left: auto;
   }

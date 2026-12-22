@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { FormField, HistoryEntry, VersionTable } from "./api";
+import type { FormField, HistoryEntry } from "./api/documents";
+import type { VersionTable } from "./api/profile";
 import {
   afterRefusal,
   compareVersions,
@@ -23,7 +24,7 @@ const entry = (version: string, author: string | null = null, changes: string | 
   changes,
 });
 
-describe("new version (WP-187b)", () => {
+describe("new version", () => {
   it("compares versions part by part as numbers (FMT-10)", () => {
     expect(compareVersions("1.10", "1.9")).toBe(1);
     expect(compareVersions("2.0", "2")).toBe(0);
@@ -40,7 +41,7 @@ describe("new version (WP-187b)", () => {
   });
 });
 
-describe("history editor (WP-187b, TPL-37)", () => {
+describe("history editor (TPL-37)", () => {
   it("shows the keys of the version table, version and date always, every key without a table", () => {
     const table: VersionTable = { header: ["Version", "Notes"], columns: ["version", "changes"], order: "oldest-first" };
     expect(historyColumns(table)).toEqual(["version", "date", "changes"]);
@@ -80,7 +81,7 @@ describe("history editor (WP-187b, TPL-37)", () => {
   });
 });
 
-describe("keys outside the profile fields (WP-187b, FMT-06)", () => {
+describe("keys outside the profile fields (FMT-06)", () => {
   const loaded = documentKeys({ author: ["Ann"], toc: null });
 
   it("sends only the keys changed from the document, several authors one per line", () => {

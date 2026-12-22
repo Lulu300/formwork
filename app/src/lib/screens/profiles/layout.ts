@@ -3,10 +3,23 @@
 // that say what the template already does, the choices that change nothing, and the cover
 // warnings.
 
-import type * as api from "$lib/api";
+import type {
+  Layout,
+  LayoutReport,
+  OutsideBody,
+  PageNumberFormat,
+  PageNumberPosition,
+  PageNumbers,
+  RuleReport,
+  RuleSource,
+  TableBorders,
+  TableWidth,
+  TemplateState,
+} from "$lib/api/layout";
+import type { ProfileFamily, Variant, VariantOptions } from "$lib/api/profile";
 import type { Language, MessageKey } from "$lib/i18n";
 import { formatNumber, rounded } from "$lib/ui/number";
-import type { Change } from "$lib/profiles";
+import type { Change } from "$lib/profiles/changes";
 import type { AdvancedChange } from "./advanced";
 import type { ThemeChange } from "./theme";
 
@@ -27,7 +40,7 @@ export interface LayoutRows {
   /** `false`: no rule applies, the table width included, as in Formwork 3.0. */
   enabled: boolean;
   /** `template`: unset, the table style's width applies. */
-  tableWidth: api.TableWidth | "template";
+  tableWidth: TableWidth | "template";
   splitRows: Choice;
   pageBreaks: Choice;
   /** The levels that start a new page while `pageBreaks` is `on`, in order. */
@@ -43,12 +56,12 @@ export interface LayoutRows {
   /** 4.7: each side pair as stored (`0.2cm`, `6pt`); `null` follows the table style. */
   cellPadding: { horizontal: string | null; vertical: string | null };
   /** `null`: as the template, no borders on a table style without any. */
-  borders: api.TableBorders | null;
+  borders: TableBorders | null;
   /** 4.12: no template aligns Formwork's tables, so off is as the template (LAY-20). */
   alignNumbers: boolean;
   /** The widest a picture may be, in percent; `null`: as the template, 100 %. */
   imageWidth: number | null;
-  imageAlign: api.PageNumberPosition | null;
+  imageAlign: PageNumberPosition | null;
   /** No template captions Formwork's pictures: off is as the template (LAY-19). */
   captions: boolean;
   /** The first-line indent as stored; `null`: as the template. */
@@ -70,7 +83,7 @@ const valueOf = (choice: Choice): boolean | undefined =>
   choice === "template" ? undefined : choice === "on";
 
 /** The rows of a `layout` record; unset rules show "as the template", tables fit their content. */
-export function toRows(layout: api.Layout = {}): LayoutRows {
+export function toRows(layout: Layout = {}): LayoutRows {
   return {
     enabled: layout.enabled !== false,
     ...tableRows(layout.tables),
@@ -83,7 +96,7 @@ export function toRows(layout: api.Layout = {}): LayoutRows {
   };
 }
 
-const tableRows = (tables: NonNullable<api.Layout["tables"]> = {}) => ({
+const tableRows = (tables: NonNullable<Layout["tables"]> = {}) => ({
   tableWidth: tables.width ?? ("template" as const),
   splitRows: choiceOf(tables.split_rows),
   cellPadding: {
@@ -94,7 +107,7 @@ const tableRows = (tables: NonNullable<api.Layout["tables"]> = {}) => ({
   alignNumbers: tables.align_numbers === true,
 });
 
-function headingRows(headings: NonNullable<api.Layout["headings"]> = {}) {
+function headingRows(headings: NonNullable<Layout["headings"]> = {}) {
   const breaks = headings.page_break_before;
   const after = headings.page_break_after ?? [];
   return {
@@ -107,13 +120,13 @@ function headingRows(headings: NonNullable<api.Layout["headings"]> = {}) {
   };
 }
 
-const imageRows = (images: NonNullable<api.Layout["images"]> = {}) => ({
+const imageRows = (images: NonNullable<Layout["images"]> = {}) => ({
   imageWidth: images.max_width ?? null,
   imageAlign: images.align ?? null,
   captions: images.captions === true,
 });
 
-const bodyRows = (body: NonNullable<api.Layout["body"]> = {}) => ({
+const bodyRows = (body: NonNullable<Layout["body"]> = {}) => ({
   indent: body.first_line_indent ?? null,
   justify: choiceOf(body.justify),
   lineSpacing: body.line_spacing ?? null,
@@ -126,7 +139,7 @@ function setOnly<T extends object>(record: T): { [K in keyof T]?: NonNullable<T[
 }
 
 /** The `headings` rules of the rows, `undefined` when they set nothing. */
-function headingRecord(rows: LayoutRows): api.Layout["headings"] {
+function headingRecord(rows: LayoutRows): Layout["headings"] {
   const sorted = (levels: number[]) => [...new Set(levels)].toSorted((a, b) => a - b);
   return setOnly({
     page_break_before: rows.pageBreaks === "template" ? undefined : rows.pageBreaks === "on" ? sorted(rows.levels) : [],
@@ -141,8 +154,8 @@ function headingRecord(rows: LayoutRows): api.Layout["headings"] {
  * one stays without one. Rules turned off keep their values, for when they are turned on
  * again.
  */
-export function toLayout(rows: LayoutRows): api.Layout | undefined {
-  const layout: api.Layout = {};
+export function toLayout(rows: LayoutRows): Layout | undefined {
+  const layout: Layout = {};
   if (!rows.enabled) layout.enabled = false;
   const tables = setOnly({
     width: rows.tableWidth === "template" ? undefined : rows.tableWidth,
@@ -178,7 +191,7 @@ export function toLayout(rows: LayoutRows): api.Layout | undefined {
  * The levels "Yes" starts with: those the template already breaks before, else level 1,
  * the usual wish (a chapter per page).
  */
-export function prefilledLevels(report: api.LayoutReport | null): number[] {
+export function prefilledLevels(report: LayoutReport | null): number[] {
   const levels = HEADING_LEVELS.filter((level) => report?.page_break_before[level - 1]?.state === "on");
   return levels.length > 0 ? levels : [1];
 }
@@ -186,12 +199,12 @@ export function prefilledLevels(report: api.LayoutReport | null): number[] {
 /** The rows of the page numbers group, as the user sets them; `null`: as the template. */
 export interface PageNumberRows {
   enabled: Choice;
-  format: api.PageNumberFormat | null;
-  position: api.PageNumberPosition | null;
+  format: PageNumberFormat | null;
+  position: PageNumberPosition | null;
 }
 
 /** The rows of a `page_numbers` record; unset settings show "as the template". */
-export function toPageRows(numbers: api.PageNumbers | undefined): PageNumberRows {
+export function toPageRows(numbers: PageNumbers | undefined): PageNumberRows {
   return {
     enabled: choiceOf(numbers?.enabled),
     format: numbers?.format ?? null,
@@ -200,8 +213,8 @@ export function toPageRows(numbers: api.PageNumbers | undefined): PageNumberRows
 }
 
 /** The `page_numbers` record of the rows, `undefined` when it sets nothing. */
-export function toPageNumbers(rows: PageNumberRows): api.PageNumbers | undefined {
-  const numbers: api.PageNumbers = {};
+export function toPageNumbers(rows: PageNumberRows): PageNumbers | undefined {
+  const numbers: PageNumbers = {};
   const enabled = valueOf(rows.enabled);
   if (enabled !== undefined) numbers.enabled = enabled;
   if (rows.format !== null) numbers.format = rows.format;
@@ -210,17 +223,17 @@ export function toPageNumbers(rows: PageNumberRows): api.PageNumbers | undefined
 }
 
 /** The formats of a page number, in order. */
-export const PAGE_FORMATS: api.PageNumberFormat[] = ["number", "of_total", "page_of_total"];
+export const PAGE_FORMATS: PageNumberFormat[] = ["number", "of_total", "page_of_total"];
 
 /** The positions of a page number, in order. */
-export const PAGE_POSITIONS: api.PageNumberPosition[] = ["left", "center", "right"];
+export const PAGE_POSITIONS: PageNumberPosition[] = ["left", "center", "right"];
 
 /**
  * A page number of `format` as it reads, page 3 of 12, in the variant language `lang`:
  * `page_of_total` is French in a French variant, English otherwise, as the conversion
  * writes it.
  */
-export function formatSample(format: api.PageNumberFormat, lang: string): string {
+export function formatSample(format: PageNumberFormat, lang: string): string {
   switch (format) {
     case "number":
       return "3";
@@ -231,21 +244,21 @@ export function formatSample(format: api.PageNumberFormat, lang: string): string
   }
 }
 
-const POSITION_TEXTS: Record<api.PageNumberPosition, MessageKey> = {
+const POSITION_TEXTS: Record<PageNumberPosition, MessageKey> = {
   left: "layout.positionLeft",
   center: "layout.positionCenter",
   right: "layout.positionRight",
 };
 
 /** The label of a position. */
-export const positionText = (position: api.PageNumberPosition, t: Translate) => t(POSITION_TEXTS[position]);
+export const positionText = (position: PageNumberPosition, t: Translate) => t(POSITION_TEXTS[position]);
 
 /**
  * The chips of the page numbers group: what the template shows, its format and its
  * position. A template without a number says so once, on the first row.
  */
 export function pageNumberChips(
-  report: api.LayoutReport,
+  report: LayoutReport,
   lang: Language,
   t: Translate,
 ): { enabled: Chip; format: Chip | null; position: Chip | null } {
@@ -271,7 +284,7 @@ export type PageRow = "enabled" | "format" | "position";
  * rules are turned off, nor for a number that shares its line, which the conversion leaves
  * alone anyway (its own warning says so).
  */
-export function pageNoEffect(row: PageRow, rows: PageNumberRows, enabled: boolean, report: api.LayoutReport | null) {
+export function pageNoEffect(row: PageRow, rows: PageNumberRows, enabled: boolean, report: LayoutReport | null) {
   if (!report || !enabled) return false;
   const number = report.page_numbers;
   switch (row) {
@@ -287,16 +300,16 @@ export function pageNoEffect(row: PageRow, rows: PageNumberRows, enabled: boolea
 }
 
 /** Whether the page numbers group says that its settings cannot change the template's number. */
-export const pageShared = (report: api.LayoutReport | null) => report?.page_numbers?.alone === false;
+export const pageShared = (report: LayoutReport | null) => report?.page_numbers?.alone === false;
 
 /** Whether the page break after the TOC is on: the default when the option is absent. */
-export const breaksAfterToc = (options: api.VariantOptions) => options.page_break_after_toc !== false;
+export const breaksAfterToc = (options: VariantOptions) => options.page_break_after_toc !== false;
 
 /** Whether the layout rows, the page numbers or the TOC options (page break, fill on open) differ between two variants. */
-function layoutChanged(before: api.Variant, after: api.Variant): boolean {
-  const record = (variant: api.Variant) =>
+function layoutChanged(before: Variant, after: Variant): boolean {
+  const record = (variant: Variant) =>
     JSON.stringify([toLayout(toRows(variant.layout)) ?? {}, toPageNumbers(toPageRows(variant.page_numbers)) ?? {}]);
-  const options = (variant: api.Variant) => [breaksAfterToc(variant.options), variant.options.toc_update_on_open === true];
+  const options = (variant: Variant) => [breaksAfterToc(variant.options), variant.options.toc_update_on_open === true];
   return record(before) !== record(after) || JSON.stringify(options(before)) !== JSON.stringify(options(after));
 }
 
@@ -307,7 +320,7 @@ export type EditorChange = Change | ThemeChange | AdvancedChange | { kind: "layo
  * The variants whose layout differs between the profile as saved and as edited, for the
  * summary shown before leaving the editor. Only the variants both have are compared.
  */
-export function layoutChanges(saved: api.ProfileFamily, edited: api.ProfileFamily): EditorChange[] {
+export function layoutChanges(saved: ProfileFamily, edited: ProfileFamily): EditorChange[] {
   return Object.entries(edited.variants).flatMap(([lang, after]) => {
     const before = saved.variants[lang];
     return before && layoutChanged(before, after) ? [{ kind: "layout" as const, lang }] : [];
@@ -346,13 +359,13 @@ export function styleName(stored: string, lang: Language): string {
 }
 
 /** Where a template sets a rule, as a short text: `style Titre 1`, `styles Titre 1, Titre 2`, … */
-function sourcesText(sources: api.RuleSource[], lang: Language, t: Translate): string {
+function sourcesText(sources: RuleSource[], lang: Language, t: Translate): string {
   const styles = sources.flatMap((source) => (source.kind === "style" ? [styleName(source.name, lang)] : []));
   const parts: string[] = [];
   if (styles.length > 0) {
     parts.push(t(styles.length === 1 ? "layout.sourceStyle" : "layout.sourceStyles", { names: styles.join(", ") }));
   }
-  const others: Record<Exclude<api.RuleSource["kind"], "style">, MessageKey> = {
+  const others: Record<Exclude<RuleSource["kind"], "style">, MessageKey> = {
     doc_defaults: "layout.sourceDefaults",
     toc_field: "layout.sourceToc",
     page_break: "layout.sourcePageBreak",
@@ -373,12 +386,12 @@ export interface Chip {
 }
 
 /** `text`, then ` · ` and where the template says it when it does. */
-function chip(text: string, report: api.RuleReport, lang: Language, t: Translate): Chip {
+function chip(text: string, report: RuleReport, lang: Language, t: Translate): Chip {
   const where = sourcesText(report.sources, lang, t);
   return { text: where ? `${text} · ${where}` : text, on: report.state === "on" };
 }
 
-const STATE_TEXTS: Record<api.TemplateState, MessageKey> = {
+const STATE_TEXTS: Record<TemplateState, MessageKey> = {
   on: "layout.templateOn",
   off: "layout.templateOff",
   mixed: "layout.templateMixed",
@@ -386,7 +399,7 @@ const STATE_TEXTS: Record<api.TemplateState, MessageKey> = {
 };
 
 /** The chip of a style or settings rule: keep with next, widow control. */
-export function ruleChip(report: api.RuleReport, lang: Language, t: Translate): Chip {
+export function ruleChip(report: RuleReport, lang: Language, t: Translate): Chip {
   return chip(t(STATE_TEXTS[report.state]), report, lang, t);
 }
 
@@ -394,7 +407,7 @@ export function ruleChip(report: api.RuleReport, lang: Language, t: Translate): 
  * The chip of the heading page breaks: the levels the template breaks before and their
  * styles, else whether it turns them off.
  */
-export function pageBreakChip(report: api.LayoutReport, lang: Language, t: Translate): Chip {
+export function pageBreakChip(report: LayoutReport, lang: Language, t: Translate): Chip {
   const levels = report.page_break_before;
   const on = levels.filter((level) => level.state === "on");
   if (on.length > 0) {
@@ -411,7 +424,7 @@ export function pageBreakChip(report: api.LayoutReport, lang: Language, t: Trans
  * The chip of a table rule: what an unset rule writes, which only the table style decides
  * (LAY-09). The template's sample tables never reach the tables Formwork writes.
  */
-export function tableChip(rule: "width" | "split", report: api.LayoutReport, t: Translate): Chip {
+export function tableChip(rule: "width" | "split", report: LayoutReport, t: Translate): Chip {
   const fits = (rule === "width" ? report.table_width : report.split_rows).state !== "off";
   const keys = {
     width: ["layout.tablesContent", "layout.tablesPage"],
@@ -421,20 +434,20 @@ export function tableChip(rule: "width" | "split", report: api.LayoutReport, t: 
 }
 
 /** The chip of the TOC depth: the levels the template's TOC lists, or that it has none. */
-export function tocChip(report: api.LayoutReport, t: Translate, plural: (count: number) => string): Chip {
+export function tocChip(report: LayoutReport, t: Translate, plural: (count: number) => string): Chip {
   if (report.toc_levels === null) return { text: t("layout.noToc"), on: false };
   return { text: `${plural(report.toc_levels)} · ${t("layout.sourceToc")}`, on: true };
 }
 
 /** The chip of the page break after the TOC. */
-export function tocBreakChip(report: api.LayoutReport, lang: Language, t: Translate): Chip {
+export function tocBreakChip(report: LayoutReport, lang: Language, t: Translate): Chip {
   if (report.toc_levels === null) return { text: t("layout.noToc"), on: false };
   if (report.page_break_after_toc.state === "on") return ruleChip(report.page_break_after_toc, lang, t);
   return { text: t("layout.templateOff"), on: false };
 }
 
 /** Whether the page break after the TOC changes nothing: on, while the template already breaks (TPL-18). */
-export const tocBreakNoEffect = (on: boolean, report: api.LayoutReport | null) =>
+export const tocBreakNoEffect = (on: boolean, report: LayoutReport | null) =>
   on && report?.page_break_after_toc.state === "on";
 
 /** A row of the Layout tab whose choice may equal what the template does. */
@@ -451,7 +464,7 @@ export type Row =
   | "numbering";
 
 /** Whether the heading page breaks chosen are those of the template: a level it leaves unset has none. */
-function samePageBreaks(rows: LayoutRows, report: api.LayoutReport): boolean {
+function samePageBreaks(rows: LayoutRows, report: LayoutReport): boolean {
   return (
     rows.pageBreaks !== "template" &&
     HEADING_LEVELS.every((level) => {
@@ -470,9 +483,9 @@ function samePageBreaks(rows: LayoutRows, report: api.LayoutReport): boolean {
  * an unset level; keep with next and widow control must match what the template states,
  * since Formwork's own heading styles and Word's defaults may differ.
  */
-export function noEffect(row: Row, rows: LayoutRows, report: api.LayoutReport | null): boolean {
+export function noEffect(row: Row, rows: LayoutRows, report: LayoutReport | null): boolean {
   if (!report || !rows.enabled) return false;
-  const same = (choice: Choice, rule: api.RuleReport) =>
+  const same = (choice: Choice, rule: RuleReport) =>
     (choice === "on" && rule.state === "on") || (choice === "off" && rule.state === "off");
   switch (row) {
     case "pageBreaks":
@@ -507,7 +520,7 @@ export function noEffect(row: Row, rows: LayoutRows, report: api.LayoutReport | 
  * those of the levels "Yes" checks, and of the levels whose template break "Yes" or "No"
  * removes (LAY-03). None while the rules are turned off.
  */
-export function coverReached(rows: LayoutRows, report: api.LayoutReport | null): api.OutsideBody[] {
+export function coverReached(rows: LayoutRows, report: LayoutReport | null): OutsideBody[] {
   if (!report || !rows.enabled || rows.pageBreaks === "template") return [];
   const reached = (level: number) =>
     (rows.pageBreaks === "on" && rows.levels.includes(level)) ||
@@ -552,13 +565,13 @@ export function imageWidths(current: number | null): number[] {
  * The cell padding "Custom" starts from: the table style's, so that only the side the
  * user changes does something; Word's (0.19 cm, 0) when the report says nothing.
  */
-export function prefilledPadding(report: api.LayoutReport | null): { horizontal: string; vertical: string } {
+export function prefilledPadding(report: LayoutReport | null): { horizontal: string; vertical: string } {
   const padding = report?.cell_padding.value;
   return { horizontal: padding?.horizontal ?? "0.19cm", vertical: padding?.vertical ?? "0cm" };
 }
 
 /** `value` as the UI shows it in a chip: `Modèle : …`, with where the template says it. */
-function valueChip(value: string, sources: api.RuleSource[], lang: Language, t: Translate, on = true): Chip {
+function valueChip(value: string, sources: RuleSource[], lang: Language, t: Translate, on = true): Chip {
   return chip(t("layout.templateValue", { value }), { state: on ? "on" : "unset", sources }, lang, t);
 }
 
@@ -575,7 +588,7 @@ const ALIGN_TEXTS: Record<string, MessageKey> = {
  * the number columns and the lists kept with their introduction have no template state,
  * as no template can carry them.
  */
-export function chips47(report: api.LayoutReport, lang: Language, t: Translate) {
+export function chips47(report: LayoutReport, lang: Language, t: Translate) {
   const unset: Chip = { text: t("layout.templateUnset"), on: false };
   const padding = report.cell_padding;
   const cm = (length: string) => {

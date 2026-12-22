@@ -1,8 +1,10 @@
-<!-- "Marquer les champs" for a profile made before marking (4.1, D3): it says before acting
+<!-- "Marquer les champs" for a profile made before marking (4.1): it says before acting
      that the previews are recreated and that the user's file is kept as given, lists the
      fields it can mark, and after the click lists the fields it marked. -->
 <script lang="ts">
-  import * as api from "$lib/api";
+  import type { MarkReport } from "$lib/api/templates";
+  import * as resultsApi from "$lib/api/results";
+  import * as templatesApi from "$lib/api/templates";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -25,9 +27,9 @@
   let busy = $state(false);
   let failure = $state<string | null>(null);
   /** What marking would do, from the dry run. */
-  let plan = $state<api.MarkReport | null>(null);
+  let plan = $state<MarkReport | null>(null);
   /** What marking did, once confirmed. */
-  let done = $state<api.MarkReport | null>(null);
+  let done = $state<MarkReport | null>(null);
 
   const shown = $derived(done ?? plan);
   const names = $derived(
@@ -38,10 +40,10 @@
   );
 
   $effect(() => {
-    api
+    templatesApi
       .markTemplate(id, lang, true)
       .then((dry) => (plan = dry.value))
-      .catch((e) => (failure = api.commandError(e).message));
+      .catch((e) => (failure = resultsApi.commandError(e).message));
   });
 
   const confirm = () =>

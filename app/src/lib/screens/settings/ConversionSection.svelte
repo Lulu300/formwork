@@ -4,7 +4,8 @@
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
 
-  import type * as api from "$lib/api";
+  import type { OnExisting } from "$lib/api/convert";
+  import type { AfterConversion } from "$lib/api/settings";
   import { fileName } from "$lib/convert";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -31,12 +32,12 @@
     pdf: "settings.formatPdf",
     html: "settings.formatHtml",
   };
-  const EXISTING: { value: api.OnExisting; label: MessageKey }[] = [
+  const EXISTING: { value: OnExisting; label: MessageKey }[] = [
     { value: "fail", label: "settings.existingAsk" },
     { value: "keep_both", label: "settings.existingNumber" },
     { value: "replace", label: "settings.existingReplace" },
   ];
-  const AFTER: { value: api.AfterConversion; label: MessageKey }[] = [
+  const AFTER: { value: AfterConversion; label: MessageKey }[] = [
     { value: "show_result", label: "settings.afterResult" },
     { value: "open_file", label: "settings.afterFile" },
     { value: "open_folder", label: "settings.afterFolder" },
@@ -98,7 +99,7 @@
           labelledby={labelId}
           options={EXISTING.map((choice) => ({ value: choice.value, label: t(choice.label) }))}
           value={settings.on_existing}
-          onchange={(value) => save({ on_existing: value as api.OnExisting })}
+          onchange={(value) => save({ on_existing: value as OnExisting })}
         />
       {/snippet}
     </SettingRow>
@@ -109,7 +110,7 @@
           labelledby={labelId}
           options={AFTER.map((choice) => ({ value: choice.value, label: t(choice.label) }))}
           value={settings.after_conversion}
-          onchange={(value) => save({ after_conversion: value as api.AfterConversion })}
+          onchange={(value) => save({ after_conversion: value as AfterConversion })}
         />
       {/snippet}
     </SettingRow>

@@ -245,7 +245,7 @@ fn theme_from_docx(result: Result<Output<Converted>, Error>) {
 }
 
 #[test]
-fn d18_a_failed_pdf_keeps_the_document_and_reports_the_error() {
+fn a_failed_pdf_keeps_the_document_and_reports_the_error() {
     let home = Home::new();
     install_themed_profile(&home, "themed", false);
     let store = home.store();
@@ -282,7 +282,7 @@ fn d18_a_failed_pdf_keeps_the_document_and_reports_the_error() {
 }
 
 #[test]
-fn d18_a_failed_pdf_only_conversion_leaves_nothing() {
+fn a_failed_pdf_only_conversion_leaves_nothing() {
     let home = Home::new();
     install_themed_profile(&home, "themed", false);
     let store = home.store();
@@ -298,7 +298,7 @@ fn d18_a_failed_pdf_only_conversion_leaves_nothing() {
 }
 
 #[test]
-fn d18_export_pdf_retries_the_pdf_of_an_existing_docx() {
+fn export_pdf_retries_the_pdf_of_an_existing_docx() {
     let home = Home::new();
     install_themed_profile(&home, "themed", false);
     let store = home.store();
@@ -574,7 +574,7 @@ fn diagram_input(home: &Home) -> PathBuf {
 
 #[cfg(unix)]
 #[test]
-fn d17_keep_both_never_goes_back_to_a_deleted_input_or_earlier_suffix() {
+fn keep_both_never_goes_back_to_a_deleted_input_or_earlier_suffix() {
     let home = Home::new();
     let input = diagram_input(&home);
     let earlier = home.write("doc_2.md", "old");
@@ -607,7 +607,7 @@ fn d17_keep_both_never_goes_back_to_a_deleted_input_or_earlier_suffix() {
 
 #[cfg(unix)]
 #[test]
-fn d17_a_name_taken_while_converting_is_never_overwritten() {
+fn a_name_taken_while_converting_is_never_overwritten() {
     let home = Home::new();
     let input = diagram_input(&home);
     let store = home.store();

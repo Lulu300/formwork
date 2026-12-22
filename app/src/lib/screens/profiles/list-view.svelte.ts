@@ -1,12 +1,12 @@
 // What the profile list shows (SPEC §14): its search, grouping, language filter, folded
 // groups and scroll position. They live here rather than in the list, which makes way for
-// the editor, so that they stay for the session. The "Outputs" filter (V4-D12) is the
+// the editor, so that they stay for the session. The "Outputs" filter is the
 // session's one, shared with the picker and the pin window (`outputsFilter`).
 
-import type * as api from "$lib/api";
+import type * as api from "$lib/api/profile";
 import { filterByParts } from "$lib/parts";
 import { outputsFilter } from "$lib/parts.svelte";
-import { type GroupBy, type ProfileGroup, filterProfiles, groupProfiles, languageCounts } from "$lib/profiles";
+import { type GroupBy, type ProfileGroup, filterProfiles, groupProfiles, languageCounts } from "$lib/profiles/list";
 
 /** The state of the profile list, kept while the list is not on screen. */
 export class ListView {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the macOS installer: one unsigned package, universal (Apple Silicon and Intel),
 # for macOS 11 or later, that installs /Applications/Formwork.app with the `formwork` CLI
-# inside it, at Contents/MacOS/formwork, where the app finds it to draw diagrams (V4-D9).
+# inside it, at Contents/MacOS/formwork, where the app finds it to draw diagrams.
 # A postinstall script links /usr/local/bin/formwork to that CLI: one copy of each
 # program. Both are signed ad hoc with the hardened runtime, since Apple Silicon refuses
 # to run unsigned code. The app's resources hold THIRD_PARTY_NOTICES.txt, the licences of
@@ -162,7 +162,7 @@ cmp -s "$notices" "$expanded/Payload$installed_notices" ||
 [[ -x $postinstall ]] || fail "the package has no postinstall script"
 grep -qxF "$link_command" "$postinstall" || fail "the postinstall script does not link $cli_link"
 [[ -f $payload_cli && ! -L $payload_cli ]] || fail "$installed_cli is missing from the app bundle"
-# Only the CLI links the diagram renderer (V4-D9), whose strings name merman.
+# Only the CLI links the diagram renderer, whose strings name merman.
 grep -q merman "$payload_cli" || fail "the CLI does not contain the diagram renderer"
 ! grep -q merman "$app_binary" || fail "the app binary contains the diagram renderer"
 check_build_paths "$payload_cli"

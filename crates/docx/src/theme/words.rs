@@ -1,5 +1,5 @@
 //! The words a theme output writes on its own ("Contents", "Page", an alert title…), in
-//! the document's language (SPEC §6.1, V4-D13): the profile's word, else the built-in word
+//! the document's language (SPEC §6.1): the profile's word, else the built-in word
 //! of the language, else English with SMP-19.
 
 use std::cell::RefCell;

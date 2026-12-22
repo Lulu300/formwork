@@ -40,8 +40,8 @@ THIRD_PARTY.md, which lists dwml as MIT; dwml is Apache-2.0 (its LICENSE and set
 
 ### tex2word-math (MIT)
 
-The design of `crates/math/src/latex_to_omml.rs` (recursive-descent LaTeX parser, math
-AST, OMML rendering) and its symbol, function, n-ary and alphabet tables.
+The design of `crates/math/src/latex_to_omml.rs` and `latex_to_omml/` (recursive-descent
+LaTeX parser, math AST, OMML rendering) and its symbol, function, n-ary and alphabet tables.
 https://github.com/yfyang86/rstex2word
 
 ```text
@@ -70,7 +70,8 @@ SOFTWARE.
 
 ### markitdown (MIT)
 
-`crates/math/src/omml_to_latex.rs` and `crates/math/src/latex_dict.rs` are ported from
+`crates/math/src/omml_to_latex.rs` and `omml_to_latex/`, and `crates/math/src/latex_dict.rs`,
+are ported from
 its `omml.py` and `latex_dict.py` (the OMML → LaTeX logic and its tables).
 https://github.com/microsoft/markitdown
 
@@ -108,7 +109,7 @@ file.
 ### litchi (Apache-2.0)
 
 The handling of `m:phant` (`\phantom`), `m:borderBox` (`\boxed`) and run styles
-(`m:sty`, `m:scr`) in `crates/math/src/omml_to_latex.rs`, and the BMP symbol table of
+(`m:sty`, `m:scr`) in `crates/math/src/omml_to_latex/`, and the BMP symbol table of
 `crates/math/src/latex_dict.rs`, follow litchi 0.0.1, by Ryker Zhu (DevExzh).
 https://github.com/DevExzh/litchi. Licensed under the Apache License 2.0, the text of
 `LICENSE-APACHE`; its LICENSE leaves the copyright line unfilled, and it has no NOTICE

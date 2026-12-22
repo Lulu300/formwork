@@ -1,4 +1,4 @@
-<!-- What a profile produces as a small chip (V4-D12): `Word`, `Thème` or `Word + Thème`. -->
+<!-- What a profile produces as a small chip: `Word`, `Thème` or `Word + Thème`. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
   import type { Parts } from "$lib/parts";

@@ -1,11 +1,12 @@
 // What giving a variant a new Word template changes that needs the user, after replacing
 // its template or adding a language with its own: the fields matched at the same position
 // (TPL-22), the fields it disables (TPL-20) and a body start it lacks (TPL-21), for the
-// replace window and the editor's note after it (D10); and, after a replace or a copy from
+// replace window and the editor's note after it; and, after a replace or a copy from
 // another language (TPL-36), the check of the new template until the user keeps it or goes
 // back (TPL-23).
 
-import type * as api from "$lib/api";
+import type { Output, Warning } from "$lib/api/results";
+import type { ReplacedField, TemplateCheck, TemplateReport } from "$lib/api/templates";
 
 /** A field that took the place at the same position in the new template (TPL-22). */
 export interface MatchedField {
@@ -39,7 +40,7 @@ export interface ReplaceSummary {
  */
 export function replaceSummary(
   lang: string,
-  replaced: api.Output<api.TemplateReport>,
+  replaced: Output<TemplateReport>,
   labels: Record<string, string>,
 ): ReplaceSummary | null {
   const label = (key: string) => labels[key] ?? key;
@@ -53,7 +54,7 @@ export function replaceSummary(
 }
 
 /** The fields of `fields` matched at the same position, named by their `labels`, else their key. */
-function matchedFields(fields: api.ReplacedField[], labels: Record<string, string>): MatchedField[] {
+function matchedFields(fields: ReplacedField[], labels: Record<string, string>): MatchedField[] {
   return fields.map((field) => ({
     key: field.key,
     label: labels[field.key] ?? field.key,
@@ -66,7 +67,7 @@ function matchedFields(fields: api.ReplacedField[], labels: Record<string, strin
 export interface PendingCheck {
   /** The variant language, e.g. `en`. */
   lang: string;
-  check: api.TemplateCheck;
+  check: TemplateCheck;
   /** The fields matched at the same position, in mapping order, until each is undone. */
   matched: MatchedField[];
   /** Each match can be undone: the rows of before the replace are known, which a restart forgets. */
@@ -74,17 +75,17 @@ export interface PendingCheck {
   /** The labels of the fields Formwork marked in the new copy; unknown after a restart. */
   marked: string[];
   /** After a copy from another language, the warning on its texts still in that language (TPL-36); unknown after a restart. */
-  untranslated: api.Warning | null;
+  untranslated: Warning | null;
 }
 
 /** The check `check` of the new template of the variant `lang`, its fields named by their `labels`. */
 export function pendingCheck(
   lang: string,
-  check: api.TemplateCheck,
+  check: TemplateCheck,
   labels: Record<string, string>,
   undoable: boolean,
   marked: string[] = [],
-  untranslated: api.Warning | null = null,
+  untranslated: Warning | null = null,
 ): PendingCheck {
   return {
     lang,

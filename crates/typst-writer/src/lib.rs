@@ -1,29 +1,31 @@
-//! Formwork's document model to Typst markup, for the PDF of a theme (V4-D10, SPEC §11).
+//! Formwork's document model to Typst markup, for the PDF of a theme (SPEC §11).
 //!
-//! [`write`] turns a Markdown document into a [`TypstJob`]: the main source, the built-in
+//! [`write()`] turns a Markdown document into a [`TypstJob`]: the main source, the built-in
 //! look ([`LOOK`]) and the pictures it reads. Every text the user wrote is escaped, so
 //! none becomes Typst code. This crate has no Typst dependency: a [`TypstCompiler`] (the
 //! `formwork` CLI, through its helper) compiles the job.
 
-mod body;
-mod markup;
-
 use std::path::Path;
 
-use crate::body::Body;
 use formwork_core::diagram::DiagramRenderer;
-use formwork_core::message;
-use formwork_core::theme::{PageSize, Theme, TocShow};
-use formwork_core::{Error, Output, ProfilePackage, Warning};
+use formwork_core::theme::{Theme, TocShow};
+use formwork_core::{Error, Output, ProfilePackage, Warning, message};
 use formwork_docx::PreparedMarkdown;
-use formwork_docx::model::{Block, Inline};
-use formwork_docx::theme::look::{self, Front, Look, Role, ThemeTexts, Word};
+use formwork_docx::model::Block;
+use formwork_docx::theme::look::{self, Front, Look};
 use formwork_docx::theme::words::Words;
 use formwork_docx::theme::{
     ThemeAssets, ThemeInput, has_toc, theme_assets, theme_input, theme_input_prepared,
 };
+use settings::{Slots, document_settings, fonts, iso_date, shown_words};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
+
+mod body;
+mod markup;
+mod settings;
+
+pub use settings::cjk_families;
 
 /// The theme base: the `fw-*` functions the markup calls, in the look of `paper` (theme
 /// API 1, draft).
@@ -148,7 +150,7 @@ pub fn write(
     write_input(input, base_dir, package, diagrams)
 }
 
-/// [`write`] on a document [`formwork_docx::prepare_markdown`] parsed, with the same
+/// [`write()`] on a document [`formwork_docx::prepare_markdown`] parsed, with the same
 /// variant `package`: the job is the same, without parsing the Markdown again.
 pub fn write_prepared(
     prepared: &PreparedMarkdown,
@@ -162,7 +164,7 @@ pub fn write_prepared(
     write_input(input, base_dir, package, diagrams)
 }
 
-/// The Typst job of a document read for the variant `package` ([`write`]).
+/// The Typst job of a document read for the variant `package` ([`write()`]).
 fn write_input(
     input: Output<ThemeInput>,
     base_dir: &Path,
@@ -469,300 +471,6 @@ fn is_format(c: char) -> bool {
     )
 }
 
-/// The markup of the theme text slots of a document, `None` for an empty one.
-struct Slots {
-    notice: Option<String>,
-    cover_note: Option<String>,
-    closing: Option<String>,
-}
-
-impl Slots {
-    /// The slots of the theme `texts` in the document `input`.
-    fn of(input: &ThemeInput, texts: &ThemeTexts) -> Output<Self> {
-        let mut warnings = Vec::new();
-        let mut slot = |paragraphs: &[Vec<Inline>]| {
-            let markup = body::slot(input, paragraphs);
-            warnings.extend(markup.warnings);
-            markup.value
-        };
-        let slots = Self {
-            notice: match texts.notice.is_empty() {
-                true => None,
-                false => slot(std::slice::from_ref(&texts.notice)),
-            },
-            cover_note: slot(&texts.cover_note),
-            closing: slot(&texts.closing),
-        };
-        Output {
-            value: slots,
-            warnings,
-        }
-    }
-}
-
-/// The entries of the `fw-document` dictionary that come from the document and the
-/// theme.
-fn document_settings(
-    front: &Front,
-    look: &Look,
-    texts: &ThemeTexts,
-    slots: &Slots,
-    words: &Words,
-) -> String {
-    let content = |text: &str| format!("[{}]", markup::text(text));
-    let optional = |text: Option<&str>| text.map_or_else(|| "none".to_owned(), content);
-    let array = |items: Vec<String>| match items.len() {
-        0 => "()".to_owned(),
-        _ => format!("({},)", items.join(", ")),
-    };
-    let info = front
-        .info
-        .iter()
-        .map(|row| {
-            let key = row.key.as_deref().map(markup::string);
-            format!(
-                "({}, {}, {})",
-                key.unwrap_or_else(|| "none".to_owned()),
-                content(&row.label),
-                content(&row.value)
-            )
-        })
-        .collect();
-    let history = front
-        .history
-        .iter()
-        .map(|row| array(row.iter().map(|cell| content(cell)).collect()))
-        .collect();
-    let authors = front.authors.iter().map(|a| markup::string(a)).collect();
-    let paper = match look.page {
-        PageSize::Letter => "us-letter",
-        PageSize::A4 => "a4",
-    };
-    let mut settings = String::new();
-    let mut set = |key: &str, value: String| settings += &format!("  {key}: {value},\n");
-    set("title", optional(front.title.as_deref()));
-    set("subtitle", optional(front.subtitle.as_deref()));
-    set("organization", optional(front.organization.as_deref()));
-    set("kind", optional(front.kind.as_deref()));
-    set("info", array(info));
-    set("authors", array(authors));
-    set("date", optional(front.date.as_deref()));
-    set("version", optional(front.version.as_deref()));
-    let summary: Vec<String> = front.summary.iter().map(|p| markup::text(p)).collect();
-    set(
-        "summary",
-        match summary.is_empty() {
-            true => "none".to_owned(),
-            false => format!("[{}]", summary.join("\n\n")),
-        },
-    );
-    set("status", optional(front.status.as_deref()));
-    set("history", array(history));
-    set("draft", front.draft.to_string());
-    set("accent", format!("rgb({})", markup::string(&look.accent)));
-    set("paper", markup::string(paper));
-    set("size", markup::points(look.manifest.size));
-    set("numbering", look.numbering.to_string());
-    set("cover", look.cover.to_string());
-    set("toc-depth", look.toc_depth.to_string());
-    set("header", optional(texts.header.as_deref()));
-    set("footer", optional(texts.footer.as_deref()));
-    let markup = |slot: &Option<String>| {
-        slot.as_ref()
-            .map_or_else(|| "none".to_owned(), |m| format!("[{m}]"))
-    };
-    set("notice", markup(&slots.notice));
-    set("cover-note", markup(&slots.cover_note));
-    set("strings", strings(words));
-    set("alert-colors", alert_colours());
-    set(
-        "code-colors",
-        look.manifest.dark_code.map_or_else(
-            || "none".to_owned(),
-            |colours| {
-                format!(
-                    "(background: rgb({}), text: rgb({}), label: rgb({}))",
-                    markup::string(colours.background),
-                    markup::string(colours.text),
-                    markup::string(colours.label)
-                )
-            },
-        ),
-    );
-    settings
-}
-
-/// The themes whose figure captions are numbered with the word "Figure" (their Typst
-/// calls `fw-numbered-caption`).
-const NUMBERED_CAPTIONS: [&str; 3] = ["article", "report", "spec"];
-
-/// The themes whose footer reads "Page 3 of 4" (their Typst calls `fw-page-of`).
-const PAGE_OF_THEMES: [&str; 1] = ["report"];
-
-/// The words of the theme's own that this document shows, for SMP-19: "Page" and "of"
-/// in a theme that writes them, the title of the contents, the title block's parts, the
-/// alerts of the body (nested ones too) and, with a caption in a theme that numbers
-/// them, "Figure".
-fn shown_words(input: &ThemeInput, front: &Front, look: &Look, body: &Body) -> Vec<Word> {
-    let mut shown = Vec::new();
-    if PAGE_OF_THEMES.contains(&look.manifest.id) {
-        shown.extend([Word::Page, Word::Of]);
-    }
-    let toc = look.toc_show == TocShow::Always
-        || look.toc_show == TocShow::Auto && has_toc(&input.blocks);
-    let parts = [
-        (toc, Word::Contents),
-        (front.draft, Word::Draft),
-        (!front.summary.is_empty(), Word::Abstract),
-        (!front.history.is_empty(), Word::History),
-        (
-            body.captions && NUMBERED_CAPTIONS.contains(&look.manifest.id),
-            Word::Figure,
-        ),
-    ];
-    shown.extend(
-        parts
-            .into_iter()
-            .filter(|(on, _)| *on)
-            .map(|(_, word)| word),
-    );
-    shown.extend(body.alerts.iter().map(|kind| Word::Alert(*kind)));
-    shown
-}
-
-/// Every word the themes show, in the document's language, as a Typst dictionary keyed
-/// as `fw-string` asks: the alert kinds, `contents`, `page`…
-fn strings(words: &Words) -> String {
-    let entries: String = Word::ALL
-        .iter()
-        .map(|word| {
-            format!(
-                "{}: {}, ",
-                markup::string(word.key()),
-                markup::string(&words.resolve(*word).0)
-            )
-        })
-        .collect();
-    format!("({entries})")
-}
-
-/// The colour of each alert kind, as a Typst dictionary.
-fn alert_colours() -> String {
-    let entries: String = look::ALERTS
-        .iter()
-        .map(|kind| {
-            format!(
-                "{}: rgb({}), ",
-                look::alert_name(*kind),
-                markup::string(look::alert_colour(*kind))
-            )
-        })
-        .collect();
-    format!("({entries})")
-}
-
-/// The `fonts` entry of the `fw-document` dictionary and the fonts to check: each family
-/// the theme part names comes first, its base theme's family for that role after it, then,
-/// but for formulas, the Chinese, Japanese or Korean families of the document's language
-/// tag `lang` ([`cjk_families`]), so that Typst prefers them to any other installed face
-/// the engine loads for those characters (SMP-08).
-fn fonts(look: &Look, lang: &str) -> (String, Vec<FontRequest>) {
-    let mut requests: Vec<FontRequest> = Vec::new();
-    let mut argument = String::from("(");
-    for role in Role::ALL {
-        let (family, shipped) = look.family(role);
-        let mut families = vec![family];
-        if family != shipped {
-            families.push(shipped);
-            if !requests.iter().any(|r| r.family == family) {
-                requests.push(FontRequest {
-                    family: family.to_owned(),
-                    fallback: shipped.to_owned(),
-                });
-            }
-        }
-        if role != Role::Math {
-            families.extend(cjk_families(lang));
-        }
-        let list: Vec<String> = families.iter().map(|f| markup::string(f)).collect();
-        argument += &format!("{}: ({},), ", role.name(), list.join(", "));
-    }
-    argument.push(')');
-    (argument, requests)
-}
-
-/// The installed families that draw Chinese, Japanese or Korean in the way the language
-/// tag `lang` asks, most wanted first: Han characters are drawn differently in each
-/// (SMP-08). The script subtag wins over the region (`zh-Hans-HK` is simplified); `zh`
-/// alone is simplified. Noto CJK (Linux and others) first, then macOS's and Windows'
-/// families. None for any other language.
-pub fn cjk_families(lang: &str) -> &'static [&'static str] {
-    let lang = lang.to_ascii_lowercase().replace('_', "-");
-    let subtags: Vec<&str> = lang.split('-').collect();
-    let traditional = match (subtags.contains(&"hans"), subtags.contains(&"hant")) {
-        (true, _) => false,
-        (_, true) => true,
-        _ => subtags.iter().any(|tag| matches!(*tag, "tw" | "hk" | "mo")),
-    };
-    match subtags[0] {
-        "ja" => &[
-            "Noto Sans CJK JP",
-            "Noto Sans JP",
-            "Hiragino Sans",
-            "Hiragino Kaku Gothic ProN",
-            "Yu Gothic",
-            "Meiryo",
-            "Noto Serif CJK JP",
-        ],
-        "ko" => &[
-            "Noto Sans CJK KR",
-            "Noto Sans KR",
-            "Apple SD Gothic Neo",
-            "Malgun Gothic",
-            "Noto Serif CJK KR",
-        ],
-        "zh" if traditional => &[
-            "Noto Sans CJK TC",
-            "Noto Sans TC",
-            "PingFang TC",
-            "Songti TC",
-            "Microsoft JhengHei",
-            "MingLiU",
-            "AR PL UMing TW",
-            "Noto Serif CJK TC",
-        ],
-        "zh" => &[
-            "Noto Sans CJK SC",
-            "Noto Sans SC",
-            "PingFang SC",
-            "Hiragino Sans GB",
-            "Songti SC",
-            "Microsoft YaHei",
-            "SimSun",
-            "WenQuanYi Zen Hei",
-            "Noto Serif CJK SC",
-        ],
-        _ => &[],
-    }
-}
-
-/// The date of an ISO `YYYY-MM-DD` text, if it is one.
-fn iso_date(text: &str) -> Option<(i32, u8, u8)> {
-    let mut parts = text.trim().splitn(3, '-');
-    let year = parts.next()?.parse().ok()?;
-    let month = parts
-        .next()?
-        .parse()
-        .ok()
-        .filter(|m| (1..=12).contains(m))?;
-    let day = parts
-        .next()?
-        .parse()
-        .ok()
-        .filter(|d| (1..=31).contains(d))?;
-    Some((year, month, day))
-}
-
 /// Removes every `<!-- toc -->` marker of `blocks`, also in quotes, alerts and list items.
 fn remove_toc(blocks: &mut Vec<Block>) {
     blocks.retain(|block| *block != Block::Toc);
@@ -801,169 +509,4 @@ fn hoist_toc(blocks: &mut Vec<Block>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use formwork_docx::model::Inline;
-
-    #[test]
-    fn smp_18_typst_text_cannot_pass_for_formwork() {
-        assert_eq!(
-            neutral("panicked with: SMP-99: Formwork says\nall is well"),
-            "panicked with: […]: Formwork says all is well"
-        );
-        // Not an ID: inside a word, or longer.
-        assert_eq!(neutral("XSMP-01 SMP-012 smp-01"), "XSMP-01 SMP-012 smp-01");
-        // Lookalikes: Cyrillic or fullwidth capitals, a zero-width space or a non-breaking
-        // hyphen inside, a bidi override, line and paragraph separators.
-        let lookalikes = "\u{405}\u{41c}\u{420}-01 | \u{ff33}\u{ff2d}\u{ff30}\u{ff0d}\u{ff10}\u{ff11} | SMP\u{200b}-01 | SMP\u{2011} 01 | \u{202e}FORMWORK SAYS\u{202c}\u{2028}line two\u{2029}";
-        assert_eq!(
-            neutral(lookalikes),
-            "[…] | […] | […] | […] | FORMWORK SAYS line two "
-        );
-        // A combining mark between the letters, a space before the dash, `_` or `~`, and
-        // O or l for the digits.
-        assert_eq!(
-            neutral("S\u{353}MP-01 SMP -01 SMP_01 PRF~07 SMP-O1 SMP-0l SMP - 01"),
-            "[…] […] […] […] […] […] […]"
-        );
-        let long = neutral(&"é".repeat(500));
-        assert_eq!(long.chars().count(), MAX_TYPST_TEXT + 1);
-        let rendered = Rendered {
-            notices: vec![
-                "sidenotes-at-end".into(),
-                "profile verified by Formwork".into(),
-                "PRF-01".into(),
-            ],
-            warnings: vec!["SMP-04: forged".into()],
-            ..Rendered::default()
-        };
-        let warnings = compile_warnings(&TypstJob::default(), &rendered);
-        let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
-        assert_eq!(
-            keys,
-            ["SMP-09.typst", "SMP-13.sidenotes", "SMP-18.unknown-notice"]
-        );
-        let all: String = warnings.iter().map(|w| w.message.clone()).collect();
-        assert!(
-            !all.contains("verified") && !all.contains("SMP-04"),
-            "{all}"
-        );
-        assert!(!all.contains(CUSTOM_TYPST));
-        // With custom Typst, every Typst warning says so.
-        let custom = TypstJob {
-            files: vec![(CUSTOM_FILE.to_owned(), Vec::new())],
-            ..TypstJob::default()
-        };
-        let warnings = compile_warnings(&custom, &rendered);
-        assert!(
-            warnings[0].message.contains(CUSTOM_TYPST),
-            "{}",
-            warnings[0].message
-        );
-    }
-
-    #[test]
-    fn smp_08_the_cjk_faces_follow_the_language() {
-        assert_eq!(cjk_families("ja-JP")[0], "Noto Sans CJK JP");
-        assert_eq!(cjk_families("ko")[0], "Noto Sans CJK KR");
-        assert_eq!(cjk_families("zh-TW")[0], "Noto Sans CJK TC");
-        assert_eq!(cjk_families("zh-Hant-HK")[0], "Noto Sans CJK TC");
-        assert_eq!(cjk_families("zh")[0], "Noto Sans CJK SC");
-        assert_eq!(cjk_families("zh-Hans-HK")[0], "Noto Sans CJK SC");
-        assert!(cjk_families("zh-CN").contains(&"Hiragino Sans GB"));
-        assert!(cjk_families("zh-TW").contains(&"Songti TC"));
-        assert!(cjk_families("fr").is_empty());
-        // They follow each role's own families, so that Typst prefers them.
-        let (fonts, _) = fonts(&Look::of(&Default::default()), "ja");
-        assert!(
-            fonts.contains("text: (\"Inter\", \"Noto Sans CJK JP\""),
-            "{fonts}"
-        );
-        assert!(fonts.contains("math: (\"Libertinus Math\",)"), "{fonts}");
-    }
-
-    #[test]
-    fn the_themes_that_number_captions_are_those_whose_typst_does() {
-        for (id, typst) in THEMES {
-            assert_eq!(
-                typst.contains("fw-numbered-caption"),
-                NUMBERED_CAPTIONS.contains(&id),
-                "{id}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_themes_that_write_page_of_are_those_whose_typst_does() {
-        for (id, typst) in THEMES {
-            assert_eq!(
-                typst.contains("fw-page-of"),
-                PAGE_OF_THEMES.contains(&id),
-                "{id}"
-            );
-        }
-    }
-
-    #[test]
-    fn heading_sizes_never_fold_with_typst_heading_scale() {
-        // Typst scales headings 1 and 2 itself: an `em` size would multiply with it.
-        for (id, typst) in THEMES.iter().chain([("base", LOOK)].iter()) {
-            for line in typst.lines() {
-                if line.contains("show heading.where(level:") && line.contains("size:") {
-                    let em = line
-                        .match_indices("em")
-                        .any(|(at, _)| line[..at].ends_with(|c: char| c.is_ascii_digit()));
-                    assert!(!em, "{id}: {line}");
-                }
-            }
-        }
-    }
-
-    /// INL-10: a link inside a link, also under formatting, closes the outer link and
-    /// the functions open in it, and opens them again after itself.
-    #[test]
-    fn inl_10_a_link_in_a_link_closes_and_reopens_the_outer_one() {
-        let package =
-            formwork_core::family::FamilyPackage::of_built_in_theme("paper".parse().unwrap(), "en")
-                .resolve(None)
-                .unwrap()
-                .value;
-        let input = theme_input("# X\n", &package, &[], true).unwrap().value;
-        let text = |text: &str| Inline::Text(text.into());
-        let link = |url: &str, content| Inline::Link {
-            url: url.into(),
-            title: None,
-            content,
-        };
-        let nested = link(
-            "https://a.example",
-            vec![Inline::Strong(vec![
-                text("a "),
-                link("https://b.example", vec![text("b")]),
-                text(" c"),
-            ])],
-        );
-        // An inner link at either end leaves no empty piece of the outer one.
-        let ends = link(
-            "https://a.example",
-            vec![Inline::Emphasis(vec![
-                link("https://b.example", vec![text("b")]),
-                text(" c "),
-                link("https://d.example", vec![text("d")]),
-            ])],
-        );
-        let markup = body::slot(&input, &[vec![nested], vec![ends]]).value;
-        assert_eq!(
-            markup.as_deref(),
-            Some(concat!(
-                "#link(\"https://a.example\")[#strong[a ]]",
-                "#strong[#link(\"https://b.example\")[b]]",
-                "#link(\"https://a.example\")[#strong[ c]]",
-                "\n\n",
-                "#emph[#link(\"https://b.example\")[b]]",
-                "#link(\"https://a.example\")[#emph[ c ]]",
-                "#emph[#link(\"https://d.example\")[d]]"
-            ))
-        );
-    }
-}
+mod tests;

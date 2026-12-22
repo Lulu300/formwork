@@ -1,5 +1,5 @@
-//! Fields marked in the template (TPL-28, TPL-29, STUDY-74 §1.3): every case of the
-//! prototype marks, fills and reads back; marking keeps the look, unmarking gives the
+//! Fields marked in the template (TPL-28, TPL-29): every case of the
+//! synthetic template marks, fills and reads back; marking keeps the look, unmarking gives the
 //! template back, and re-marking follows the profile.
 
 use crate::common;
@@ -112,12 +112,12 @@ fn tpl_28_every_case_of_the_prototype_is_marked() {
     // Whole cell paragraphs: one mark each, the cell and paragraph as they were.
     assert!(document.contains(r#"<w:shd w:val="clear" w:color="auto" w:fill="E7EEF7"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:sdt><w:sdtPr><w:rPr><w:i/></w:rPr><w:alias w:val="Rédacteur"/><w:tag w:val="formwork:author"/>"#));
     // The legacy boxes and their option texts in one container without a type, the
-    // label outside (D5).
+    // label outside.
     assert!(document.contains(r#"<w:t xml:space="preserve">Accessibilité : </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="access"/><w:tag w:val="formwork:access"/><w:id/><w15:appearance w15:val="hidden"/></w:sdtPr><w:sdtContent><w:r><w:t xml:space="preserve">[X] Libre </w:t></w:r>"#), "{document}");
     assert!(document.contains(
         r#"<w:t xml:space="preserve">] Groupe [ ] Limitée</w:t></w:r></w:sdtContent></w:sdt></w:p>"#
     ));
-    // Each checkbox control is tagged and hidden (STUDY-74 §7).
+    // Each checkbox control is tagged and hidden.
     let hidden_box = r#"<w:alias w:val="diffusion"/><w:tag w:val="formwork:diffusion"/><w:id/><w15:appearance w15:val="hidden"/><w14:checkbox>"#;
     assert_eq!(document.matches(hidden_box).count(), 2);
     let header = part(&marked.template, "word/header1.xml");
@@ -219,7 +219,7 @@ fn tpl_28_every_case_fills_and_reads_back() {
                 "{shown} not in the output"
             );
         }
-        // The values stay in their marks (D4), the boxes are ticked.
+        // The values stay in their marks, the boxes are ticked.
         assert!(document.contains(r#"<w:tag w:val="formwork:status"/>"#));
         assert!(
             plain_text(&document).contains("Accessibilité : [ ] Libre [X] Groupe [ ] Limitée\n")
@@ -597,7 +597,7 @@ fn tpl_28_places_that_cannot_be_marked_warn() {
 
 #[test]
 fn tpl_28_boxes_made_by_autotextlist_fields_stay_unmarked() {
-    // R7: LibreOffice shows such boxes with other spacing inside a container.
+    // LibreOffice shows such boxes with other spacing inside a container.
     let boxes = format!(
         "<w:p><w:r><w:t xml:space=\"preserve\">Accessibilité : </w:t></w:r>{}<w:r><w:t xml:space=\"preserve\"> Libre </w:t></w:r>{}<w:r><w:t xml:space=\"preserve\"> Groupe</w:t></w:r></w:p>",
         legacy_box(true),

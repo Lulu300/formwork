@@ -1,6 +1,6 @@
 # 12. Built-in themes
 
-Seven looks, each the same in the PDF and the [web page](web-page.md) as far as each output allows (V4-D11).
+Seven looks, each the same in the PDF and the [web page](web-page.md) as far as each output allows.
 
 ## How a theme is made
 

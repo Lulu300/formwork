@@ -45,12 +45,12 @@ pub struct Settings {
     /// The formats checked at first on the work screen: `docx` (the document), `pdf` and
     /// `html` (the web page), each among what the profile variant allows.
     pub default_formats: Vec<Format>,
-    /// What a conversion does when an output file exists (D17); [`OnExisting::Fail`]
+    /// What a conversion does when an output file exists; [`OnExisting::Fail`]
     /// means the app asks.
     pub on_existing: OnExisting,
     /// What the app does once a conversion is done.
     pub after_conversion: AfterConversion,
-    /// The organization whose profiles the lists show (D23): `None` for every
+    /// The organization whose profiles the lists show: `None` for every
     /// organization, an empty text for the profiles without one.
     pub organization: Option<String>,
     /// Whether the app looks for a newer version a few seconds after it starts, its only

@@ -302,7 +302,7 @@ impl FieldWriter<'_> {
 
 /// The profile of `variant` whose fields a starter lists: a language without a Word
 /// template gets `title`, `date` and `version` fields for the keys no field reads, so that
-/// its starter holds them (V4-D12).
+/// its starter holds them.
 fn starter_profile(variant: &ProfilePackage) -> Profile {
     let mut profile = variant.profile.clone();
     if variant.template.is_none() {

@@ -1,6 +1,6 @@
 # 6.1 Profile: layout rules and page numbers
 
-The `layout` record (V4-D3) holds the layout rules of a variant, applied to the output at conversion. The profile's template never changes, unless the rules are [baked](template-bake.md) into it. [§7](md-to-docx-layout.md) says how each rule is written, [layout report](template-layout.md) what a template already does.
+The `layout` record holds the layout rules of a variant, applied to the output at conversion. The profile's template never changes, unless the rules are [baked](template-bake.md) into it. [§7](md-to-docx-layout.md) says how each rule is written, [layout report](template-layout.md) what a template already does.
 
 ## How rules work
 

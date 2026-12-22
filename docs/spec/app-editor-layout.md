@@ -40,7 +40,7 @@ For a rule that no template can carry (page break after headings, captions, the 
 - **Unsaved changes.** The window says that it takes the rules as edited and, when the profile has other unsaved changes, that it does not see them yet, with a button that saves the profile and reads the template again.
 - **Disabled "Bake"**: a line says why: nothing ticked, no rule the template can carry, no rule set, or the rules turned off.
 - **Warnings** of the dry run show under their row (LAY-06 to LAY-08 under the page numbers), and the page break row repeats the cover note (LAY-02).
-- **Languages.** The styles in another language each have an empty box, with the styles that follow them and those that keep their language. Ticking a style switches its spell-checking to the variant's language in the template (V4-D4).
+- **Languages.** The styles in another language each have an empty box, with the styles that follow them and those that keep their language. Ticking a style switches its spell-checking to the variant's language in the template.
 - **Copy.** "Save a copy of the current template", on by default, asks where to save it before the bake is taken.
 - **Export the fixed template…** writes the baked template to a file at once and changes nothing else.
 

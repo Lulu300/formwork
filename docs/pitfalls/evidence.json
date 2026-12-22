@@ -1,20 +1,20 @@
 {
-  "comment": "Evidence per pitfall ID. baseline lists the IDs that existed before WP-163b: advisory until they gain evidence. Any other active ID needs a passing test or a dated manual check, or an exception with a reason and an until date. manual entries: {date, note, until?}. A fixture folder name is a name match only.",
+  "comment": "Evidence per pitfall ID. baseline lists the IDs that are older than this check: advisory until they gain evidence. Any other active ID needs a passing test or a dated manual check, or an exception with a reason and an until date. manual entries: {date, note, until?}. A fixture folder name is a name match only.",
   "baseline": ["BRK-01","BRK-02","BRK-03","COD-01","COD-02","COD-03","COD-04","COD-05","COD-06","COD-07","COD-08","COD-09","COD-10","COD-11","COD-12","ENC-01","ENC-02","ENC-03","ENC-04","ENC-05","ENC-06","FLD-01","FLD-02","FLD-03","FLD-04","FMT-01","FMT-02","FMT-03","FMT-04","FMT-05","FMT-06","FMT-07","FMT-08","FMT-09","FMT-10","FMT-11","FMT-12","FTN-01","FTN-02","FTN-03","HDG-01","HDG-02","HDG-03","HDG-04","HDG-05","HDG-06","HDG-07","HDG-08","HTM-01","HTM-02","IMG-01","IMG-02","IMG-03","IMG-04","IMG-05","IMG-06","IMG-07","IMG-08","IMG-09","IMG-10","INL-01","INL-02","INL-03","INL-04","INL-05","INL-06","INL-07","INL-08","INL-09","INL-10","INL-11","INL-12","LAY-01","LAY-02","LAY-03","LAY-04","LAY-05","LAY-06","LAY-07","LAY-08","LAY-09","LAY-10","LAY-11","LAY-12","LAY-13","LAY-14","LAY-15","LAY-16","LAY-17","LAY-18","LAY-19","LAY-20","LAY-21","LNK-01","LNK-02","LNK-03","LNK-04","LNK-05","LNK-06","LNK-07","LNK-08","LNK-09","LNK-10","LST-01","LST-02","LST-03","LST-04","LST-05","LST-06","LST-07","LST-08","LST-09","LST-10","MER-01","MER-02","MER-03","MTH-01","MTH-02","MTH-03","MTH-04","MTH-05","PDF-01","PDF-02","PDF-03","PDF-04","PDF-05","PDF-06","PDF-07","PDF-08","PDF-09","PDF-10","PDF-11","PDF-12","PDF-13","PDF-14","PDF-15","PDF-16","PDF-17","PRF-01","PRF-02","PRF-03","PRF-04","PRF-05","PRF-06","PRF-07","PRF-08","PRF-09","PRF-10","PRF-11","PRF-12","QUO-01","QUO-02","QUO-03","QUO-04","QUO-05","SMP-01","SMP-02","SMP-03","SMP-04","SMP-05","SMP-06","SMP-07","SMP-08","SMP-09","SMP-10","SMP-11","SMP-12","SMP-13","SMP-14","SMP-15","SMP-16","SMP-17","SMP-18","SMP-19","SMP-20","SMP-21","TBL-01","TBL-02","TBL-03","TBL-04","TBL-05","TBL-06","TBL-07","TBL-08","TBL-09","TBL-10","TBL-11","TPL-01","TPL-02","TPL-03","TPL-04","TPL-05","TPL-06","TPL-07","TPL-08","TPL-09","TPL-10","TPL-11","TPL-12","TPL-13","TPL-14","TPL-15","TPL-16","TPL-17","TPL-18","TPL-19","TPL-20","TPL-21","TPL-22","TPL-23","TPL-24","TPL-25","TPL-26","TPL-27","TPL-28","TPL-29","TPL-30","TPL-31","TPL-32","TPL-33","TPL-34","TPL-35","TPL-36","TPL-37","TPL-38","TPL-39","TPL-40","TPL-41","TXT-01","TXT-02","TXT-03","TXT-04","TXT-05","TXT-06","TXT-07","TXT-08","TXT-09","TXT-10","TXT-11","TXT-12","TYP-01","TYP-02","TYP-03","TYP-04","TYP-05","WRD-01","WRD-02","WRD-03","WRD-04","WRD-05","WRD-06","WRD-07","WRD-08","WRD-09","WRD-10","WRD-11"],
   "exceptions": {},
   "evidence": {
     "ENC-06": {
       "tests": [
         {
-          "file": "crates/ops/tests/all/ops.rs",
+          "file": "crates/ops/tests/all/ops/edits.rs",
           "name": "enc_06_concurrent_version_bumps_lose_none"
         },
         {
-          "file": "crates/ops/tests/all/ops.rs",
+          "file": "crates/ops/tests/all/ops/edits.rs",
           "name": "enc_06_a_read_only_source_fails_the_bump_with_the_reason"
         },
         {
-          "file": "crates/ops/tests/all/ops.rs",
+          "file": "crates/ops/tests/all/ops/edits.rs",
           "name": "enc_06_guarded_writes_keep_permissions_hard_links_and_attributes"
         },
         {
@@ -22,11 +22,11 @@
           "name": "enc_06_a_source_changed_or_removed_during_the_pdf_is_not_written_back"
         },
         {
-          "file": "crates/cli/tests/all/cli.rs",
+          "file": "crates/cli/tests/all/cli/convert.rs",
           "name": "enc_06_a_source_that_cannot_be_written_keeps_the_outputs"
         },
         {
-          "file": "crates/ops/tests/all/ops.rs",
+          "file": "crates/ops/tests/all/ops/edits.rs",
           "name": "enc_06_an_edit_from_an_older_reading_is_refused"
         },
         {
@@ -42,43 +42,51 @@
           "name": "enc_06_a_save_into_the_file_after_the_last_comparison_is_reported"
         },
         {
-          "file": "crates/core/src/home.rs",
+          "file": "crates/core/src/home/tests.rs",
           "name": "enc_06_guarded_writes_stage_beside_then_replace_or_copy_over_hard_links"
         },
         {
-          "file": "crates/core/src/home.rs",
+          "file": "crates/core/src/home/tests.rs",
           "name": "enc_06_a_save_just_before_the_swap_is_put_back"
         },
         {
-          "file": "crates/core/src/home.rs",
+          "file": "crates/core/src/home/tests.rs",
           "name": "enc_06_only_a_file_system_without_a_swap_gets_the_plain_rename"
         },
         {
-          "file": "crates/core/src/home.rs",
+          "file": "crates/core/src/home/tests.rs",
           "name": "enc_06_macos_swaps_on_apfs_only"
         },
         {
-          "file": "crates/core/src/home.rs",
+          "file": "crates/core/src/home/tests.rs",
+          "name": "enc_06_a_held_file_is_tried_again_unless_it_was_saved"
+        },
+        {
+          "file": "crates/core/src/home/tests.rs",
+          "name": "enc_06_windows_tells_a_held_file_from_a_read_only_one"
+        },
+        {
+          "file": "crates/core/src/home/tests.rs",
           "name": "enc_06_an_error_around_the_swap_keeps_and_names_the_files_that_are_there"
         },
         {
-          "file": "crates/core/src/home.rs",
+          "file": "crates/core/src/home/tests.rs",
           "name": "enc_06_a_comparison_that_fails_after_the_swap_reports_its_own_error"
         },
         {
-          "file": "crates/core/src/home.rs",
+          "file": "crates/core/src/home/tests.rs",
           "name": "enc_06_a_replaced_file_that_cannot_be_removed_is_named"
         },
         {
-          "file": "crates/core/src/home.rs",
+          "file": "crates/core/src/home/tests.rs",
           "name": "enc_06_a_file_removed_just_before_the_swap_is_not_made_again"
         },
         {
-          "file": "crates/core/src/home.rs",
+          "file": "crates/core/src/home/tests.rs",
           "name": "a_full_flush_refused_as_unsupported_falls_back_to_a_plain_one_and_only_then"
         },
         {
-          "file": "crates/core/src/home.rs",
+          "file": "crates/core/src/home/tests.rs",
           "name": "a_replaced_file_reports_a_full_flush_on_a_local_disk"
         }
       ]
@@ -86,35 +94,35 @@
     "TPL-41": {
       "tests": [
         {
-          "file": "crates/core/src/front_matter.rs",
+          "file": "crates/core/src/front_matter/fields/tests.rs",
           "name": "tpl_41_several_values_come_from_a_list_lines_or_a_default"
         },
         {
-          "file": "crates/core/src/front_matter.rs",
+          "file": "crates/core/src/front_matter/fields/tests.rs",
           "name": "tpl_41_a_single_value_source_refuses_multiple_values_only_when_used"
         },
         {
-          "file": "crates/docx/tests/all/controls.rs",
+          "file": "crates/docx/tests/all/controls/several_values.rs",
           "name": "tpl_41_several_values_fill_and_read_back_as_a_list"
         },
         {
-          "file": "crates/docx/tests/all/controls.rs",
+          "file": "crates/docx/tests/all/controls/several_values.rs",
           "name": "tpl_41_a_checkbox_group_checks_and_reads_back_each_value"
         },
         {
-          "file": "crates/docx/tests/all/controls.rs",
+          "file": "crates/docx/tests/all/controls/several_values.rs",
           "name": "tpl_41_a_known_value_holding_a_comma_comes_back_whole"
         },
         {
-          "file": "crates/docx/src/template/read_back.rs",
+          "file": "crates/docx/src/template/read_back/tests.rs",
           "name": "tpl_41_the_longest_known_values_win_in_any_order"
         },
         {
-          "file": "crates/docx/tests/all/controls.rs",
+          "file": "crates/docx/tests/all/controls/several_values.rs",
           "name": "tpl_41_a_known_value_stays_whole_after_typography"
         },
         {
-          "file": "crates/docx/tests/all/controls.rs",
+          "file": "crates/docx/tests/all/controls/several_values.rs",
           "name": "tpl_41_a_value_outside_the_options_of_a_text_place_warns"
         },
         {
@@ -122,7 +130,7 @@
           "name": "tpl_41_a_field_of_several_values_with_options_is_marked_as_multi_line_text"
         },
         {
-          "file": "crates/ops/tests/all/ops.rs",
+          "file": "crates/ops/tests/all/ops/values.rs",
           "name": "tpl_41_several_values_of_a_reserved_key_survive_a_write_back"
         }
       ]
@@ -150,15 +158,15 @@
     "FMT-07": {
       "tests": [
         {
-          "file": "crates/core/src/front_matter.rs",
+          "file": "crates/core/src/front_matter/date/tests.rs",
           "name": "fmt_07_dates_are_read_in_every_accepted_form"
         },
         {
-          "file": "crates/core/src/front_matter.rs",
+          "file": "crates/core/src/front_matter/date/tests.rs",
           "name": "fmt_07_an_ambiguous_or_impossible_date_is_kept_with_the_accepted_forms"
         },
         {
-          "file": "crates/core/src/front_matter.rs",
+          "file": "crates/core/src/front_matter/date/tests.rs",
           "name": "fmt_07_word_date_formats_format_and_parse"
         },
         {
@@ -274,11 +282,11 @@
           "name": "tbl_09_a_span_that_meets_a_merged_cell_warns"
         },
         {
-          "file": "crates/docx/src/html_table.rs",
+          "file": "crates/docx/src/html_table/tests.rs",
           "name": "tbl_09_a_table_stays_about_as_large_as_its_content"
         },
         {
-          "file": "crates/docx/src/html_table.rs",
+          "file": "crates/docx/src/html_table/tests.rs",
           "name": "tbl_09_wide_and_merged_tables_are_kept"
         }
       ]

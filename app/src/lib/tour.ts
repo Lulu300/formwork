@@ -4,7 +4,7 @@
 //   the screens it names, then goes back to the home page.
 // - Screenshots (`scripts/app-screenshots.sh`): `show:<screen>` goes to one screen and stays.
 
-import type * as api from "./api";
+import type * as api from "./api/profile";
 import { history } from "./history.svelte";
 import { t } from "./i18n/current.svelte";
 import { nav } from "./nav.svelte";

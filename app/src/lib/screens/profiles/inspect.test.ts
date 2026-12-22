@@ -1,16 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as api from "$lib/api";
+import type { Profile } from "$lib/api/profile";
+import type { ProfilePlace } from "$lib/api/templates";
+import * as profilesApi from "$lib/api/profiles";
+import * as templatesApi from "$lib/api/templates";
 import { inspectFile, namedStyles, startFrom, startFromHandedOver, takeStartFile } from "./inspect";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
-vi.mock("$lib/api", async (original) => ({
-  ...(await original<typeof import("$lib/api")>()),
+vi.mock("$lib/api/profiles", async (original) => ({
+  ...(await original<typeof import("$lib/api/profiles")>()),
+  saveProfile: vi.fn(),
+  saveNewProfile: vi.fn(),
+}));
+vi.mock("$lib/api/templates", async (original) => ({
+  ...(await original<typeof import("$lib/api/templates")>()),
   inspectTemplate: vi.fn(),
   templateLanguage: vi.fn(),
   templatePlaces: vi.fn(),
-  saveProfile: vi.fn(),
-  saveNewProfile: vi.fn(),
   replaceTemplate: vi.fn(),
 }));
 
@@ -20,9 +26,9 @@ const variant = {
   fields: { title: { target: "cc:title" } },
   styles: { heading1: "Titre 1", body: "Texte normal" },
   options: {},
-} as unknown as api.Profile;
+} as unknown as Profile;
 
-const place: api.ProfilePlace = {
+const place: ProfilePlace = {
   target: "cc:title",
   kind: "control",
   part: "cover",
@@ -38,23 +44,23 @@ describe("inspecting a template", () => {
 
   it("reads the proposed fields, the language and the places of the file, and writes nothing", async () => {
     const warnings = [{ id: "TPL-16", message: "styles changed", location: null }];
-    vi.mocked(api.inspectTemplate).mockResolvedValue({ value: variant, warnings });
-    vi.mocked(api.templateLanguage).mockResolvedValue("fr");
-    vi.mocked(api.templatePlaces).mockResolvedValue([place]);
+    vi.mocked(templatesApi.inspectTemplate).mockResolvedValue({ value: variant, warnings });
+    vi.mocked(templatesApi.templateLanguage).mockResolvedValue("fr");
+    vi.mocked(templatesApi.templatePlaces).mockResolvedValue([place]);
     const found = await inspectFile("/tmp/model.docx");
     expect(found).toMatchObject({ file: "/tmp/model.docx", lang: "fr", places: [place], warnings });
-    expect(api.inspectTemplate).toHaveBeenCalledWith("/tmp/model.docx");
-    expect(api.templatePlaces).toHaveBeenCalledWith("/tmp/model.docx", variant.fields);
-    expect(api.saveProfile).not.toHaveBeenCalled();
-    expect(api.saveNewProfile).not.toHaveBeenCalled();
-    expect(api.replaceTemplate).not.toHaveBeenCalled();
+    expect(templatesApi.inspectTemplate).toHaveBeenCalledWith("/tmp/model.docx");
+    expect(templatesApi.templatePlaces).toHaveBeenCalledWith("/tmp/model.docx", variant.fields);
+    expect(profilesApi.saveProfile).not.toHaveBeenCalled();
+    expect(profilesApi.saveNewProfile).not.toHaveBeenCalled();
+    expect(templatesApi.replaceTemplate).not.toHaveBeenCalled();
   });
 
   it("rejects with the command error when the file cannot be read", async () => {
-    vi.mocked(api.inspectTemplate).mockRejectedValue({ message: "not a Word file" });
-    vi.mocked(api.templateLanguage).mockResolvedValue("und");
+    vi.mocked(templatesApi.inspectTemplate).mockRejectedValue({ message: "not a Word file" });
+    vi.mocked(templatesApi.templateLanguage).mockResolvedValue("und");
     await expect(inspectFile("/tmp/bad.docx")).rejects.toMatchObject({ message: "not a Word file" });
-    expect(api.templatePlaces).not.toHaveBeenCalled();
+    expect(templatesApi.templatePlaces).not.toHaveBeenCalled();
   });
 
   it("names the styles of the inspection in a list", () => {

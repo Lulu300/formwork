@@ -2,7 +2,7 @@
 // them, the default profile row, the default formats, the typed confirmation and the
 // backup file name.
 
-import type * as api from "$lib/api";
+import type * as api from "$lib/api/profile";
 import type { Format } from "$lib/convert";
 
 /** The sections of the Settings rail, in order. */

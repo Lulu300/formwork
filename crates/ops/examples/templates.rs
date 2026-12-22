@@ -8,7 +8,7 @@
 //! first heading) and `dotx.dotx` (a `.dotx` template, WRD-10), then
 //! `no-styles-output.docx`, `first-heading-output.docx` and `dotx-output.docx`, a
 //! document converted with a profile made from each of the last three. Last,
-//! `baked.docx`, the built-in template with layout rules baked in (L5), and
+//! `baked.docx`, the built-in template with layout rules baked in, and
 //! `baked-output.docx`, a document converted once the bake is installed, with a page
 //! break after each `Heading 2` (LAY-12).
 

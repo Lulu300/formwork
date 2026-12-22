@@ -1,6 +1,6 @@
-<!-- The cover of a profile variant: the first preview image on white paper (D11), or a
+<!-- The cover of a profile variant: the first preview image on white paper, or a
      blank page while there is none, with a spinner while it is being made. A language
-     without a Word template shows the first page of its theme instead (V4-D12). -->
+     without a Word template shows the first page of its theme instead. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
   import { findProfile, imageUrl, loadPreview, previewOf, renderOf } from "$lib/profiles.svelte";

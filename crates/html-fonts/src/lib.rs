@@ -1,4 +1,4 @@
-//! The fonts a web page carries (V4-D11, SMP-03): the faces of the fonts Formwork ships
+//! The fonts a web page carries (SMP-03): the faces of the fonts Formwork ships
 //! that the page shows, reduced to its characters with `skera`, as `@font-face` rules with
 //! `data:` URIs. Only the `formwork` CLI links this crate, as the shipped fonts are large:
 //! other programs ask the CLI's helper.

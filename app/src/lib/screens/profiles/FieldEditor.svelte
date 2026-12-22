@@ -1,5 +1,5 @@
 <!-- An open field row (05-06, 05-08): label and Markdown key, the key it reads (its own or
-     another field's, `source`), place, state, kind of value and format, default value (D8),
+     another field's, `source`), place, state, kind of value and format, default value,
      the values it offers with their other names (TPL-22) and whether it holds several
      (TPL-41). -->
 <script lang="ts">
@@ -7,32 +7,35 @@
   import Spinner from "$lib/ui/Spinner.svelte";
   import { onDestroy } from "svelte";
 
-  import * as api from "$lib/api";
-  import type { Join } from "$lib/api";
+  import type { ProfilePlace } from "$lib/api/templates";
+  import * as profilesApi from "$lib/api/profiles";
+  import type { Join } from "$lib/api/profile";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import {
     DATE_FORMATS,
-    type DefaultKind,
     FREE_TEXT,
-    type FieldRow,
-    type FieldState,
     VERSION_FORMATS,
     type ValueKind,
-    aliasError,
     choosesKind,
-    fieldAliases,
-    fieldSource,
     formatKind,
     fromLdml,
     kindChange,
+    valueKind,
+  } from "$lib/profiles/formats";
+  import {
+    type DefaultKind,
+    type FieldRow,
+    type FieldState,
+    aliasError,
+    fieldAliases,
+    fieldSource,
     multipleSwitch,
     sourceChoices,
     sourceCycle,
-    standardProperty,
     uniqueKey,
-    valueKind,
     yamlExample,
-  } from "$lib/profiles";
+  } from "$lib/profiles/rows";
+  import { standardProperty } from "$lib/profiles/targets";
   import { debounced } from "$lib/ui/debounce";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
@@ -47,7 +50,7 @@
     row: FieldRow;
     /** Every row of the variant, this one included: the keys it can read. */
     rows: FieldRow[];
-    places: api.ProfilePlace[];
+    places: ProfilePlace[];
     /** The other keys of the variant: a key generated from the label avoids them. */
     taken: string[];
     labels: Record<string, string>;
@@ -64,7 +67,7 @@
   let { row, rows, word, places, taken, labels, lang, aliases, onalias, onunalias, onremove }: Props = $props();
 
   const id = $props.id();
-  /** A new field's key follows its label until the key is typed (D7). */
+  /** A new field's key follows its label until the key is typed. */
   let keyTyped = $state(false);
   let customFormat = $state(false);
   let examples = $state<Record<string, string>>({});
@@ -187,7 +190,7 @@
   // The key follows the label once typing pauses: the engine writes the slug.
   const suggestKey = debounced(() => {
     const label = row.label;
-    api.slug(label).then(
+    profilesApi.slug(label).then(
       (slug) => {
         if (!keyTyped && row.label === label) row.key = uniqueKey(slug, taken);
       },

@@ -3,7 +3,7 @@
      the check after a replace. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
-  import { targetName } from "$lib/profiles";
+  import { targetName } from "$lib/profiles/targets";
   import Button from "$lib/ui/Button.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import type { MatchedField } from "./replace";

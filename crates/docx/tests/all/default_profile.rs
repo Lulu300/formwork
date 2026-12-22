@@ -1,5 +1,5 @@
 //! The default profile of `profiles/default/`: a generator that builds its template and
-//! settings in code, and the checks that the committed files match it (WP-13).
+//! settings in code, and the checks that the committed files match it.
 //!
 //! Run with `FORMWORK_REGENERATE=1` to rewrite the committed files, then
 //! `scripts/default-previews.sh` to render the previews shipped with them.
@@ -644,7 +644,7 @@ fn the_shipped_previews_match_the_built_in_profile() {
         images,
         previews.images.len(),
         "{} holds {images} images, Formwork embeds {}: update DEFAULT_PREVIEW_IMAGES in \
-         crates/core/src/family.rs",
+         crates/core/src/family/package.rs",
         folder.display(),
         previews.images.len()
     );

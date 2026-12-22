@@ -1,7 +1,7 @@
 <!-- The state of a file in the lists of the home page: a coloured dot and its text, cut when
      there is no room for it. -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import type * as api from "$lib/api/home";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { statusText, statusTone } from "./home";
 

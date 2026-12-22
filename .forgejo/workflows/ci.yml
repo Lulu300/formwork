@@ -19,7 +19,7 @@ on:
         type: choice
         options: [linux, lint]
         default: linux
-      # WP-164b: `shared`, the default and every push and pull request, converts the corpus
+      # `shared`, the default and every push and pull request, converts the corpus
       # of the LibreOffice, schema and PDF checks once in the linux job; `standalone`, the
       # rollback, converts it in each check.
       corpus:

@@ -1,12 +1,12 @@
-<!-- 04 Output, options of this conversion (WP-187a): what the CLI and the MCP server can
+<!-- 04 Output, options of this conversion: what the CLI and the MCP server can
      switch for one conversion, closed by default. The PDF engine, layout and typography
      off, formulas and Mermaid diagrams (the profile's choice, on or off), and the name or
      path of the output. Each row says what applies while it is left alone; the closed
      area counts what is set. The Markdown options only show for a Markdown input, since a
      Word input ignores them (PDF-10). -->
 <script lang="ts">
-  import { ENGINE_NAMES, type ConversionChoices, type Switch, choicesSet } from "$lib/convert";
-  import type { PdfChoice } from "$lib/api";
+  import { ENGINE_NAMES, type ConversionChoices, type Switch, choicesSet } from "../convert";
+  import type { PdfChoice } from "$lib/api/convert";
   import { t } from "$lib/i18n/current.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";

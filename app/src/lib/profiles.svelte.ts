@@ -1,5 +1,5 @@
 // The profile data layer shared by the screens: the profile list, the preview images of
-// each variant, and the previews rendered in the background (D11). The Profiles tab
+// each variant, and the previews rendered in the background. The Profiles tab
 // changes the list; the Convert tab and the profile picker read it. Changes made outside
 // the app (the CLI, the MCP server, another window) show live (`refreshProfiles`).
 
@@ -7,16 +7,24 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { SvelteMap } from "svelte/reactivity";
 
-import * as api from "./api";
+import type { PreviewsChanged } from "./api/events";
+import type { ProfileFamily } from "./api/profile";
+import type { Preview } from "./api/profiles";
+import type { Warning } from "./api/results";
+import * as eventsApi from "./api/events";
+import * as profilesApi from "./api/profiles";
+import * as resultsApi from "./api/results";
+import * as themesApi from "./api/themes";
 import { t } from "./i18n/current.svelte";
-import { languageName, PROFILE_EXTENSIONS, type RenderFailure, renderFailure } from "./profiles";
+import { PROFILE_EXTENSIONS, type RenderFailure, renderFailure } from "./profiles/files";
+import { languageName } from "./profiles/list";
 import { clearCovers, forgetStaleCovers } from "./screens/profiles/theme-catalog.svelte";
 import { appSettings, reloadDefaultProfile } from "./settings.svelte";
 
 /** What the profile list holds. */
 export interface ProfileList {
   /** The installed profiles and the built-in `default`, sorted by id. */
-  profiles: api.ProfileFamily[];
+  profiles: ProfileFamily[];
   /** `default` is the built-in profile, not an installed one. */
   builtInDefault: boolean;
   /** One `ID: message` line per package warning (PRF-01, PRF-05), in the UI language. */
@@ -29,17 +37,17 @@ export interface ProfileList {
  */
 export const profileList: ProfileList = new (class {
   // Each read replaces them whole: no deep proxy over the profiles.
-  profiles = $state.raw<api.ProfileFamily[]>([]);
+  profiles = $state.raw<ProfileFamily[]>([]);
   builtInDefault = $state(true);
   notes = $state.raw<string[]>([]);
 })();
 
 /** A warning as one line of the UI: its ID, then its message. */
-const warningLine = (warning: api.Warning) => `${warning.id}: ${warning.message}`;
+const warningLine = (warning: Warning) => `${warning.id}: ${warning.message}`;
 
 /** The profile list as the host answers it, with whether the built-in `default` shows. */
 async function fetchList() {
-  const [listed, installed] = await Promise.all([api.listProfiles(), api.isInstalled("default")]);
+  const [listed, installed] = await Promise.all([profilesApi.listProfiles(), profilesApi.isInstalled("default")]);
   return { profiles: listed.value, builtInDefault: !installed, notes: listed.warnings.map(warningLine) };
 }
 
@@ -55,7 +63,7 @@ function applyList(list: Awaited<ReturnType<typeof fetchList>>, sameProfiles = f
 }
 
 /** Reads the profile list and puts it in effect; returns the profiles read. */
-async function readList(): Promise<api.ProfileFamily[]> {
+async function readList(): Promise<ProfileFamily[]> {
   const list = await fetchList();
   applyList(list);
   return list.profiles;
@@ -128,7 +136,7 @@ export async function refreshProfiles(ids: string[] = []): Promise<void> {
 }
 
 /** Reads again the preview images that changed outside the app (`watch:previews`). */
-export function refreshPreviews(change: api.PreviewsChanged): Promise<void> {
+export function refreshPreviews(change: PreviewsChanged): Promise<void> {
   const all = change.previews.length === 0;
   return rereadPreviews(
     (id, lang) => all || change.previews.some((shown) => shown.id === id && (shown.lang ?? lang) === lang),
@@ -139,29 +147,29 @@ let following = false;
 
 /**
  * Follows the profile folder and the preview cache while the app runs: their changes come
- * as events (`watch.rs`), and getting the focus back reads the list again. Once.
+ * as events (`src-tauri/src/watch/`), and getting the focus back reads the list again. Once.
  */
 function followOutsideChanges(): void {
   if (following) return;
   following = true;
   const ignore = () => undefined;
-  void api.onProfilesChanged((change) => void refreshProfiles(change.ids).catch(ignore)).catch(ignore);
-  void api.onPreviewsChanged((change) => void refreshPreviews(change).catch(ignore)).catch(ignore);
-  void api.onFocusBack(() => void refreshProfiles().catch(ignore)).catch(ignore);
+  void eventsApi.onProfilesChanged((change) => void refreshProfiles(change.ids).catch(ignore)).catch(ignore);
+  void eventsApi.onPreviewsChanged((change) => void refreshPreviews(change).catch(ignore)).catch(ignore);
+  void eventsApi.onFocusBack(() => void refreshProfiles().catch(ignore)).catch(ignore);
 }
 
 /** The name of a language as a sentence in the UI language writes it, e.g. `allemand`. */
 export const languageInText = (lang: string) => languageName(lang, document.documentElement.lang || "en");
 
 /** The listed profile `id`, if any. */
-export function findProfile(id: string): api.ProfileFamily | undefined {
+export function findProfile(id: string): ProfileFamily | undefined {
   return profileList.profiles.find((profile) => profile.id === id);
 }
 
 // Preview images
 
 /** The preview images read so far, by `id/lang`; `null` for a variant without images. */
-const previews = new SvelteMap<string, api.Preview | null>();
+const previews = new SvelteMap<string, Preview | null>();
 const previewKey = (id: string, lang: string) => `${id}/${lang}`;
 /** The profile id and the language of a key of `previewKey`. */
 function splitKey(key: string): { id: string; lang: string } {
@@ -187,7 +195,7 @@ async function rereadPreviews(match: (id: string, lang: string) => boolean): Pro
         return;
       }
       try {
-        const read = await api.profilePreviews(id, lang);
+        const read = await profilesApi.profilePreviews(id, lang);
         previews.set(key, read.value);
         noteWarnings(read.warnings);
       } catch {
@@ -201,7 +209,7 @@ async function rereadPreviews(match: (id: string, lang: string) => boolean): Pro
  * The preview images of a variant: `undefined` until `loadPreview` read them, `null` when
  * the variant has none. Reactive: it changes once they are read or rendered.
  */
-export function previewOf(id: string, lang: string): api.Preview | null | undefined {
+export function previewOf(id: string, lang: string): Preview | null | undefined {
   return previews.get(previewKey(id, lang));
 }
 
@@ -214,7 +222,7 @@ export function loadPreview(id: string, lang: string): Promise<void> {
   if (previews.has(key)) return Promise.resolve();
   let pending = loading.get(key);
   if (!pending) {
-    pending = api
+    pending = profilesApi
       .profilePreviews(id, lang)
       .then((read) => {
         previews.set(key, read.value);
@@ -244,26 +252,26 @@ const pageThumbs = new SvelteMap<string, string>();
  * preview; the others are there once `loadPageThumbs` made them. `undefined` until then,
  * so a pager never loads a full-size page for a strip.
  */
-export function thumbOf(preview: api.Preview | null | undefined, index: number): string | undefined {
+export function thumbOf(preview: Preview | null | undefined, index: number): string | undefined {
   const file = preview?.files[index];
   return preview?.thumbs?.[index] ?? (file === undefined ? undefined : pageThumbs.get(file));
 }
 
 /** Makes the thumbnails of the pages of `preview` that lack one, when a pager shows it. */
-export async function loadPageThumbs(preview: api.Preview | null | undefined): Promise<void> {
+export async function loadPageThumbs(preview: Preview | null | undefined): Promise<void> {
   const files = (preview?.files ?? []).filter((file, index) => !preview?.thumbs?.[index] && !pageThumbs.has(file));
   if (files.length === 0) return;
-  const thumbs = await api.pageThumbnails(files);
+  const thumbs = await themesApi.pageThumbnails(files);
   files.forEach((file, index) => void pageThumbs.set(file, thumbs[index]));
 }
 
 /** Adds package warnings (PRF-05) to the list notes, once each. */
-export function noteWarnings(warnings: api.Warning[]): void {
+export function noteWarnings(warnings: Warning[]): void {
   const lines = warnings.map(warningLine).filter((line) => !profileList.notes.includes(line));
   if (lines.length > 0) profileList.notes = [...profileList.notes, ...lines];
 }
 
-// Previews rendered in the background (D11)
+// Previews rendered in the background
 
 /** A preview render: running, with the failure it makes again if any, or failed. */
 export type RenderState = { status: "running"; retrying?: RenderFailure } | RenderFailure;
@@ -309,7 +317,7 @@ function startRender(id: string, lang: string, retry: boolean): void {
   renders.set(key, { status: "running", retrying });
   queue = queue.then(async () => {
     try {
-      const rendered = await api.renderPreview(id, lang, appSettings.settings.pdf_engine);
+      const rendered = await profilesApi.renderPreview(id, lang, appSettings.settings.pdf_engine);
       previews.set(key, rendered.value);
       noteWarnings(rendered.warnings);
       renders.delete(key);
@@ -320,7 +328,7 @@ function startRender(id: string, lang: string, retry: boolean): void {
         startRender(id, lang, retry);
         return;
       }
-      const failure = api.commandError(e);
+      const failure = resultsApi.commandError(e);
       renders.set(key, renderFailure(failure.summary ?? failure.message, failure.detail, retrying));
     }
   });
@@ -353,7 +361,7 @@ export async function renderMissingPreviews(id: string): Promise<void> {
  * window (`importProfiles`). Resolves with the profiles installed: none when the user
  * cancels.
  */
-export async function importProfileFile(): Promise<api.ProfileFamily[]> {
+export async function importProfileFile(): Promise<ProfileFamily[]> {
   const file = await open({
     multiple: false,
     directory: false,
@@ -371,7 +379,7 @@ let imported: ((ids: string[]) => void) | null = null;
  * where each profile is new or replaced, kept both or skipped. Resolves with the profiles
  * installed once the window closes: none when the user cancels.
  */
-export function importProfiles(file: string): Promise<api.ProfileFamily[]> {
+export function importProfiles(file: string): Promise<ProfileFamily[]> {
   imported?.([]);
   importing.file = file;
   return new Promise((resolve) => {
@@ -388,7 +396,7 @@ export function importClosed(ids: string[]): void {
 
 /**
  * What else uses a profile, for the window that confirms deleting it: the pinned folders
- * that use it, by name. The home page (WP-38) sets `pinnedFolders`; until then none.
+ * that use it, by name. `pinned.svelte.ts` sets `pinnedFolders`; until it is loaded, none.
  */
 export const profileUsers: { pinnedFolders: (id: string) => Promise<string[]> } = {
   pinnedFolders: async () => [],

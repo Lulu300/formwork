@@ -74,7 +74,7 @@ pub fn on_idle(hook: impl Fn() + Send + 'static) {
 /// blocks). Live allocations are never touched.
 ///
 /// Does nothing on macOS: there `malloc_zone_pressure_relief`, for all zones or zone by
-/// zone, and the allocator's memory-pressure handler return no page on macOS 27 (FIX-80:
+/// zone, and the allocator's memory-pressure handler return no page on macOS 27 (measured:
 /// 0 bytes of 77 MB or 356 MB of freed blocks, which stay in the physical footprint).
 pub fn trim_heap() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]

@@ -1,7 +1,7 @@
 # Torture corpus
 
 Synthetic Markdown documents that stress every construct Formwork reads, its extensions, the
-text traps and deep nesting (WP-69). The harness is `crates/cli/tests/all/torture.rs`; it runs
+text traps and deep nesting. The harness is `crates/cli/tests/all/torture.rs`; it runs
 each document end to end through the `formwork` binary with two profiles: the built-in
 `default`, and `torture`, a synthetic French profile with a template of its own (numbered
 headings, a cover, a TOC, a version table and a header).
@@ -17,7 +17,7 @@ LibreOffice and schema checks open every torture DOCX.
 
 ## Layout
 
-The folder is flat, so the per-pitfall fixture scanner of `crates/docx/tests/common` does not
+The folder is flat, so the per-pitfall fixture scanner of `crates/docx/tests/all/common` does not
 read it.
 
 - `<name>.md`: a document. Its name has no other dot. The prefix tells the family:

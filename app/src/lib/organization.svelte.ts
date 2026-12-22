@@ -1,7 +1,7 @@
-// The organization chosen in the top bar (D23), kept in the settings: the profile lists
+// The organization chosen in the top bar, kept in the settings: the profile lists
 // of every screen read their profiles through `shownProfiles`.
 
-import type * as api from "./api";
+import type * as api from "./api/profile";
 import { filterByOrganization } from "./organization";
 import { profileList } from "./profiles.svelte";
 import { appSettings, changeSettings } from "./settings.svelte";

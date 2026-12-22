@@ -16,7 +16,7 @@ pub enum Block {
     /// A paragraph of inline content.
     Paragraph(Vec<Inline>),
     /// A fenced or indented code block (COD-08).
-    /// A `mermaid` language marks a Mermaid diagram (V3).
+    /// A `mermaid` language marks a Mermaid diagram.
     CodeBlock {
         /// Info string language, e.g. `rust` (COD-04).
         language: Option<String>,
@@ -27,7 +27,7 @@ pub enum Block {
     List(List),
     /// A block quote; nested quotes are nested `Quote` blocks (QUO-01).
     Quote(Vec<Block>),
-    /// A GitHub alert `> [!NOTE]` and its content (V2, QUO-03).
+    /// A GitHub alert `> [!NOTE]` and its content (QUO-03).
     Alert {
         /// Alert type.
         kind: AlertKind,
@@ -48,7 +48,7 @@ pub enum Block {
     /// cells, written in Markdown or read from Word, is held in its canonical HTML form
     /// (TBL-09); a Word table with nested tables or lists in cells too (TBL-01).
     Html(String),
-    /// Display math `$$…$$`, LaTeX source (V3).
+    /// Display math `$$…$$`, LaTeX source.
     Math(String),
 }
 
@@ -167,7 +167,7 @@ pub enum Inline {
     LineBreak,
     /// An inline HTML comment, without `<!--` and `-->` ↔ hidden text (HTM-02).
     Comment(String),
-    /// Inline math `$…$`, LaTeX source (V3).
+    /// Inline math `$…$`, LaTeX source.
     Math(String),
 }
 

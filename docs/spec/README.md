@@ -45,4 +45,4 @@ Read the page your issue cites. Code and issues cite sections by number: the fir
 | | [app-updates.md](app-updates.md) | Update check, install, what's new |
 | | [app-live-changes.md](app-live-changes.md) | File watch, reload on focus |
 
-Decisions cited in the spec and the code: `V4-Dn` are in the [V4 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/V4.md), `V3 Dn` and a bare `Dn` in the [V3 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/archive/V3.md). IDs such as WP-121, FIX-39 or STUDY-74 name past tasks, whose pages are in [docs/work at v4.14.0](https://github.com/Lulu300/formwork/tree/v4.14.0/docs/work).
+Past plans, tasks and studies are in [docs/work at v4.14.0](https://github.com/Lulu300/formwork/tree/v4.14.0/docs/work).

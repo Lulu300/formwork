@@ -1,5 +1,5 @@
 //! The places of a template that a field can target, and where the targets of one
-//! template are in another (SPEC §10, V3 D10, TPL-20).
+//! template are in another (SPEC §10, TPL-20).
 //!
 //! Places come from the parts `inspect` scans: the cover (the main document outside the
 //! replaced body and the version table samples), the headers and the footers.
@@ -28,7 +28,7 @@ use crate::package::Package;
 /// "Diffusion restreinte", not a paragraph of prose.
 const MAX_TEXT: usize = 60;
 
-/// A place of a template that a field can target (D10).
+/// A place of a template that a field can target.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Place {
     /// The target a field gives to write there, e.g. `text:Prénom NOM#2`, or
