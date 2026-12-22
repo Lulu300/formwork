@@ -28,6 +28,7 @@ use super::xml::{
 };
 use super::{checkbox, props, toc, version_table};
 use crate::package::{Package, REL_STYLES};
+use crate::typography::Typographer;
 
 /// A `text:` occurrence as filling leaves it, before its surroundings are recorded.
 pub(super) struct Placed {
@@ -226,6 +227,12 @@ pub(crate) fn read_back(
         _ => None,
     };
     let history_table = metadata.history_table.as_ref().or(assumed.as_ref());
+    let context = Context {
+        metadata,
+        profile,
+        lang,
+        typographer: OnceCell::new(),
+    };
     let mut warnings = Vec::new();
     // The front matter as the document was written, to compare what each place gives.
     let original = front_matter.clone();
@@ -241,7 +248,7 @@ pub(crate) fn read_back(
         if let Some(kept) = changed.get(record.source.as_str()) {
             // The key was read from another field: a different edit here is a conflict.
             let other = differing.iter().find_map(|text| {
-                let value = applied(&original, record, text, lang.as_deref(), profile);
+                let value = applied(&original, record, text, &context);
                 value.filter(|value| value != kept)
             });
             if let Some(other) = other {
@@ -263,7 +270,7 @@ pub(crate) fn read_back(
             }
         };
         let old = front_matter.text(&record.source, profile);
-        let note = match set(front_matter, record, &value, lang.as_deref(), profile)? {
+        let note = match set(front_matter, record, &value, &context)? {
             Ok(note) => note,
             Err(reason) => {
                 warnings.push(Warning::new(reason));
@@ -280,7 +287,7 @@ pub(crate) fn read_back(
         warnings.extend(note.map(Warning::new));
         // Another place of this field that was edited differently is a conflict too.
         let other = differing[1..].iter().find_map(|text| {
-            let value = applied(&original, record, text, lang.as_deref(), profile);
+            let value = applied(&original, record, text, &context);
             value.filter(|value| *value != new)
         });
         if let Some(other) = other {
@@ -500,6 +507,43 @@ fn in_plain_mode(warning: Warning) -> Option<Warning> {
     Some(Warning::new(plain))
 }
 
+/// What reading a value back needs besides its record.
+struct Context<'a> {
+    metadata: &'a EmbeddedMetadata,
+    profile: &'a Profile,
+    /// The language of its dates.
+    lang: Option<String>,
+    /// The typography the document was written with, made for the first list read.
+    typographer: OnceCell<Option<Typographer>>,
+}
+
+impl Context<'_> {
+    /// The pieces of a value of `record` as MD → DOCX writes them (TYP-04), when the
+    /// profile has typography.
+    fn shown<'t>(
+        &self,
+        record: &FieldRecord,
+        pieces: impl IntoIterator<Item = &'t str>,
+    ) -> Vec<String> {
+        let typographer = self.typographer.get_or_init(|| {
+            let variant = self
+                .metadata
+                .profile
+                .as_ref()
+                .and_then(|p| p.lang.as_deref());
+            let lang = variant.unwrap_or("");
+            let rules = self.profile.typography.rules(lang)?;
+            let made = Typographer::new(rules, lang).value;
+            Some(made.keep_code_tags(&self.metadata.source))
+        });
+        // A value its format shaped, or a version, keeps its dates and numbers.
+        let shaped = record.format.is_some() || record.source == "version";
+        typographer
+            .as_ref()
+            .map_or_else(Vec::new, |made| made.texts(pieces, !shaped))
+    }
+}
+
 /// The value a differing reading gives: for a `choice:` target, its only checked option,
 /// or every checked option, one per line, when its values are a list (TPL-41) and its key
 /// [holds several](holds_several).
@@ -526,8 +570,7 @@ fn set(
     front_matter: &mut FrontMatter,
     record: &FieldRecord,
     value: &str,
-    lang: Option<&str>,
-    profile: &Profile,
+    context: &Context,
 ) -> Result<Result<Option<Text>, Text>, Error> {
     let key = &record.source;
     if value.is_empty() {
@@ -535,6 +578,7 @@ fn set(
         return Ok(Ok(None));
     }
     let mut note = None;
+    let lang = context.lang.as_deref();
     let separator = record.separator.as_deref();
     let date_format = record.format.as_deref().filter(|f| is_date_format(f));
     let items = if let Some(format) = date_format {
@@ -565,7 +609,7 @@ fn set(
             return Ok(Err(message::wrd_11_several_values(&record.key, key)));
         }
     } else if let Some(separator) = separator {
-        let (items, doubt) = read_list(front_matter, record, value, separator, profile);
+        let (items, doubt) = read_list(front_matter, record, value, separator, context);
         note = doubt;
         items
     } else {
@@ -587,10 +631,10 @@ fn read_list(
     record: &FieldRecord,
     value: &str,
     separator: &str,
-    profile: &Profile,
+    context: &Context,
 ) -> (Vec<String>, Option<Text>) {
     let key = &record.source;
-    let several = (profile.fields.get(&record.key)).is_some_and(|field| field.multiple);
+    let several = (context.profile.fields.get(&record.key)).is_some_and(|field| field.multiple);
     let held = front_matter.items(key);
     // A value may hold the punctuation of its separator (`1,5` in a list joined with
     // `, `): then only the separator as written splits.
@@ -601,7 +645,11 @@ fn read_list(
     } else {
         lenient(separator)
     };
-    let items = split_known(value, pattern, &known_values(profile, key, &held));
+    let items = split_known(
+        value,
+        pattern,
+        &known_values(context, record, separator, &held),
+    );
     let more = items.len() > held.len().max(1) && items.iter().any(|item| !item.known);
     let side_by_side = several && items.windows(2).any(|two| !two[0].known && !two[1].known);
     // Only a separator made of punctuation can sit inside a value ("Paris, France").
@@ -618,13 +666,12 @@ fn applied(
     front_matter: &FrontMatter,
     record: &FieldRecord,
     text: &str,
-    lang: Option<&str>,
-    profile: &Profile,
+    context: &Context,
 ) -> Option<Option<String>> {
     let value = chosen(record, text).ok()?;
     let mut copy = front_matter.clone();
-    set(&mut copy, record, &value, lang, profile).ok()?.ok()?;
-    Some(copy.text(&record.source, profile))
+    set(&mut copy, record, &value, context).ok()?.ok()?;
+    Some(copy.text(&record.source, context.profile))
 }
 
 /// The warning of a field whose value changed from `old` to `new`.
@@ -683,30 +730,50 @@ enum Origin {
     Offered,
 }
 
-/// The values Formwork knows for the front matter `key`, [folded](fold): those the
-/// document `held`, and those the `multiple` fields reading the key offer (options, their
-/// aliases, default). A document without a value showed the default, so it held that.
-fn known_values(profile: &Profile, key: &str, held: &[String]) -> HashMap<String, Origin> {
-    let mut known = HashMap::new();
-    let mut defaults = Vec::new();
-    for (name, field) in &profile.fields {
-        if !field.multiple || field.source_or(name) != key {
+/// The values Formwork knows for the front matter key of `record`, [folded](fold): those
+/// the document `held`, and those the `multiple` fields reading the key offer (options,
+/// their aliases, default). A document without a value showed the default, so it held
+/// that. Each is known as written and as the typography shows it: the values held, in the
+/// list joined with `separator`.
+fn known_values(
+    context: &Context,
+    record: &FieldRecord,
+    separator: &str,
+    held: &[String],
+) -> HashMap<String, Origin> {
+    let mut offered = Vec::new();
+    let mut held = held.to_vec();
+    let nothing_held = held.is_empty();
+    for (name, field) in &context.profile.fields {
+        if !field.multiple || field.source_or(name) != record.source {
             continue;
         }
-        let aliases = profile.option_aliases.get(name).into_iter().flatten();
-        let offered = field.options.iter().chain(aliases.map(|(alias, _)| alias));
-        known.extend(offered.map(|value| (fold(value), Origin::Offered)));
+        let aliases = context
+            .profile
+            .option_aliases
+            .get(name)
+            .into_iter()
+            .flatten();
+        offered.extend(field.options.iter().cloned());
+        offered.extend(aliases.map(|(alias, _)| alias.clone()));
         let default = field.default.as_ref().and_then(|default| default.fixed());
-        defaults.extend(value_lines(default.unwrap_or_default()));
+        let default = value_lines(default.unwrap_or_default());
+        if nothing_held {
+            held.extend(default);
+        } else {
+            offered.extend(default);
+        }
     }
-    let origin = if held.is_empty() {
-        Origin::Held
-    } else {
-        Origin::Offered
-    };
-    known.extend(defaults.iter().map(|value| (fold(value), origin)));
-    known.extend(held.iter().map(|value| (fold(value), Origin::Held)));
-    known
+    let shown_alone = (offered.iter()).flat_map(|value| context.shown(record, [value.as_str()]));
+    let offered: Vec<String> = shown_alone.chain(offered.iter().cloned()).collect();
+    // The rules saw the whole list: a quote or a dash may pair across its values.
+    let joined = held.iter().flat_map(|value| [value.as_str(), separator]);
+    let shown_joined = context.shown(record, joined.take(2 * held.len().max(1) - 1));
+    held.extend(shown_joined.into_iter().step_by(2));
+    let all = [(offered, Origin::Offered), (held, Origin::Held)];
+    all.into_iter()
+        .flat_map(|(values, origin)| values.into_iter().map(move |v| (fold(&v), origin)))
+        .collect()
 }
 
 /// `text` as two values are compared: without case or extra spaces, and with the straight
@@ -723,6 +790,16 @@ struct Item {
     text: String,
     /// It is one of the [known values](known_values).
     known: bool,
+}
+
+/// The most parts a `known` value can span once the list is split at `pattern`: runs
+/// longer than that need no look, so the time to read a list follows its length.
+fn most_parts(known: &HashMap<String, Origin>, pattern: &str) -> usize {
+    // Folding trims the pattern, but a line break is one.
+    let folded = fold(pattern);
+    let inside = if folded.is_empty() { pattern } else { &folded };
+    let parts = known.keys().map(|value| value.matches(inside).count() + 1);
+    parts.max().unwrap_or(1)
 }
 
 /// The best way to cut the end of a list, from one of its parts on.
@@ -751,12 +828,10 @@ fn split_known(value: &str, pattern: &str, known: &HashMap<String, Origin>) -> V
         start = at + separator.len();
     }
     parts.push(start..value.len());
-    let inside = fold(pattern);
-    // No known value spans more parts than this.
-    let most_parts = known.keys().map(|k| k.matches(&inside).count() + 1).max();
+    let longest = most_parts(known, pattern);
     let mut best = vec![Cut::default(); parts.len() + 1];
     for first in (0..parts.len()).rev() {
-        let last = parts.len().min(first + most_parts.unwrap_or(1));
+        let last = parts.len().min(first + longest);
         let cuts = (first + 1..=last).rev().filter_map(|next| {
             let text = value[parts[first].start..parts[next - 1].end].trim();
             let rest = best[next].cost;
@@ -1042,7 +1117,9 @@ mod tests {
     use formwork_core::Warning;
     use formwork_core::message;
 
-    use super::{Item, Origin, fold, in_plain_mode, lenient, read_dates, split_known, split_list};
+    use super::{
+        Item, Origin, fold, in_plain_mode, lenient, most_parts, read_dates, split_known, split_list,
+    };
 
     #[test]
     fn wrd_09_plain_mode_warns_what_it_leaves_out_or_guesses() {
@@ -1124,6 +1201,17 @@ mod tests {
         // Case and spaces do not count, and the text stays as typed.
         assert_eq!(cut("a,  b, C", &["A, B"], &[]), ["a,  b", "C?"]);
         assert_eq!(cut("A, , B, ", &["A, B"], &[]), ["A?", "B?"]);
+    }
+
+    #[test]
+    fn tpl_41_only_runs_as_long_as_a_known_value_are_tried() {
+        let long = "Paris, a long value of many letters, France";
+        let known = [long, "Lyon"].map(|value| (fold(value), Origin::Offered));
+        let known = known.into_iter().collect();
+        assert_eq!(most_parts(&known, ", "), 3);
+        // One per line: the letters and commas of a value do not count.
+        assert_eq!(most_parts(&known, "\n"), 1);
+        assert_eq!(most_parts(&[].into(), "\n"), 1);
     }
 
     #[test]

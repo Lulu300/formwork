@@ -548,7 +548,7 @@ fn tpl_41_a_value_holding_a_comma_or_a_reserved_key_keeps_its_values() {
     assert_eq!(split.len(), 1, "{warnings:?}");
     assert_eq!(
         split[0].message,
-        r#"field code: "Rate 1,5, Costs, 2,5" was read as 3 values for code; if one value holds ", ", write it as one value of code in the Markdown front matter; showing one value per line (join: line in the profile) avoids this"#
+        r#"field code: "Rate 1,5, Costs, 2,5" was read as 3 values for code; if one value holds ", ", write it as one value of code in the Markdown front matter"#
     );
     for lines in [
         "code:\n  - Rate 1,5\n  - Costs\n  - 2,5\n",
@@ -669,6 +669,80 @@ fn tpl_41_a_known_value_holding_a_comma_comes_back_whole() {
                 }
             }
         }
+    }
+}
+
+/// What the split warning advises works for a list field without `multiple` too.
+#[test]
+fn fmt_06_an_author_written_as_one_value_stays_whole() {
+    let profile = inspect(&controls_template()).unwrap().value;
+    let author = |list: &str, from: &str, to: &str| {
+        let markdown = MARKDOWN.replace("author: Ann Lee", &format!("author: {list}"));
+        let (output, _) = convert(profile.clone(), controls_template(), &markdown);
+        let edited = edit_parts(&output, |name, xml| match name {
+            "word/document.xml" => xml.replace(from, to),
+            _ => xml,
+        });
+        let (markdown, warnings) = back(&edited, &profile);
+        let split = warnings.iter().any(|w| w.text.key() == "WRD-11.split");
+        (parse(&markdown).unwrap().value.0.author, split)
+    };
+    let (authors, split) = author("[Ann Lee]", ">Ann Lee<", ">Doe, Jane<");
+    assert_eq!((authors.join("|").as_str(), split), ("Doe|Jane", true));
+    let (authors, split) = author(r#"["Doe, Jane", Ann Lee]"#, "Ann Lee<", "Max Bell<");
+    assert_eq!(
+        (authors.join("|").as_str(), split),
+        ("Doe, Jane|Max Bell", false)
+    );
+}
+
+/// The French variant typesets the fields (TYP-04): a value is known as Word shows it too.
+#[test]
+fn tpl_41_a_known_value_stays_whole_after_typography() {
+    const NBSP: char = '\u{a0}';
+    const NNBSP: char = '\u{202f}';
+    // Each value as written and as shown. The last two hold one pair of quotes together.
+    let values = [
+        ("Wait..., here", "Wait…, here".to_owned()),
+        ("Yes! Now, then", format!("Yes{NNBSP}! Now, then")),
+        ("A — B, C", format!("A{NNBSP}; B, C")),
+        ("Note: a, b", format!("Note{NBSP}: a, b")),
+        ("On 2026-01-02, noon", "On 2 janvier 2026, noon".to_owned()),
+        ("Say \"yes, no", format!("Say «{NNBSP}yes, no")),
+        ("then\" go, now", format!("then{NNBSP}» go, now")),
+    ];
+    let written: Vec<String> = values.iter().map(|v| v.0.to_owned()).collect();
+    let mut shown: Vec<&str> = values.iter().map(|v| v.1.as_str()).collect();
+    shown.push("Bergen");
+    let (mut profile, markdown) = several_values();
+    let list = format!("summary: {:?}\n", [&written[..], &["Lyon".into()]].concat());
+    let markdown = markdown.replace("summary: [Short, Long]\n", &list);
+    for lang in ["fr", "en"] {
+        let markdown = markdown.replace("title:", &format!("lang: {lang}\ntitle:"));
+        let (output, _) = convert(profile.clone(), controls_template(), &markdown);
+        let edited = edit_parts(&output, |name, xml| match name {
+            "word/document.xml" => xml.replace(", Lyon<", ", Bergen<"),
+            _ => xml,
+        });
+        let read = |docx: &[u8], profile: &Profile| {
+            let (markdown, warnings) = back(docx, profile);
+            let items = parse(&markdown).unwrap().value.0.items("summary");
+            let split = warnings.iter().any(|w| w.text.key().ends_with(".split"));
+            (items, split)
+        };
+        let expected: Vec<String> = shown.iter().map(|v| (*v).to_owned()).collect();
+        profile.fields["summary"].options = Vec::new();
+        assert_eq!(read(&edited, &profile), (expected.clone(), false));
+        // Without Formwork's data, the options are known as shown, each typeset alone: the
+        // two values that share quotes are cut. The rules are then those of the document
+        // language, as nothing says which variant made the file.
+        if lang != "fr" {
+            continue;
+        }
+        profile.fields["summary"].options.clone_from(&written);
+        let (items, split) = read(&plain(&edited), &profile);
+        assert_eq!(items[..5], expected[..5]);
+        assert!(split, "{items:?}");
     }
 }
 

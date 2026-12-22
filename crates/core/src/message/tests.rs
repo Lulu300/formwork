@@ -1273,7 +1273,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             wrd_09_split("tags", "tags", r#""Paris, France""#, "2"),
-            r#"field tags: "Paris, France" was read as 2 values for tags; if one value holds ", ", write it as one value of tags in the Markdown front matter; showing one value per line (join: line in the profile) avoids this"#,
+            r#"field tags: "Paris, France" was read as 2 values for tags; if one value holds ", ", write it as one value of tags in the Markdown front matter"#,
         ),
         (
             wrd_09_history_row(2),
@@ -1357,7 +1357,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             wrd_11_split("tags", "tags", r#""Paris, France""#, "2"),
-            r#"field tags: "Paris, France" was read as 2 values for tags; if one value holds ", ", write it as one value of tags in the Markdown front matter; showing one value per line (join: line in the profile) avoids this"#,
+            r#"field tags: "Paris, France" was read as 2 values for tags; if one value holds ", ", write it as one value of tags in the Markdown front matter"#,
         ),
         (
             wrd_11_toc_removed(),
@@ -1495,7 +1495,7 @@ fn engine_and_io_texts_are_in_french() {
         ),
         (
             wrd_11_split("tags", "tags", r#""Paris, France""#, "2"),
-            r#"Champ tags : "Paris, France" a été lu comme 2 valeurs pour tags ; si une valeur contient « , », écrivez-la comme une seule valeur de tags dans l’en-tête du Markdown ; afficher une valeur par ligne (join: line dans le profil) évite ce cas"#,
+            r#"Champ tags : "Paris, France" a été lu comme 2 valeurs pour tags ; si une valeur contient « , », écrivez-la comme une seule valeur de tags dans l’en-tête du Markdown"#,
         ),
         (
             wrd_11_toc_removed(),
