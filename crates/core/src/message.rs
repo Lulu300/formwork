@@ -730,6 +730,10 @@ catalog! {
         en: "Image `{src}` cannot be read; its alt text is kept: {error}",
         fr: "L’image `{src}` ne peut pas être lue ; son texte de remplacement est gardé : {error}",
     }
+    img_02_size(count) "IMG-02.size" {
+        en: "The size pictures have in the document is dropped, as Markdown has none: the next conversion gives them their native size, capped to the text width; pictures concerned: {count}",
+        fr: "La taille des images dans le document est perdue, car le Markdown n’en a pas : la prochaine conversion leur donnera leur taille native, limitée à la largeur du texte ; images concernées : {count}",
+    }
     img_04_bad_data_uri() "IMG-04.bad-data-uri" {
         en: "An image `data:` URI cannot be decoded; its alt text is kept",
         fr: "Une image en URI `data:` ne peut pas être décodée ; son texte de remplacement est gardé",
@@ -897,6 +901,10 @@ catalog! {
     mer_01_changed(diagram) "MER-01.changed" {
         en: "Mermaid diagram `{diagram}` was changed or removed in Word: its source is dropped, and a changed picture comes back as an image",
         fr: "Le diagramme Mermaid `{diagram}` a été modifié ou supprimé dans Word : sa source est abandonnée, et une image modifiée revient comme image",
+    }
+    mer_01_resized(diagram) "MER-01.resized" {
+        en: "Mermaid diagram `{diagram}` was resized in Word: the size is lost, its whole source comes back",
+        fr: "Le diagramme Mermaid `{diagram}` a été redimensionné dans Word : cette taille est perdue, toute sa source revient",
     }
     mer_01_placed(diagram) "MER-01.placed" {
         en: "Mermaid diagram `{diagram}` shares its paragraph with other content, or sits in a heading or a table cell, in Word: it comes back as an image and its source is dropped",
@@ -1181,6 +1189,10 @@ catalog! {
     tbl_04_no_header() "TBL-04.no-header" {
         en: "a table without a header row uses its first row as header",
         fr: "Un tableau sans ligne d’en-tête prend sa première ligne comme en-tête",
+    }
+    tbl_06_widths(count) "TBL-06.widths" {
+        en: "Column widths set in the document are dropped, as Markdown has none: the next conversion works them out again; tables concerned: {count}",
+        fr: "Les largeurs de colonnes définies dans le document sont perdues, car le Markdown n’en a pas : la prochaine conversion les recalculera ; tableaux concernés : {count}",
     }
     tbl_08_extra_cells(columns) "TBL-08.extra-cells" {
         en: "A row has more cells than the header; the table gets {columns} columns",

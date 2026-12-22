@@ -498,6 +498,10 @@ fn english_texts_are_unchanged() {
             "Image `a.png` cannot be read; its alt text is kept: denied",
         ),
         (
+            img_02_size(2),
+            "The size pictures have in the document is dropped, as Markdown has none: the next conversion gives them their native size, capped to the text width; pictures concerned: 2",
+        ),
+        (
             img_04_bad_data_uri(),
             "An image `data:` URI cannot be decoded; its alt text is kept",
         ),
@@ -609,6 +613,10 @@ fn english_texts_are_unchanged() {
         (
             mer_01_changed("flowchart LR"),
             "Mermaid diagram `flowchart LR` was changed or removed in Word: its source is dropped, and a changed picture comes back as an image",
+        ),
+        (
+            mer_01_resized("flowchart LR"),
+            "Mermaid diagram `flowchart LR` was resized in Word: the size is lost, its whole source comes back",
         ),
         (
             mer_01_placed("pie"),
@@ -989,6 +997,10 @@ fn english_texts_are_unchanged() {
         (
             tbl_04_no_header(),
             "a table without a header row uses its first row as header",
+        ),
+        (
+            tbl_06_widths(2),
+            "Column widths set in the document are dropped, as Markdown has none: the next conversion works them out again; tables concerned: 2",
         ),
         (
             tbl_08_extra_cells(3),

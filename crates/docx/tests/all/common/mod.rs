@@ -10,6 +10,7 @@ use formwork_core::{ProfilePackage, Warning};
 use formwork_docx::{docx_to_markdown, emit_markdown, markdown_to_docx, parse_markdown};
 
 pub mod controls;
+pub mod libreoffice;
 pub mod marks;
 
 /// One fixture folder: `tests/fixtures/<category>/<ID>-<slug>/`.
