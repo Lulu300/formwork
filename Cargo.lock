@@ -1958,6 +1958,7 @@ dependencies = [
  "formwork-core",
  "formwork-math",
  "image",
+ "libc",
  "percent-encoding",
  "quick-xml 0.42.0",
  "regex",
@@ -1969,6 +1970,7 @@ dependencies = [
  "syntect",
  "tempfile",
  "unicode-normalization",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

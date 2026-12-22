@@ -191,24 +191,17 @@ fn add_text(stack: &mut [Node], text: String) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
     use super::parse;
 
     #[test]
-    fn a_tag_with_many_attributes_parses_fast() {
+    fn a_tag_with_many_attributes_parses_in_linear_time() {
         // quick-xml before 0.41 checked duplicate attributes in quadratic time: a crafted
         // part with 60,000 attributes on one tag took seconds (RUSTSEC-2026-0194).
-        let attributes: String = (0..60_000).map(|i| format!(" a{i}=\"\"")).collect();
-        let xml = format!("<w:p{attributes}/>");
-        let start = Instant::now();
-        let nodes = parse(&xml).unwrap();
-        assert!(
-            start.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            start.elapsed()
-        );
-        assert_eq!(nodes[0].attrs.len(), 60_000);
+        crate::linear_time::assert_linear(30_000, |count| {
+            let attributes: String = (0..count).map(|i| format!(" a{i}=\"\"")).collect();
+            let nodes = parse(&format!("<w:p{attributes}/>")).unwrap();
+            assert_eq!(nodes[0].attrs.len(), count);
+        });
         let twice = parse(r#"<w:p a="1" a="2"/>"#);
         assert!(twice.is_err(), "a repeated attribute is refused");
     }

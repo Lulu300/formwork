@@ -2711,12 +2711,11 @@ mod tests {
     #[test]
     fn mth_01_many_amounts_in_one_block_parse_in_linear_time() {
         // One round per amount took 15 s in a release build for the first one.
-        for text in ["x$y$".repeat(3000), "a$b".repeat(2000)] {
-            let start = std::time::Instant::now();
-            let blocks = parse(&text).value;
-            let elapsed = start.elapsed();
-            assert!(elapsed.as_secs_f64() < 1.0, "{elapsed:?}");
-            assert!(!format!("{blocks:?}").contains("Math("));
+        for (amounts, count) in [("x$y$", 1500), ("a$b", 1000)] {
+            crate::linear_time::assert_linear(count, |n| {
+                let blocks = parse(&amounts.repeat(n)).value;
+                assert!(!format!("{blocks:?}").contains("Math("));
+            });
         }
     }
 
