@@ -1,10 +1,9 @@
 //! Sizes a Word document holds and Markdown does not: column widths (TBL-06), and the size
 //! of pictures (IMG-02) and diagrams (MER-01).
 //!
-//! A size is lost when Formwork would write another one, so each is compared with what the
-//! writer gives the same content. A document Formwork wrote then gives no warning, also
-//! once Word or LibreOffice saved it: LibreOffice writes the widths it draws into every
-//! cell, rounded.
+//! Only a size somebody set is worth a warning. One that Formwork writes, or that Word or
+//! LibreOffice may have worked out while saving, gives none: a false warning on a document
+//! nobody changed is worse than a missed one.
 
 use std::collections::HashMap;
 
@@ -15,20 +14,19 @@ use super::inline::own_indent;
 use super::table::grid_span;
 use super::xml::Node;
 use super::{Reader, Role, STEP};
-use crate::html_table::HtmlTable;
 use crate::package::Package;
-use crate::write::grid::{CellText, estimate};
 use crate::write::image::{self, EMU_PER_TWIP};
 use crate::write::xml::HANGING;
 
 /// Widths this close are the same, in twips: one point, which nobody sets on purpose.
 const SAME_WIDTH: u32 = 20;
-/// Picture sides this close are the same, in EMUs: one pixel, which nobody sets on purpose.
-/// LibreOffice makes the smallest pictures half a pixel larger.
-const SAME_SIDE: u64 = 9525;
-/// The same for a picture at a share of the text width: LibreOffice rounds to a twip, and
-/// more would take too many sizes set in Word for one of the shares.
-const SAME_SHARE: u64 = EMU_PER_TWIP;
+/// The most columns Word gives a table.
+const MAX_COLUMNS: u32 = 63;
+/// Picture sides this close are the same, in EMUs: LibreOffice rounds the page, its margins
+/// and the picture to a twip each.
+const SAME_SIDE: u64 = 3 * EMU_PER_TWIP;
+/// The shortest side LibreOffice gives a picture, in EMUs.
+const LEAST_SIDE: u64 = 23 * EMU_PER_TWIP;
 /// The shares of the text width `images.max_width` may set, in percent (LAY-13).
 const SHARES: std::ops::RangeInclusive<u8> = 10..=100;
 
@@ -113,7 +111,8 @@ impl Reader<'_> {
     /// Whether the picture `drawing` shows of the image `part` has another size than the
     /// writer gives it: its native one, capped to the room of its paragraph, or to the
     /// share of it that a layout may set. Any share counts: the profile may have changed
-    /// since. False when either size cannot be told.
+    /// since. So does any reduced size about as tall as the page, the cap of a diagram, as
+    /// LibreOffice may change the margins. False when either size cannot be told.
     pub(super) fn is_resized(&mut self, drawing: &Node, part: &str, data: &[u8]) -> bool {
         let Some(shown) = extents(drawing).next() else {
             return false;
@@ -123,20 +122,20 @@ impl Reader<'_> {
         let Some(native) = native else {
             return false;
         };
-        let same = |max_width: u64, max_height: u64, near: u64| {
-            let (written, _) = image::extent(native, max_width, max_height);
-            written.0.abs_diff(shown.0) <= near && written.1.abs_diff(shown.1) <= near
+        let near = |a: u64, b: u64| a.max(LEAST_SIDE).abs_diff(b.max(LEAST_SIDE)) <= SAME_SIDE;
+        let written = |max_width: u64, max_height: u64| {
+            let (size, _) = image::extent(native, max_width, max_height);
+            near(size.0, shown.0) && near(size.1, shown.1)
         };
-        let diagram_height = image::max_diagram_height(self.sizes.text_height);
-        let as_written = self.sizes.indents.iter().any(|indent| {
+        let page = u64::from(self.sizes.text_height) * EMU_PER_TWIP;
+        let fills_page = shown.1 >= page / 10 * 9 && written(u64::MAX, shown.1);
+        let capped = self.sizes.indents.iter().any(|indent| {
             let room = self.sizes.text_width.saturating_sub(*indent);
-            SHARES.rev().any(|share| {
-                let width = image::max_width(room, share);
-                let near = if share == 100 { SAME_SIDE } else { SAME_SHARE };
-                same(width, u64::MAX, near) || same(width, diagram_height, near)
-            })
+            SHARES
+                .rev()
+                .any(|share| written(image::max_width(room, share), u64::MAX))
         });
-        !as_written
+        !fills_page && !capped
     }
 
     /// Counts a picture whose size is dropped (IMG-02).
@@ -146,52 +145,10 @@ impl Reader<'_> {
         }
     }
 
-    /// Counts the table `node`, read as `table` from `rows`, when its columns have widths
-    /// of their own (TBL-06): neither equal, as a table over the whole page has them, nor
-    /// those the writer estimates for a table that fits its content (LAY-04).
-    pub(super) fn table_widths(&mut self, node: &Node, rows: &[&Node], table: &HtmlTable) {
-        let properties = node.child("w:tblPr");
-        let indent = properties
-            .and_then(|p| p.child("w:tblInd"))
-            .and_then(|indent| indent.attr("w:w")?.parse().ok())
-            .unwrap_or(0);
-        let available = self.sizes.text_width.saturating_sub(indent);
-        let cells = placed_cells(node, rows, available);
-        let widths = || cells.iter().filter_map(|cell| Some((cell, cell.width?)));
-        let each = || widths().map(|(cell, width)| width / u32::try_from(cell.span).unwrap_or(1));
-        let (Some(least), Some(most)) = (each().min(), each().max()) else {
-            return;
-        };
-        if most - least <= SAME_WIDTH {
-            return;
-        }
-        let mut table = self.with_stored_formulas(table.clone());
-        let grid = table.layout();
-        let columns = grid.first().map_or(1, Vec::len).max(1);
-        let mut texts = Vec::new();
-        for cell in &cells {
-            // A cell continuing a vertical merge has the content of the one that starts it.
-            let Some(&(row, index)) = grid.get(cell.row).and_then(|r| r.get(cell.column)) else {
-                continue;
-            };
-            if row == cell.row {
-                let content = &table.rows[row][index].content;
-                let header = row < table.header_rows;
-                texts.push(CellText::new(
-                    content,
-                    cell.column,
-                    cell.span,
-                    header,
-                    cell.picture,
-                ));
-            }
-        }
-        let estimated = estimate(&texts, columns, available);
-        let as_written = widths().all(|(cell, width)| {
-            let columns = estimated.iter().skip(cell.column).take(cell.span);
-            columns.sum::<u32>().abs_diff(width) <= SAME_WIDTH
-        });
-        if !as_written && !self.in_toc() {
+    /// Counts the table `node` with these `rows` when its columns have widths of their own
+    /// (TBL-06).
+    pub(super) fn table_widths(&mut self, node: &Node, rows: &[&Node]) {
+        if !self.in_toc() && has_own_widths(node, rows, self.sizes.text_width) {
             self.sizes.tables.add(self.location.as_ref());
         }
     }
@@ -215,59 +172,47 @@ impl Reader<'_> {
     }
 }
 
-/// A cell of a Word table on its grid.
-struct PlacedCell {
-    row: usize,
-    /// The first grid column of the cell.
-    column: usize,
-    /// The grid columns it spans, at least 1.
-    span: usize,
-    /// The width it asks for, in twips; `None` for an automatic one.
-    width: Option<u32>,
-    /// Its widest picture, in twips.
-    picture: u32,
+/// Whether the `rows` of `table` have cells of widths Formwork does not write: it writes
+/// automatic ones, or equal shares of the page. A table with a fixed layout has none, as
+/// nothing tells who set them: LibreOffice fixes every table at the widths it draws.
+fn has_own_widths(table: &Node, rows: &[&Node], text_width: u32) -> bool {
+    let property = |name| table.child("w:tblPr").and_then(|p| p.child(name));
+    if property("w:tblLayout").is_some_and(|layout| layout.attr("w:type") == Some("fixed")) {
+        return false;
+    }
+    let room = property("w:tblW")
+        .filter(|width| width.attr("w:type") == Some("dxa"))
+        .and_then(|width| width.attr("w:w")?.parse().ok())
+        .filter(|width| *width > 0)
+        .unwrap_or(text_width);
+    // The width of each cell, and of each column it spans.
+    let widths: Vec<(u32, u32)> = rows
+        .iter()
+        .flat_map(|row| row.elements().filter(|c| c.name == "w:tc"))
+        .filter_map(|cell| {
+            let width = preferred_width(cell, room)?;
+            let span = u32::try_from(grid_span(cell)).unwrap_or(u32::MAX);
+            Some((width, width / span))
+        })
+        .collect();
+    let each = || widths.iter().map(|(_, column)| *column);
+    let (Some(least), Some(most)) = (each().min(), each().max()) else {
+        return false;
+    };
+    if most - least <= SAME_WIDTH {
+        return false;
+    }
+    // Word joins the columns that no row tells apart: a cell then holds several shares of
+    // the room without spanning columns.
+    let share = widths
+        .iter()
+        .fold(0, |share, (width, _)| gcd(share, *width));
+    let shares = room / share.max(1);
+    shares > MAX_COLUMNS || room % share.max(1) >= MAX_COLUMNS
 }
 
-/// The cells of the `rows` of `table`, which has `available` twips. A cell takes its own
-/// width, else that of its grid columns when the table keeps its grid as it is.
-fn placed_cells(table: &Node, rows: &[&Node], available: u32) -> Vec<PlacedCell> {
-    let fixed = table
-        .child("w:tblPr")
-        .and_then(|p| p.child("w:tblLayout"))
-        .is_some_and(|layout| layout.attr("w:type") == Some("fixed"));
-    let grid: Vec<u32> = table
-        .child("w:tblGrid")
-        .filter(|_| fixed)
-        .into_iter()
-        .flat_map(Node::elements)
-        .filter_map(|column| column.attr("w:w")?.parse().ok())
-        .collect();
-    let mut placed = Vec::new();
-    for (row, tr) in rows.iter().enumerate() {
-        let mut column: usize = tr
-            .child("w:trPr")
-            .and_then(|p| p.child_val("w:gridBefore")?.parse().ok())
-            .unwrap_or(0);
-        for cell in tr.elements().filter(|c| c.name == "w:tc") {
-            let span = grid_span(cell);
-            let of_grid = || {
-                grid.get(column..column.saturating_add(span))
-                    .map(|c| c.iter().sum())
-            };
-            placed.push(PlacedCell {
-                row,
-                column,
-                span,
-                width: preferred_width(cell, available).or_else(of_grid),
-                picture: extents(cell)
-                    .map(|(width, _)| u32::try_from(width / EMU_PER_TWIP).unwrap_or(u32::MAX))
-                    .max()
-                    .unwrap_or(0),
-            });
-            column = column.saturating_add(span);
-        }
-    }
-    placed
+fn gcd(a: u32, b: u32) -> u32 {
+    if b == 0 { a } else { gcd(b, a % b) }
 }
 
 /// The width the `cell` of a table with `available` twips asks for, in twips; `None` for

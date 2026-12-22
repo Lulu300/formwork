@@ -12,6 +12,7 @@ use formwork_core::Warning;
 use formwork_core::message::{self, Text};
 use image::{ImageFormat, ImageReader};
 use percent_encoding::percent_decode_str;
+use quick_xml::events::Event;
 use resvg::{tiny_skia, usvg};
 use unicode_normalization::UnicodeNormalization;
 
@@ -27,9 +28,6 @@ pub(crate) const EMU_PER_TWIP: u64 = 635;
 const SVG_FALLBACK_SCALE: f32 = 2.0;
 /// Largest side of the PNG fallback, in pixels.
 const SVG_FALLBACK_MAX: f32 = 4096.0;
-
-/// Room left under a diagram as tall as the text, for the spacing of its paragraph: 1 cm.
-const DIAGRAM_SPACING: u32 = 567;
 
 /// The fonts Word ships inside its app on macOS (Calibri, Cambria…), which the readers of
 /// a document made for Word have.
@@ -470,39 +468,62 @@ fn own_links(svg: &[u8]) -> usize {
     images.saturating_sub(embedded)
 }
 
-/// The native size in pixels, width then height, of an image as embedded; `None` when it
-/// cannot be told, as for a metafile. Nothing is rasterized.
+/// The native size in pixels, width then height, of an image as embedded. `None` when it
+/// cannot be told, as for a metafile, or takes the system fonts, as for an SVG whose root
+/// gives no size. Nothing is drawn, and nothing but the root of an SVG is read.
 pub(crate) fn native_size(bytes: &[u8]) -> Option<(f64, f64)> {
     if let Ok(format) = image::guess_format(bytes) {
         let reader = ImageReader::with_format(Cursor::new(bytes), format);
         let (width, height) = reader.into_dimensions().ok()?;
         return Some((f64::from(width), f64::from(height)));
     }
-    if !looks_like_svg(bytes) {
+    let mut reader = quick_xml::Reader::from_reader(bytes);
+    let root = loop {
+        match reader.read_event().ok()? {
+            Event::Start(root) | Event::Empty(root) => break root,
+            Event::Eof => return None,
+            _ => {}
+        }
+    };
+    let root = format!("<{}/>", &*root);
+    let root = usvg::roxmltree::Document::parse(&root).ok()?;
+    if !gives_size(root.root_element()) {
         return None;
     }
-    // The fonts only matter to an SVG that gives no view box, sized by what it draws.
-    let options = usvg::Options {
-        fontdb: match bytes.windows(7).any(|w| w == b"viewBox") {
-            true => Arc::default(),
-            false => fonts_for(bytes),
-        },
-        ..usvg::Options::default()
+    let tree = usvg::Tree::from_xmltree(&root, &usvg::Options::default()).ok()?;
+    Some((
+        f64::from(tree.size().width()),
+        f64::from(tree.size().height()),
+    ))
+}
+
+/// Whether the `root` of an SVG gives its size, by a view box or by a width and a height
+/// that are no share of one. Another SVG is sized by what it draws.
+fn gives_size(root: usvg::roxmltree::Node) -> bool {
+    let positive = |text: &str| text.parse::<f32>().is_ok_and(|value| value > 0.0);
+    let length = |name| {
+        root.attribute(name).is_some_and(|value| {
+            positive(
+                value
+                    .trim()
+                    .trim_end_matches(|c: char| c.is_ascii_alphabetic()),
+            )
+        })
     };
-    let size = usvg::Tree::from_data(bytes, &options).ok()?.size();
-    Some((f64::from(size.width()), f64::from(size.height())))
+    let view_box = root.attribute("viewBox").is_some_and(|value| {
+        let numbers: Vec<&str> = value
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|number| !number.is_empty())
+            .collect();
+        matches!(numbers[..], [_, _, width, height] if positive(width) && positive(height))
+    });
+    view_box || (length("width") && length("height"))
 }
 
 /// The widest a picture may be in `room` twips, in EMUs: the `share` percent of it that
 /// `images.max_width` allows (LAY-13), all of it by default (IMG-02).
 pub(crate) fn max_width(room: u32, share: u8) -> u64 {
     u64::from(room) * EMU_PER_TWIP * u64::from(share) / 100
-}
-
-/// The tallest a diagram may be on a page whose text is `text_height` twips high, in EMUs
-/// (MER-01).
-pub(crate) fn max_diagram_height(text_height: u32) -> u64 {
-    u64::from(text_height.saturating_sub(DIAGRAM_SPACING)) * EMU_PER_TWIP
 }
 
 /// Size in EMUs and the scale applied to a picture of the size `native` in pixels: native

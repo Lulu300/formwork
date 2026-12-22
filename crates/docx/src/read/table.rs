@@ -29,6 +29,7 @@ impl Reader<'_> {
             })
             .collect();
         let first = rows.first()?;
+        self.table_widths(table, &rows);
         let cells: Vec<Vec<&Node>> = rows
             .iter()
             .map(|row| row.elements().filter(|c| c.name == "w:tc").collect())
@@ -41,7 +42,6 @@ impl Reader<'_> {
                 self.warn(message::tbl_01_html());
             }
             let html = self.html_table(&rows);
-            self.table_widths(table, &rows, &html);
             return Some(Block::Html(self.defer_table(html)));
         }
         if !is_header(first) {
@@ -55,13 +55,11 @@ impl Reader<'_> {
             .map(|column| column_alignment(&cells, column))
             .collect();
         let header = grid.remove(0);
-        let read = Table {
+        Some(Block::Table(Table {
             alignments,
             header,
             rows: grid,
-        };
-        self.table_widths(table, &rows, &HtmlTable::from(&read));
-        Some(Block::Table(read))
+        }))
     }
 
     /// True for a cell holding a table or a list, which a cell of the model cannot (TBL-01).

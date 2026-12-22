@@ -1,7 +1,7 @@
 //! Document model → DOCX body (WP-07, SPEC §7).
 
 pub(crate) mod code;
-pub(crate) mod grid;
+mod grid;
 pub(crate) mod image;
 mod numbering;
 mod numbers;
@@ -94,6 +94,8 @@ const KEEP_TOGETHER_ITEMS: usize = 8;
 const DEFAULT_TEXT_WIDTH: u32 = 9071;
 /// Text height in twips when the document has no section properties: A4, 2.5 cm margins.
 const DEFAULT_TEXT_HEIGHT: u32 = 14004;
+/// Room left under a diagram as tall as the text, for the spacing of its paragraph: 1 cm.
+const DIAGRAM_SPACING: u32 = 567;
 /// Heading roles by level.
 pub(crate) const HEADINGS: [StyleRole; 6] = [
     StyleRole::Heading1,
@@ -415,7 +417,7 @@ fn text_extent(package: &Package, side: (&str, &str, &str)) -> Result<Option<u32
     let margins = number("pgMar", first).zip(number("pgMar", second));
     Ok(page
         .zip(margins)
-        .and_then(|(page, (a, b))| page.checked_sub(a + b))
+        .and_then(|(page, (a, b))| page.checked_sub(a.checked_add(b)?))
         .filter(|extent| *extent > 0))
 }
 
@@ -1736,7 +1738,7 @@ impl<'a> Writer<'a> {
             }
         };
         let (alt, title) = diagram::alt_and_title(source, self.lang);
-        let max_height = image::max_diagram_height(self.text_height);
+        let max_height = u64::from(self.text_height.saturating_sub(DIAGRAM_SPACING)) * EMU_PER_TWIP;
         let placed = self.picture(&mut media, &alt, title.as_deref(), max_height, ctx);
         self.diagram_media.insert(source.to_owned(), media);
         let placed = placed?;

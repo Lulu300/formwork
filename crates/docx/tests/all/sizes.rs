@@ -6,10 +6,12 @@ use crate::common;
 
 use std::path::Path;
 
-use common::{Sketch, default_package, edit_parts, minimal_docx, plain};
-use formwork_core::Warning;
+use common::libreoffice::{libreoffice, soffice};
+use common::{default_package, edit_parts, minimal_docx, plain};
+use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult};
 use formwork_core::message::Language;
 use formwork_core::profile::BodyStart;
+use formwork_core::{ProfilePackage, Warning};
 use formwork_docx::markdown_to_docx;
 use regex::{Captures, Regex};
 
@@ -29,6 +31,25 @@ fn table() -> String {
     )
 }
 
+/// A table whose last two columns no row tells apart, which Word and LibreOffice join.
+const MERGED: &str = "<table><tr><td rowspan=\"3\">a</td><td colspan=\"3\">b</td></tr><tr><td>c</td><td colspan=\"2\">d e f</td></tr><tr><td>g</td><td colspan=\"2\">h</td></tr></table>";
+
+/// A renderer that draws every diagram taller than the page.
+struct Tall;
+
+impl DiagramRenderer for Tall {
+    fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="300" height="2500"/>"#;
+        requests
+            .iter()
+            .map(|_| DiagramResult::Svg {
+                svg: svg.into(),
+                notes: Vec::new(),
+            })
+            .collect()
+    }
+}
+
 /// `text` in the containers `kinds`, outermost first: `-` a list item, `>` a quote, `!` an
 /// alert.
 fn nested(kinds: &str, text: &str) -> String {
@@ -42,11 +63,18 @@ fn nested(kinds: &str, text: &str) -> String {
     })
 }
 
-/// `markdown` converted with the built-in profile and this `layout` record.
+/// `markdown` converted with the built-in profile and this `layout` record, on a page whose
+/// top margin is smaller than its header, which LibreOffice changes.
 fn convert(markdown: &str, layout: serde_json::Value) -> Vec<u8> {
-    let mut package = default_package();
+    let default = default_package();
+    let template = default.template.expect("a Word template");
+    let narrow = edit_parts(&template, |_, xml| {
+        xml.replace(r#"w:top="1440" w:right"#, r#"w:top="567" w:right"#)
+    });
+    assert_ne!(narrow, template);
+    let mut package = ProfilePackage::new(default.profile, narrow).expect("profile package");
     package.profile.layout = serde_json::from_value(layout).expect("layout record");
-    markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+    markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Tall)
         .expect("MD → DOCX")
         .value
 }
@@ -71,44 +99,21 @@ fn edited(docx: &[u8], edit: impl Fn(&str) -> String) -> Vec<u8> {
     })
 }
 
-/// `docx` as LibreOffice saves it: each cell of a table that fits its content gets the
-/// width of its column, a twip off, and the size of each picture is rounded to a twip, 23
-/// at least.
-fn saved_by_libreoffice(docx: &[u8]) -> Vec<u8> {
-    let table = Regex::new(r"(?s)<w:tbl>.*?</w:tbl>").unwrap();
-    let column = Regex::new(r#"<w:gridCol w:w="(\d+)"/>"#).unwrap();
-    let extent = Regex::new(r#"cx="(\d+)" cy="(\d+)""#).unwrap();
-    let auto = r#"<w:tcW w:w="0" w:type="auto"/>"#;
-    let number = |text: &str| text.parse::<u64>().unwrap();
-    edited(docx, |xml| {
-        let xml = table.replace_all(xml, |found: &Captures| {
-            let widths: Vec<u64> = (column.captures_iter(&found[0]))
-                .map(|c| number(&c[1]) + 1)
-                .collect();
-            let mut cells = widths.iter().cycle();
-            let mut xml = found[0].replace(r#""autofit""#, r#""fixed""#);
-            while xml.contains(auto) {
-                let width = cells.next().unwrap();
-                xml = xml.replacen(auto, &format!(r#"<w:tcW w:w="{width}" w:type="dxa"/>"#), 1);
-            }
-            xml
-        });
-        extent
-            .replace_all(&xml, |c: &Captures| {
-                let twips = |side: &str| ((number(side) + 317) / 635).max(23) * 635;
-                format!(r#"cx="{}" cy="{}""#, twips(&c[1]), twips(&c[2]))
-            })
-            .into_owned()
-    })
-}
-
-#[test]
-fn img_02_tbl_06_mer_01_what_formwork_wrote_gives_no_size_warning() {
+/// The body the no-warning tests convert: pictures, tables and a tall diagram in every
+/// container.
+fn everything() -> String {
     let blocks = [
         picture(1601, 907),
         picture(123, 67),
         picture(1, 1),
+        picture(5000, 2),
+        // Its size depends on the fonts: the view box is none of the root's.
+        picture(0, 0).replace(
+            "%20width='0'%20height='0'/%3E",
+            "%3E%3Ctext%20y='30'%3EviewBox%20text%3C/text%3E%3C/svg%3E",
+        ),
         table(),
+        MERGED.to_owned(),
         "```mermaid\nflowchart LR\n```".to_owned(),
     ]
     .join("\n\n");
@@ -116,22 +121,104 @@ fn img_02_tbl_06_mer_01_what_formwork_wrote_gives_no_size_warning() {
         "", "-", ">", "!", "--", "->", "-!", ">-", ">>", ">!", "!-", "!>", "!!", "!!-", "!!>",
         ">!-", "!!!>",
     ];
-    let markdown = containers
+    containers
         .map(|kinds| nested(kinds, &format!("Text\n\n{blocks}")))
         .join("\n\nNext\n\n")
-        + &format!("\n\nNote[^1].\n\n[^1]: {}\n", picture(1601, 907));
-    // The profile that reads has no `max_width`, as when it changed since.
-    for layout in [
+        + &format!("\n\nNote[^1].\n\n[^1]: {}\n", picture(1601, 907))
+}
+
+/// [`everything`] with tables that fit their content, then with tables over the page and
+/// pictures at 40 % of it. The profile that reads has no `max_width`, as when it changed
+/// since.
+fn everything_converted() -> [Vec<u8>; 2] {
+    [
         serde_json::json!({ "tables": { "width": "content" } }),
         serde_json::json!({ "tables": { "width": "page" }, "images": { "max_width": 40 } }),
-    ] {
-        let docx = convert(&markdown, layout);
+    ]
+    .map(|layout| convert(&everything(), layout))
+}
+
+#[test]
+fn img_02_tbl_06_mer_01_what_formwork_wrote_gives_no_size_warning() {
+    for docx in everything_converted() {
         assert_eq!(size_warnings(&docx), []);
-        let saved = saved_by_libreoffice(&docx);
-        assert_ne!(saved, docx);
-        assert_eq!(size_warnings(&saved), []);
         // Without the metadata, a diagram is a picture as any other.
         assert_eq!(size_warnings(&plain(&docx)), []);
+    }
+}
+
+#[test]
+fn img_02_tbl_06_mer_01_a_libreoffice_save_gives_no_size_warning() {
+    let Some(program) = libreoffice() else {
+        eprintln!("skipped: LibreOffice not found (set SOFFICE or install it)");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let first = Regex::new(r#"<wp:extent cx="\d+" cy="\d+"/>"#).unwrap();
+    for docx in everything_converted() {
+        let file = dir.path().join("sizes.docx");
+        std::fs::write(&file, &docx).unwrap();
+        let saved = soffice(&program, dir.path(), &file, "docx", &dir.path().join("out"));
+        let saved = std::fs::read(saved).unwrap();
+        assert!(common::part(&saved, "docProps/app.xml").contains("LibreOffice"));
+        assert_eq!(size_warnings(&saved), []);
+        // A size set in it is still found.
+        let resized = edited(&saved, |xml| {
+            first
+                .replace(xml, r#"<wp:extent cx="3000000" cy="1000000"/>"#)
+                .into_owned()
+        });
+        assert_eq!(keys(&size_warnings(&resized)), ["IMG-02.size"]);
+    }
+}
+
+#[test]
+fn tbl_06_columns_word_joins_give_no_warning() {
+    // As Word saves a table over the page whose last two columns no row tells apart.
+    let cell = |width: u32| {
+        format!(r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr><w:p/></w:tc>"#)
+    };
+    let table = |widths: [u32; 3]| {
+        let row = format!("<w:tr>{}</w:tr>", widths.map(cell).concat());
+        minimal_docx(&format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr>{row}{row}</w:tbl><w:p/>"#
+        ))
+    };
+    assert_eq!(size_warnings(&table([2256, 2256, 4512])), []);
+    assert_eq!(
+        keys(&size_warnings(&table([2000, 2000, 5026]))),
+        ["TBL-06.widths"]
+    );
+    // One and two inches, which leave room on the page.
+    assert_eq!(
+        keys(&size_warnings(&table([1440, 1440, 2880]))),
+        ["TBL-06.widths"]
+    );
+}
+
+#[test]
+fn sizes_out_of_range_are_read_without_overflow() {
+    const HUGE: &str = "4294967295";
+    let docx = convert(
+        &format!("- {}\n\n{}\n\n{MERGED}\n", picture(200, 100), table()),
+        serde_json::json!({ "tables": { "width": "page" } }),
+    );
+    let sides =
+        Regex::new(r#"(w:(?:left|right|top|bottom)|cx|cy|<w:(?:gridCol|tcW|tblW) w:w)="-?\d+""#)
+            .unwrap();
+    for (value, layout) in [
+        (HUGE, "fixed"),
+        (HUGE, "autofit"),
+        ("-2147483648", "autofit"),
+        ("2147483647", "fixed"),
+    ] {
+        let broken = edited(&docx, |xml| {
+            sides
+                .replace_all(xml, format!(r#"$1="{value}""#))
+                .replace(r#""autofit""#, &format!(r#""{layout}""#))
+        });
+        assert_ne!(broken, docx);
+        let _ = size_warnings(&broken);
     }
 }
 
@@ -213,9 +300,9 @@ fn tbl_06_a_table_made_in_word_warns_for_uneven_columns_only() {
         keys(&warnings).contains(&"TBL-06.widths")
     };
     assert!(warned(table("autofit", [4500, 4500], [quarter, rest])));
-    assert!(warned(table("fixed", [2000, 7000], ["", ""])));
-    // Word works these out itself, or shares the page evenly.
+    // Word works these out itself, or shares the page evenly, or nothing tells who set
+    // them.
     assert!(!warned(table("autofit", [2000, 7000], [auto, auto])));
     assert!(!warned(table("autofit", [2000, 7000], [dxa, more])));
-    assert!(!warned(table("fixed", [4500, 4508], ["", ""])));
+    assert!(!warned(table("fixed", [2000, 7000], [quarter, rest])));
 }
