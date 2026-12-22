@@ -17,8 +17,8 @@ fn text_only(inlines: &[Inline]) -> String {
         .collect()
 }
 
-/// MTH-01: amounts stay text in one pass in a paragraph with a colon and a link, and in
-/// table cells, however many there are.
+/// MTH-01: amounts stay text in one pass in a paragraph with a colon and a link, in a
+/// long table cell and in many cells, however many there are.
 #[test]
 fn mth_01_many_amounts_with_colons_links_and_cells_parse_in_linear_time() {
     let paragraph = |n: usize| format!("Budget : {}[total](#t).\n", "5 M$, 3 M$, ".repeat(n));
@@ -33,7 +33,16 @@ fn mth_01_many_amounts_with_colons_links_and_cells_parse_in_linear_time() {
         );
         assert!(matches!(content[1], Inline::Link { .. }));
     });
-    // Rows grow, not the cells: parsing one cell costs the square of its `$` signs.
+    // One cell grows, then the number of rows.
+    assert_linear(500, |n| {
+        let markdown = format!("| a |\n|---|\n| {}|\n", r"5 M$ \| 3 M$, ".repeat(n));
+        let blocks = parse_markdown(&markdown).value;
+        let [Block::Table(table)] = blocks.as_slice() else {
+            panic!("{blocks:?}");
+        };
+        let expected = "5 M$ | 3 M$, ".repeat(n);
+        assert_eq!(text_only(&table.rows[0][0]), expected.trim_end());
+    });
     let row = format!("| Coût : {}| 7 $ |\n", "5 M$, 3 M$, ".repeat(50));
     assert_linear(20, |rows| {
         let markdown = format!("| a | b |\n|---|---|\n{}", row.repeat(rows));

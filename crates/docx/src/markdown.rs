@@ -300,6 +300,7 @@ fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<(usize, TextBlock
         let start = line_starts.get(at.line.checked_sub(1)?)?;
         (start + at.column).checked_sub(1)
     };
+    let mut cells = CellReader::default();
     let mut blocks = HashSet::new();
     root.descendants()
         .filter_map(|node| {
@@ -318,9 +319,9 @@ fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<(usize, TextBlock
                 Some(cell) => Some(offset(cell.data.borrow().sourcepos.start)?),
                 None => None,
             };
-            let at = |position: LineColumn| {
+            let mut at = |position: LineColumn| {
                 let at = offset(position)?;
-                Some(cell.map_or(at, |cell| with_escaped_pipes(text, cell, at)))
+                Some(cell.map_or(at, |cell| cells.source(text, cell, at)))
             };
             let (open, close) = (at(data.sourcepos.start)?, at(data.sourcepos.end)?);
             // Never escape anything but an unescaped `$`, so that each round has fewer.
@@ -636,19 +637,38 @@ fn inline_link_end(bytes: &[u8], at: usize, end: usize) -> Option<usize> {
     (last < end && bytes[last] == b')').then_some(last + 1)
 }
 
-/// The offset in `text` of the byte that comes `at - cell` bytes after the start of a
-/// table cell at `cell` once each `\|` of the cell is read as `|`.
-fn with_escaped_pipes(text: &str, cell: usize, at: usize) -> usize {
-    let bytes = text.as_bytes();
-    let mut source = cell;
-    for _ in cell..at {
-        source += if bytes.get(source..source + 2) == Some(b"\\|") {
-            2
-        } else {
-            1
-        };
+/// Finds where the bytes of table cells are in the source text, where a `|` of a cell is
+/// written `\|`. It goes on from the byte it found last, so that asking for the bytes of a
+/// cell in order reads the cell once.
+#[derive(Default)]
+struct CellReader {
+    /// Where the cell starts.
+    cell: usize,
+    /// The byte found last, counted as if each `\|` of the cell were `|`.
+    at: usize,
+    /// Where that byte is in the source text.
+    source: usize,
+}
+
+impl CellReader {
+    /// The offset in `text` of the byte that comes `at - cell` bytes after the start of a
+    /// table cell at `cell` once each `\|` of the cell is read as `|`.
+    fn source(&mut self, text: &str, cell: usize, at: usize) -> usize {
+        if cell != self.cell || at < self.at {
+            *self = Self {
+                cell,
+                at: cell,
+                source: cell,
+            };
+        }
+        let bytes = text.as_bytes();
+        while self.at < at {
+            let escaped_pipe = bytes.get(self.source..self.source + 2) == Some(b"\\|");
+            self.source += if escaped_pipe { 2 } else { 1 };
+            self.at += 1;
+        }
+        self.source
     }
-    source
 }
 
 /// Whether the byte at `at` of `text` is a `$` that no backslash escapes.
@@ -2706,6 +2726,55 @@ mod tests {
         let before = ["", "", "| a | b |\n|---|---|\n| ", "- ", "# ", "1. x\n   "];
         let after = ["", "", "\n\n[a]: /u\n"];
         assert_one_pass_reads_as_rounds(&pieces, &before, &after, 3000);
+    }
+
+    #[test]
+    fn mth_01_escaped_pipes_before_a_dollar_leave_it_in_its_place() {
+        // Each cell with its formulas and its text.
+        let cases: &[(&str, &[&str], &str)] = &[
+            (
+                r"\| 5 M$, $x$ \| 3 M$, $y$",
+                &["x", "y"],
+                "| 5 M$, $x$ | 3 M$, $y$",
+            ),
+            (r"\|\|$x$\|\|a$b$ \| $z$", &["x", "z"], "||$x$||a$b$ | $z$"),
+            (
+                r"$a\|b$ \| 5$ \| $c\|d$",
+                &["a|b", "c|d"],
+                "$a|b$ | 5$ | $c|d$",
+            ),
+            (
+                "é\\|€ 5\u{a0}M$ \\| 漢$x$ \\| $y$",
+                &["y"],
+                "é|€ 5\u{a0}M$ | 漢$x$ | $y$",
+            ),
+            (
+                r"`a\|$b$` 5 M$ \| 3 M$ $x$",
+                &["x"],
+                "a|$b$ 5 M$ | 3 M$ $x$",
+            ),
+            (r"\$5 \| 5 M$ \| \$ $x$", &["x"], "$5 | 5 M$ | $ $x$"),
+            (
+                r"&amp;\|5 M$ &#36; \| 3 M$, $x$",
+                &["x"],
+                "&|5 M$ $ | 3 M$, $x$",
+            ),
+            (r"$$x$$ \| 5 M$ \| 3 M$", &["x"], "$$x$$ | 5 M$ | 3 M$"),
+            (r"$x \| 5 $ \| 3 M$, $", &[], "$x | 5 $ | 3 M$, $"),
+        ];
+        for (cell, math, plain) in cases {
+            // Twice in the row: the second cell is read from its own start.
+            let table = format!("| a | b |\n|---|---|\n| {cell} | {cell} |\n");
+            assert_eq!(formulas(&table), [*math, *math].concat(), "{cell}");
+            let arena = Arena::new();
+            let cells: Vec<String> = parse_tree(&arena, &table, true)
+                .descendants()
+                .filter(|node| matches!(node.data.borrow().value, NodeValue::TableCell))
+                .skip(2)
+                .map(plain_text)
+                .collect();
+            assert_eq!(cells, [*plain, *plain], "{cell}");
+        }
     }
 
     #[test]
