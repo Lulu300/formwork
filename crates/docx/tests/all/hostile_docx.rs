@@ -149,6 +149,28 @@ fn tbl_09_a_span_that_meets_a_merged_cell_warns() {
     assert!(markdown.contains("<td>d</td>"), "{markdown}");
 }
 
+/// TBL-09: a wide row does not make each of many short rows as wide, whether its cells are
+/// real, spanned or skipped.
+#[test]
+fn tbl_09_a_table_with_many_rows_stays_about_as_large_as_its_content() {
+    // Enough for the empty cells to pass what a document may add.
+    let rows = 3_000;
+    let short = row("", &[cell("", "b")]).repeat(rows);
+    let table = |first: String| format!("<w:tbl>{first}{short}</w:tbl>");
+    let title = row("", &[cell(r#"<w:gridSpan w:val="63"/>"#, "a")]);
+    let (markdown, warnings) = read(&table(title));
+    assert_eq!(keys(&warnings), [""; 0]);
+    assert!(markdown.matches("<td").count() < 3 * rows);
+    assert_eq!(markdown.matches(">b<").count(), rows);
+
+    let wide = row("", &vec![cell("", "a"); 1_000]);
+    let (markdown, warnings) = read(&table(wide));
+    assert_eq!(keys(&warnings), ["TBL-09.columns"]);
+    assert!(markdown.matches("<td").count() < 3 * rows);
+    assert_eq!(markdown.matches(">a<").count(), 63);
+    assert_eq!(markdown.matches(">b<").count(), rows);
+}
+
 /// Elements nested too deep are refused, in any part, and those a reader accepts do not
 /// overflow the stack of a thread, whatever they are.
 #[test]
