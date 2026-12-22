@@ -43,7 +43,7 @@ In `ci.yml`, the `changes` job selects the jobs with the rules above (`scripts/f
 | Manifest or lockfile | `dependencies` and `msrv` too |
 | Unknown path, workflow, `ci/`, `fw` | All |
 
-A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all. A new job must be in `allJobs` and in the `needs` of `gate`. [RELEASE.md](RELEASE.md#ci-runs) explains manual runs and queues.
+A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all, and fills the [Rust cache](RELEASE.md#rust-cache-linux) that the `linux` and `app` jobs read. A new job must be in `allJobs` and in the `needs` of `gate`. [RELEASE.md](RELEASE.md#ci-runs) explains manual runs and queues.
 
 ## Pitfall evidence
 

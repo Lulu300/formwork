@@ -320,7 +320,7 @@ The Linux jobs run in `${REGISTRY_HOST}/lulu300/formwork-ci:<rust version>-<n>-<
 The `linux` and `app` jobs of `ci.yml` restore the crates registry and the compiled dependencies with `Swatinem/rust-cache`, pinned to a commit. The workspace's own crates and test binaries are never in it. The key holds the image tag, the job, the installed toolchains, the `CARGO_*` variables, the dependencies in `Cargo.lock` and the crates' manifests.
 
 - **Who writes.** Only a successful full run on `main` whose key has no entry yet, so in practice the nightly run: a merge skips the suites. To fill it sooner, start `ci.yml` on `main` with `jobs=linux`. The Forgejo runner also keeps what a pull request writes in a scope of its own, which `main` and the other pull requests cannot read.
-- **Changed dependencies.** The job starts from the last cache of the same image and toolchain, and Cargo rebuilds what changed. A new image or toolchain starts from nothing.
+- **Changed dependencies.** The job starts from the last cache of the same image and toolchain, and Cargo rebuilds what changed. The action first drops what was compiled over a week ago, so an old cache saves only the downloads. A new image or toolchain starts from nothing.
 - **Size.** About 2.7 GB for both jobs. The runner has no size limit: it deletes an entry after 7 days without use, and 30 days after its creation at the latest. One entry per job and night at most gives a ceiling of about 21 GB, if the dependencies changed every day.
 - **Trouble.** A missing entry, or a download that fails, means a normal build. If a damaged entry makes a build fail (`E0786`), change `prefix-key` in both jobs, and in the test that checks it.
 
