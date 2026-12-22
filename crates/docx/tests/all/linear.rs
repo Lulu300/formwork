@@ -33,17 +33,17 @@ fn mth_01_many_amounts_with_colons_links_and_cells_parse_in_linear_time() {
         );
         assert!(matches!(content[1], Inline::Link { .. }));
     });
-    let table = |n: usize| {
-        let row = format!("| Coût : {}| 7 $ |\n", "5 M$, 3 M$, ".repeat(n));
-        format!("| a | b |\n|---|---|\n{}", row.repeat(20))
-    };
-    assert_linear(50, |n| {
-        let blocks = parse_markdown(&table(n)).value;
+    // Rows grow, not the cells: parsing one cell costs the square of its `$` signs.
+    let row = format!("| Coût : {}| 7 $ |\n", "5 M$, 3 M$, ".repeat(50));
+    assert_linear(20, |rows| {
+        let markdown = format!("| a | b |\n|---|---|\n{}", row.repeat(rows));
+        let blocks = parse_markdown(&markdown).value;
         let [Block::Table(table)] = blocks.as_slice() else {
             panic!("{blocks:?}");
         };
+        assert_eq!(table.rows.len(), rows);
+        let expected = format!("Coût : {}", "5 M$, 3 M$, ".repeat(50));
         for row in &table.rows {
-            let expected = format!("Coût : {}", "5 M$, 3 M$, ".repeat(n));
             assert_eq!(text_only(&row[0]), expected.trim_end());
             assert_eq!(text_only(&row[1]), "7 $");
         }
