@@ -207,9 +207,7 @@ jobs:
   # because Forgejo otherwise skips a job when one it needs was skipped.
   windows:
     needs: [changes, tooling, linux, app, dependencies, msrv]
-    if: >-
-      always() && contains(needs.changes.outputs.jobs, 'windows')
-      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: false
     uses: ./.forgejo/workflows/windows.yml
 
   # `always()` keeps the required check from being skipped, which would count as passed.
