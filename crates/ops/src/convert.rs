@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use formwork_core::diagram::DiagramRenderer;
 use formwork_core::family::{VariantPackage, primary_subtag};
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message::{self, Language, Text};
@@ -830,9 +831,7 @@ fn record_pdf(
     match export {
         Ok(engine) => {
             // The conversion that made the DOCX may have given the same warnings.
-            for warning in engine.warnings {
-                add_once(warnings, warning);
-            }
+            add_all_once(warnings, engine.warnings);
             converted.pdf = Some(pdf.to_path_buf());
             converted.pdf_engine = Some(engine.value.to_owned());
         }
@@ -1224,168 +1223,249 @@ fn from_markdown(
                 )
             })
         });
-        let made = (|| {
-            let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
-            let docx = if paths.document.is_some() || word_pdf {
-                Some(
-                    formwork_docx::markdown_to_docx_prepared(
-                        &prepared,
-                        folder_of(&request.input),
-                        &job.package,
-                        &explicit_values(request),
-                        request.allow_missing,
-                        request.lang.as_deref(),
-                        &renderer,
-                    )
-                    .map_err(|error| {
-                        let package = &job.package;
-                        formwork_docx::with_body_start_lang(
-                            error,
-                            package.profile.body.start,
-                            &package.lang,
-                        )
-                    })?,
-                )
-            } else {
-                None
-            };
-            // The web page is made in memory, before anything is written: written here, its
-            // fonts embedded by the CLI's helper.
-            let html = match paths.html {
-                Some(_) => {
-                    let page = formwork_html_writer::write_prepared(
-                        &prepared,
-                        folder_of(&request.input),
-                        &job.package,
-                        &explicit_values(request),
-                        request.allow_missing,
-                        &renderer,
-                    )?;
-                    let mut finished = crate::web_page::render_page(
-                        request.diagram_cli.as_deref(),
-                        &page.value,
-                        &request.cancel,
-                    );
-                    finished.warnings.splice(0..0, page.warnings);
-                    Some(finished)
-                }
-                None => None,
-            };
-            let mut warnings = Vec::new();
-            // Without a DOCX, a template that names no body font is the theme's own case: its
-            // diagrams are outlines of the bundled font, as for a language without a template,
-            // so the Word wording of MER-03 has nothing to tell.
-            let theme_only = docx.is_none();
-            let docx = docx.map(|docx| {
-                warnings.extend(docx.warnings);
-                docx.value
-            });
+        let written = (|| {
+            let made = make_outputs(request, &job, &prepared, &renderer, &paths)?;
+            let docx = made.docx.as_deref();
+            let mut warnings = made.warnings;
             warnings.extend(job.warnings);
             // The names are held once everything made in memory has succeeded.
-            let (paths, mut claim) = Paths::claim(candidates, policy)?;
-            let mut converted = paths.converted(&job.package, job.theme.as_ref(), false);
-            if let (Some(path), Some(docx)) = (&paths.document, &docx) {
-                claim.write(path, docx)?;
+            let (paths, claim) = Paths::claim(candidates, policy)?;
+            let mut writing = Writing {
+                request,
+                converted: paths.converted(&job.package, job.theme.as_ref(), false),
+                paths,
+                claim,
+                warnings,
+            };
+            writing.document_and_page(docx, made.html)?;
+            let pdf = writing.paths.pdf.clone();
+            if let (Some(pdf), Some(PdfSource::Word(choice))) = (&pdf, job.pdf) {
+                writing.word_pdf(pdf, choice, docx.expect("a Word PDF has its DOCX"))?;
             }
-            if let (Some(path), Some(html)) = (&paths.html, html) {
-                // The document's own warnings were given by the DOCX, if any, once.
-                html.warnings
-                    .into_iter()
-                    .for_each(|warning| add_once(&mut warnings, warning));
-                claim.write(path, html.value.as_bytes())?;
-                converted.html = Some(path.clone());
-            }
-            // A written document or web page stays when the PDF fails (D18).
-            let document_written = paths.document.is_some() || converted.html.is_some();
-            if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
-                let docx = docx.as_deref().expect("a Word PDF has its DOCX");
-                // The DOCX in memory is the copy's source: the file is not read back.
-                let source = match &paths.document {
-                    Some(document) => ExportSource::Written(document, docx),
-                    None => ExportSource::Memory(docx),
-                };
-                let export = named(export_claimed(
-                    source,
-                    pdf,
-                    choice,
-                    &mut warnings,
-                    &mut claim,
-                    &request.cancel,
-                ));
-                record_pdf(
-                    export,
-                    choice,
-                    pdf,
-                    document_written,
-                    &mut converted,
-                    &mut warnings,
-                )?;
-            }
-            if let (Some(pdf), Some(compiling)) = (&paths.pdf, compiling) {
-                // The document's own warnings were given by the DOCX, if any, once.
-                theme_warnings
-                    .into_iter()
-                    .for_each(|warning| add_once(&mut warnings, warning));
+            if let (Some(pdf), Some(compiling)) = (&pdf, compiling) {
                 let compiled = compiling
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                let rendered = compiled.and_then(|rendered| {
-                    claim.write(pdf, &rendered.value)?;
-                    Ok(Output {
-                        value: THEME_ENGINE,
-                        warnings: rendered.warnings,
-                    })
-                });
-                record_pdf(
-                    rendered,
-                    PdfEngine::Theme,
-                    pdf,
-                    document_written,
-                    &mut converted,
-                    &mut warnings,
-                )?;
+                writing.theme_pdf(pdf, theme_warnings, compiled)?;
             }
-
-            // Beside a failed PDF, the written page is the conversion's output.
-            if let (None, Some(_), Some(html)) =
-                (&paths.document, &converted.pdf_error, &converted.html)
-            {
-                converted.output = html.clone();
-            }
-
-            if theme_only {
+            // Without a DOCX, a template that names no body font is the theme's own case: its
+            // diagrams are outlines of the bundled font, as for a language without a template,
+            // so the Word wording of MER-03 has nothing to tell.
+            if docx.is_none() {
                 let no_font = message::mer_03_no_font();
-                warnings.retain(|warning| warning.text.key() != no_font.key());
+                (writing.warnings).retain(|warning| warning.text.key() != no_font.key());
             }
-
             if let Some(source) = write_back.filter(|_| job.changed) {
-                let rewritten = front_matter::update(markdown, &job.front_matter)?;
-                let path = request.input.display();
-                match source.write_back(rewritten.value.as_bytes())? {
-                    Replaced::Done(lost) => {
-                        converted.input_updated = true;
-                        warnings.extend(rewritten.warnings);
-                        warnings.extend(replaced_warnings(path, &lost));
-                    }
-                    Replaced::Changed => {
-                        warnings.push(Warning::new(message::enc_06_source_changed(path)));
-                    }
-                    Replaced::Refused(error) => {
-                        let text = message::enc_06_source_refused(path, error);
-                        warnings.push(Warning::new(text));
-                    }
-                }
+                writing.input(source, markdown, &job.front_matter)?;
             }
-            warnings.extend(claim.take_warnings());
-            Ok(Output {
-                value: converted,
-                warnings,
-            })
+            Ok(writing.finish())
         })();
         // A compile still running here belongs to a conversion that failed.
         compile_cancel.cancel();
-        made
+        written
     })
+}
+
+/// The outputs of a Markdown conversion made in memory, before anything is written.
+struct Made {
+    /// The document, for itself or for the PDF Word or LibreOffice makes from it.
+    docx: Option<Vec<u8>>,
+    /// The warnings of the document.
+    warnings: Vec<Warning>,
+    /// The web page, its fonts embedded by the CLI's helper.
+    html: Option<Output<String>>,
+}
+
+/// Makes the outputs of `job` that `paths` asks for and that come from this process: the
+/// DOCX and the web page.
+fn make_outputs(
+    request: &ConvertRequest,
+    job: &MarkdownJob,
+    prepared: &PreparedMarkdown,
+    renderer: &dyn DiagramRenderer,
+    paths: &Paths,
+) -> Result<Made, Error> {
+    let package = &job.package;
+    let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
+    let docx = if paths.document.is_some() || word_pdf {
+        let made = formwork_docx::markdown_to_docx_prepared(
+            prepared,
+            folder_of(&request.input),
+            package,
+            &explicit_values(request),
+            request.allow_missing,
+            request.lang.as_deref(),
+            renderer,
+        );
+        Some(made.map_err(|error| {
+            let start = package.profile.body.start;
+            formwork_docx::with_body_start_lang(error, start, &package.lang)
+        })?)
+    } else {
+        None
+    };
+    let html = if paths.html.is_some() {
+        let page = formwork_html_writer::write_prepared(
+            prepared,
+            folder_of(&request.input),
+            package,
+            &explicit_values(request),
+            request.allow_missing,
+            renderer,
+        )?;
+        let cli = request.diagram_cli.as_deref();
+        let mut finished = crate::web_page::render_page(cli, &page.value, &request.cancel);
+        finished.warnings.splice(0..0, page.warnings);
+        Some(finished)
+    } else {
+        None
+    };
+    let (docx, warnings) = match docx {
+        Some(docx) => (Some(docx.value), docx.warnings),
+        None => (None, Vec::new()),
+    };
+    Ok(Made {
+        docx,
+        warnings,
+        html,
+    })
+}
+
+/// A Markdown conversion whose outputs are written to the names it holds.
+struct Writing<'a> {
+    request: &'a ConvertRequest,
+    paths: Paths,
+    claim: Claim,
+    converted: Converted,
+    warnings: Vec<Warning>,
+}
+
+impl Writing<'_> {
+    /// Writes the document and the web page, when their paths ask for them.
+    fn document_and_page(
+        &mut self,
+        docx: Option<&[u8]>,
+        html: Option<Output<String>>,
+    ) -> Result<(), Error> {
+        if let (Some(path), Some(docx)) = (&self.paths.document, docx) {
+            self.claim.write(path, docx)?;
+        }
+        if let (Some(path), Some(html)) = (&self.paths.html, html) {
+            add_all_once(&mut self.warnings, html.warnings);
+            self.claim.write(path, html.value.as_bytes())?;
+            self.converted.html = Some(path.clone());
+        }
+        Ok(())
+    }
+
+    /// Exports `docx` to `pdf` with Word, LibreOffice or ONLYOFFICE, as `choice` says.
+    fn word_pdf(&mut self, pdf: &Path, choice: PdfEngine, docx: &[u8]) -> Result<(), Error> {
+        // The DOCX in memory is the copy's source: the file is not read back.
+        let source = match &self.paths.document {
+            Some(document) => ExportSource::Written(document, docx),
+            None => ExportSource::Memory(docx),
+        };
+        let export = named(export_claimed(
+            source,
+            pdf,
+            choice,
+            &mut self.warnings,
+            &mut self.claim,
+            &self.request.cancel,
+        ));
+        self.record_pdf(export, choice, pdf)
+    }
+
+    /// Writes to `pdf` the theme PDF its helper `compiled` from a job with the warnings
+    /// `job_warnings`.
+    fn theme_pdf(
+        &mut self,
+        pdf: &Path,
+        job_warnings: Vec<Warning>,
+        compiled: Result<Output<Vec<u8>>, Error>,
+    ) -> Result<(), Error> {
+        add_all_once(&mut self.warnings, job_warnings);
+        let rendered = compiled.and_then(|rendered| {
+            self.claim.write(pdf, &rendered.value)?;
+            Ok(Output {
+                value: THEME_ENGINE,
+                warnings: rendered.warnings,
+            })
+        });
+        self.record_pdf(rendered, PdfEngine::Theme, pdf)
+    }
+
+    /// Records the outcome of a PDF export ([`record_pdf`]). A written document or web page
+    /// stays when the PDF fails (D18).
+    fn record_pdf(
+        &mut self,
+        export: Result<Output<&'static str>, Error>,
+        asked: PdfEngine,
+        pdf: &Path,
+    ) -> Result<(), Error> {
+        let document_written = self.paths.document.is_some() || self.converted.html.is_some();
+        record_pdf(
+            export,
+            asked,
+            pdf,
+            document_written,
+            &mut self.converted,
+            &mut self.warnings,
+        )
+    }
+
+    /// Writes the explicit values of the request into the front matter of its input, the
+    /// `markdown` read from `source`.
+    fn input(
+        &mut self,
+        source: &Source,
+        markdown: &str,
+        front_matter: &FrontMatter,
+    ) -> Result<(), Error> {
+        let rewritten = front_matter::update(markdown, front_matter)?;
+        let path = self.request.input.display();
+        match source.write_back(rewritten.value.as_bytes())? {
+            Replaced::Done(lost) => {
+                self.converted.input_updated = true;
+                self.warnings.extend(rewritten.warnings);
+                self.warnings.extend(replaced_warnings(path, &lost));
+            }
+            Replaced::Changed => {
+                let text = message::enc_06_source_changed(path);
+                self.warnings.push(Warning::new(text));
+            }
+            Replaced::Refused(error) => {
+                let text = message::enc_06_source_refused(path, error);
+                self.warnings.push(Warning::new(text));
+            }
+        }
+        Ok(())
+    }
+
+    /// What the conversion wrote, with every warning.
+    fn finish(mut self) -> Output<Converted> {
+        // Beside a failed PDF, the written page is the conversion's output.
+        if let (None, Some(_), Some(html)) = (
+            &self.paths.document,
+            &self.converted.pdf_error,
+            &self.converted.html,
+        ) {
+            self.converted.output = html.clone();
+        }
+        self.warnings.extend(self.claim.take_warnings());
+        Output {
+            value: self.converted,
+            warnings: self.warnings,
+        }
+    }
+}
+
+/// Adds the `more` warnings of another output of the same conversion: the document's own
+/// were given by the DOCX, if any, once ([`add_once`]).
+fn add_all_once(warnings: &mut Vec<Warning>, more: Vec<Warning>) {
+    for warning in more {
+        add_once(warnings, warning);
+    }
 }
 
 /// Adds `warning` unless `warnings` has it. Two outputs of one conversion that each show
