@@ -403,21 +403,31 @@ test("a document that times out or loses its worker fails by name, and the other
   }
 });
 
-test("an interrupted check fails, stops every LibreOffice and removes its work", unix, async t => {
-  const corpus = sealedCorpus(t, { first: valid, second: valid, third: valid });
-  const { env, temp, started } = libreofficeSetup(t, corpus, "interrupted", 2);
-  const check = spawn("bash", [libreoffice], { env, stdio: "ignore" });
-  const ended = once(check, "exit");
-  while (readdirSync(started).filter(name => readFileSync(join(started, name), "utf8")).length < 2) {
-    assert.equal(check.exitCode, null, "the check ended by itself");
-    await setTimeout(20);
-  }
-  check.kill("SIGTERM");
-  assert.deepEqual(await ended, [143, null]);
-  assert.deepEqual(readdirSync(temp), []);
-  assert.equal(readdirSync(started).length, 2, "a worker took another document");
-  for (const name of readdirSync(started)) {
-    assert.throws(() => process.kill(Number(readFileSync(join(started, name), "utf8")), 0), /ESRCH/, name);
-  }
-  assert.equal(bash(`verify_corpus ${JSON.stringify(corpus)}`).status, 0);
-});
+// Ctrl-C and a closed terminal signal the whole process group: the script and its workers at once.
+for (const [signal, code, group] of [["SIGTERM", 143, false], ["SIGTERM", 143, true], ["SIGINT", 130, true],
+  ["SIGHUP", 129, true]]) {
+  const target = signal + " to " + (group ? "its process group" : "the script");
+  test("a check interrupted by " + target + " fails, stops every LibreOffice and removes its work", unix, async t => {
+    const corpus = sealedCorpus(t, { first: valid, second: valid, third: valid });
+    const { env, temp, started } = libreofficeSetup(t, corpus, "interrupted", 2);
+    const running = () => readdirSync(started).map(name => Number(readFileSync(join(started, name), "utf8")))
+      .filter(pid => pid && spawnSync("kill", ["-0", String(pid)]).status === 0);
+    // `detached` gives the check a process group of its own.
+    const check = spawn("bash", [libreoffice], { env, stdio: "ignore", detached: true });
+    const ended = once(check, "exit");
+    try {
+      while (running().length < 2) {
+        assert.equal(check.exitCode, null, "the check ended by itself");
+        await setTimeout(20);
+      }
+      process.kill(group ? -check.pid : check.pid, signal);
+      assert.deepEqual(await ended, [code, null]);
+      assert.deepEqual(running(), [], "a LibreOffice still runs");
+    } finally {
+      for (const pid of running()) process.kill(pid, "SIGKILL");
+    }
+    assert.deepEqual(readdirSync(temp), []);
+    assert.equal(readdirSync(started).length, 2, "a worker took another document");
+    assert.equal(bash(`verify_corpus ${JSON.stringify(corpus)}`).status, 0);
+  });
+}

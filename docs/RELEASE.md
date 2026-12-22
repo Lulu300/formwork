@@ -40,7 +40,7 @@ Measure speed and memory on a quiet machine and record the load average. Measure
 
 Check that the CI runs of the commit are green on the three systems: `ci.yml` on Linux (tests, speed, LibreOffice, schema and PDF checks, and the build with the minimum Rust version), the `app` job of `ci.yml`, the `macos` job of `macos.yml` on the Mac runner and `windows.yml` on the Windows runner. See "CI runs" below for what starts each of them. Start the Mac runner before the macOS jobs and stop it after.
 
-For a manual run, use the Actions page or the Forgejo dispatch API. Select `jobs=linux` in `ci.yml` for the six Linux jobs or `jobs=lint` for formatting and strict Clippy with front-end preparation. In `windows.yml`, choose `lint`, `tests`, `package` or `all` (default). In `macos.yml`, choose `tests`, `package` or `all` (default). Use `tests` for checks without installers on either platform. A manual `linux.yml` run only builds the installers. For a toolchain change, build the new CI image first (see "CI machines" below).
+For a manual run, use the Actions page or the Forgejo dispatch API. Select `jobs=linux` in `ci.yml` for the five Linux jobs or `jobs=lint` for formatting and strict Clippy with front-end preparation. In `windows.yml`, choose `lint`, `tests`, `package` or `all` (default). In `macos.yml`, choose `tests`, `package` or `all` (default). Use `tests` for checks without installers on either platform. A manual `linux.yml` run only builds the installers. For a toolchain change, build the new CI image first (see "CI machines" below).
 
 Locally on the Mac, also run:
 
@@ -245,7 +245,7 @@ Before publication, write down what the steps above proved, for the release comm
   "version": "4.14.0",
   "source": "<full SHA of the release commit>",
   "tests": {
-    "ci-linux": {"status": "pass", "source": "<same SHA>", "report": "ci.yml run <n>: the six Linux jobs, app included"},
+    "ci-linux": {"status": "pass", "source": "<same SHA>", "report": "ci.yml run <n>: the five Linux jobs, app included"},
     "ci-macos": {"status": "pass", "source": "<same SHA>", "report": "macos.yml run <n>, jobs=tests"},
     "ci-windows": {"status": "pass", "source": "<same SHA>", "report": "windows.yml run <n>"},
     "package-macos": {"status": "pass", "source": "<same SHA>", "report": "macos.yml run <n>, jobs=package, release=true"},

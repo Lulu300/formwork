@@ -85,7 +85,7 @@ fi
 # `claimed`, which only one can do, and leaves `opened` or `failed` in `results`.
 open_documents() {
     local profile=$work/lo-profile-$1 docx name status problem conversion=
-    trap '[[ -z $conversion ]] || { kill "$conversion" 2>/dev/null; wait "$conversion"; }; exit 143' TERM
+    trap '[[ -z $conversion ]] || { kill "$conversion" 2>/dev/null; wait "$conversion"; }; exit 143' HUP INT TERM
     for docx in "$docx_folder"/*.docx; do
         name=$(basename "$docx" .docx)
         mkdir "$work/claimed/$name" 2>/dev/null || continue
