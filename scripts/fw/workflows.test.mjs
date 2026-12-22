@@ -62,6 +62,18 @@ test("the jobs run every suite and check, and the supported Linux builds the app
   assert.match(jobs.msrv, /cargo \+[\d.]+ check/);
 });
 
+test("only full runs of main fill the Rust cache, under the image of their job", () => {
+  const cached = Object.keys(jobs).filter(name => jobs[name].includes("rust-cache@"));
+  assert.deepEqual(cached, ["linux", "app"]);
+  for (const name of cached) {
+    const image = /formwork-ci:(\S+)$/m.exec(jobs[name])[1];
+    assert.match(jobs[name], /uses: Swatinem\/rust-cache@[0-9a-f]{40} # v/);
+    assert.ok(jobs[name].includes("\n          prefix-key: formwork-" + image + "\n"), name);
+    // A manual lint run would leave an incomplete cache under the same key.
+    assert.ok(jobs[name].includes("\n          save-if: ${{ github.ref == 'refs/heads/main' && github.event.inputs.jobs != 'lint' }}\n"), name);
+  }
+});
+
 test("manual runs share the runner and retain separate lint, tests and packaging selections", () => {
   for (const file of [ci, linux, windows]) assert.match(file, /^  group: .*formwork-home-server/m);
   assert.match(ci, /options: \[linux, lint\]/);
