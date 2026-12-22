@@ -29,7 +29,7 @@ pub use commands::job::{DiagramCli, JobCli};
 pub use commands::open::OpenablePaths;
 pub use profiles::{FormworkHome, ProfileListCache};
 pub use settings::{LoadedSettings, Settings, SettingsFile};
-pub use themes::ThemeRequests;
+pub use themes::requests::ThemeRequests;
 use updates::PendingUpdate;
 
 use tauri::ipc::Invoke;
@@ -49,42 +49,42 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         profiles::list_profiles,
         profiles::is_installed,
         profiles::slug,
-        profiles::inspect_template,
-        profiles::template_language,
-        profiles::template_places,
-        profiles::profile_places,
-        profiles::template_links,
-        profiles::profile_links,
-        profiles::template_layout,
-        profiles::profile_suggestions,
-        profiles::save_blank_profile,
-        profiles::save_new_profile,
-        profiles::save_profile,
-        profiles::add_variant,
-        profiles::remove_variant,
-        profiles::replace_template,
-        profiles::copy_template,
-        profiles::template_texts,
-        profiles::edit_template_texts,
-        profiles::check_template,
-        profiles::pending_templates,
-        profiles::accept_template,
-        profiles::repair_template,
-        profiles::restore_template,
-        profiles::bake_template,
-        profiles::export_template,
-        profiles::mark_template,
-        profiles::export_profile,
-        profiles::template_copy,
-        profiles::remove_profile,
-        profiles::read_bundle,
-        profiles::import_profiles,
-        profiles::profile_previews,
-        profiles::render_preview,
-        profiles::output_name_preview,
-        profiles::date_example,
-        profiles::typeset_sample,
-        profiles::typography_defaults,
+        profiles::inspect::inspect_template,
+        profiles::inspect::template_language,
+        profiles::inspect::template_places,
+        profiles::inspect::profile_places,
+        profiles::inspect::template_links,
+        profiles::inspect::profile_links,
+        profiles::inspect::template_layout,
+        profiles::inspect::profile_suggestions,
+        profiles::install::save_blank_profile,
+        profiles::install::save_new_profile,
+        profiles::install::save_profile,
+        profiles::install::add_variant,
+        profiles::install::remove_variant,
+        profiles::template::replace_template,
+        profiles::template::copy_template,
+        profiles::template::template_texts,
+        profiles::template::edit_template_texts,
+        profiles::template::check_template,
+        profiles::template::pending_templates,
+        profiles::template::accept_template,
+        profiles::template::repair_template,
+        profiles::template::restore_template,
+        profiles::template::bake_template,
+        profiles::template::export_template,
+        profiles::template::mark_template,
+        profiles::install::export_profile,
+        profiles::template::template_copy,
+        profiles::install::remove_profile,
+        profiles::install::read_bundle,
+        profiles::install::import_profiles,
+        profiles::preview::profile_previews,
+        profiles::preview::render_preview,
+        profiles::preview::output_name_preview,
+        profiles::preview::date_example,
+        profiles::preview::typeset_sample,
+        profiles::preview::typography_defaults,
         themes::theme_catalog,
         themes::system_fonts,
         themes::theme_profile_draft,
@@ -95,11 +95,11 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         themes::export_theme,
         themes::built_in_words,
         themes::add_theme_variant,
-        themes::theme_preview,
-        themes::theme_gallery,
+        themes::render::theme_preview,
+        themes::gallery::theme_gallery,
         thumbnails::page_thumbnails,
-        themes::theme_page,
-        themes::theme_logo,
+        themes::render::theme_page,
+        themes::render::theme_logo,
         commands::document::form,
         commands::document::check_file,
         commands::document::bump_version,
@@ -168,7 +168,7 @@ pub fn run() {
     {
         let (store, home) = (store.clone(), home.clone());
         std::thread::spawn(move || {
-            themes::prune_caches(&store, &home);
+            themes::gallery::prune_caches(&store, &home);
             memory::trim_heap();
         });
     }
@@ -193,7 +193,7 @@ pub fn run() {
         // view keeps less memory (`webview`).
         .setup({
             let previews = home.join("cache").join("previews");
-            let theme_files = themes::theme_files(&home);
+            let theme_files = themes::gallery::theme_files(&home);
             let home = home.clone();
             let store = store.clone();
             move |app| {
@@ -242,7 +242,7 @@ pub fn run() {
         .manage(FormworkHome(home.clone()))
         .manage(OpenablePaths::default())
         .manage(UiLanguage::default())
-        .manage(themes::ThemeRequests::default())
+        .manage(themes::requests::ThemeRequests::default())
         .manage(PendingUpdate::default())
         .manage(DiagramCli(formwork_ops::diagram::installed_cli()))
         .manage(JobCli(formwork_ops::diagram::installed_cli()))

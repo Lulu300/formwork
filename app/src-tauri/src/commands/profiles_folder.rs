@@ -168,7 +168,7 @@ pub(crate) async fn remove_all_profiles(
         let _own = crate::watch::own_write(crate::watch::Writes::every_profile());
         let removed = ui.value(formwork_ops::remove_all_profiles(&store))?;
         // The previews of a profile are a convenience: they never fail the removal.
-        crate::themes::prune_caches(&store, &home.0);
+        crate::themes::gallery::prune_caches(&store, &home.0);
         Ok(removed)
     })
     .await
