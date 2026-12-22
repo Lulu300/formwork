@@ -336,7 +336,7 @@ fn date_default(date: crate::profile::DateDefault) -> FieldDefault {
 }
 
 #[test]
-fn d8_defaults_fill_only_fields_the_document_leaves_empty() {
+fn defaults_fill_only_fields_the_document_leaves_empty() {
     use crate::profile::DateDefault::{Conversion, File};
     let mut dated = profile(vec![
         ("status", field("s", |f| f.default = Some("Draft".into()))),

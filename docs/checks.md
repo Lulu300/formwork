@@ -18,7 +18,7 @@
 
 Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. When a split would read worse, use `#[expect(…, reason = "…")]`.
 
-`rust` and `app` also fail on a doc comment that links to a missing item.
+`rust` and `app` also fail on a doc comment that links to a missing item, except in test code.
 
 A clone is new when the branch added one of its places, not when it moved or edited them. Renamed copies are not found. Share the code, or put a justified copy between `jscpd:ignore-start: <reason>` and `jscpd:ignore-end` comments. Tests count: helpers can share setup. Svelte styles do not: each component owns its own.
 

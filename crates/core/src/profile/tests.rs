@@ -126,7 +126,7 @@ fn spec_example_parses() {
 }
 
 #[test]
-fn d8_defaults_read_as_text_or_as_a_date() {
+fn defaults_read_as_text_or_as_a_date() {
     let yaml = "fields:\n  a: { default: Limitée }\n  b: { default: { date: conversion } }\n  c: { default: { date: file } }\n  d: { default: \"1.10\" }\n  e: { default: 2 }\n  f: { default: true }\n";
     #[derive(Deserialize, Serialize)]
     struct Fields {

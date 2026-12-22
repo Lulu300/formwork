@@ -98,7 +98,7 @@ fn write_dated(home: &Home, name: &str, content: &str) -> PathBuf {
 }
 
 #[test]
-fn d8_date_defaults_give_the_conversion_or_file_day_in_the_variant_language() {
+fn date_defaults_give_the_conversion_or_file_day_in_the_variant_language() {
     let home = Home::new();
     install_dated(&home);
     let store = home.store();
