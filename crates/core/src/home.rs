@@ -117,7 +117,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
 /// that a caller with a warning channel can warn (ENC-06.flush-weakened).
 pub fn write_atomic_flushed(path: &Path, bytes: &[u8]) -> Result<bool, Error> {
     let (temp, _, full_flush) = stage(path, &mut &*bytes, false)?;
-    persist(temp, path, None)?;
+    persist(temp, path, None, rename_over)?;
     Ok(full_flush)
 }
 
@@ -170,7 +170,7 @@ pub fn write_keeping_flushed(
             return exchange(temp, path, unchanged, swap, written);
         }
         _ => {
-            if !persist(temp, path, unchanged)? {
+            if !persist(temp, path, unchanged, rename_over)? {
                 return Ok(None);
             }
         }
@@ -178,59 +178,51 @@ pub fn write_keeping_flushed(
     Ok(Some(written))
 }
 
-/// Renames `temp` over `path`; `false`, with `path` left alone, when it had to wait for
-/// another program and `path` is not `unchanged` any more.
-///
-/// The standard library's rename, not `NamedTempFile::persist`: on Windows that one is
-/// refused while any program, even another thread of Formwork, reads `path`.
+/// `ERROR_SHARING_VIOLATION` of Windows: another program holds the file.
+const SHARING_VIOLATION: i32 = 32;
+
+/// How often [`persist`] tries: with the wait of [`rename_over`], for half a second.
+const TRIES: u32 = 10;
+
+/// Replaces `path` with `temp` through `rename`, tried again while its error says that
+/// another program holds the file. The holder may have saved it, so `path` must still be
+/// `unchanged` before each new try: `false`, with `path` left alone, when it is not.
 fn persist(
     temp: tempfile::NamedTempFile,
     path: &Path,
     unchanged: Option<&Unchanged<'_>>,
+    rename: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> Result<bool, Error> {
     let temp = temp.into_temp_path().keep().map_err(|e| e.error)?;
-    let renamed = rename_when_free(
-        || fs::rename(&temp, path),
-        |error| held(path, error),
-        || std::thread::sleep(Duration::from_millis(50)),
-        || unchanged.map_or(Ok(true), |unchanged| unchanged(path)),
-    );
+    let mut tries = 1;
+    let renamed = loop {
+        match rename(&temp, path) {
+            Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) && tries < TRIES => tries += 1,
+            other => break other.map(|()| true),
+        }
+        match unchanged.map_or(Ok(true), |unchanged| unchanged(path)) {
+            Ok(true) => {}
+            changed => break changed,
+        }
+    };
     if !matches!(renamed, Ok(true)) {
         let _ = fs::remove_file(&temp);
     }
     Ok(renamed?)
 }
 
-/// How often [`rename_when_free`] waits for another program: half a second in all.
-const WAITS: u32 = 10;
-
-/// `ERROR_SHARING_VIOLATION` of Windows: another program holds the file.
-const SHARING_VIOLATION: i32 = 32;
-
-/// Runs `rename`, again after a `wait` while its error says that the file is `held`, at most
-/// [`WAITS`] times. The holder may have saved the file, so it must still be `unchanged`
-/// before each new try; `false` when it is not. Any other error is returned at once.
-fn rename_when_free(
-    rename: impl Fn() -> io::Result<()>,
-    held: impl Fn(&io::Error) -> bool,
-    wait: impl Fn(),
-    unchanged: impl Fn() -> io::Result<bool>,
-) -> io::Result<bool> {
-    for _ in 0..WAITS {
-        match rename() {
-            Err(error) if held(&error) => wait(),
-            other => return other.map(|()| true),
+/// Renames `temp` over `path`. When another program holds `path`, waits a little and says so
+/// with [`SHARING_VIOLATION`].
+///
+/// The standard library's rename, not `NamedTempFile::persist`: on Windows that one is
+/// refused while any program, even another thread of Formwork, reads `path`.
+fn rename_over(temp: &Path, path: &Path) -> io::Result<()> {
+    fs::rename(temp, path).map_err(|error| {
+        if !held(path, &error) {
+            return error;
         }
-        if !unchanged()? {
-            return Ok(false);
-        }
-    }
-    rename().map(|()| true).map_err(|error| {
-        if held(&error) {
-            io::Error::from_raw_os_error(SHARING_VIOLATION)
-        } else {
-            error
-        }
+        std::thread::sleep(Duration::from_millis(50));
+        io::Error::from_raw_os_error(SHARING_VIOLATION)
     })
 }
 
@@ -243,7 +235,7 @@ fn held(path: &Path, error: &io::Error) -> bool {
     const ACCESS_DENIED: i32 = 5;
     const DELETE: u32 = 0x0001_0000;
     if error.raw_os_error() != Some(ACCESS_DENIED) {
-        return false;
+        return error.raw_os_error() == Some(SHARING_VIOLATION);
     }
     match fs::OpenOptions::new().access_mode(DELETE).open(path) {
         // Shared, or let go since.
@@ -371,7 +363,7 @@ fn exchange(
             }
         },
         Err(e) if cannot_swap(&e) && Holds::of(temp.path(), &new) == Holds::New => {
-            return Ok(persist(temp, path, Some(unchanged))?.then_some(written));
+            return Ok(persist(temp, path, Some(unchanged), rename_over)?.then_some(written));
         }
         // Removed since the comparison: there is no version to keep.
         Err(e) if e.kind() == ErrorKind::NotFound && Holds::of(temp.path(), &new) == Holds::New => {
@@ -710,53 +702,52 @@ mod tests {
         assert_eq!(fs::read(&kept).unwrap(), b"new");
     }
 
-    /// A rename that is refused `refusals` times, of a file that another program holds or
-    /// not, and is changed after `changed` waits: the result, the tries and the waits.
-    fn refused_rename(
-        refusals: u32,
-        is_held: bool,
-        changed: Option<u32>,
-    ) -> (io::Result<bool>, u32, u32) {
-        let (tries, waits) = (Cell::new(0), Cell::new(0));
-        let result = rename_when_free(
-            || {
-                tries.set(tries.get() + 1);
-                if tries.get() <= refusals {
-                    return Err(io::Error::from_raw_os_error(5));
-                }
-                Ok(())
-            },
-            |error| is_held && error.raw_os_error() == Some(5),
-            || waits.set(waits.get() + 1),
-            || Ok(changed.is_none_or(|after| waits.get() < after)),
-        );
-        (result, tries.get(), waits.get())
-    }
-
     /// A file that another program holds is tried again, a bounded number of times, and
-    /// never once it changed; a file refused for another reason fails at once.
+    /// never once that program saved it; one refused for another reason fails at once.
     #[test]
-    fn enc_06_a_rename_waits_for_a_program_that_holds_the_file_and_only_then() {
-        let (result, tries, waits) = refused_rename(3, true, None);
-        assert_eq!((result.unwrap(), tries, waits), (true, 4, 3));
-
-        // Held for good: the error says so, instead of "access denied".
-        let (result, tries, waits) = refused_rename(u32::MAX, true, None);
-        assert_eq!(result.unwrap_err().raw_os_error(), Some(SHARING_VIOLATION));
-        assert_eq!((tries, waits), (WAITS + 1, WAITS));
-
-        // The program saved the file while it held it.
-        let (result, tries, waits) = refused_rename(u32::MAX, true, Some(2));
-        assert_eq!((result.unwrap(), tries, waits), (false, 2, 2));
-
-        // Read-only.
-        let (result, tries, waits) = refused_rename(u32::MAX, false, None);
-        assert_eq!(result.unwrap_err().raw_os_error(), Some(5));
-        assert_eq!((tries, waits), (1, 0));
+    fn enc_06_a_held_file_is_tried_again_unless_it_was_saved() {
+        /// Not a sharing violation: Windows gives it for a read-only file.
+        const ACCESS_DENIED: i32 = 5;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("doc.md");
+        // Refuses with `code` this many times; the holder saves the file at the try `saved`.
+        let replace = |code: i32, refusals: u32, saved: Option<u32>| {
+            fs::write(&path, "old").unwrap();
+            let (temp, ..) = stage(&path, &mut &b"new"[..], false).unwrap();
+            let tries = Cell::new(0);
+            let unchanged = |file: &Path| Ok(fs::read(file)? == b"old");
+            let result = persist(temp, &path, Some(&unchanged), |temp, path| {
+                tries.set(tries.get() + 1);
+                if saved == Some(tries.get()) {
+                    fs::write(path, "saved")?;
+                }
+                if tries.get() <= refusals {
+                    return Err(io::Error::from_raw_os_error(code));
+                }
+                fs::rename(temp, path)
+            });
+            let result = result.map_err(|error| match error {
+                Error::Io(error) => error.raw_os_error(),
+                other => panic!("{other}"),
+            });
+            assert_eq!(names(dir.path()), ["doc.md"]);
+            (result, tries.get(), fs::read_to_string(&path).unwrap())
+        };
+        let (held, for_good) = (SHARING_VIOLATION, u32::MAX);
+        assert_eq!(replace(held, 3, None), (Ok(true), 4, "new".into()));
+        assert_eq!(replace(held, 3, Some(2)), (Ok(false), 2, "saved".into()));
+        assert_eq!(
+            replace(held, for_good, None),
+            (Err(Some(held)), TRIES, "old".into())
+        );
+        assert_eq!(
+            replace(ACCESS_DENIED, for_good, None),
+            (Err(Some(ACCESS_DENIED)), 1, "old".into())
+        );
     }
 
     /// Windows replaces a file that is open for reading, says that a program holds one that
-    /// it does not share, and refuses a read-only one as such.
+    /// it does not share, keeps what that program saves, and refuses a read-only file as such.
     #[cfg(windows)]
     #[test]
     fn enc_06_windows_tells_a_held_file_from_a_read_only_one() {
@@ -775,10 +766,21 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"read");
 
         let mut options = fs::OpenOptions::new();
-        options.read(true).share_mode(SHARE_READ_AND_WRITE);
-        let holder = options.open(&path).unwrap();
+        options.write(true).share_mode(SHARE_READ_AND_WRITE);
+        let holder = RefCell::new(Some(options.open(&path).unwrap()));
         assert_eq!(refusal(), Some(SHARING_VIOLATION));
-        drop(holder);
+        // The holder saves the file and lets go before the second try.
+        let compared = Cell::new(0);
+        let unchanged = |file: &Path| {
+            compared.set(compared.get() + 1);
+            if compared.get() == 2 {
+                io::Write::write_all(&mut holder.take().unwrap(), b"saved")?;
+            }
+            Ok(fs::read(file)? == b"read")
+        };
+        let written = write_keeping_flushed(&path, &b"new"[..], Some(&unchanged)).unwrap();
+        assert!(written.is_none());
+        assert_eq!(fs::read(&path).unwrap(), b"saved");
 
         let writable = fs::metadata(&path).unwrap().permissions();
         let mut read_only = writable.clone();
@@ -787,7 +789,7 @@ mod tests {
         assert_eq!(refusal(), Some(5));
         fs::set_permissions(&path, writable).unwrap();
         assert_eq!(names(dir.path()), ["doc.md"]);
-        assert_eq!(fs::read(&path).unwrap(), b"read");
+        assert_eq!(fs::read(&path).unwrap(), b"saved");
     }
 
     /// The names in `dir`, sorted.

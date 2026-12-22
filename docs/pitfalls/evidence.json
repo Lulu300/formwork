@@ -59,7 +59,7 @@
         },
         {
           "file": "crates/core/src/home.rs",
-          "name": "enc_06_a_rename_waits_for_a_program_that_holds_the_file_and_only_then"
+          "name": "enc_06_a_held_file_is_tried_again_unless_it_was_saved"
         },
         {
           "file": "crates/core/src/home.rs",
