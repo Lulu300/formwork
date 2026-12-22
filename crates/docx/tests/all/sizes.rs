@@ -189,7 +189,7 @@ fn tbl_06_columns_word_joins_give_no_warning() {
         keys(&size_warnings(&table([2000, 2000, 5026]))),
         ["TBL-06.widths"]
     );
-    // One and two inches, which leave room on the page.
+    // One and two inches, which are no shares of this A4 page.
     assert_eq!(
         keys(&size_warnings(&table([1440, 1440, 2880]))),
         ["TBL-06.widths"]
