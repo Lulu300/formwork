@@ -17,8 +17,19 @@ function brokenLinks(files, path, text) {
   });
 }
 
+/** The anchors of a page's headings, as Forgejo and GitHub make them. */
+const anchors = text => [...text.replace(/^(```|~~~)[\s\S]*?^\1.*$/gm, "").matchAll(/^#+ (.+)$/gm)]
+  .map(([, title]) => title.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replaceAll(" ", "-"));
+
+// A brief names one page per topic. These are not split yet.
+const whole = ["cli", "front-matter", "mcp", "md-to-docx", "pdf"].map(name => "docs/spec/" + name + ".md");
+const topics = tracked.filter(path => /^docs\/(?:spec|release)\/.+\.md$/.test(path) && !whole.includes(path));
+const indexes = { "docs/spec/README.md": "docs/spec/", "docs/RELEASE.md": "docs/release/" };
+
 test("the pages every agent reads stay short", () => {
-  const limits = { "AGENTS.md": 2000, "docs/checks.md": 4000 };
+  const limits = { "AGENTS.md": 2000, "docs/checks.md": 4000, "docs/ci.md": 6000 };
+  for (const path of topics) limits[path] = 12000;
+  for (const path of Object.keys(indexes)) limits[path] = 5000;
   const roles = ["implementer", "verifier", "coordinator"].map(role => "docs/agents/" + role + ".md");
   for (const path of [...roles, ...tracked.filter(path => path.startsWith("docs/agents/"))]) limits[path] = 2000;
   for (const [path, limit] of Object.entries(limits)) {
@@ -40,4 +51,18 @@ test("tracked Markdown files have no broken relative link", () => {
     (!path.startsWith("tests/fixtures/") || path.endsWith("/README.md")));
   const broken = pages.flatMap(path => brokenLinks(tracked, path, readFileSync(path, "utf8")).map(link => path + ": " + link));
   assert.deepEqual(broken, []);
+});
+
+test("each index lists its pages, and links between pages reach a heading", () => {
+  const read = path => readFileSync(path, "utf8");
+  for (const [index, folder] of Object.entries(indexes)) {
+    const missing = tracked.filter(path => path.startsWith(folder) && path !== index &&
+      !read(index).includes("](" + path.slice(dirname(index).length + 1) + ")"));
+    assert.deepEqual(missing, [], index);
+  }
+  const lost = [...topics, ...Object.keys(indexes), "docs/ci.md", "docs/checks.md", "docs/machines.md"].flatMap(path =>
+    [...read(path).matchAll(/\]\(([^)\s:#]*)#([^)\s]+)\)/g)]
+      .filter(([, file, anchor]) => !anchors(read(file ? join(dirname(path), file) : path)).includes(anchor))
+      .map(([link]) => path + ": " + link));
+  assert.deepEqual(lost, []);
 });

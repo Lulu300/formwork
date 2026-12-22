@@ -1,6 +1,8 @@
 # Markdown ⇄ Word pitfalls
 
-Each pitfall has an ID, and `formwork check` reports it. Fixture folders and tests in `tests/` name the ID they cover.
+Each pitfall has an ID and a rule. A rule that says "+ warning" gives a warning `<ID>.<detail>`; the others are handled without one, because nothing is lost or for the reason the rule gives. Fixture folders and tests in `tests/` name the ID they cover.
+
+`formwork check` lists the warnings a conversion of one Markdown file would give, and a few that only a check sees, such as a table of contents typed by hand (FLD-02). It cannot see the traps of the other steps: DOCX → MD, the profile and template commands, and the PDF engines. Those commands warn themselves.
 
 ## Evidence
 

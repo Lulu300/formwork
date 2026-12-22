@@ -20,7 +20,7 @@ const isolated = new Map([
  */
 export const buildsNothing = new RegExp([
   /^(?:scripts\/)?fw(?:\/|\.mjs$|$)/, /^scripts\/board\.mjs$/, /^(?:AGENTS|CLAUDE|README)\.md$/,
-  /^docs\/(?:agents|assets)\//, /^docs\/(?:RELEASE|checks|corpus-checks|machines)\.md$/,
+  /^docs\/(?:agents|assets|release)\//, /^docs\/(?:RELEASE|checks|ci|corpus-checks|machines)\.md$/,
   /^docs\/spec\/(?!mcp\.md$)[^/]+\.md$/, /^docs\/pitfalls\/evidence\.json$/,
   /^\.forgejo\/(?:issue_template\/|pull_request_template\.md$)/,
 ].map(pattern => pattern.source).join("|"));

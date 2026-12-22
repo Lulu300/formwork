@@ -8,6 +8,7 @@ test("actual workspace edges decide standalone, desktop and transitive shared bu
   const local = ["rust", "tooling"];
   const suites = (...paths) => requiredSuites(workspace(), paths);
   assert.deepEqual(suites("AGENTS.md", "README.md", "docs/agents/verifier.md", "docs/checks.md", "docs/RELEASE.md",
+    "docs/ci.md", "docs/release/package.md", "docs/spec/app-home.md",
     "docs/assets/banner-dark.png", "docs/spec/cli.md", "docs/pitfalls/evidence.json",
     ".forgejo/issue_template/task.md", ".forgejo/pull_request_template.md"), ["tooling"]);
   for (const path of ["fw", "scripts/fw.mjs", "scripts/fw/checks.mjs"]) {
