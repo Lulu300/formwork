@@ -1,8 +1,7 @@
-//! Profile previews (V3 D11): a sample document per variant, rendered once to PDF through
+//! Profile previews: a sample document per variant, rendered once to PDF through
 //! Word or LibreOffice, kept as images of its first pages in the profile package, and
 //! copied to a cache folder from which the app shows them. The theme part has its own
-//! previews and web page, made by the CLI's helpers in a few tens of milliseconds and kept
-//! in the cache only, never in the package; the cache is read before anything is made.
+//! previews ([`theme`]).
 
 mod sample;
 mod theme;

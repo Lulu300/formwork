@@ -1,5 +1,6 @@
 //! `convert`: Markdown → DOCX, PDF and web page, and DOCX → Markdown and PDF, from file to
-//! file (SPEC §7, §8, §11, §12).
+//! file (SPEC §7, §8, §11, §12). Here are the request, the result and the public functions;
+//! each way of converting is in a module below.
 
 mod docx;
 mod markdown;
@@ -51,7 +52,7 @@ pub struct ConvertRequest {
     /// Profile id. By default it comes from the document, else [`DEFAULT_PROFILE_ID`].
     /// Cannot be given with `theme`.
     pub profile: Option<String>,
-    /// A built-in theme to convert with instead of a profile (V4-D12): it makes a PDF and
+    /// A built-in theme to convert with instead of a profile: it makes a PDF and
     /// a web page, with the field values of the front matter only. By default the front
     /// matter `formwork: theme`, unless `profile` is given. Markdown input only.
     pub theme: Option<ThemeId>,
@@ -68,7 +69,7 @@ pub struct ConvertRequest {
     pub values: IndexMap<String, String>,
     /// Convert even when required fields are empty. Markdown input only.
     pub allow_missing: bool,
-    /// What to do when an output file already exists (D17).
+    /// What to do when an output file already exists.
     pub on_existing: OnExisting,
     /// Replace existing output files: the older spelling of [`OnExisting::Replace`], which
     /// it overrides.
@@ -110,7 +111,7 @@ pub struct ConvertRequest {
     pub cancel: crate::Cancel,
 }
 
-/// What a conversion does when an output file already exists (D17).
+/// What a conversion does when an output file already exists.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OnExisting {
@@ -147,15 +148,15 @@ pub struct Converted {
     pub pdf: Option<PathBuf>,
     /// The engine that made the PDF, `word`, `libreoffice` or `theme`; or, beside
     /// `pdf_error`, the one the PDF was asked of: `word`, `libreoffice`, `auto` (Word, else
-    /// LibreOffice) or `theme`, so that a retry keeps the same source (D18). Left out when
+    /// LibreOffice) or `theme`, so that a retry keeps the same source. Left out when
     /// no PDF was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf_engine: Option<String>,
-    /// Why the PDF asked for next to the document was not written; the document was (D18).
+    /// Why the PDF asked for next to the document was not written; the document was.
     /// Left out of the JSON when there is no such failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf_error: Option<PdfError>,
-    /// The web page, when one was written (V4-D12). Left out of the JSON otherwise.
+    /// The web page, when one was written. Left out of the JSON otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub html: Option<PathBuf>,
     /// The built-in theme used instead of a profile. Left out of the JSON otherwise.
@@ -163,7 +164,7 @@ pub struct Converted {
     pub theme: Option<String>,
 }
 
-/// A PDF export that failed after the document was written (D18).
+/// A PDF export that failed after the document was written.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PdfError {
     /// The catalog message, serialized as `key` and `args`, to show it in any language.
@@ -214,7 +215,7 @@ impl From<&Error> for PdfError {
 /// - **Math and Mermaid.** `math` and `mermaid`, else the front matter `formwork:`
 ///   options, else the variant's; the DOCX metadata records the choice (MTH-01, MER-01).
 /// - **Values.** A field without a value takes its profile default; a date default is
-///   the day of the conversion or the day the input was last modified (D8).
+///   the day of the conversion or the day the input was last modified.
 /// - **Output.** See [`output_paths`].
 /// - **Existing files.** `on_existing` (`force` means replace) applies to every output,
 ///   checked before anything is written: fail with [`Error::OutputExists`], replace, or
@@ -228,7 +229,7 @@ impl From<&Error> for PdfError {
 /// - **PDF.** The document is written first, then the PDF is exported from it with
 ///   `pdf_engine`, else the document's engine, else the profile's, else auto (SPEC §11),
 ///   or rendered from the theme. When the PDF fails, the document stays and the result
-///   reports the failure in `pdf_error` (D18). When only a PDF is asked for, a Markdown
+///   reports the failure in `pdf_error`. When only a PDF is asked for, a Markdown
 ///   input goes through a temporary DOCX (none for a theme PDF) and a failure is an error
 ///   that leaves nothing behind. A DOCX never gives a theme PDF: asking for one, or a DOCX
 ///   whose front matter asks for one (`formwork: pdf: theme`), is a PDF failure. A DOCX
@@ -238,11 +239,11 @@ impl From<&Error> for PdfError {
 ///   the shipped fonts it uses inside, embedded by the `formwork` CLI at `diagram_cli`
 ///   ([`crate::web_page`]); without one, the page names its fonts (SMP-07). It is rendered in memory before anything is written,
 ///   so a failure writes nothing, and it is written before the PDF: a PDF that fails
-///   beside it is `pdf_error`, and `output` then names the page (D18). A DOCX input
+///   beside it is `pdf_error`, and `output` then names the page. A DOCX input
 ///   refuses it ([`Error::Usage`]).
 /// - **Theme PDF.** Rendered by the `formwork` CLI at `diagram_cli` ([`crate::theme_pdf`]),
 ///   after the document is written: its failure next to a written document is
-///   `pdf_error` (D18). Without a CLI, it fails with [`Error::Pdf`].
+///   `pdf_error`. Without a CLI, it fails with [`Error::Pdf`].
 /// - **Review file.** A DOCX with comments or tracked changes also gives
 ///   `<markdown stem>.review.md` next to the Markdown (SPEC §6.4). Without comments or
 ///   changes no review file is made and an older one is left alone.
@@ -269,7 +270,7 @@ pub fn warn_unused_pdf_engine(request: &ConvertRequest, converted: &mut Output<C
 }
 
 /// Exports the PDF of an existing DOCX next to it, e.g. to retry the PDF of a partial
-/// result (D18): a DOCX → PDF [`convert`]. The engine is `engine`, else the one the DOCX
+/// result: a DOCX → PDF [`convert`]. The engine is `engine`, else the one the DOCX
 /// records in its front matter, else its profile's, else auto. `on_existing` applies to
 /// the PDF. A failed export is an error, and writes nothing.
 pub fn export_pdf(
@@ -305,7 +306,7 @@ pub fn export_pdf(
 /// `output` names the document when one is asked for, else the PDF, else the web page.
 /// Otherwise the files sit in `output_dir`, else next to the input: a document made from
 /// Markdown is named by the profile `output_name` pattern, filled from the front matter
-/// and the explicit values and cleaned (D16), else after the input; Markdown is named
+/// and the explicit values and cleaned, else after the input; Markdown is named
 /// after the input. A PDF and a web page take the name the document has, with `.pdf` and
 /// `.html`.
 pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Vec<PathBuf>, Error> {

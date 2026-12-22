@@ -1,4 +1,4 @@
-//! The torture corpus (WP-69): every document of `tests/fixtures/torture/` goes end to end
+//! The torture corpus: every document of `tests/fixtures/torture/` goes end to end
 //! through the `formwork` binary, with the built-in `default` profile and `torture`, a
 //! synthetic French profile with a template of its own. Layout and sidecar format:
 //! `tests/fixtures/torture/README.md`.

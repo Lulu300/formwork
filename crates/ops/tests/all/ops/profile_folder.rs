@@ -67,7 +67,7 @@ fn profiles_dir_used_as_is_changes_the_folder_and_reset_brings_back_the_default(
 
 #[test]
 fn profiles_dir_that_cannot_be_created_is_an_error_naming_it() {
-    // D5: a folder under a file can be neither created nor written.
+    // A folder under a file can be neither created nor written.
     let (home, store, _) = two_folders();
     let blocker = home.root().join("blocker");
     fs::write(&blocker, "a file").unwrap();

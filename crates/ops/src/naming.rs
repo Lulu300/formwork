@@ -1,5 +1,5 @@
-//! Output file names: the profile `output_name` pattern, clean names (D16), and the
-//! `_2`, `_3`… suffix that keeps existing files (D17).
+//! Output file names: the profile `output_name` pattern, clean names, and the
+//! `_2`, `_3`… suffix that keeps existing files.
 
 use std::path::{Path, PathBuf};
 
@@ -11,7 +11,7 @@ use indexmap::IndexMap;
 
 /// The name, without extension, that a Markdown document with these field `values` gets
 /// from the profile `output_name` pattern, cleaned unless the profile turns
-/// `clean_file_names` off: what the app shows as a live example (D16).
+/// `clean_file_names` off: what the app shows as a live example.
 ///
 /// `values` are keyed like explicit values: a profile field key, or any front matter key.
 /// `None` when the profile has no pattern, a key of the pattern has no value, or the name
@@ -88,7 +88,7 @@ fn pattern_name(profile: &Profile, front_matter: &FrontMatter) -> Result<Option<
     Ok(Some(name))
 }
 
-/// A clean file name (D16): accents removed, spaces (runs of them) become `_`, and only
+/// A clean file name: accents removed, spaces (runs of them) become `_`, and only
 /// letters, digits, `-`, `_` and `.` stay. Dots at the ends go.
 fn clean_file_name(name: &str) -> String {
     let kept: String = without_accents(name)

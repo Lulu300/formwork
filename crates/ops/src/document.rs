@@ -20,7 +20,7 @@ pub struct Form {
     /// Id of the profile whose fields are listed.
     pub profile: String,
     /// The enabled fields of the profile, in profile order: those with a `target`, and
-    /// with a theme the others too, which only theme outputs use (WP-56 §1).
+    /// with a theme the others too, which only theme outputs use.
     pub fields: Vec<FormField>,
     /// The authors the front matter names, one per item, whether it writes one name or a
     /// list (FMT-06).
@@ -108,7 +108,7 @@ const DEFAULT_VERSION_FORMAT: &str = "x.yz";
 /// The profile is `profile`, else the front matter `profile`, else the default one; its
 /// variant is `lang`, else the front matter `lang`, else the profile's default.
 /// Disabled fields are left out, and so are the fields without a `target` unless the
-/// variant has a theme, whose outputs use them (WP-56 §1). A non-Markdown input is
+/// variant has a theme, whose outputs use them. A non-Markdown input is
 /// [`Error::Unsupported`].
 pub fn form(
     store: &ProfileStore,
@@ -144,7 +144,7 @@ pub fn form(
 /// The enabled fields of `profile`, in profile order, with their values in `front_matter`
 /// and their defaults on the days of `dates`: what [`form`] lists, and what a Markdown
 /// starter fills ([`new_document`](crate::new_document)). The fields without a `target`
-/// count only when `themed`: theme outputs use them (WP-56 §1). A choice written in
+/// count only when `themed`: theme outputs use them. A choice written in
 /// another language shows as the option it checks (`Limitée` → `Restricted`, TPL-22).
 pub(crate) fn form_fields(
     profile: &Profile,
@@ -343,7 +343,7 @@ pub(crate) fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
-/// The days the date defaults of a conversion of `input` stand for (D8): today, and the
+/// The days the date defaults of a conversion of `input` stand for: today, and the
 /// local day `input` was last modified.
 pub(crate) fn default_dates(input: &Path) -> DefaultDates {
     let modified = std::fs::metadata(input)

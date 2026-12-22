@@ -1,4 +1,4 @@
-//! Diagrams drawn by the `formwork` CLI installed with the caller (V4-D9): only the CLI
+//! Diagrams drawn by the `formwork` CLI installed with the caller: only the CLI
 //! links the Mermaid renderer, so the app sends its diagrams to the CLI's hidden
 //! [`HELPER_COMMAND`], one process per conversion.
 //!

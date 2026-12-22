@@ -1,4 +1,4 @@
-//! Profile operations of the editor (V3 D5, D10, D13): variants, template places,
+//! Profile operations of the editor: variants, template places,
 //! suggestions, the layout report, template replacement, bundles and deleting every profile.
 
 use crate::common;
@@ -188,7 +188,7 @@ fn new_signatures() -> Vec<u8> {
 
 #[test]
 fn a_suggestion_whose_key_is_taken_gets_the_next_free_one() {
-    // O3: `reference` is taken by a field the new template lacks.
+    // `reference` is taken by a field the new template lacks.
     let home = Home::new();
     install_signatures(&home);
     let store = home.store();
@@ -212,7 +212,7 @@ fn a_suggestion_whose_key_is_taken_gets_the_next_free_one() {
 
 #[test]
 fn tpl_20_only_enabled_fields_take_the_texts_they_overlap() {
-    // D4: `b` is lost inside the enabled `a`, found when `a` is disabled.
+    // `b` is lost inside the enabled `a`, found when `a` is disabled.
     let home = Home::new();
     let store = home.store();
     let mut profile = common::default_profile();
@@ -408,7 +408,7 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     let saved = save_mapping(&store, CORP, Mapping::from_yaml(yaml).unwrap(), Some("fr"))
         .unwrap()
         .value;
-    // D2: family keys in a variant mapping change nothing but that variant.
+    // Family keys in a variant mapping change nothing but that variant.
     assert_eq!(saved.id, CORP);
     assert_eq!(saved.name, before.family.name);
     assert_eq!(saved.output_name, before.family.output_name);

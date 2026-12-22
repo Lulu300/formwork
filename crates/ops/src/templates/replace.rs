@@ -44,7 +44,7 @@ pub struct ReplacedField {
 }
 
 /// Gives a variant of the installed profile `id` (`lang`, else the default variant) the
-/// template `file`, reports what became of its fields (D10) and checks the new template
+/// template `file`, reports what became of its fields and checks the new template
 /// (TPL-23).
 ///
 /// A field whose target the new template has is found; a `text:…#n` whose occurrence
@@ -140,7 +140,7 @@ pub(super) struct TemplateChange<'a> {
     /// Its file name inside the package.
     pub(super) path: String,
     /// `new` is a file the user gave, not a template Formwork made: it becomes the
-    /// variant's original and its copy is marked (D2, D3). A bake leaves both as they are.
+    /// variant's original and its copy is marked. A bake leaves both as they are.
     pub(super) given: bool,
     /// What became of the fields when `profile` already follows `new` (a template copy);
     /// `None`: they follow it here ([`follow_template`]).
@@ -155,7 +155,7 @@ pub(super) struct Staged {
 
 /// The replace-template path shared by [`replace_template`] and [`bake_template`]: what
 /// became of the fields, and the package with the new template, its missing styles added
-/// (TPL-15), lost fields disabled (TPL-20) and previews dropped (D11). The warnings of
+/// (TPL-15), lost fields disabled (TPL-20) and previews dropped. The warnings of
 /// installing it come only unless `dry_run`.
 pub(super) fn install_template(
     mut package: FamilyPackage,
@@ -195,7 +195,7 @@ pub(super) fn install_template(
     }
     let new_marked = has_marks(&new)?;
     package.templates.insert(path.clone(), styled.value);
-    // The images show the old template (D11).
+    // The images show the old template.
     package.previews.remove(key);
     package.family.set_profile(
         key,

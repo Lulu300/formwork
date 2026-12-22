@@ -1,7 +1,5 @@
-//! The theme part of installed profiles (V4-D12): theme profiles, adding, changing and
-//! removing a theme, languages without a Word template, and what a conversion with them
-//! does: the theme PDF without the CLI that compiles it, and the web page. Acme and Orbis
-//! are made up.
+//! The theme part of installed profiles: theme profiles, adding, changing and removing a
+//! theme, its files, and languages without a Word template. Acme and Orbis are made up.
 
 mod convert;
 mod previews;
@@ -424,7 +422,7 @@ fn theme_files_that_cannot_serve_or_do_not_fit_are_refused_when_set() {
         "look/theme.yaml",
         "base: report\nlogo: theme/logo.svg\ncustom: { typst: theme/custom.typ }\n",
     );
-    // A logo that is not a picture (N3), a custom Typst that is not UTF-8 (F4).
+    // A logo that is not a picture, a custom Typst that is not UTF-8.
     home.write("look/theme/logo.svg", "not a picture");
     assert_eq!(
         key(set_theme(
@@ -446,7 +444,7 @@ fn theme_files_that_cannot_serve_or_do_not_fit_are_refused_when_set() {
         )),
         "usage.theme-not-utf8"
     );
-    // Files past the bound of a package (F2): refused unread, or once together.
+    // Files past the bound of a package: refused unread, or once together.
     let huge = std::fs::File::create(folder.join("theme/custom.typ")).unwrap();
     huge.set_len(formwork_core::family::MAX_UNKNOWN_BYTES + 1)
         .unwrap();
@@ -479,7 +477,7 @@ fn f3_a_dry_run_lists_the_fields_a_first_template_disables() {
     let real = replace_template(&store, "acme", Some("fr"), &template, false).unwrap();
     assert_eq!(real.value.report.disabled, dry.value.report.disabled);
 
-    // A placed field takes the format the template's place shows, as `profile new` (N11).
+    // A placed field takes the format the template's place shows, as `profile new`.
     let dated = home.write(
         "acme-en.docx",
         common::docx_of(&["Le JJ/MM/AAAA", "{{body}}"]),

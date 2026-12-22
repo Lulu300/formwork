@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the LibreOffice PDF engine (SPEC §11 and §15, PITFALLS PDF-03).
+# Checks the LibreOffice PDF engine (SPEC §11 and §15, PDF-03).
 #
 # Converts a few fixtures (scripts/convert-fixtures.sh), exports them to PDF through
 # formwork-pdf, and checks that each PDF is valid, has text, and that each entry of its

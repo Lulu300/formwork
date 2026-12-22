@@ -1,4 +1,4 @@
-//! Baking a variant's layout rules into its template (L5): the dry run, the fixed template
+//! Baking a variant's layout rules into its template: the dry run, the fixed template
 //! written to a file, and the bake installed through the replace-template path.
 
 use crate::common;

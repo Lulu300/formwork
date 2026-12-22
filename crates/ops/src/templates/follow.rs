@@ -58,7 +58,7 @@ pub(crate) fn follow_template(
 ) -> Result<TemplateReport, Error> {
     follow_version_table(profile, proposal);
     // A new template with no marks of its own is paired with the old one without its
-    // marks, whose places are sample texts (STUDY-74 §1.4); a marked one is found by tag.
+    // marks, whose places are sample texts; a marked one is found by tag.
     let (unmarked, marks) = if has_marks(new)? {
         (old.to_vec(), BTreeMap::new())
     } else {

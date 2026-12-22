@@ -1,8 +1,8 @@
-//! The fonts of a web page, embedded by the `formwork` CLI installed with the caller
-//! (V4-D11): only the CLI links the shipped fonts, so every caller sends the faces its
-//! page shows to the CLI's hidden [`HELPER_COMMAND`], which reduces the fonts to them, one
-//! process per page, as for the theme PDF ([`crate::theme_pdf`]). The caller writes the
-//! page itself: its body and pictures never travel.
+//! The fonts of a web page, embedded by the `formwork` CLI installed with the caller:
+//! only the CLI links the shipped fonts, so every caller sends the faces its page shows to
+//! the CLI's hidden [`HELPER_COMMAND`], which reduces the fonts to them, one process per
+//! page, as for the theme PDF ([`crate::theme_pdf`]). The caller writes the page itself: its
+//! body and pictures never travel.
 //!
 //! The protocol is one JSON request on the helper's stdin, of at most
 //! [`MAX_REQUEST_BYTES`]. The helper answers with two JSON lines: a header with

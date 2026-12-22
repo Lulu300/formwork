@@ -1,4 +1,4 @@
-//! The hidden diagram helper, end to end through the client the app uses (V4-D9), and
+//! The hidden diagram helper, end to end through the client the app uses, and
 //! conversions and checks that draw their diagrams through the CLI itself (MER-01, MER-02).
 
 use crate::common;

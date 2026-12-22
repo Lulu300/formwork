@@ -5,11 +5,9 @@ use serde_json::{Value, json};
 use crate::common::{Home, plain_docx};
 use crate::mcp::{connect, error, ok, path};
 
-/// The theme arguments (V4-D12): 35 tools since the bake (L5), the starter (4.0.4) and the
-/// template check (TPL-23), with `html`, the `theme` engine, a
+/// The 35 tools, and the arguments a theme adds to them: `html`, the `theme` engine, a
 /// built-in `theme`, the `part` filter and `no_template`. A theme profile is made and
-/// edited; its PDF comes from its theme, its web page stops until the HTML writer comes.
-/// Acme is made up.
+/// edited; its PDF and its web page come from its theme. Acme is made up.
 #[tokio::test]
 #[expect(
     clippy::too_many_lines,

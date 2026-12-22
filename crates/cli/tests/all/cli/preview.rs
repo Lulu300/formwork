@@ -16,7 +16,7 @@ fn profile_preview_renders_stores_and_copies_the_images() {
         "{}",
         unknown.stderr
     );
-    // D3: an existing image is an error whose hint names only the options it has.
+    // An existing image is an error whose hint names only the options it has.
     fs::create_dir_all(home.work().join("taken")).unwrap();
     home.write("taken/corp-en-1.png", "");
     let taken = formwork(&home, &["profile", "preview", "corp", "-o", "taken"]);
@@ -98,7 +98,7 @@ fn profile_preview_renders_stores_and_copies_the_images() {
     assert_eq!(home.store().load("corp").unwrap().previews["en"], rendered);
 }
 
-/// Theme previews and the theme page come from the cache first (WP-96b): a hit runs no
+/// Theme previews and the theme page come from the cache first: a hit runs no
 /// helper, so a call without one succeeds, and a page limit draws only that many pages.
 #[test]
 fn theme_previews_and_page_come_from_the_cache_without_a_helper() {

@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::cli::{Run, SPEC, formwork};
 use crate::common::{Home, template};
 
-/// The theme commands (V4-D12): a theme profile without a Word template, the theme part
+/// The theme commands: a theme profile without a Word template, the theme part
 /// of a profile, languages without a Word template, the part filter and the built-in
 /// themes, and the conversions the output rules refuse. Acme is made up.
 #[test]
@@ -189,7 +189,7 @@ fn theme_commands_edit_list_and_refuse_what_the_rules_refuse() {
     assert!(!home.work().join("note.pdf").exists());
 }
 
-/// The theme files (S6): `profile theme export` writes the record and its files,
+/// The theme files: `profile theme export` writes the record and its files,
 /// `profile theme set --look` reads them back with a logo, the outputs show it, theme
 /// previews come from the cache the second time, and a theme-only language gets its first
 /// Word template. Acme is made up.

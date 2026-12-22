@@ -10,9 +10,8 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
 
-// WP-164a: the corpus scripts account for every document. WP-164b: a shared corpus is
-// sealed, checked before and after each check reads it, and rejected when partial, made at
-// another revision or changed. These tests use synthetic archives, logs and stand-ins for
+// The corpus scripts account for every document. A shared corpus is sealed, checked before and
+// after each check reads it, and rejected when partial, made at another revision or changed. These tests use synthetic archives, logs and stand-ins for
 // cargo and soffice; no conversion runs, no schema is downloaded and no private sample is read.
 
 const root = fileURLToPath(new URL("../..", import.meta.url));

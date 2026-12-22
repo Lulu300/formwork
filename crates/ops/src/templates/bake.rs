@@ -25,7 +25,7 @@ pub struct BakeRequest {
     pub output: Option<PathBuf>,
     /// Overwrite an existing `output`.
     pub force: bool,
-    /// The styles in another proofing language to align with the variant's (V4-D4), by
+    /// The styles in another proofing language to align with the variant's, by
     /// name or id.
     pub align_language: Vec<String>,
     /// The variant's layout rules as edited, baked instead of the installed ones, so the
@@ -50,7 +50,7 @@ pub struct BakeOutcome {
 }
 
 /// Bakes the layout rules of a variant of the installed profile `id` into its template
-/// (L5, SPEC §10): the style and settings rules, the TOC depth and the page numbers, and
+/// (SPEC §10): the style and settings rules, the TOC depth and the page numbers, and
 /// the styles in another language that `align_language` names. The table width, split
 /// rows, cell padding and borders go into the profile's table style (LAY-09). With
 /// `dry_run`, only reports. With `output`, writes the baked

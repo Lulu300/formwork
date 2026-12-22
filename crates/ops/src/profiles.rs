@@ -1,5 +1,5 @@
-//! Template inspection, profile files (list, new, save, import, export, remove) and the
-//! profile folder (SPEC §6.1, §10, §12).
+//! Template inspection and profile files: list, new, save, export and remove (SPEC §6.1,
+//! §10, §12). The profile folder is in [`folder`].
 
 mod folder;
 
@@ -25,7 +25,7 @@ use crate::template_check::{follow_replaces, pending_hashes};
 use crate::templates::template_warnings;
 use crate::themes::{ThemeEdit, apply_theme};
 
-/// The family data of a new profile that its mapping does not hold (D4, D5).
+/// The family data of a new profile that its mapping does not hold.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FamilyInfo {
@@ -48,7 +48,7 @@ pub struct ProfileFilter {
     pub kind: Option<String>,
     /// Has a variant for this language, compared by primary subtag.
     pub lang: Option<String>,
-    /// Holds this part: Word templates, or a theme (V4-D12).
+    /// Holds this part: Word templates, or a theme.
     pub part: Option<Part>,
 }
 
@@ -140,7 +140,7 @@ pub fn save_profile(
 }
 
 /// Installs a new profile started from the built-in `default` and edited before its first
-/// save (D14): `family` as given, each of its variants with the built-in template whatever
+/// save: `family` as given, each of its variants with the built-in template whatever
 /// its language and a field per standard document property that no field targets yet
 /// ([`formwork_docx::add_property_fields`]), and no previews (it renders its own). Nothing is written when a field is
 /// wrong; an installed profile with the same id fails with [`Error::ProfileExists`] unless
@@ -399,7 +399,7 @@ pub fn remove_profile(store: &ProfileStore, id: &str) -> Result<(), Error> {
     store.remove(id)
 }
 
-/// Deletes every installed profile (D13) and returns their ids, in file name order. The
+/// Deletes every installed profile and returns their ids, in file name order. The
 /// built-in `default` stays.
 pub fn remove_all_profiles(store: &ProfileStore) -> Result<Vec<String>, Error> {
     let packages = packages_in(&store.dir()?)?;
@@ -607,7 +607,7 @@ fn install_new(
     let mut package = FamilyPackage::single(profile, lang.clone(), template);
     package.family.organization = non_blank(&info.organization);
     package.family.kind = non_blank(&info.kind);
-    // The file as the user gave it stays as the original; the copy is marked (D2, D3).
+    // The file as the user gave it stays as the original; the copy is marked.
     let path = package.family.variants[&lang].template.clone();
     set_original(&mut package, &lang, &path.expect("a template path"), given);
     let marked = mark_variant(&mut package, &lang)?;

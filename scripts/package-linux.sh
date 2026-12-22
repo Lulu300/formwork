@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Linux installers, all unsigned, x86_64: a .deb and an AppImage, each with the
-# app and the CLI at /usr/bin/formwork, beside the app, which runs it to draw diagrams
-# (V4-D9), and a .tar.gz with the CLI alone. All three ship THIRD_PARTY_NOTICES.txt, the
-# licences of the third-party code inside: in /usr/share/doc/formwork/, and beside the CLI.
+# app and the CLI at /usr/bin/formwork, beside the app, which runs it to draw diagrams,
+# and a .tar.gz with the CLI alone. All three ship THIRD_PARTY_NOTICES.txt, the licences
+# of the third-party code inside: in /usr/share/doc/formwork/, and beside the CLI.
 # The binaries name no folder of the build machine (package-paths.sh). The script then
 # checks what it wrote. The .deb and the AppImage are also signed for the app's updater
 # (sign-update.sh): each install updates from its own format (write-latest-json.sh).
@@ -170,7 +170,7 @@ cmp -s "$notices" "$extracted/$installed_notices" ||
     fail "the .deb's $installed_notices differs from THIRD_PARTY_NOTICES.txt"
 cli_version=$("$extracted/usr/bin/formwork" --version)
 [[ $cli_version == "formwork $version" ]] || fail "the .deb's formwork --version prints '$cli_version'"
-# Only the CLI links the diagram renderer (V4-D9), whose strings name merman.
+# Only the CLI links the diagram renderer, whose strings name merman.
 grep -q merman "$extracted/usr/bin/formwork" || fail "the CLI does not contain the diagram renderer"
 ! grep -q merman "$extracted/usr/bin/formwork-app" || fail "the app binary contains the diagram renderer"
 check_build_paths "$extracted/usr/bin/formwork"

@@ -1,5 +1,5 @@
-//! V3 values and outputs on real files: field defaults (D8), date names (D9), clean output
-//! names (D16), existing outputs (D17), and document summaries and languages.
+//! Values and outputs on real files: field defaults, date names, clean output
+//! names, existing outputs, and document summaries and languages.
 
 use crate::common;
 
@@ -556,7 +556,7 @@ fn prf_02_a_clean_name_that_comes_out_empty_names_the_output_after_the_input() {
 
 #[test]
 fn prf_02_a_value_without_letter_or_digit_once_cleaned_names_the_output_after_the_input() {
-    // O4: `{title}-V{version}` never gives `-V…`.
+    // `{title}-V{version}` never gives `-V…`.
     let mut profile = common::corp_profile();
     profile.output_name = Some("{title}-V{version}".into());
     let values = |title: &str, version: &str| {

@@ -1,4 +1,4 @@
-//! Marking in profiles (4.1, TPL-28, TPL-29): a profile keeps the user's template as given
+//! Marking in profiles (TPL-28, TPL-29): a profile keeps the user's template as given
 //! and works with a marked copy, which new profiles, languages and replaced templates get
 //! by themselves, existing profiles on request, and field edits keep in step. On the
 //! synthetic Acme pair.
@@ -94,7 +94,7 @@ fn tpl_28_a_new_profile_keeps_the_original_and_marks_its_copy() {
             Some(target(&format!("cc:formwork:{key}")))
         );
     }
-    // A checkbox group keeps its `choice:` target (D1).
+    // A checkbox group keeps its `choice:` target.
     assert_eq!(
         fr.fields["accessibilite"].target,
         Some(target("choice:Accessibilité"))

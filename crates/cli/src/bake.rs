@@ -1,5 +1,5 @@
 //! `formwork profile template bake`: the layout rules of a variant baked into its template
-//! (L5, SPEC §12), and the report as text.
+//! (SPEC §12), and the report as text.
 
 use std::path::PathBuf;
 use std::process::ExitCode;

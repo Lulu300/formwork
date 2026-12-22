@@ -1,4 +1,4 @@
-//! The hidden `render-theme` helper (V4-D10): compiles the Typst job of one JSON request
+//! The hidden `render-theme` helper: compiles the Typst job of one JSON request
 //! on stdin and writes JSON lines on stdout, for any process that does not link Typst:
 //! the app, and this CLI's own conversions, so that the compiler's memory goes with the
 //! helper process and a compiler panic, which aborts in release builds, never takes the

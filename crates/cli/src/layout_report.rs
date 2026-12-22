@@ -1,5 +1,5 @@
-//! What a template already does for each layout rule: the report of each variant of a profile, and
-//! its text (`inspect`, `profile show --layout-report`).
+//! What a template already does for each layout rule: the report of each variant of a
+//! profile, and its text (`inspect`, `profile show --layout-report`).
 
 use formwork_ops::{FamilyPackage, LayoutReport, RuleReport, RuleSource, TemplateState};
 use indexmap::IndexMap;

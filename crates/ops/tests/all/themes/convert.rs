@@ -41,7 +41,7 @@ fn a_conversion_follows_the_output_rules_and_writes_nothing_without_the_engine()
             home.work().join("rapport.html")
         ]
     );
-    // The web page is written; the theme PDF fails beside it (D18).
+    // The web page is written; the theme PDF fails beside it.
     let partial = convert(&store, &page).unwrap().value;
     assert_eq!(partial.pdf_error.unwrap().text.key(), "pdf.failed");
     assert!(home.work().join("rapport.html").is_file());
@@ -137,7 +137,7 @@ fn a_web_page_follows_the_output_rules() {
         (converted.profile.as_str(), converted.theme.as_deref()),
         ("", Some("paper"))
     );
-    // Without the CLI that compiles it, the theme PDF fails beside the written page (D18).
+    // Without the CLI that compiles it, the theme PDF fails beside the written page.
     let both = request(
         home.write("both.md", "Texte.\n"),
         &[Format::Pdf, Format::Html],
@@ -153,7 +153,7 @@ fn a_web_page_follows_the_output_rules() {
 }
 
 /// A theme profile's form lists its fields, which have no target, and their values reach
-/// the web page (WP-56 §1); a Word profile's form keeps only the fields with a target.
+/// the web page; a Word profile's form keeps only the fields with a target.
 #[test]
 fn a_theme_profile_form_lists_its_fields_and_their_values_reach_the_page() {
     let home = Home::new();
@@ -239,7 +239,7 @@ fn a_multi_format_conversion_gives_what_each_format_gives_alone() {
     let docx = convert(&store, &into("docx", &[Format::Docx], "pl.docx")).unwrap();
     let html = convert(&store, &into("html", &[Format::Html], "pl.html")).unwrap();
 
-    // Without the CLI the PDF fails beside the written outputs (D18).
+    // Without the CLI the PDF fails beside the written outputs.
     assert!(all.value.pdf_error.is_some());
     assert_eq!(
         common::docx_text(&all.value.output),

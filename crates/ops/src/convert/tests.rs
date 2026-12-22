@@ -395,7 +395,7 @@ fn document_choice_carries_the_front_matter_math_and_mermaid() {
 }
 
 /// A conversion reads back from its JSON as it was written: with the failure of its
-/// PDF (D18), in any language, and with the fields left out of the JSON when unset.
+/// PDF, in any language, and with the fields left out of the JSON when unset.
 #[test]
 fn a_conversion_reads_back_from_its_json() {
     let failed = Error::Pdf(message::pdf_timeout("LibreOffice", 120));

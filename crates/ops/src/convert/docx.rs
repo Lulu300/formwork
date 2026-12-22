@@ -85,7 +85,7 @@ pub(super) fn docx_to_markdown(
             .or(package.profile.options.pdf_engine)
             .unwrap_or(PdfEngine::Auto);
         // A DOCX is never made into a theme PDF, nor silently exported with another engine
-        // when the request or the document asks for the theme: the export fails (D18).
+        // when the request or the document asks for the theme: the export fails.
         let export = match choice {
             PdfEngine::Theme => Err(Error::Usage(message::usage_theme_from_docx(
                 request.input.display(),

@@ -12,7 +12,7 @@
 # and the captions fixture converted with a profile that sets every 4.7 layout rule
 # (`LAY-19-captions-rules.docx`).
 #
-# Every output is accounted for (WP-164a): a name written twice, a conversion that leaves no
+# Every output is accounted for: a name written twice, a conversion that leaves no
 # output, a torture filter that selects no test, a torture document missing without a known
 # LibreOffice, schema or conversion failure in its `.expect`, an archive that is not a ZIP
 # with word/document.xml, and an empty corpus each fail and are named. The selections are
@@ -28,7 +28,7 @@
 # fixtures, and an unknown name fails (pdf-check.sh). A conversion that fails is named on stderr
 # (`FAIL <name>: …`), and the script then exits with 1.
 #
-# With --corpus (WP-164b), <folder> must be new or empty and becomes a shared corpus: once
+# With --corpus, <folder> must be new or empty and becomes a shared corpus: once
 # every document is written, a seal lists the source revision, the cargo profile and the
 # digest of each file, and the folder is made read-only. The LibreOffice, schema and PDF
 # checks read it instead of converting when FORMWORK_CORPUS names it, and reject it when the

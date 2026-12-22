@@ -260,7 +260,7 @@ async fn saves_an_edited_mapping_over_an_installed_profile() {
         saved["profile"]["variants"]["en"]["fields"]["title"]["label"],
         "Titre"
     );
-    // D2: the settings alone, or with family keys that change nothing, as in the CLI.
+    // The settings alone, or with family keys that change nothing, as in the CLI.
     let settings =
         json!({ "body": { "start": "marker" }, "fields": { "title": { "target": "cc:title" } } });
     let saved = ok(

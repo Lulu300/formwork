@@ -1,4 +1,4 @@
-//! The theme PDF, compiled by the `formwork` CLI installed with the caller (V4-D10): only
+//! The theme PDF, compiled by the `formwork` CLI installed with the caller: only
 //! the CLI links Typst, so every caller sends its Typst job to the CLI's hidden
 //! [`HELPER_COMMAND`], one process per job, as for diagrams ([`crate::diagram`]).
 //!

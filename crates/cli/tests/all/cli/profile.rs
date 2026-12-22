@@ -324,7 +324,7 @@ fn profile_save_writes_an_edited_mapping_over_the_profile() {
     assert_eq!(json["value"]["variants"]["en"]["template"], "template.docx");
     let fields = json["value"]["variants"]["en"]["fields"].clone();
 
-    // The settings of one variant, format 1 keys: the family keys change nothing (D2).
+    // The settings of one variant, format 1 keys: the family keys change nothing.
     home.write(
         "variant.yaml",
         "id: zzz\nname: One\ntemplate: x.docx\nbody:\n  start: marker\n",

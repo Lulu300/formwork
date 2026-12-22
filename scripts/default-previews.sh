@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renders the preview images shipped with the built-in profile (SPEC §6.1, V3 D11).
+# Renders the preview images shipped with the built-in profile (SPEC §6.1).
 #
 # Renders the built-in `default` through `formwork profile preview`, in a temporary
 # Formwork folder, and writes its record and images to profiles/default/previews/en/.

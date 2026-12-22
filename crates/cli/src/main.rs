@@ -1,7 +1,8 @@
 //! `formwork` binary: CLI commands and the MCP server (`formwork mcp`).
 //! See SPEC §12 and §13 (`docs/spec/cli.md`, `docs/spec/mcp.md`).
 //!
-//! Every command calls `formwork-ops`. Exit codes: `0` ok, `1` error, `2` ok with warnings.
+//! This file holds the top commands; each group of commands has its own. Every command calls
+//! `formwork-ops`. Exit codes: `0` ok, `1` error, `2` ok with warnings.
 
 mod app_job;
 mod bake;
@@ -188,7 +189,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             let request = args.request(&store)?;
             let mut output = formwork_ops::convert(&store, &request)?;
             formwork_ops::warn_unused_pdf_engine(&request, &mut output);
-            // A failed PDF next to a written document still fails the command (D18).
+            // A failed PDF next to a written document still fails the command.
             let pdf_error = output.value.pdf_error.clone();
             let code = report(json, output, written);
             match pdf_error {

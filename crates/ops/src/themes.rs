@@ -1,4 +1,4 @@
-//! The theme part of an installed profile (SPEC §6.1, V4-D12): new theme profiles, adding,
+//! The theme part of an installed profile (SPEC §6.1): new theme profiles, adding,
 //! changing and removing the theme, languages without a Word template, and what each
 //! profile can produce, the theme files (logo, custom Typst and CSS) and their export.
 
@@ -327,7 +327,7 @@ impl ThemeEdit {
     /// The theme part this edit leaves on a profile whose installed theme is `installed`
     /// (none for a new profile), with the files it brings; `None` for [`ThemeEdit::Remove`].
     /// The one rule of MCP `save_profile` and `profile theme set`, whether they create the
-    /// profile or edit it (WP-60 N8).
+    /// profile or edit it.
     pub fn into_theme(self, installed: Option<&Theme>) -> Option<ThemeLook> {
         let ThemeEdit::Set { base, look } = self else {
             return None;

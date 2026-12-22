@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bundles::ImportChoice;
 
-/// What [`set_profiles_dir`] does with the profiles of the current folder (D12).
+/// What [`set_profiles_dir`] does with the profiles of the current folder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FolderMode {
@@ -57,7 +57,7 @@ pub enum FolderChange {
 }
 
 /// Changes the profile folder of the Formwork folder `home` to `dir`, or back to the
-/// default `profiles/` when `None`, and records it in `config.json` (D12).
+/// default `profiles/` when `None`, and records it in `config.json`.
 ///
 /// The new folder is created when missing; one that cannot be created or written fails
 /// with an [`Error::Usage`] naming it, before anything changes. With [`FolderMode::Copy`] or

@@ -1,4 +1,4 @@
-//! The hidden `render-page` helper (V4-D11): embeds the shipped fonts a web page shows
+//! The hidden `render-page` helper: embeds the shipped fonts a web page shows
 //! and writes the page, for one JSON request on stdin, for any process that does not link
 //! the fonts: the app, and this CLI's own conversions. See `formwork_ops::web_page` for
 //! the protocol.

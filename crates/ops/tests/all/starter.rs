@@ -1,4 +1,4 @@
-//! The Markdown starter of a profile variant (WP-71) on a synthetic Acme template: its
+//! The Markdown starter of a profile variant on a synthetic Acme template: its
 //! content, and that it converts, checks and comes back from Word without a warning.
 
 use crate::common;

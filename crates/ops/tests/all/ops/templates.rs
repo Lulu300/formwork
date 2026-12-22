@@ -127,7 +127,7 @@ fn a_dotx_template_gives_a_document_and_stays_as_given() {
     new_profile(&store, &dotx, "company", "Company", &none, false).unwrap();
     let variant = installed(&store, "company");
     let stored = variant.template.as_deref().unwrap();
-    // The profile keeps the file as given as its original (D2), a template still.
+    // The profile keeps the file as given as its original, a template still.
     let package = store.load("company").unwrap();
     assert_eq!(
         package.unknown_files.values().collect::<Vec<_>>(),

@@ -104,7 +104,7 @@ pub(super) fn named(export: Result<Output<Engine>, Error>) -> Result<Output<&'st
 }
 
 /// Records the outcome of the PDF export asked of `asked` in `converted`. A failure next
-/// to a written document or web page becomes `pdf_error` (D18), with `asked` as its
+/// to a written document or web page becomes `pdf_error`, with `asked` as its
 /// `pdf_engine`; without one it is the conversion's error.
 pub(super) fn record_pdf(
     export: Result<Output<&'static str>, Error>,

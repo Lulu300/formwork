@@ -58,7 +58,7 @@ pub(super) fn from_markdown(
     // (MER-01).
     let renderer = crate::diagram::Shared::new(helper.as_ref());
     // The theme job is written before anything, so that a document error writes nothing;
-    // its PDF is written after the document (D18).
+    // its PDF is written after the document.
     let theme_job = match job.pdf {
         Some(PdfSource::Theme) => Some(formwork_typst_writer::write_prepared(
             &prepared,
@@ -75,7 +75,7 @@ pub(super) fn from_markdown(
         None => (Vec::new(), None),
     };
     // The theme PDF compiles in its helper while the other outputs are made; it is written
-    // after them (D18). When they fail, the compile is stopped at once.
+    // after them. When they fail, the compile is stopped at once.
     let compile_cancel = request.cancel.follower();
     std::thread::scope(|scope| {
         let compiling = typst_job.as_ref().map(|typst_job| {
@@ -260,7 +260,7 @@ impl Writing<'_> {
     }
 
     /// Records the outcome of a PDF export ([`record_pdf`]). A written document or web page
-    /// stays when the PDF fails (D18).
+    /// stays when the PDF fails.
     fn record_pdf(
         &mut self,
         export: Result<Output<&'static str>, Error>,

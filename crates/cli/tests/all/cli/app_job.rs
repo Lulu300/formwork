@@ -41,7 +41,7 @@ fn app_job_request(job: Value) -> String {
         .to_string()
 }
 
-/// The app's conversions and preview renders run in its CLI (V4.13 point 6): a header,
+/// The app's conversions and preview renders run in its CLI: a header,
 /// then the result with its warnings, or the error as kind, subject and catalog text, the
 /// same as in process.
 #[test]

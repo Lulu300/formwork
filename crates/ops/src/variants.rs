@@ -1,5 +1,5 @@
 //! The language variants of an installed profile: add, remove, choose the default
-//! (SPEC §6.1, V3 D5).
+//! (SPEC §6.1).
 
 use std::path::Path;
 

@@ -1,5 +1,5 @@
-//! What a conversion writes: its formats and paths, checked and claimed before any work, and where
-//! its PDF comes from.
+//! What a conversion writes: its formats and paths, checked and claimed before any work, and
+//! where its PDF comes from.
 
 use std::path::{Path, PathBuf};
 

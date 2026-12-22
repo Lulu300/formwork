@@ -205,7 +205,7 @@ fn ping_and_resources_are_answered_while_a_tool_runs() {
 }
 
 /// `notifications/cancelled` reaches the conversion of the call: the theme PDF compile is
-/// stopped, so no PDF is written, while the web page made beside it stays (D18). The
+/// stopped, so no PDF is written, while the web page made beside it stays. The
 /// server answers the next request at once.
 #[cfg(unix)]
 #[test]

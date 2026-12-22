@@ -1,7 +1,7 @@
 # Builds the Windows installer: one unsigned NSIS setup file, x64, for Windows 10 or later,
 # that installs the app and the `formwork` CLI for the current user and puts the CLI on the
 # user PATH (app/src-tauri/installer/hooks.nsh). The app runs that CLI, in the `bin` folder
-# of its install folder, to draw diagrams (V4-D9). Both programs link the C runtime
+# of its install folder, to draw diagrams. Both programs link the C runtime
 # statically (.cargo/config.toml). The install folder also gets THIRD_PARTY_NOTICES.txt, the
 # licences of the third-party code inside. The programs name no folder of the build machine:
 # panic locations show /cargo\…, /rustup\… or /formwork\… instead. The script then checks
@@ -113,7 +113,7 @@ if (-not (Test-Path $notices)) {
     throw "$notices is missing; write it with: node scripts/notices.mjs"
 }
 
-# The release programs must not name the build machine's folders (FIX-24): the home folder,
+# The release programs must not name the build machine's folders: the home folder,
 # the checkout, and Cargo's and rustup's folders, which hold the sources of the dependencies
 # and of the standard library. Panic locations and `file!()` show a short prefix instead,
 # then the path inside, e.g. /cargo\registry\src\index.crates.io-…\serde-1.0.228\src\lib.rs.
@@ -174,7 +174,7 @@ $cliVersion = Invoke-Checked $cli --version
 if ($cliVersion -ne "formwork $version") {
     throw "formwork --version prints '$cliVersion'"
 }
-# Only the CLI links the diagram renderer (V4-D9).
+# Only the CLI links the diagram renderer.
 if (-not (Test-Renderer $cli)) {
     throw "$cli does not contain the diagram renderer"
 }

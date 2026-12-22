@@ -114,7 +114,7 @@ fn a_choice_takes_its_default_and_a_bad_version_format_the_plainest_one() {
 
 #[test]
 fn fields_sharing_a_source_take_the_value_of_the_first() {
-    // O2: a second field reading `title` does not overwrite its sample value.
+    // A second field reading `title` does not overwrite its sample value.
     let mut profile = profile();
     let mut footer = field("text:TITRE");
     footer.source = Some("title".into());

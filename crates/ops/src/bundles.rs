@@ -1,4 +1,4 @@
-//! Bundles of profiles (V3 D13): a `.formwork-profiles` file is a zip of
+//! Bundles of profiles: a `.formwork-profiles` file is a zip of
 //! `.formwork-profile` packages. Wherever a bundle is read, a single package works too.
 
 use std::collections::BTreeMap;

@@ -87,7 +87,7 @@ fn tpl_22_a_translated_language_keeps_every_field() {
     // The same keys, names, kinds and defaults; the places of the English template.
     assert_eq!(en.keys().collect::<Vec<_>>(), fr.keys().collect::<Vec<_>>());
     assert!(en.values().all(|field| !field.disabled));
-    // The places of the English template are marked (D3), checkboxes stay `choice:`.
+    // The places of the English template are marked, checkboxes stay `choice:`.
     for key in ["title", "version", "nom-et-role", "date"] {
         assert_eq!(en[key].target, Some(target(&format!("cc:formwork:{key}"))));
     }

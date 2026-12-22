@@ -1,8 +1,6 @@
-//! The template of a variant: its places, the fields it suggests, what it already does
-//! for each layout rule, replacing it with a report of the fields found, matched at the
-//! same position, lost and new and a check of the new template (SPEC §10, V3 D10, TPL-20,
-//! TPL-21, TPL-22, TPL-23), copying it from another language (TPL-36), editing its fixed
-//! texts (TPL-31 to TPL-35), and baking the variant's layout rules into it (L5).
+//! The template of a variant: its places, the fields it suggests and what it already does
+//! for each layout rule (SPEC §10). The changes to a template are in the modules below:
+//! replacing or copying it, its fixed texts, and the bake of the layout rules.
 
 mod bake;
 mod fixed_texts;
@@ -135,7 +133,7 @@ fn links_in(
 
 /// What the template of a variant of the installed profile `id` (`lang`, else the default
 /// variant) already does for each layout rule, as a conversion with that variant sees it
-/// (SPEC §10, V4-D3).
+/// (SPEC §10).
 pub fn template_layout(
     store: &ProfileStore,
     id: &str,

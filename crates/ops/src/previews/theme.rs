@@ -1,5 +1,6 @@
-//! The previews and the web page of a theme, made by the CLI's helpers and kept in the cache only,
-//! never in the package.
+//! The previews and the web page of a theme, made by the CLI's helpers in a few tens of
+//! milliseconds and kept in the cache only, never in the package. The cache is read before
+//! anything is made.
 
 use std::fs;
 use std::path::{Path, PathBuf};
