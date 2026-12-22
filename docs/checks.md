@@ -1,6 +1,6 @@
 # Checks
 
-`./fw verify` checks the committed tree of a clean worktree. It compares `HEAD` with `origin/main`, runs the suites that the changed paths need and prints the test counts. A failure prints the end of `target/fw.log`.
+`./fw verify` checks the committed tree of a clean worktree. It compares `HEAD` with `origin/main`, runs the suites that the changed paths need and prints the test counts. `target/fw.log` holds the rest.
 
 `./fw ci <suite>` runs one suite whatever changed. On Windows, use `node scripts/fw.mjs`. Only `scripts/fw/checks.mjs` holds the exact commands.
 
@@ -14,9 +14,9 @@
 | `cli` | Build of the standalone CLI | When the CLI can change |
 | `app` | The CLI build, all checks of the front end, then the `rust` checks on the native app | When the app can change |
 
-`npm run check` runs svelte-check, ESLint and knip (unused code); a warning fails. Each exception gives its reason.
+`npm run check` runs svelte-check, ESLint and knip (unused code) and fails on a warning. Each exception gives its reason.
 
-Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. When splitting would make a function harder to follow, use `#[expect(…, reason = "…")]`.
+Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. When a split would read worse, use `#[expect(…, reason = "…")]`.
 
 A clone is new when the branch added one of its places, not when it moved or edited them. Renamed copies are not found. Share the code, or put a justified copy between `jscpd:ignore-start: <reason>` and `jscpd:ignore-end` comments. Tests count: helpers can share setup. Svelte styles do not: each component owns its own.
 
@@ -24,7 +24,7 @@ A clone is new when the branch added one of its places, not when it moved or edi
 
 Unknown paths select every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp*.md` and the pitfall pages, which tests read. The app tests fail without the CLI beside them. New Rust test binaries are rejected, except `store` and `libreoffice`, which need their own process.
 
-A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. PowerShell is not linted.
+A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `ci/Dockerfile` pins the tools. PowerShell is not linted.
 
 To run one test, call `cargo test -p <crate> <name>`, `npx vitest run <file>` in `app/`, or `node --test scripts/fw/<file>`.
 

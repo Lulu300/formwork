@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { newClones } from "./clones.mjs";
+import { hidesTooMuch, newClones } from "./clones.mjs";
 
 const copy = name => [
   "fn " + name + "(items: &[Item]) -> usize {", "    let mut total = 0;", "    for item in items {",
@@ -74,6 +74,16 @@ test("editing both places of an old clone in the same way is not a new clone", t
   const edit = text => text.replace("    total\n", "    log(total);\n    total\n");
   commit({ "a.rs": edit(pair["a.rs"]), "b.rs": edit(pair["b.rs"]) });
   assert.ok(!isNew(at("a.rs", "first"), at("b.rs", "second")));
+  const rename = text => text.replace(/\b(?:item|items|total|scale|LIMIT)\b/g, name => name + "_x");
+  commit({ "a.rs": rename(pair["a.rs"]), "b.rs": rename(pair["b.rs"]) });
+  assert.ok(!isNew(at("a.rs", "first"), at("b.rs", "second")));
+});
+
+test("a marker that hides code needs a reason and an end", () => {
+  const [start, end] = ["// jscpd:" + "ignore-start", "// jscpd:" + "ignore-end"];
+  assert.ok(!hidesTooMuch([start + ": two formats, one shape", "code", end].join("\n")));
+  for (const lines of [[start, "code", end], [start + ":", "code", end], [start + ": a reason", "code"],
+    [start + ": a reason", start + ": another", "code", end]]) assert.ok(hidesTooMuch(lines.join("\n")), lines[0]);
 });
 
 test("added code that resembles an old clone does not make that clone new", t => {

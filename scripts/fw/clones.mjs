@@ -14,9 +14,9 @@ function git(args, input) {
   return execFileSync("git", args, { input, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 }
 
-/** Keep what a formatter leaves unchanged: no line comment, line break, indentation, comma or brace. */
+/** Keep what a formatter and a renaming leave unchanged: no line comment, name, line break, indentation, comma or brace. */
 function bare(text) {
-  return text.replace(/(^|\s)(?:\/\/|#\s).*/gm, "").replace(/[\s,{}]/g, "");
+  return text.replace(/(^|\s)(?:\/\/|#\s).*/gm, "").replace(/\w+/g, "_").replace(/[\s,{}]/g, "");
 }
 
 function occurrences(text, part) {
@@ -48,6 +48,15 @@ export function newClones(clones, base) {
   return clones.filter(({ format, firstFile, secondFile }) => format !== "css" && [firstFile, secondFile].some(isNew));
 }
 
+// In two parts, or jscpd would skip the rest of this file.
+const ignore = "jscpd:" + "ignore-";
+const openMarker = new RegExp(ignore + "start(?!: *[^\\s`\"'](?:(?!" + ignore + "start)[^])*?" + ignore + "end)");
+
+/** Whether a marker that hides code from jscpd has no reason, or no end: it would hide the rest of the file. */
+export function hidesTooMuch(text) {
+  return openMarker.test(text);
+}
+
 /** The text of every source file of a commit. The headers of `cat-file` keep the files apart. */
 function sources(commit) {
   const paths = git(["ls-tree", "-rz", "--name-only", commit]).split("\0").filter(path => source.test(path));
@@ -69,13 +78,16 @@ function findClones() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   requireHistory();
   const base = git(["merge-base", "origin/main", "HEAD"]).trim();
+  const hidden = git(["ls-files", "-z"]).split("\0")
+    .filter(path => source.test(path) && hidesTooMuch(readFileSync(path, "utf8")));
+  for (const path of hidden) console.log(path + ": write `" + ignore + "start: <reason>` and close it with `" + ignore + "end`");
   const clones = findClones();
   const added = newClones(clones, base);
   const place = ({ name, start, end }) => name + ":" + start + "-" + end;
   for (const { firstFile, secondFile } of added) console.log("New clone: " + place(firstFile) + " and " + place(secondFile));
   console.log(added.length + " new of " + clones.length + " clones since " + base);
   if (added.length) {
-    console.log("Share the code, or put a justified copy between `jscpd:ignore-start: <reason>` and `jscpd:ignore-end` comments.");
-    process.exitCode = 1;
+    console.log("Share the code, or put a justified copy between `" + ignore + "start: <reason>` and `" + ignore + "end` comments.");
   }
+  if (added.length || hidden.length) process.exitCode = 1;
 }
