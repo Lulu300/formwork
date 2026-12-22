@@ -287,6 +287,7 @@
   }
 
   .separator {
+    flex: none;
     height: 1px;
     margin: 4px 6px;
     background: var(--rule);

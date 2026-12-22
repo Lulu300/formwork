@@ -17,7 +17,7 @@
   import { languageName, profileDetails } from "$lib/profiles";
   import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
-  import LinkButton from "$lib/screens/settings/LinkButton.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
   import RadioRow from "$lib/screens/settings/RadioRow.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
   import { appSettings } from "$lib/settings.svelte";
