@@ -16,12 +16,12 @@ const isolated = new Map([
 
 /**
  * Paths that no product build or test reads. Any other path outside the packages selects every suite:
- * tests read docs/GUIDE.md, docs/spec/mcp.md and the pages of docs/pitfalls.
+ * tests read docs/GUIDE.md, the docs/spec/mcp*.md pages and the pages of docs/pitfalls.
  */
 export const buildsNothing = new RegExp([
   /^(?:scripts\/)?fw(?:\/|\.mjs$|$)/, /^scripts\/board\.mjs$/, /^(?:AGENTS|CLAUDE|README)\.md$/,
-  /^docs\/(?:agents|assets)\//, /^docs\/(?:RELEASE|checks|corpus-checks|machines)\.md$/,
-  /^docs\/spec\/(?!mcp\.md$)[^/]+\.md$/, /^docs\/pitfalls\/evidence\.json$/,
+  /^docs\/(?:agents|assets|release)\//, /^docs\/(?:RELEASE|checks|ci|corpus-checks|machines)\.md$/,
+  /^docs\/spec\/(?!mcp[-.])[^/]+\.md$/, /^docs\/pitfalls\/evidence\.json$/,
   /^\.forgejo\/(?:issue_template\/|pull_request_template\.md$)/,
 ].map(pattern => pattern.source).join("|"));
 const linted = /^(?:scripts\/|ci\/|\.forgejo\/workflows\/|fw$)|\.(?:sh|bash|dash|ksh)$/;

@@ -4,13 +4,20 @@ use std::path::PathBuf;
 use super::*;
 use crate::Error;
 
-/// The pitfall file of one category, e.g. `docs/pitfalls/TPL.md`.
-fn pitfalls(category: &str) -> String {
-    let path = format!(
-        "{}/../../docs/pitfalls/{category}.md",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("{path} is missing"))
+/// The page of `docs/pitfalls/` that the ID leads to: the last one of its category named after an
+/// ID up to it. `TPL-07` is in `TPL.md`, `TPL-28` in `TPL-24.md`.
+fn pitfall_page(id: &str) -> String {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/pitfalls");
+    let page = std::fs::read_dir(folder)
+        .expect("docs/pitfalls")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            name.starts_with(&id[..3]) && name <= id
+        })
+        .max_by_key(|path| path.file_stem().unwrap().to_owned())
+        .unwrap_or_else(|| panic!("no page for {id}"));
+    std::fs::read_to_string(page).unwrap()
 }
 
 /// The `{name}` placeholders of a text.
@@ -53,7 +60,7 @@ fn warning_keys_start_with_a_known_pitfall_id() {
         }
         assert!(id.is_match(prefix), "{}: not a pitfall ID", message.key);
         assert!(
-            pitfalls(&prefix[..3]).contains(&format!("| {prefix} |")),
+            pitfall_page(prefix).contains(&format!("| {prefix} |")),
             "{prefix} is not in docs/pitfalls/"
         );
     }

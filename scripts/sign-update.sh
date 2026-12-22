@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Signs a file the app's updater downloads (docs/RELEASE.md, "Update signing key"): writes
+# Signs a file the app's updater downloads (docs/release/signing-key.md): writes
 # <file>.sig next to it, bound to <version>, so the app installs it only for that version.
 # The private key and its password come from TAURI_SIGNING_PRIVATE_KEY and
 # TAURI_SIGNING_PRIVATE_KEY_PASSWORD (Forgejo Actions secrets in CI); neither is printed.

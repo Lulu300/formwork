@@ -6,7 +6,7 @@ Tauri 2 + SvelteKit (static) + TypeScript. See SPEC §14 (`docs/spec/app.md`) fo
 npm install
 cargo build -p formwork         # the CLI the app runs to draw diagrams
 npm run tauri dev               # run the app
-npm run check                   # type-check the front end
+npm run check                   # types, ESLint and unused code (knip)
 npm test                        # front-end unit tests (Vitest)
 npm run tauri build -- --debug  # build a debug bundle
 ```

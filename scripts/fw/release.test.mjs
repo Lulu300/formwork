@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-// The release preflight (docs/RELEASE.md, "Check the release folder") on synthetic packages,
+// The release preflight (docs/release/update-files.md) on synthetic packages,
 // signed with a key made for each run. Nothing here installs, tags or publishes: `gh` is a
 // mock that records its calls.
 
@@ -184,9 +184,9 @@ test("a complete release folder of the 16 files the package rules name passes wi
   assert.equal(full.status, 0, full.stderr);
   assert.match(full.stdout, /Ready to publish\./);
 
-  // The example of RELEASE.md names every record the preflight requires.
-  const section = readFileSync("docs/RELEASE.md", "utf8").split("### Release evidence\n")[1];
-  const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(section)[1]);
+  // The example of evidence.md names every record the preflight requires.
+  const page = readFileSync("docs/release/evidence.md", "utf8");
+  const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(page)[1]);
   assert.deepEqual(Object.keys(example.tests), runs);
   assert.deepEqual(Object.keys(example.installs), packageNames(example.version));
   for (const entry of [...Object.values(example.tests), ...Object.values(example.installs)]) {

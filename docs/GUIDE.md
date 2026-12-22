@@ -1175,7 +1175,7 @@ The warnings of the 4.1 and 4.2 features:
 | TXT-12 | Characters a Word document cannot hold become U+FFFD, with one warning that lists them. |
 | FMT-12 | `formwork: pdf_engine: theme` in the front matter, which 4.0 cannot read: ignored; write `pdf: theme`. |
 
-The layout rules give no warning of their own: `inspect` and `profile show --layout-report` say beforehand what each rule changes. The [LAY entries](pitfalls/LAY.md) explain how the rules are written into the Word file.
+The layout rules give no warning of their own: `inspect` and `profile show --layout-report` say beforehand what each rule changes. The LAY entries ([01 to 12](pitfalls/LAY.md), [13 to 21](pitfalls/LAY-13.md)) explain how the rules are written into the Word file.
 
 ## Known limitations
 

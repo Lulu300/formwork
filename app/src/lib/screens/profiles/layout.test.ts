@@ -258,6 +258,8 @@ describe("choices with no effect", () => {
     expect(noEffect("pageBreaks", rows({ pageBreaks: "on", levels: [1, 2] }), template)).toBe(false);
     expect(noEffect("pageBreaks", rows({ pageBreaks: "off" }), template)).toBe(false);
     expect(noEffect("pageBreaks", rows({ pageBreaks: "off" }), report())).toBe(true);
+    const mixed = report({ page_break_before: [{ state: "mixed", sources: [] }] });
+    expect(noEffect("pageBreaks", rows({ pageBreaks: "off" }), mixed)).toBe(false);
     expect(noEffect("pageBreaks", rows({ pageBreaks: "template" }), template)).toBe(false);
   });
 
