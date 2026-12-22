@@ -6,15 +6,17 @@
   interface Props {
     value: string;
     label: string;
+    /** The field itself, to give it the focus. */
+    field?: HTMLInputElement;
   }
 
-  let { value = $bindable(), label }: Props = $props();
+  let { value = $bindable(), label, field = $bindable() }: Props = $props();
 </script>
 
 <label class="search">
   <span class="sr-only">{label}</span>
   <Icon name="search" size={14} />
-  <input type="search" bind:value placeholder={label} />
+  <input bind:this={field} type="search" bind:value placeholder={label} />
 </label>
 
 <style>

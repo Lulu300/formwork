@@ -14,7 +14,7 @@
   import { checkNow } from "$lib/updates.svelte";
   import ActionBar from "./ActionBar.svelte";
   import { exportSettingsFile } from "./exports";
-  import LinkButton from "./LinkButton.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
   import ResetDialog from "./ResetDialog.svelte";
   import { save, showFailure } from "./save.svelte";
   import SettingRow from "./SettingRow.svelte";

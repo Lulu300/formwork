@@ -28,6 +28,9 @@
     THEMATIC_BREAKS,
   } from "./advanced";
   import type { ProfileEditor } from "./profile-editor.svelte";
+  import Rule from "./Rule.svelte";
+  import RuleGroup from "./RuleGroup.svelte";
+  import SectionHeading from "./SectionHeading.svelte";
   import { dateExamples } from "./shared";
   import SuggestInput from "./SuggestInput.svelte";
   import VariantSwitch from "./VariantSwitch.svelte";
@@ -38,6 +41,9 @@
   }
 
   let { editor, attempt }: Props = $props();
+
+  /** The width of a list or a text field. */
+  const FIELD = "clamp(150px, 40%, 220px)";
 
   const variant = $derived(editor.variant);
   const lang = $derived(editor.lang);
@@ -138,291 +144,156 @@
   const fromTriState = (choice: string) => (choice === DEFAULT ? undefined : choice === "yes");
 </script>
 
-{#snippet about(title: string, hint: string)}
-  <div class="about">
-    <span class="title">{title}</span>
-    <span class="hint">{hint}</span>
-  </div>
-{/snippet}
-
-{#snippet group(title: string, hint: string)}
-  <h4 class="group">{title}{#if hint}<span class="hint">{hint}</span>{/if}</h4>
-{/snippet}
-
-<div class="head">
-  <h3>{t("editor.advanced")} <span class="hint">{t("advanced.intro")}</span></h3>
+<SectionHeading title={t("editor.advanced")} hint={t("advanced.intro")}>
   {#if editor.languages.length > 0}<VariantSwitch {editor} {attempt} />{/if}
-</div>
+</SectionHeading>
 
 {#if !variant}
   <p class="hint">{t("editor.templateFirst")}</p>
 {:else}
   <div class="rules">
-    {@render group(t("advanced.groupOptions"), t("advanced.groupOptionsHint"))}
+    <RuleGroup title={t("advanced.groupOptions")} hint={t("advanced.groupOptionsHint")} />
 
-    <div class="rule">
-      {@render about(t("advanced.firstH1"), t("advanced.firstH1Hint"))}
-      <div class="control select">
-        <Select options={FIRST_H1} value={options.first_h1 ?? DEFAULT} labelledby="adv-first-h1" onchange={(next) => choose("first_h1", next)} />
-        <span class="sr-only" id="adv-first-h1">{t("advanced.firstH1")}</span>
-      </div>
-    </div>
+    <Rule title={t("advanced.firstH1")} hint={t("advanced.firstH1Hint")} width={FIELD}>
+      <Select options={FIRST_H1} value={options.first_h1 ?? DEFAULT} labelledby="adv-first-h1" onchange={(next) => choose("first_h1", next)} />
+      <span class="sr-only" id="adv-first-h1">{t("advanced.firstH1")}</span>
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("advanced.stripNumbers"), t("advanced.stripNumbersHint"))}
-      <div class="control">
-        <SegmentedControl
-          options={YES_NO}
-          value={triState(options.strip_heading_numbers)}
-          label={t("advanced.stripNumbers")}
-          onchange={(next) => setOption(variant, "strip_heading_numbers", fromTriState(next))}
-        />
-      </div>
-    </div>
+    <Rule title={t("advanced.stripNumbers")} hint={t("advanced.stripNumbersHint")}>
+      <SegmentedControl
+        options={YES_NO}
+        value={triState(options.strip_heading_numbers)}
+        label={t("advanced.stripNumbers")}
+        onchange={(next) => setOption(variant, "strip_heading_numbers", fromTriState(next))}
+      />
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("advanced.dateFormat"), t("advanced.dateFormatHint"))}
-      <div class="control select">
-        <Select options={DATES} value={options.date_format ?? DEFAULT} labelledby="adv-date" onchange={(next) => choose("date_format", next)} />
-        <span class="sr-only" id="adv-date">{t("advanced.dateFormat")}</span>
-      </div>
-    </div>
+    <Rule title={t("advanced.dateFormat")} hint={t("advanced.dateFormatHint")} width={FIELD}>
+      <Select options={DATES} value={options.date_format ?? DEFAULT} labelledby="adv-date" onchange={(next) => choose("date_format", next)} />
+      <span class="sr-only" id="adv-date">{t("advanced.dateFormat")}</span>
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("advanced.codeTheme"), t("advanced.codeThemeHint"))}
-      <div class="control select">
-        <Select options={THEMES} value={options.code_theme ?? DEFAULT} labelledby="adv-code" onchange={(next) => choose("code_theme", next)} />
-        <span class="sr-only" id="adv-code">{t("advanced.codeTheme")}</span>
-      </div>
-    </div>
+    <Rule title={t("advanced.codeTheme")} hint={t("advanced.codeThemeHint")} width={FIELD}>
+      <Select options={THEMES} value={options.code_theme ?? DEFAULT} labelledby="adv-code" onchange={(next) => choose("code_theme", next)} />
+      <span class="sr-only" id="adv-code">{t("advanced.codeTheme")}</span>
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("advanced.thematicBreak"), t("advanced.thematicBreakHint"))}
-      <div class="control select">
-        <Select options={THEMATIC} value={options.thematic_break ?? DEFAULT} labelledby="adv-break" onchange={(next) => choose("thematic_break", next)} />
-        <span class="sr-only" id="adv-break">{t("advanced.thematicBreak")}</span>
-      </div>
-    </div>
+    <Rule title={t("advanced.thematicBreak")} hint={t("advanced.thematicBreakHint")} width={FIELD}>
+      <Select options={THEMATIC} value={options.thematic_break ?? DEFAULT} labelledby="adv-break" onchange={(next) => choose("thematic_break", next)} />
+      <span class="sr-only" id="adv-break">{t("advanced.thematicBreak")}</span>
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("advanced.fromSamples"), t("advanced.fromSamplesHint"))}
-      <div class="control">
-        <SegmentedControl
-          options={[
-            { value: DEFAULT, label: t("advanced.default") },
-            { value: "no", label: t("advanced.off") },
-          ]}
-          value={options.styles_from_samples === false ? "no" : DEFAULT}
-          label={t("advanced.fromSamples")}
-          onchange={(next) => setOption(variant, "styles_from_samples", next === DEFAULT ? undefined : false)}
-        />
-      </div>
-    </div>
+    <Rule title={t("advanced.fromSamples")} hint={t("advanced.fromSamplesHint")}>
+      <SegmentedControl
+        options={[
+          { value: DEFAULT, label: t("advanced.default") },
+          { value: "no", label: t("advanced.off") },
+        ]}
+        value={options.styles_from_samples === false ? "no" : DEFAULT}
+        label={t("advanced.fromSamples")}
+        onchange={(next) => setOption(variant, "styles_from_samples", next === DEFAULT ? undefined : false)}
+      />
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("advanced.authorSeparator"), t("advanced.authorSeparatorHint"))}
-      <div class="control text">
-        <input
-          type="text"
-          class="mono"
-          aria-label={t("advanced.authorSeparator")}
-          placeholder={t("advanced.authorSeparatorPlaceholder")}
-          value={options.author_separator ?? ""}
-          oninput={(event) => setOption(variant, "author_separator", event.currentTarget.value)}
-        />
-      </div>
-    </div>
+    <Rule title={t("advanced.authorSeparator")} hint={t("advanced.authorSeparatorHint")} width={FIELD}>
+      <input
+        type="text"
+        class="mono"
+        aria-label={t("advanced.authorSeparator")}
+        placeholder={t("advanced.authorSeparatorPlaceholder")}
+        value={options.author_separator ?? ""}
+        oninput={(event) => setOption(variant, "author_separator", event.currentTarget.value)}
+      />
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("advanced.pdfEngine"), t("advanced.pdfEngineHint"))}
-      <div class="control select">
-        <Select options={ENGINES} value={options.pdf_engine ?? DEFAULT} labelledby="adv-engine" onchange={(next) => choose("pdf_engine", next)} />
-        <span class="sr-only" id="adv-engine">{t("advanced.pdfEngine")}</span>
-      </div>
-    </div>
+    <Rule title={t("advanced.pdfEngine")} hint={t("advanced.pdfEngineHint")} width={FIELD}>
+      <Select options={ENGINES} value={options.pdf_engine ?? DEFAULT} labelledby="adv-engine" onchange={(next) => choose("pdf_engine", next)} />
+      <span class="sr-only" id="adv-engine">{t("advanced.pdfEngine")}</span>
+    </Rule>
 
     {#if variant.template}
-      {@render group(t("advanced.groupTable"), t("advanced.groupTableHint"))}
+      <RuleGroup title={t("advanced.groupTable")} hint={t("advanced.groupTableHint")} />
       {#if variant.version_table}
         {@const table = variant.version_table}
-        <div class="rule">
-          {@render about(t("advanced.tableHeader"), t("advanced.tableHeaderHint"))}
-          <div class="control">
-            <Button size="small" onclick={() => (editor.textsFor = lang)}>{t("card.texts")}</Button>
-          </div>
-        </div>
+        <Rule title={t("advanced.tableHeader")} hint={t("advanced.tableHeaderHint")}>
+          <Button size="small" onclick={() => (editor.textsFor = lang)}>{t("card.texts")}</Button>
+        </Rule>
         {#each table.columns as column, index (index)}
-          <div class="rule sub">
-            {@render about(t("advanced.tableColumn", { number: index + 1 }), table.header[index] ?? "")}
-            <div class="control select">
-              <Select
-                options={COLUMNS}
-                value={column}
-                labelledby={`adv-column-${index}`}
-                onchange={(next) => setColumn(variant, index, next as api.HistoryColumn)}
-              />
-              <span class="sr-only" id={`adv-column-${index}`}>{t("advanced.tableColumn", { number: index + 1 })}</span>
-            </div>
-          </div>
-        {/each}
-        <div class="rule">
-          {@render about(t("advanced.tableDate"), t("advanced.tableDateHint"))}
-          <div class="control select">
+          <Rule
+            title={t("advanced.tableColumn", { number: index + 1 })}
+            hint={table.header[index] ?? ""}
+            width={FIELD}
+            sub
+          >
             <Select
-              options={DATE_TABLE}
-              value={table.date_format ?? DEFAULT}
-              labelledby="adv-table-date"
-              onchange={(next) => setTable(variant, { date_format: next === DEFAULT ? undefined : next })}
+              options={COLUMNS}
+              value={column}
+              labelledby={`adv-column-${index}`}
+              onchange={(next) => setColumn(variant, index, next as api.HistoryColumn)}
             />
-            <span class="sr-only" id="adv-table-date">{t("advanced.tableDate")}</span>
-          </div>
-        </div>
-        <div class="rule">
-          {@render about(t("advanced.tableOrder"), t("advanced.tableOrderHint"))}
-          <div class="control">
-            <SegmentedControl
-              options={ORDERS}
-              value={table.order}
-              label={t("advanced.tableOrder")}
-              onchange={(next) => setTable(variant, { order: next })}
-            />
-          </div>
-        </div>
-        <div class="rule">
-          {@render about(t("advanced.tableRemove"), t("advanced.tableRemoveHint"))}
-          <div class="control">
-            <Button size="small" onclick={() => delete variant.version_table}>{t("advanced.tableRemoveButton")}</Button>
-          </div>
-        </div>
+            <span class="sr-only" id={`adv-column-${index}`}>{t("advanced.tableColumn", { number: index + 1 })}</span>
+          </Rule>
+        {/each}
+        <Rule title={t("advanced.tableDate")} hint={t("advanced.tableDateHint")} width={FIELD}>
+          <Select
+            options={DATE_TABLE}
+            value={table.date_format ?? DEFAULT}
+            labelledby="adv-table-date"
+            onchange={(next) => setTable(variant, { date_format: next === DEFAULT ? undefined : next })}
+          />
+          <span class="sr-only" id="adv-table-date">{t("advanced.tableDate")}</span>
+        </Rule>
+        <Rule title={t("advanced.tableOrder")} hint={t("advanced.tableOrderHint")}>
+          <SegmentedControl
+            options={ORDERS}
+            value={table.order}
+            label={t("advanced.tableOrder")}
+            onchange={(next) => setTable(variant, { order: next })}
+          />
+        </Rule>
+        <Rule title={t("advanced.tableRemove")} hint={t("advanced.tableRemoveHint")}>
+          <Button size="small" onclick={() => delete variant.version_table}>{t("advanced.tableRemoveButton")}</Button>
+        </Rule>
+      {:else if installedTable}
+        <Rule title={t("advanced.tableNone")} hint={t("advanced.tableRemovedHint")}>
+          <Button size="small" onclick={() => (variant.version_table = $state.snapshot(installedTable))}>
+            {t("advanced.tableUndo")}
+          </Button>
+        </Rule>
       {:else}
-        <div class="rule">
-          {@render about(t("advanced.tableNone"), installedTable ? t("advanced.tableRemovedHint") : t("advanced.tableNoneHint"))}
-          {#if installedTable}
-            <div class="control">
-              <Button size="small" onclick={() => (variant.version_table = $state.snapshot(installedTable))}>
-                {t("advanced.tableUndo")}
-              </Button>
-            </div>
-          {/if}
-        </div>
+        <Rule title={t("advanced.tableNone")} hint={t("advanced.tableNoneHint")} />
       {/if}
 
-      {@render group(t("advanced.groupStyles"), t("advanced.groupStylesHint"))}
+      <RuleGroup title={t("advanced.groupStyles")} hint={t("advanced.groupStylesHint")} />
       {#each STYLE_ROLES as row (row.role)}
-        <div class="rule">
-          {@render about(t(`advanced.role.${row.role}`), absent(row.role) ? t("advanced.styleAbsent") : t("advanced.roleDefault", { name: row.fallback }))}
-          <div class="control text">
-            <label class="sr-only" for={`adv-style-${row.role}`}>{t(`advanced.role.${row.role}`)}</label>
-            <SuggestInput
-              id={`adv-style-${row.role}`}
-              placeholder={row.fallback}
-              suggestions={templateStyles ? styleNames(templateStyles, row.kind) : []}
-              bind:value={() => variant.styles?.[row.role] ?? "", (next) => setStyle(variant, row.role, next)}
-            />
-          </div>
-        </div>
+        <Rule
+          title={t(`advanced.role.${row.role}`)}
+          hint={absent(row.role) ? t("advanced.styleAbsent") : t("advanced.roleDefault", { name: row.fallback })}
+          width={FIELD}
+        >
+          <label class="sr-only" for={`adv-style-${row.role}`}>{t(`advanced.role.${row.role}`)}</label>
+          <SuggestInput
+            id={`adv-style-${row.role}`}
+            placeholder={row.fallback}
+            suggestions={templateStyles ? styleNames(templateStyles, row.kind) : []}
+            bind:value={() => variant.styles?.[row.role] ?? "", (next) => setStyle(variant, row.role, next)}
+          />
+        </Rule>
       {/each}
     {/if}
   </div>
 {/if}
 
 <style>
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-  }
-
-  h3 {
-    margin: 0;
-    font-size: 14.5px;
-    font-weight: 500;
-  }
-
   .hint {
+    margin: 0;
     color: var(--muted);
     font-size: 12px;
-    font-weight: 400;
-  }
-
-  h3 .hint {
-    margin-left: 8px;
-  }
-
-  p.hint {
-    margin: 0;
   }
 
   .rules {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
-  }
-
-  .rule {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 16px;
-    padding: 11px 0;
-    border-bottom: 1px solid var(--rule);
-  }
-
-  .rule.sub {
-    padding-left: 16px;
-  }
-
-  .about {
-    display: flex;
-    flex: 1 1 16rem;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .title {
-    color: var(--head);
-    font-size: 13.5px;
-  }
-
-  .control {
-    flex: none;
-    max-width: 100%;
-  }
-
-  .control.select {
-    width: clamp(150px, 40%, 220px);
-  }
-
-  .control.text {
-    width: clamp(150px, 40%, 220px);
-  }
-
-  .control.text input {
-    width: 100%;
-  }
-
-  .group {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 10px;
-    margin: 0;
-    padding: 18px 0 4px;
-    border-bottom: 1px solid var(--rule);
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  .group .hint {
-    font-size: 12px;
-    letter-spacing: normal;
-    text-transform: none;
   }
 </style>

@@ -17,7 +17,7 @@
     unpinFolder,
   } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
-  import LinkButton from "$lib/screens/settings/LinkButton.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
