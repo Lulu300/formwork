@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::common::Home;
+#[cfg(unix)]
 use crate::mcp::path;
 
 /// The longest a raw session waits for a message or for the server to exit.

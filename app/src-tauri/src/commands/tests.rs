@@ -1,14 +1,20 @@
 //! Tests of the app commands, their CLI jobs and the openable files.
 
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Stdio;
 
+#[cfg(unix)]
+use formwork_ops::ConvertRequest;
+#[cfg(unix)]
 use formwork_ops::app_job::PROTOCOL;
-use formwork_ops::{ConvertRequest, Converted, Error, Language, ProfileStore, message};
+use formwork_ops::{Converted, Error, Language, ProfileStore, message};
 
 use super::app_settings::{FoundEngine, PdfEngines};
 use super::document::write_starter;
-use super::job::{DiagramCli, Job, JobCli, RUNNING_JOBS, VERSION, run_job, stop};
+use super::job::{DiagramCli, JobCli};
+#[cfg(unix)]
+use super::job::{Job, RUNNING_JOBS, VERSION, run_job, stop};
 use super::open::{MAX_LISTED, OpenablePaths};
 use super::*;
 use crate::FormworkHome;

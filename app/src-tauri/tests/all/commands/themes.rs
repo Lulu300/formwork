@@ -1,11 +1,15 @@
 //! The theme part of a profile: catalog, drafts, logo, previews and gallery.
 
 use super::{TestApp, built_cli, message, warning_ids};
-use crate::common::{CORP, Home, pixel_png};
+#[cfg(unix)]
+use crate::common::Home;
+use crate::common::{CORP, pixel_png};
 use formwork_core::family::{PreviewRecord, Previews};
 use serde_json::json;
 use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 
 #[test]
 fn the_catalog_lists_the_built_in_themes_and_the_shipped_fonts() {

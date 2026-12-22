@@ -1,9 +1,12 @@
 //! Commands on a document: its form, choices, outputs and conversion to Word.
 
 use super::{SPEC, TestApp, listed, message, warning_ids};
-use crate::common::{CORP, Home, libreoffice_available, plain_docx};
+#[cfg(unix)]
+use crate::common::Home;
+use crate::common::{CORP, libreoffice_available, plain_docx};
 use serde_json::{Value, json};
 use std::fs;
+#[cfg(unix)]
 use std::path::PathBuf;
 
 #[test]
