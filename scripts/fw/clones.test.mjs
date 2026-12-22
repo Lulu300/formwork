@@ -82,7 +82,7 @@ test("editing both places of an old clone in the same way is not a new clone", t
 test("a marker that hides code needs a reason and an end", () => {
   const [start, end] = ["// jscpd:" + "ignore-start", "// jscpd:" + "ignore-end"];
   assert.ok(!hidesTooMuch([start + ": two formats, one shape", "code", end].join("\n")));
-  for (const lines of [[start, "code", end], [start + ":", "code", end], [start + ": a reason", "code"],
+  for (const lines of [[start, "code", end], ["/" + "* " + start.slice(3) + ": */", "code", end], [start + ":", "code", end], [start + ": a reason", "code"],
     [start + ": a reason", start + ": another", "code", end]]) assert.ok(hidesTooMuch(lines.join("\n")), lines[0]);
 });
 

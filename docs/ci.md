@@ -17,8 +17,8 @@ The Linux jobs run in `${REGISTRY_HOST}/lulu300/formwork-ci:<rust version>-<n>-<
 
 The `linux` and `app` jobs of `ci.yml` restore the crates registry and the compiled dependencies with `Swatinem/rust-cache`, pinned to a commit. Our own crates and test binaries are never in it. The key holds the image tag, the job, the toolchains, the `CARGO_*` variables, `Cargo.lock` and the crates' manifests.
 
-- **Who writes.** Only a full run on `main` whose key has no entry yet: in practice the nightly run, since a merge skips the suites. To fill it sooner, start `ci.yml` on `main` with `jobs=linux`. What a pull request writes stays in its own scope.
-- **Changed dependencies.** The job starts from the last cache of the same image and toolchain, and Cargo rebuilds what changed. A new image or toolchain starts from nothing.
+- **Who writes.** Only a successful full run on `main` whose key has no entry yet: in practice the nightly run, since a merge skips the suites. To fill it sooner, start `ci.yml` on `main` with `jobs=linux`. What a pull request writes stays in its own scope.
+- **Changed dependencies.** The job starts from the last cache of the same image and toolchain, and Cargo rebuilds what changed. The action first drops what was compiled over a week ago, so an old cache saves only the downloads. A new image or toolchain starts from nothing. A missing entry or a failed download means a normal build.
 - **Changed `[profile]` or feature in the root `Cargo.toml`.** Results stay right, but the key does not change, so every run rebuilds those crates. Add a suffix to `prefix-key` in both jobs and in its test. Do the same when a damaged entry makes a build fail (`E0786`).
 - **Size.** About 2.8 GB for both jobs. The runner has no size limit: it deletes an entry after 7 days without use, or 30 days after its creation. Daily dependency changes would take about 22 GB.
 

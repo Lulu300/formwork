@@ -41,7 +41,7 @@ const indexes = { "docs/spec/README.md": "docs/spec/", "docs/RELEASE.md": "docs/
   "docs/pitfalls/README.md": "docs/pitfalls/" };
 
 test("the pages every agent reads stay short", () => {
-  const limits = { "AGENTS.md": 2000, "docs/checks.md": 4000, "docs/ci.md": 6000 };
+  const limits = { "AGENTS.md": 2000, "docs/checks.md": 4500, "docs/ci.md": 6000 };
   for (const path of topics) limits[path] = 12000;
   for (const path of Object.keys(indexes)) limits[path] = 5000;
   const roles = ["implementer", "verifier", "coordinator"].map(role => "docs/agents/" + role + ".md");

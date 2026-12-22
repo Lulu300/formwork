@@ -1,6 +1,6 @@
 # Checks
 
-`./fw verify` checks the committed tree of a clean worktree. It compares `HEAD` with `origin/main`, runs the suites that the changed paths need and prints the test counts. `target/fw.log` holds the rest.
+`./fw verify` checks the committed tree of a clean worktree. It compares `HEAD` with `origin/main`, runs the suites that the changed paths need and prints the test counts. A failure prints the end of `target/fw.log`.
 
 `./fw ci <suite>` runs one suite whatever changed. On Windows, use `node scripts/fw.mjs`. Only `scripts/fw/checks.mjs` holds the exact commands.
 
@@ -22,9 +22,9 @@ A clone is new when the branch added one of its places, not when it moved or edi
 
 `verify` and `tooling` reject a shallow checkout, and a private `samples` path in any commit since `origin/main`, even if removed later.
 
-Unknown paths select every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp*.md` and the pitfall pages, which tests read. The app tests fail without the CLI beside them. New Rust test binaries are rejected, except `store` and `libreoffice`, which need their own process.
+Unknown paths select every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp*.md` and the pitfall pages, which tests read. The app tests fail without the CLI beside them. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
 
-A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `ci/Dockerfile` pins the tools. PowerShell is not linted.
+A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `./fw` requires the versions of ShellCheck, actionlint and cargo-shear that `ci/Dockerfile` pins. PowerShell is not linted.
 
 To run one test, call `cargo test -p <crate> <name>`, `npx vitest run <file>` in `app/`, or `node --test scripts/fw/<file>`.
 
@@ -47,7 +47,7 @@ In `ci.yml`, the `changes` job selects the jobs with the rules above (`scripts/f
 | Manifest or lockfile | `dependencies` and `msrv` too |
 | Unknown path, workflow, `ci/`, `fw` | All |
 
-A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run runs all and fills the [Rust cache](ci.md#rust-cache-linux). A new job must be in `allJobs` and in the `needs` of `gate`. [CI](ci.md#ci-runs) explains manual runs and queues.
+A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all and fills the [Rust cache](ci.md#rust-cache-linux). A new job must be in `allJobs` and in the `needs` of `gate`. [CI](ci.md#ci-runs) explains manual runs and queues.
 
 ## Pitfall evidence
 

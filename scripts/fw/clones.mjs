@@ -50,7 +50,7 @@ export function newClones(clones, base) {
 
 // In two parts, or jscpd would skip the rest of this file.
 const ignore = "jscpd:" + "ignore-";
-const openMarker = new RegExp(ignore + "start(?!: *[^\\s`\"'](?:(?!" + ignore + "start)[^])*?" + ignore + "end)");
+const openMarker = new RegExp(ignore + "start(?!: *\\w(?:(?!" + ignore + "start)[^])*?" + ignore + "end)");
 
 /** Whether a marker that hides code from jscpd has no reason, or no end: it would hide the rest of the file. */
 export function hidesTooMuch(text) {
