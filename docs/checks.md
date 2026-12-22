@@ -8,15 +8,15 @@
 
 | Suite | Covers | Runs in `verify` |
 |---|---|---|
-| `rust` | Format, Clippy and tests of every crate except the app | Always |
+| `rust` | Format, Clippy and tests of every crate except the app | When a crate or an unknown path changed |
 | `tooling` | Tests in `scripts/fw`: the checks themselves, workflows, release scripts, pitfall evidence, page sizes and Markdown links | Always |
 | `scripts` | ShellCheck and actionlint on scripts and workflows | When one changed |
 | `cli` | Build of the standalone CLI | When the CLI can change |
-| `app` | The CLI build, then the front end's checks, tests and build, then Clippy and tests of the native app | When the app can change |
+| `app` | The CLI build, then the front end's checks, tests and build, then format, Clippy and tests of the native app | When the app can change |
 
 `verify` and `tooling` also reject a private `samples` path in any commit since `origin/main`, even one removed later. They fail in a shallow checkout.
 
-An unknown path selects both `cli` and `app`. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
+An unknown path selects every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp.md` and the pitfall pages, which tests read. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
 
 A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `scripts` needs the exact ShellCheck and actionlint versions named in `scripts/fw/script-checks.mjs`; the `tooling` job of `ci.yml` shows where to download them. It does not lint PowerShell.
 
@@ -26,12 +26,23 @@ To run a single test, call `cargo test -p <crate> <name>`, `npx vitest run <file
 
 | Workflow | Runs on | Covers |
 |---|---|---|
-| `ci.yml` | Pull requests, pushes to `main` and `release/**`, by hand | Every suite, speed, LibreOffice, schema, math and PDF checks on the [corpus](corpus-checks.md), licences and advisories, minimum Rust version |
-| `windows.yml` | Pull requests, by hand | Lint, tests and PDF check on Windows, installer by hand |
+| `ci.yml` | Pull requests, pushes to `main` and `release/**`, every night, by hand | Every suite, speed, LibreOffice, schema, math and PDF checks on the [corpus](corpus-checks.md), licences and advisories, minimum Rust version, then Windows |
+| `windows.yml` | Called by `ci.yml`, by hand | Clippy, tests and PDF check on Windows, installer by hand |
 | `macos.yml` | By hand | Engine and app checks on macOS, installer |
-| `linux.yml` | By hand | App suite and installers on Ubuntu 22.04 |
+| `linux.yml` | By hand | Installers on Ubuntu 22.04 |
 
-Every automatic run covers the whole tree. A skipped or cancelled job proves nothing. [RELEASE.md](RELEASE.md#ci-runs) explains manual runs and queues.
+In `ci.yml`, the `changes` job selects the jobs with the rules above (`scripts/fw/changes.mjs`), and `gate` fails unless each selected job succeeded and each other job was skipped. `main` requires only `CI / gate (pull_request)`.
+
+| Change | Jobs of its pull request, with `changes` and `gate` |
+|---|---|
+| Docs that no test reads | `tooling` |
+| Front end | `tooling`, `app`, `windows` |
+| Rust crate | The same and `linux`; `cli` instead of `app` when only the CLI uses it |
+| Manifest or lockfile | `dependencies` and `msrv` too |
+| Unknown path | All but `cli`, which `app` builds first |
+| Workflow, `ci/`, `fw` | All |
+
+A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all. A new job must be in `allJobs` and in the `needs` of `gate`. [RELEASE.md](RELEASE.md#ci-runs) explains manual runs and queues.
 
 ## Pitfall evidence
 

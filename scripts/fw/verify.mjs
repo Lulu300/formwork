@@ -49,9 +49,14 @@ function run(selection) {
   return result.ok;
 }
 
+/** List the paths that differ between HEAD and the commit where it left origin/main. */
+export function changedPaths() {
+  return git("diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD").split("\0").filter(Boolean);
+}
+
 /** Run the suites required by the committed changes since origin/main. */
 export function verify() {
-  const paths = git("diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD").split("\0").filter(Boolean);
+  const paths = changedPaths();
   if (!paths.length) throw new Error("No committed change since origin/main");
   const ok = run({ paths });
   if (!ok) {

@@ -1,13 +1,18 @@
-# Windows: engine and app checks on pull requests and manual runs, and the installer on
-# manual runs, on the Windows VM (runner label `windows`). A separate file from ci.yml, so
-# a manual run starts only the Windows jobs.
+# Windows: engine and app checks for ci.yml, which calls this file, and for manual runs,
+# and the installer on manual runs, on the Windows VM (runner label `windows`). A separate
+# file from ci.yml, so a manual run starts only the Windows jobs.
 # A manual run starts what its `jobs` input names: `lint` (fmt and clippy), `tests`,
 # `package` (the installer) or `all` (the tests and the installer). `release: true` builds
 # the installer with the `dist` profile (full LTO), for the final release run only.
 name: Windows
 
 on:
-  pull_request:
+  workflow_call:
+    outputs:
+      # `true` after the last check. Forgejo reports a call as successful even when every
+      # job in it was skipped, so the gate of ci.yml asks for this proof.
+      checked:
+        value: ${{ jobs.windows.outputs.checked }}
   workflow_dispatch:
     inputs:
       jobs:
@@ -20,13 +25,13 @@ on:
         type: boolean
         default: false
 
-# A new push to a pull request cancels the run it supersedes. Manual runs queue behind
-# each other, and behind the manual runs of the other home-server workflows: one heavy job
-# at a time on the runner host, which hosts the Linux runner and the Windows VM. Forgejo
-# reads `concurrency` at the workflow level only.
+# Manual runs queue behind each other, and behind the manual runs of the other home-server
+# workflows: one heavy job at a time on the runner host, which hosts the Linux runner and
+# the Windows VM. Forgejo reads `concurrency` at the workflow level only, and a called
+# workflow follows its caller.
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && 'formwork-home-server' || format('windows-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  group: formwork-home-server
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -75,12 +80,13 @@ jobs:
 
   windows:
     if: >-
-      github.event_name == 'pull_request'
-      || (github.event_name == 'workflow_dispatch'
-          && contains(fromJSON('["all", "lint", "tests"]'), github.event.inputs.jobs))
+      github.event_name != 'workflow_dispatch'
+      || contains(fromJSON('["all", "lint", "tests"]'), github.event.inputs.jobs)
     runs-on: windows
     # Cold builds of the engine and the Tauri app: 40 min alone, less with sccache.
     timeout-minutes: 120
+    outputs:
+      checked: ${{ steps.checked.outputs.checked }}
     # The workflow-level env builds without debug info: with it, the app's library
     # archive filled the VM's disk (run 594).
     defaults:
@@ -99,13 +105,17 @@ jobs:
           exit 0
       - name: Use sccache
         run: Invoke-Expression $env:USE_SCCACHE
-      # Lints first: a lint failure shows up in minutes, not after the tests.
-      - run: cargo fmt --all --check
+      # Lints first: a lint failure shows up in minutes, not after the tests. Formatting and
+      # the front end's types do not depend on the system: ci.yml checks them on Linux, so
+      # only a manual `lint` run repeats them.
+      - if: github.event.inputs.jobs == 'lint'
+        run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - name: npm ci
         working-directory: app
         run: npm ci
       - name: npm run check
+        if: github.event.inputs.jobs == 'lint'
         working-directory: app
         run: npm run check
       - run: cargo clippy -p formwork-app --all-targets -- -D warnings
@@ -131,6 +141,9 @@ jobs:
         run: cargo build --locked -p formwork
       - if: github.event.inputs.jobs != 'lint'
         run: cargo test --locked -p formwork-app
+      - id: checked
+        if: github.event.inputs.jobs != 'lint'
+        run: Add-Content $env:GITHUB_OUTPUT 'checked=true'
       - name: sccache statistics
         if: always()
         run: Invoke-Expression $env:SCCACHE_STATS

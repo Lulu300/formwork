@@ -1,41 +1,56 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { allJobs } from "./changes.mjs";
 import { workflowFixtures } from "./script-checks.mjs";
 
 const { workflow } = workflowFixtures();
 const ci = workflow("ci");
 const linux = workflow("linux");
 const windows = workflow("windows");
-const full = "github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'";
+const manualLinux = "github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'";
+const jobs = Object.fromEntries(ci.split("\njobs:\n")[1].split(/\n(?=  \w+:\n)/).map(job => {
+  const [name, ...lines] = job.split("\n");
+  return [name.trim().slice(0, -1), lines.join("\n")];
+}));
 
-// Check the actual trigger and suite steps. No path or history classifier is allowed
-// to skip even a prose-only event while cancellation can hide earlier changes.
-test("push and PR run all suites with one supported Linux app and independent engine checks", () => {
-  assert.ok(ci.includes('on:\n  push:\n    branches: [main, "release/**"]\n  pull_request:\n  workflow_dispatch:'));
-  assert.ok(windows.includes("on:\n  pull_request:\n  workflow_dispatch:"));
+test("ci.yml alone starts on pull requests, pushes and at night, without a path filter", () => {
+  assert.match(ci, /^on:\n  push:\n    branches: \[main, "release\/\*\*"\]\n  pull_request:\n(?:  #.*\n)*  schedule:\n    - cron: "[\d *]+"\n  workflow_dispatch:$/m);
+  assert.match(windows, /^on:\n  workflow_call:\n(?:    .*\n)+  workflow_dispatch:$/m);
   assert.ok(linux.includes("on:\n  workflow_dispatch:"));
-  assert.doesNotMatch(linux, /^  (push|pull_request):/m);
-  const jobs = Object.fromEntries(ci.split("\njobs:\n")[1].split(/\n(?=  \w+:\n)/).map(job => {
-    const [name, ...lines] = job.split("\n");
-    return [name.trim().slice(0, -1), lines.join("\n")];
-  }));
-  assert.deepEqual(Object.keys(jobs).sort(), ["app", "cli", "dependencies", "linux", "msrv", "tooling"]);
-  for (const name of ["tooling", "cli", "dependencies", "msrv"]) {
-    assert.ok(jobs[name].startsWith("    if: " + full + "\n"));
+  for (const file of [ci, linux, windows]) assert.doesNotMatch(file, /paths(-ignore)?:/);
+  // A push to main that cancelled the run before it would leave that change untested.
+  assert.match(ci, /^  cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m);
+});
+
+// A required check that is skipped counts as passed, so `gate` must always run and see every job.
+test("the gate always runs and waits for every job, and each job obeys the selection", () => {
+  assert.deepEqual(Object.keys(jobs).sort(), [...allJobs, "changes", "gate"].sort());
+  assert.ok(jobs.gate.startsWith("    needs: [" + ["changes", ...allJobs].join(", ") + "]\n    if: always()\n    runs-on:"));
+  assert.match(jobs.gate, /NEEDS: \$\{\{ toJSON\(needs\) \}\}\n        run: node scripts\/fw\/changes\.mjs gate$/m);
+  assert.match(jobs.changes, /^    outputs:\n      jobs: \$\{\{ steps\.plan\.outputs\.jobs \}\}$/m);
+  assert.match(jobs.changes, /fetch-depth: 0\n[\s\S]+id: plan\n[\s\S]+run: node scripts\/fw\/changes\.mjs plan$/m);
+  for (const name of allJobs) {
+    // `contains` looks for a substring.
+    assert.deepEqual([...allJobs, "none"].filter(other => other.includes(name)), [name]);
+    assert.ok(jobs[name].includes("contains(needs.changes.outputs.jobs, '" + name + "')"), name);
+    if (name === "windows") continue;
+    assert.ok(jobs[name].startsWith("    needs: changes\n    if: contains(needs.changes.outputs.jobs, '" + name + "')\n"), name);
   }
-  for (const name of ["linux", "app"]) {
-    assert.match(jobs[name], /^    if: >-\n      github.event_name != 'workflow_dispatch'\n      \|\| contains\(fromJSON\('\["lint", "linux"\]'\), github.event.inputs.jobs\)/);
-  }
+  assert.ok(jobs.windows.startsWith("    needs: [" + ["changes", ...allJobs.slice(0, -1)].join(", ") + "]\n    if: >-\n      always() && "));
+  assert.match(jobs.windows, /&& !contains\(needs\.\*\.result, 'failure'\) && !contains\(needs\.\*\.result, 'cancelled'\)\n    uses: \.\/\.forgejo\/workflows\/windows\.yml$/m);
+  // windows.yml proves its checks with a last step, which a failed step before it skips.
+  assert.match(windows, /run: cargo test --locked -p formwork-app\n      - id: checked\n        if: github.event.inputs.jobs != 'lint'\n/);
+  for (const file of [ci, windows]) assert.doesNotMatch(file, /continue-on-error/);
+});
+
+test("the jobs run every suite and check, and the supported Linux builds the app", () => {
   for (const name of ["tooling", "cli"]) assert.ok(jobs[name].includes("- run: ./fw ci " + name));
   assert.match(jobs.tooling, /checkout@v4\n        with:\n          fetch-depth: 0\n/);
   for (const [name, suite] of [["linux", "rust"], ["app", "app"]]) {
-    assert.ok(jobs[name].includes("- if: " + full + "\n        run: ./fw ci " + suite));
+    assert.ok(jobs[name].includes("- if: " + manualLinux + "\n        run: ./fw ci " + suite));
   }
-  for (const app of [jobs.app, linux]) {
-    assert.match(app, /formwork-ci:[\d.-]+-22\.04/);
-    assert.doesNotMatch(app, /touch app\/build/);
-  }
-  for (const file of [ci, linux]) assert.equal(file.match(/\.\/fw ci app\b/g)?.length, 1);
+  for (const text of [jobs.app, linux]) assert.match(text, /formwork-ci:[\d.-]+-22\.04/);
+  assert.equal((ci + linux).match(/\.\/fw ci app\b/g)?.length, 1);
   for (const command of ["libreoffice-check.sh", "schema-check.sh", "pdf-check.sh", "--example perf",
     "--test libreoffice", "corpus::"]) assert.ok(jobs.linux.includes(command));
   assert.match(jobs.dependencies, /cargo deny --workspace check advisories licenses[\s\S]+notices\.mjs --check/);
@@ -43,13 +58,10 @@ test("push and PR run all suites with one supported Linux app and independent en
 });
 
 test("manual runs share the runner and retain separate lint, tests and packaging selections", () => {
-  for (const file of [ci, linux, windows]) {
-    assert.match(file, /^  group: .*formwork-home-server/m);
-    assert.doesNotMatch(file, /paths(-ignore)?:/);
-  }
+  for (const file of [ci, linux, windows]) assert.match(file, /^  group: .*formwork-home-server/m);
   assert.match(ci, /options: \[linux, lint\]/);
-  assert.match(linux, /package:\n    if: github.event_name == 'workflow_dispatch'/);
+  assert.match(linux, /^jobs:\n  package:\n/m);
   assert.match(windows, /options: \[all, lint, tests, package\]/);
-  assert.match(windows, /github.event_name == 'pull_request'[\s\S]*\["all", "lint", "tests"\]/);
-  assert.match(windows, /needs: windows[\s\S]*!cancelled\(\)[\s\S]*\["all", "package"\]/);
+  assert.match(windows, /  windows:\n    if: >-\n      github.event_name != 'workflow_dispatch'\n.*\["all", "lint", "tests"\]/);
+  assert.match(windows, /needs: windows[\s\S]*!cancelled\(\)[\s\S]*github.event_name == 'workflow_dispatch'\n.*\["all", "package"\]/);
 });
