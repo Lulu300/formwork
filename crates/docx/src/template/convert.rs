@@ -789,7 +789,7 @@ pub(crate) fn prepare(
 /// Applies the typography to the field values that show as text (TYP-04). A choice only
 /// picks an option. A date shaped by its field format and a version keep their form: the
 /// dates and numbers rules skip them.
-fn typeset_fields(
+pub(super) fn typeset_fields(
     typographer: &Typographer,
     profile: &Profile,
     fm: &FrontMatter,
