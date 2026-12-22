@@ -21,6 +21,7 @@ use formwork_core::profile::{Field, Target};
 use formwork_core::version::{highest_in_history, is_higher, shown_version};
 use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 
+use super::convert::typeset_fields;
 use super::fill::{holds_no_text, text_parts};
 use super::inspect::{cell_above, label};
 use super::xml::{
@@ -377,7 +378,8 @@ pub(crate) fn plain_title(
 /// Reads the fields and the version table of a document without a field record (plain
 /// mode, SPEC §6.3, WRD-09) through the places of `profile`. Each `cc:`, `prop:` and
 /// `choice:` field is read as [`read_back`] reads a recorded one, against what the field
-/// shows without a value, so a value equal to its profile default is not written; the
+/// shows without a value, so a value equal to its profile default, as written or as the
+/// typography of the document language shows it, is not written; the
 /// version table is read when the profile has one. Title fields are left to
 /// [`plain_title`]. A `text:` field cannot be found without its recorded surroundings:
 /// one WRD-09 warning lists them. Dates are read in the proofing language of the
@@ -392,10 +394,15 @@ pub(crate) fn plain_read_back(
     let blank = FrontMatter::default();
     let variant = lang.as_deref().unwrap_or("");
     let defaults = resolve_fields(profile, &blank, &[], true, variant)?.value;
+    let mut typeset = defaults.clone();
+    if let Some(typographer) = typographer(profile, variant, "") {
+        typeset_fields(&typographer, profile, &blank, &mut typeset);
+    }
+    let document = Document::load(package, body.clone())?;
     let separator = profile.options.author_separator.as_deref().unwrap_or(", ");
     let mut fields = Vec::new();
     let mut unread = Vec::new();
-    for field in &defaults {
+    for (field, typeset) in defaults.iter().zip(typeset) {
         let config = &profile.fields[&field.key];
         let source = config.source_or(&field.key);
         if source == "title" {
@@ -406,14 +413,22 @@ pub(crate) fn plain_read_back(
             continue;
         }
         let list = (source == "author").then_some(separator);
-        fields.push(FieldRecord {
+        let mut record = FieldRecord {
             // A `choice:` group reads its checked options one per line.
             text: match field.target {
                 Target::Choice(_) => field.values.join("\n"),
                 _ => field.text.clone(),
             },
             ..blank_record(profile, &blank, field, config, list)
-        });
+        };
+        // Nothing says whether the document was made with typography (TYP-04).
+        if typeset.text != field.text {
+            let mut shown = document.read(&record)?.into_iter().flatten();
+            if shown.any(|text| text.trim() == typeset.text.trim()) {
+                record.text = typeset.text;
+            }
+        }
+        fields.push(record);
     }
     let metadata = EmbeddedMetadata {
         profile: Some(ProfileRef {
@@ -531,10 +546,7 @@ impl Context<'_> {
                 .profile
                 .as_ref()
                 .and_then(|p| p.lang.as_deref());
-            let lang = variant.unwrap_or("");
-            let rules = self.profile.typography.rules(lang)?;
-            let made = Typographer::new(rules, lang).value;
-            Some(made.keep_code_tags(&self.metadata.source))
+            typographer(self.profile, variant.unwrap_or(""), &self.metadata.source)
         });
         // A value its format shaped, or a version, keeps its dates and numbers.
         let shaped = record.format.is_some() || record.source == "version";
@@ -542,6 +554,13 @@ impl Context<'_> {
             .as_ref()
             .map_or_else(Vec::new, |made| made.texts(pieces, !shaped))
     }
+}
+
+/// The typography MD → DOCX applies to the fields of a document of the variant `lang` with
+/// the body `source`; `None` when the profile has none.
+fn typographer(profile: &Profile, lang: &str, source: &str) -> Option<Typographer> {
+    let rules = profile.typography.rules(lang)?;
+    Some(Typographer::new(rules, lang).value.keep_code_tags(source))
 }
 
 /// The value a differing reading gives: for a `choice:` target, its only checked option,

@@ -2,6 +2,8 @@
 //! STUDY-74 §1.1): each control type inspects, fills and reads back. Also a version table
 //! whose rows sit in a repeating section, with date pickers (TPL-37).
 
+use std::path::Path;
+
 use crate::common;
 
 use common::controls::{
@@ -9,11 +11,11 @@ use common::controls::{
     docx, p, r, repeating_history, repeating_history_template, sdt_run, word_history_item,
     word_section,
 };
-use common::{back, convert, edit_parts, ids, part, plain};
-use formwork_core::Warning;
+use common::{Sketch, back, convert, edit_parts, ids, part, plain};
 use formwork_core::front_matter::parse;
 use formwork_core::profile::{BodyStart, Field, HistoryOrder, Join, Profile, Target};
-use formwork_docx::{PlaceKind, inspect, template_places};
+use formwork_core::{FamilyPackage, Warning};
+use formwork_docx::{PlaceKind, inspect, markdown_to_docx, template_places};
 
 const MARKDOWN: &str = r#"---
 title: Acme plan
@@ -668,6 +670,57 @@ fn tpl_41_a_known_value_holding_a_comma_comes_back_whole() {
                     assert_eq!(read, expected, "{key}: {typed}");
                 }
             }
+        }
+    }
+}
+
+/// Plain mode reads a default as the document shows it, typeset (TYP-04) or as written
+/// when typography was off, so an untouched one is not written, whatever holds it.
+#[test]
+fn wrd_09_an_untouched_default_changed_by_typography_is_not_written() {
+    let mut profile = inspect(&controls_template()).unwrap().value;
+    let property = Some(Target::Property("Keywords".into()));
+    profile.fields.insert("places".into(), Field::default());
+    profile.fields["places"].target = property;
+    for key in ["summary", "author", "places"] {
+        let field = &mut profile.fields[key];
+        (field.multiple, field.join) = (key != "author", Some(Join::Comma));
+        field.default = Some("Wait..., here\nSay \"yes\"".into());
+    }
+    for (key, default) in [
+        ("author", "Ann O'Neil, Max Bell"),
+        ("owner", "Say \"yes\": it's 1234,5 on 2026-01-02..."),
+        ("due", "2026-01-02"),
+        ("access", "Restricted"),
+        ("status", "Final"),
+    ] {
+        profile.fields[key].default = Some(default.into());
+    }
+    for lang in ["fr", "en"] {
+        for typography in [true, false] {
+            let mut made_with = profile.clone();
+            made_with.typography.enabled = typography;
+            let family = FamilyPackage::single(made_with, lang.into(), controls_template());
+            let package = family.resolve(None).unwrap().value;
+            let markdown = "---\ntitle: Plan\n---\n\nText.\n";
+            let base = Path::new(".");
+            let output = markdown_to_docx(markdown, base, &package, &[], false, None, &Sketch);
+            let docx = output.unwrap().value;
+            let shown = part(&docx, "docProps/core.xml");
+            assert_eq!(shown.contains("Wait…, here, Say"), typography, "{shown}");
+            let (markdown, _) = back(&plain(&docx), &profile);
+            assert_eq!(
+                markdown, "# Plan\n\nText.\n",
+                "{lang}, typography {typography}"
+            );
+            // An edit is still read.
+            let edited = edit_parts(&plain(&docx), |name, xml| match name {
+                "docProps/core.xml" => xml.replace(", here", ", there"),
+                _ => xml,
+            });
+            let (markdown, _) = back(&edited, &profile);
+            assert!(markdown.contains("places:"), "{markdown}");
+            assert!(!markdown.contains("summary:"), "{markdown}");
         }
     }
 }
