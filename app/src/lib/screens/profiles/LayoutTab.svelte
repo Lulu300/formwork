@@ -17,7 +17,6 @@
   import * as api from "$lib/api";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { languageInText } from "$lib/profiles.svelte";
-  import Badge from "$lib/ui/Badge.svelte";
   import Button from "$lib/ui/Button.svelte";
   import ChoiceChip from "$lib/ui/ChoiceChip.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -28,7 +27,6 @@
   import {
     breaksAfterToc,
     captionSample,
-    type Chip,
     chips47,
     type Choice,
     cmLength,
@@ -60,6 +58,9 @@
   } from "./layout";
   import { layoutOptions } from "./layout-options";
   import type { ProfileEditor } from "./profile-editor.svelte";
+  import Rule from "./Rule.svelte";
+  import RuleGroup from "./RuleGroup.svelte";
+  import SectionHeading from "./SectionHeading.svelte";
   import { plural } from "./shared";
   import VariantSwitch from "./VariantSwitch.svelte";
 
@@ -69,6 +70,10 @@
   }
 
   let { editor, attempt }: Props = $props();
+
+  /** The widths of a list and of a length field. */
+  const LIST = "clamp(150px, 40%, 200px)";
+  const LENGTH = "130px";
 
   /** The language whose rules the bake window is about; `null` while it is closed. */
   let baking = $state<string | null>(null);
@@ -202,23 +207,6 @@
   const lists = $derived(layoutOptions(editor.lang, rows.imageWidth));
 </script>
 
-{#snippet about(title: string, hint: string, chip: Chip | null | undefined, idle: boolean)}
-  <div class="about">
-    <span class="title">{title}</span>
-    <span class="hint">{hint}</span>
-    {#if chip || idle}
-      <span class="marks">
-        {#if chip}<span class="chip" class:on={chip.on} title={chip.text}>{chip.text}</span>{/if}
-        {#if idle}<span class="idle" title={t("layout.noEffectHint")}><Badge>{t("layout.noEffect")}</Badge></span>{/if}
-      </span>
-    {/if}
-  </div>
-{/snippet}
-
-{#snippet group(title: string, hint: string)}
-  <h4 class="group">{title}{#if hint}<span class="hint">{hint}</span>{/if}</h4>
-{/snippet}
-
 {#snippet levelChips(levels: number[], set: (level: number, on: boolean) => void)}
   <div class="extra levels" role="group" aria-label={t("layout.levels")}>
     <span class="caption">{t("layout.levels")}</span>
@@ -235,10 +223,9 @@
   </div>
 {/snippet}
 
-<div class="head">
-  <h3>{t("editor.layout")} <span class="hint">{t("layout.intro")}</span></h3>
+<SectionHeading title={t("editor.layout")} hint={t("layout.intro")}>
   {#if editor.wordLanguages.length > 0}<VariantSwitch {editor} {attempt} languages={editor.wordLanguages} />{/if}
-</div>
+</SectionHeading>
 
 {#if !variant}
   <p class="hint">{t("editor.templateFirst")}</p>
@@ -249,57 +236,47 @@
     <p class="hint">{t("layout.reportFailed", { message: reportError })}</p>
   {/if}
 
-  <div class="rule enabled">
+  <div class="enabled">
     <Switch checked={rows.enabled} onchange={setEnabled} hint={t("layout.enabledHint")}>
       {t("layout.enabled")}
     </Switch>
-    {#if !rows.enabled}<p class="extra off-note">{t("layout.disabledNote")}</p>{/if}
+    {#if !rows.enabled}<p class="off-note">{t("layout.disabledNote")}</p>{/if}
   </div>
 
   <!-- Turned off, the rules keep their values for later but cannot change. -->
   <fieldset class="rules" disabled={!rows.enabled}>
     <legend class="sr-only">{t("editor.layout")}</legend>
-    {@render group(t("layout.groupTables"), "")}
-    <div class="rule">
-      {@render about(t("layout.tableWidth"), t("layout.tableWidthHint"), chips?.width, false)}
-      <div class="control">
-        <SegmentedControl
-          options={lists.tableWidths}
-          value={rows.tableWidth}
-          label={t("layout.tableWidth")}
-          onchange={(width) => update({ tableWidth: width })}
-        />
-      </div>
-    </div>
+    <RuleGroup title={t("layout.groupTables")} />
+    <Rule title={t("layout.tableWidth")} hint={t("layout.tableWidthHint")} chip={chips?.width}>
+      <SegmentedControl
+        options={lists.tableWidths}
+        value={rows.tableWidth}
+        label={t("layout.tableWidth")}
+        onchange={(width) => update({ tableWidth: width })}
+      />
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.splitRows"), t("layout.splitRowsHint"), chips?.split, false)}
-      <div class="control">
-        <SegmentedControl
-          options={lists.choices}
-          value={rows.splitRows}
-          label={t("layout.splitRows")}
-          onchange={(choice) => update({ splitRows: choice })}
-        />
-      </div>
-    </div>
+    <Rule title={t("layout.splitRows")} hint={t("layout.splitRowsHint")} chip={chips?.split}>
+      <SegmentedControl
+        options={lists.choices}
+        value={rows.splitRows}
+        label={t("layout.splitRows")}
+        onchange={(choice) => update({ splitRows: choice })}
+      />
+    </Rule>
 
     <!-- A table rule: the table style's padding is a hint, never "no effect" (LAY-15). -->
-    <div class="rule">
-      {@render about(t("layout.cellPadding"), t("layout.cellPaddingHint"), more?.padding, false)}
-      <div class="control">
-        <SegmentedControl
-          options={lists.padding}
-          value={paddingSet ? "custom" : "template"}
-          label={t("layout.cellPadding")}
-          onchange={(choice) => setPadding(choice === "custom")}
-        />
-      </div>
-      {#if paddingSet}
-        {#each SIDES as [side, name] (side)}
-          <div class="extra sub">
-            <span class="title">{t(name)}</span>
-            <div class="control length">
+    <Rule title={t("layout.cellPadding")} hint={t("layout.cellPaddingHint")} chip={more?.padding}>
+      <SegmentedControl
+        options={lists.padding}
+        value={paddingSet ? "custom" : "template"}
+        label={t("layout.cellPadding")}
+        onchange={(choice) => setPadding(choice === "custom")}
+      />
+      {#snippet extra()}
+        {#if paddingSet}
+          {#each SIDES as [side, name] (side)}
+            <Rule title={t(name)} width={LENGTH} sub>
               <NumberField
                 value={cm(rows.cellPadding[side])}
                 min={0}
@@ -311,117 +288,123 @@
                 label={t(name)}
                 onchange={(value) => setPaddingSide(side, value)}
               />
-            </div>
-          </div>
+            </Rule>
+          {/each}
+        {/if}
+      {/snippet}
+    </Rule>
+
+    <Rule title={t("layout.borders")} hint={t("layout.bordersHint")} chip={more?.borders}>
+      <SegmentedControl
+        options={lists.borders}
+        value={rows.borders ?? "template"}
+        label={t("layout.borders")}
+        onchange={(choice) => update({ borders: choice === "template" ? null : choice })}
+      />
+      {#snippet extra()}
+        {#if rows.borders !== null && report?.table_borders.state === "on"}
+          <p class="extra note">{t("layout.bordersIgnored")}</p>
+        {/if}
+      {/snippet}
+    </Rule>
+
+    <Rule title={t("layout.alignNumbers")} hint={t("layout.alignNumbersHint")} chip={more?.alignNumbers}>
+      <SegmentedControl
+        options={lists.nothingOrOn}
+        value={rows.alignNumbers ? "on" : "template"}
+        label={t("layout.alignNumbers")}
+        onchange={(choice) => update({ alignNumbers: choice === "on" })}
+      />
+    </Rule>
+
+    <RuleGroup title={t("layout.groupHeadings")} />
+    <Rule
+      title={t("layout.pageBreaks")}
+      hint={t("layout.pageBreaksHint")}
+      chip={chips?.breaks}
+      idle={noEffect("pageBreaks", rows, report)}
+    >
+      <SegmentedControl options={lists.choices} value={rows.pageBreaks} label={t("layout.pageBreaks")} onchange={setPageBreaks} />
+      {#snippet extra()}
+        {#if rows.pageBreaks === "on"}
+          {@render levelChips(rows.levels, (level, on) => update({ levels: toggled(rows.levels, level, on) }))}
+        {/if}
+        {#each cover as paragraph (paragraph)}
+          <p class="extra warning">
+            <Icon name="warn" size={14} />
+            <span>{t("layout.cover", { text: clipped(paragraph.text), style: styleName(paragraph.style, language) })}</span>
+          </p>
         {/each}
-      {/if}
-    </div>
+      {/snippet}
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.borders"), t("layout.bordersHint"), more?.borders, false)}
-      <div class="control">
-        <SegmentedControl
-          options={lists.borders}
-          value={rows.borders ?? "template"}
-          label={t("layout.borders")}
-          onchange={(choice) => update({ borders: choice === "template" ? null : choice })}
-        />
-      </div>
-      {#if rows.borders !== null && report?.table_borders.state === "on"}
-        <p class="extra note">{t("layout.bordersIgnored")}</p>
-      {/if}
-    </div>
+    <Rule title={t("layout.pageBreaksAfter")} hint={t("layout.pageBreaksAfterHint")} chip={chips?.after}>
+      <SegmentedControl
+        options={lists.nothingOrOn}
+        value={rows.breaksAfter ? "on" : "template"}
+        label={t("layout.pageBreaksAfter")}
+        onchange={setBreaksAfter}
+      />
+      {#snippet extra()}
+        {#if rows.breaksAfter}
+          {@render levelChips(rows.afterLevels, (level, on) =>
+            update({ afterLevels: toggled(rows.afterLevels, level, on) }),
+          )}
+        {/if}
+      {/snippet}
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.alignNumbers"), t("layout.alignNumbersHint"), more?.alignNumbers, false)}
-      <div class="control">
-        <SegmentedControl
-          options={lists.nothingOrOn}
-          value={rows.alignNumbers ? "on" : "template"}
-          label={t("layout.alignNumbers")}
-          onchange={(choice) => update({ alignNumbers: choice === "on" })}
-        />
-      </div>
-    </div>
+    <Rule
+      title={t("layout.keepWithNext")}
+      hint={t("layout.keepWithNextHint")}
+      chip={chips?.keep}
+      idle={noEffect("keepWithNext", rows, report)}
+    >
+      <SegmentedControl
+        options={lists.choices}
+        value={rows.keepWithNext}
+        label={t("layout.keepWithNext")}
+        onchange={(choice) => update({ keepWithNext: choice })}
+      />
+    </Rule>
 
-    {@render group(t("layout.groupHeadings"), "")}
-    <div class="rule">
-      {@render about(t("layout.pageBreaks"), t("layout.pageBreaksHint"), chips?.breaks, noEffect("pageBreaks", rows, report))}
-      <div class="control">
-        <SegmentedControl options={lists.choices} value={rows.pageBreaks} label={t("layout.pageBreaks")} onchange={setPageBreaks} />
-      </div>
-      {#if rows.pageBreaks === "on"}
-        {@render levelChips(rows.levels, (level, on) => update({ levels: toggled(rows.levels, level, on) }))}
-      {/if}
-      {#each cover as paragraph (paragraph)}
-        <p class="extra warning">
-          <Icon name="warn" size={14} />
-          <span>{t("layout.cover", { text: clipped(paragraph.text), style: styleName(paragraph.style, language) })}</span>
-        </p>
-      {/each}
-    </div>
+    <Rule
+      title={t("layout.numbering")}
+      hint={t("layout.numberingHint")}
+      chip={more?.numbering}
+      idle={noEffect("numbering", rows, report)}
+    >
+      <SegmentedControl
+        options={lists.choices}
+        value={rows.numbering}
+        label={t("layout.numbering")}
+        onchange={(choice) => update({ numbering: choice })}
+      />
+      {#snippet extra()}
+        {#if report && rows.numbering === "off" && report.heading_numbering.state === "on"}
+          <p class="extra note">{t("layout.numberingOff")}</p>
+        {:else if report && rows.numbering === "on" && report.heading_numbering.state !== "on"}
+          <p class="extra note">{t("layout.numberingAdded")}</p>
+        {/if}
+      {/snippet}
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.pageBreaksAfter"), t("layout.pageBreaksAfterHint"), chips?.after, false)}
-      <div class="control">
-        <SegmentedControl
-          options={lists.nothingOrOn}
-          value={rows.breaksAfter ? "on" : "template"}
-          label={t("layout.pageBreaksAfter")}
-          onchange={setBreaksAfter}
-        />
-      </div>
-      {#if rows.breaksAfter}
-        {@render levelChips(rows.afterLevels, (level, on) =>
-          update({ afterLevels: toggled(rows.afterLevels, level, on) }),
-        )}
-      {/if}
-    </div>
-
-    <div class="rule">
-      {@render about(t("layout.keepWithNext"), t("layout.keepWithNextHint"), chips?.keep, noEffect("keepWithNext", rows, report))}
-      <div class="control">
-        <SegmentedControl
-          options={lists.choices}
-          value={rows.keepWithNext}
-          label={t("layout.keepWithNext")}
-          onchange={(choice) => update({ keepWithNext: choice })}
-        />
-      </div>
-    </div>
-
-    <div class="rule">
-      {@render about(t("layout.numbering"), t("layout.numberingHint"), more?.numbering, noEffect("numbering", rows, report))}
-      <div class="control">
-        <SegmentedControl
-          options={lists.choices}
-          value={rows.numbering}
-          label={t("layout.numbering")}
-          onchange={(choice) => update({ numbering: choice })}
-        />
-      </div>
-      {#if report && rows.numbering === "off" && report.heading_numbering.state === "on"}
-        <p class="extra note">{t("layout.numberingOff")}</p>
-      {:else if report && rows.numbering === "on" && report.heading_numbering.state !== "on"}
-        <p class="extra note">{t("layout.numberingAdded")}</p>
-      {/if}
-    </div>
-
-    {@render group(t("layout.groupBody"), t("layout.groupBodyHint"))}
-    <div class="rule">
-      {@render about(t("layout.indent"), t("layout.indentHint"), more?.indent, noEffect("indent", rows, report))}
-      <div class="control">
-        <SegmentedControl
-          options={lists.custom}
-          value={rows.indent === null ? "template" : "custom"}
-          label={t("layout.indent")}
-          onchange={(choice) => setIndent(choice === "custom")}
-        />
-      </div>
-      {#if rows.indent !== null}
-        <div class="extra sub">
-          <span class="title">{t("layout.indentLength")}</span>
-          <div class="control length">
+    <RuleGroup title={t("layout.groupBody")} hint={t("layout.groupBodyHint")} />
+    <Rule
+      title={t("layout.indent")}
+      hint={t("layout.indentHint")}
+      chip={more?.indent}
+      idle={noEffect("indent", rows, report)}
+    >
+      <SegmentedControl
+        options={lists.custom}
+        value={rows.indent === null ? "template" : "custom"}
+        label={t("layout.indent")}
+        onchange={(choice) => setIndent(choice === "custom")}
+      />
+      {#snippet extra()}
+        {#if rows.indent !== null}
+          <Rule title={t("layout.indentLength")} width={LENGTH} sub>
             <NumberField
               value={cm(rows.indent)}
               min={0}
@@ -431,32 +414,35 @@
               label={t("layout.indentLength")}
               onchange={(value) => value !== null && update({ indent: cmLength(value) })}
             />
-          </div>
-        </div>
-      {/if}
-    </div>
+          </Rule>
+        {/if}
+      {/snippet}
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.justify"), t("layout.justifyHint"), more?.justify, noEffect("justify", rows, report))}
-      <div class="control">
-        <SegmentedControl
-          options={lists.choices}
-          value={rows.justify}
-          label={t("layout.justify")}
-          onchange={(choice) => update({ justify: choice })}
-        />
-      </div>
-    </div>
+    <Rule
+      title={t("layout.justify")}
+      hint={t("layout.justifyHint")}
+      chip={more?.justify}
+      idle={noEffect("justify", rows, report)}
+    >
+      <SegmentedControl
+        options={lists.choices}
+        value={rows.justify}
+        label={t("layout.justify")}
+        onchange={(choice) => update({ justify: choice })}
+      />
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.lineSpacing"), t("layout.lineSpacingHint"), more?.lineSpacing, noEffect("lineSpacing", rows, report))}
-      <div class="control">
-        <SegmentedControl options={lists.spacings} value={spacingChoice} label={t("layout.lineSpacing")} onchange={setSpacing} />
-      </div>
-      {#if spacingChoice === "other"}
-        <div class="extra sub">
-          <span class="title">{t("layout.spacingValue")}</span>
-          <div class="control length">
+    <Rule
+      title={t("layout.lineSpacing")}
+      hint={t("layout.lineSpacingHint")}
+      chip={more?.lineSpacing}
+      idle={noEffect("lineSpacing", rows, report)}
+    >
+      <SegmentedControl options={lists.spacings} value={spacingChoice} label={t("layout.lineSpacing")} onchange={setSpacing} />
+      {#snippet extra()}
+        {#if spacingChoice === "other"}
+          <Rule title={t("layout.spacingValue")} width={LENGTH} sub>
             <NumberField
               value={rows.lineSpacing}
               min={1}
@@ -465,105 +451,118 @@
               label={t("layout.spacingValue")}
               onchange={(value) => value !== null && update({ lineSpacing: value })}
             />
-          </div>
-        </div>
-      {/if}
-    </div>
+          </Rule>
+        {/if}
+      {/snippet}
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.widowControl"), t("layout.widowControlHint"), chips?.widows, noEffect("widowControl", rows, report))}
-      <div class="control">
-        <SegmentedControl
-          options={lists.choices}
-          value={rows.widowControl}
-          label={t("layout.widowControl")}
-          onchange={(choice) => update({ widowControl: choice })}
-        />
-      </div>
-    </div>
+    <Rule
+      title={t("layout.widowControl")}
+      hint={t("layout.widowControlHint")}
+      chip={chips?.widows}
+      idle={noEffect("widowControl", rows, report)}
+    >
+      <SegmentedControl
+        options={lists.choices}
+        value={rows.widowControl}
+        label={t("layout.widowControl")}
+        onchange={(choice) => update({ widowControl: choice })}
+      />
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.keepWithIntro"), t("layout.keepWithIntroHint"), more?.keepWithIntro, false)}
-      <div class="control">
-        <SegmentedControl
-          options={lists.nothingOrOn}
-          value={rows.keepWithIntro ? "on" : "template"}
-          label={t("layout.keepWithIntro")}
-          onchange={(choice) => update({ keepWithIntro: choice === "on" })}
-        />
-      </div>
-    </div>
+    <Rule title={t("layout.keepWithIntro")} hint={t("layout.keepWithIntroHint")} chip={more?.keepWithIntro}>
+      <SegmentedControl
+        options={lists.nothingOrOn}
+        value={rows.keepWithIntro ? "on" : "template"}
+        label={t("layout.keepWithIntro")}
+        onchange={(choice) => update({ keepWithIntro: choice === "on" })}
+      />
+    </Rule>
 
-    {@render group(t("layout.groupImages"), t("layout.groupImagesHint"))}
-    <div class="rule">
-      {@render about(t("layout.imageWidth"), t("layout.imageWidthHint"), more?.imageWidth, noEffect("imageWidth", rows, report))}
-      <div class="control select">
-        <Select
-          options={lists.imageWidths}
-          value={rows.imageWidth === null ? "template" : String(rows.imageWidth)}
-          labelledby="layout-image-width"
-          onchange={(next) => update({ imageWidth: next === "template" ? null : Number(next) })}
-        />
-        <span class="sr-only" id="layout-image-width">{t("layout.imageWidth")}</span>
-      </div>
-    </div>
+    <RuleGroup title={t("layout.groupImages")} hint={t("layout.groupImagesHint")} />
+    <Rule
+      title={t("layout.imageWidth")}
+      hint={t("layout.imageWidthHint")}
+      chip={more?.imageWidth}
+      idle={noEffect("imageWidth", rows, report)}
+      width={LIST}
+    >
+      <Select
+        options={lists.imageWidths}
+        value={rows.imageWidth === null ? "template" : String(rows.imageWidth)}
+        labelledby="layout-image-width"
+        onchange={(next) => update({ imageWidth: next === "template" ? null : Number(next) })}
+      />
+      <span class="sr-only" id="layout-image-width">{t("layout.imageWidth")}</span>
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.imageAlign"), t("layout.imageAlignHint"), more?.imageAlign, noEffect("imageAlign", rows, report))}
-      <div class="control">
-        <SegmentedControl
-          options={lists.imageAligns}
-          value={rows.imageAlign ?? "template"}
-          label={t("layout.imageAlign")}
-          onchange={(choice) => update({ imageAlign: choice === "template" ? null : choice })}
-        />
-      </div>
-    </div>
+    <Rule
+      title={t("layout.imageAlign")}
+      hint={t("layout.imageAlignHint")}
+      chip={more?.imageAlign}
+      idle={noEffect("imageAlign", rows, report)}
+    >
+      <SegmentedControl
+        options={lists.imageAligns}
+        value={rows.imageAlign ?? "template"}
+        label={t("layout.imageAlign")}
+        onchange={(choice) => update({ imageAlign: choice === "template" ? null : choice })}
+      />
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.captions"), t("layout.captionsHint"), more?.captions, false)}
-      <div class="control">
-        <SegmentedControl
-          options={lists.nothingOrOn}
-          value={rows.captions ? "on" : "template"}
-          label={t("layout.captions")}
-          onchange={(choice) => update({ captions: choice === "on" })}
-        />
-      </div>
-      {#if rows.captions}
-        <p class="extra note">{t("layout.captionsSample", { text: captionSample(editor.lang) })}</p>
-        {#if report && !report.caption_style}<p class="extra note">{t("layout.captionStyle")}</p>{/if}
-      {/if}
-    </div>
+    <Rule title={t("layout.captions")} hint={t("layout.captionsHint")} chip={more?.captions}>
+      <SegmentedControl
+        options={lists.nothingOrOn}
+        value={rows.captions ? "on" : "template"}
+        label={t("layout.captions")}
+        onchange={(choice) => update({ captions: choice === "on" })}
+      />
+      {#snippet extra()}
+        {#if rows.captions}
+          <p class="extra note">{t("layout.captionsSample", { text: captionSample(editor.lang) })}</p>
+          {#if report && !report.caption_style}<p class="extra note">{t("layout.captionStyle")}</p>{/if}
+        {/if}
+      {/snippet}
+    </Rule>
 
-    {@render group(t("layout.groupDocument"), "")}
-    <div class="rule">
-      {@render about(t("layout.tocLevels"), t("layout.tocLevelsHint"), chips?.toc, noEffect("tocLevels", rows, report))}
-      <div class="control select">
-        <Select
-          options={lists.tocLevels}
-          value={rows.tocLevels === null ? "template" : String(rows.tocLevels)}
-          labelledby="layout-toc-levels"
-          onchange={(next) => update({ tocLevels: next === "template" ? null : Number(next) })}
-        />
-        <span class="sr-only" id="layout-toc-levels">{t("layout.tocLevels")}</span>
-      </div>
-    </div>
+    <RuleGroup title={t("layout.groupDocument")} />
+    <Rule
+      title={t("layout.tocLevels")}
+      hint={t("layout.tocLevelsHint")}
+      chip={chips?.toc}
+      idle={noEffect("tocLevels", rows, report)}
+      width={LIST}
+    >
+      <Select
+        options={lists.tocLevels}
+        value={rows.tocLevels === null ? "template" : String(rows.tocLevels)}
+        labelledby="layout-toc-levels"
+        onchange={(next) => update({ tocLevels: next === "template" ? null : Number(next) })}
+      />
+      <span class="sr-only" id="layout-toc-levels">{t("layout.tocLevels")}</span>
+    </Rule>
 
-    <div class="rule">
-      {@render about(t("layout.pageNumbers"), t("layout.pageNumbersHint"), pageChips?.enabled, pageNoEffect("enabled", pageRows, rows.enabled, report))}
-      <div class="control">
-        <SegmentedControl
-          options={lists.choices}
-          value={pageRows.enabled}
-          label={t("layout.pageNumbers")}
-          onchange={(choice) => updatePages({ enabled: choice })}
-        />
-      </div>
-      {#if pageRows.enabled !== "off"}
-        <div class="extra sub">
-          {@render about(t("layout.pageFormat"), "", pageChips?.format, pageNoEffect("format", pageRows, rows.enabled, report))}
-          <div class="control select">
+    <Rule
+      title={t("layout.pageNumbers")}
+      hint={t("layout.pageNumbersHint")}
+      chip={pageChips?.enabled}
+      idle={pageNoEffect("enabled", pageRows, rows.enabled, report)}
+    >
+      <SegmentedControl
+        options={lists.choices}
+        value={pageRows.enabled}
+        label={t("layout.pageNumbers")}
+        onchange={(choice) => updatePages({ enabled: choice })}
+      />
+      {#snippet extra()}
+        {#if pageRows.enabled !== "off"}
+          <Rule
+            title={t("layout.pageFormat")}
+            chip={pageChips?.format}
+            idle={pageNoEffect("format", pageRows, rows.enabled, report)}
+            width={LIST}
+            sub
+          >
             <Select
               options={lists.pageFormats}
               value={pageRows.format ?? "template"}
@@ -571,11 +570,14 @@
               onchange={(next) => updatePages({ format: next === "template" ? null : (next as api.PageNumberFormat) })}
             />
             <span class="sr-only" id="layout-page-format">{t("layout.pageFormat")}</span>
-          </div>
-        </div>
-        <div class="extra sub">
-          {@render about(t("layout.pagePosition"), "", pageChips?.position, pageNoEffect("position", pageRows, rows.enabled, report))}
-          <div class="control select">
+          </Rule>
+          <Rule
+            title={t("layout.pagePosition")}
+            chip={pageChips?.position}
+            idle={pageNoEffect("position", pageRows, rows.enabled, report)}
+            width={LIST}
+            sub
+          >
             <Select
               options={lists.pagePositions}
               value={pageRows.position ?? "template"}
@@ -583,64 +585,60 @@
               onchange={(next) => updatePages({ position: next === "template" ? null : (next as api.PageNumberPosition) })}
             />
             <span class="sr-only" id="layout-page-position">{t("layout.pagePosition")}</span>
-          </div>
-        </div>
-      {/if}
-      {#if report?.page_numbers && pageShared(report)}
-        <p class="extra warning">
-          <Icon name="warn" size={14} />
-          <span>{t("layout.pageShared", { text: clipped(report.page_numbers.text) })}</span>
-        </p>
-      {:else if report?.page_numbers?.format === "custom"}
-        <p class="extra note">{t("layout.pageCustom", { text: clipped(report.page_numbers.text) })}</p>
-      {:else if report && !report.page_numbers && pageRows.enabled === "on"}
-        <p class="extra note">
-          {t("layout.pageAdded", { text: formatSample(pageRows.format ?? "page_of_total", editor.lang) })}
-        </p>
-      {/if}
-    </div>
+          </Rule>
+        {/if}
+        {#if report?.page_numbers && pageShared(report)}
+          <p class="extra warning">
+            <Icon name="warn" size={14} />
+            <span>{t("layout.pageShared", { text: clipped(report.page_numbers.text) })}</span>
+          </p>
+        {:else if report?.page_numbers?.format === "custom"}
+          <p class="extra note">{t("layout.pageCustom", { text: clipped(report.page_numbers.text) })}</p>
+        {:else if report && !report.page_numbers && pageRows.enabled === "on"}
+          <p class="extra note">
+            {t("layout.pageAdded", { text: formatSample(pageRows.format ?? "page_of_total", editor.lang) })}
+          </p>
+        {/if}
+      {/snippet}
+    </Rule>
   </fieldset>
 
   <!-- An option, not a layout rule: it applies whether the rules are on or off. -->
-  <div class="rule">
-    {@render about(t("layout.tocBreak"), t("layout.tocBreakHint"), chips?.tocBreak, tocBreakNoEffect(tocBreak, report))}
-    <div class="control">
-      <SegmentedControl
-        options={lists.tocBreaks}
-        value={tocBreak ? "template" : "off"}
-        label={t("layout.tocBreak")}
-        onchange={(choice) => editor.setTocBreak(editor.lang, choice === "template")}
-      />
-    </div>
-  </div>
+  <Rule
+    title={t("layout.tocBreak")}
+    hint={t("layout.tocBreakHint")}
+    chip={chips?.tocBreak}
+    idle={tocBreakNoEffect(tocBreak, report)}
+  >
+    <SegmentedControl
+      options={lists.tocBreaks}
+      value={tocBreak ? "template" : "off"}
+      label={t("layout.tocBreak")}
+      onchange={(choice) => editor.setTocBreak(editor.lang, choice === "template")}
+    />
+  </Rule>
 
-  <div class="rule">
-    {@render about(t("layout.tocUpdate"), t("layout.tocUpdateHint"), null, false)}
-    <div class="control">
-      <SegmentedControl
-        options={lists.nothingOrOn}
-        value={variant.options.toc_update_on_open ? "on" : "template"}
-        label={t("layout.tocUpdate")}
-        onchange={(choice) => editor.setTocUpdate(editor.lang, choice === "on")}
-      />
-    </div>
-  </div>
+  <Rule title={t("layout.tocUpdate")} hint={t("layout.tocUpdateHint")}>
+    <SegmentedControl
+      options={lists.nothingOrOn}
+      value={variant.options.toc_update_on_open ? "on" : "template"}
+      label={t("layout.tocUpdate")}
+      onchange={(choice) => editor.setTocUpdate(editor.lang, choice === "on")}
+    />
+  </Rule>
 
   <!-- Not a layout rule either: the language Word checks each style of the template in (TPL-14). -->
-  <div class="rule">
-    {@render about(t("layout.proofing"), t("layout.proofingHint", { language: languageInText(editor.lang) }), null, false)}
-    <div class="control">
-      <SegmentedControl
-        options={lists.nothingOrOn}
-        value={variant.align_proofing ? "on" : "template"}
-        label={t("layout.proofing")}
-        onchange={(choice) => editor.setAlignProofing(editor.lang, choice === "on")}
-      />
-    </div>
-  </div>
+  <Rule title={t("layout.proofing")} hint={t("layout.proofingHint", { language: languageInText(editor.lang) })}>
+    <SegmentedControl
+      options={lists.nothingOrOn}
+      value={variant.align_proofing ? "on" : "template"}
+      label={t("layout.proofing")}
+      onchange={(choice) => editor.setAlignProofing(editor.lang, choice === "on")}
+    />
+  </Rule>
 
   {#if editor.id !== null && variant.template}
-    <div class="rule bake">
+    <div class="bake">
       <span class="hint">{t("bake.openHint")}</span>
       <Button size="small" onclick={() => (baking = editor.lang)}>{t("bake.open")}</Button>
     </div>
@@ -658,32 +656,21 @@
 {/if}
 
 <style>
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-  }
-
-  h3 {
+  .hint,
+  .off-note,
+  .note {
     margin: 0;
-    font-size: 14.5px;
-    font-weight: 500;
-  }
-
-  .hint {
     color: var(--muted);
     font-size: 12px;
-    font-weight: 400;
   }
 
-  h3 .hint {
-    margin-left: 8px;
+  .enabled {
+    padding: 11px 0;
+    border-bottom: 1px solid var(--rule);
   }
 
-  p.hint {
-    margin: 0;
+  .off-note {
+    margin-top: 8px;
   }
 
   .rules {
@@ -700,135 +687,17 @@
     opacity: 0.55;
   }
 
-  .rule > :global(.switch-row) {
-    flex: 1 1 100%;
+  .extra {
+    flex-basis: 100%;
   }
 
-  .off-note {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12px;
-  }
-
-  /* A rule: its text and chip, then its control on the right, which goes under the text
-     when the row is too narrow for both. Levels and warnings take a line of their own. */
-  .rule {
+  .bake {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px 16px;
     padding: 11px 0;
-    border-bottom: 1px solid var(--rule);
-  }
-
-  .about {
-    display: flex;
-    flex: 1 1 16rem;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .title {
-    color: var(--head);
-    font-size: 13.5px;
-  }
-
-  .marks {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-    margin-top: 3px;
-  }
-
-  /* What the template does: up to two lines, the whole text in the tooltip. */
-  .chip {
-    display: -webkit-box;
-    max-width: 100%;
-    padding: 2px 8px;
-    overflow: hidden;
-    border-radius: 10px;
-    background: var(--fill);
-    box-shadow: inset 0 0 0 1px var(--rule);
-    color: var(--muted);
-    font-size: 11.5px;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-
-  .chip.on {
-    background: var(--jade-tint);
-    box-shadow: inset 0 0 0 1px var(--jade-edge);
-    color: var(--title);
-  }
-
-  .idle {
-    display: inline-flex;
-  }
-
-  .control {
-    flex: none;
-    max-width: 100%;
-  }
-
-  .control.select {
-    width: clamp(150px, 40%, 200px);
-  }
-
-  .extra {
-    flex-basis: 100%;
-  }
-
-  /* A group of rules: its name in small capitals, and a line on what its rules share. */
-  .group {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 10px;
-    grid-column: 1 / -1;
-    margin: 0;
-    padding: 18px 0 4px;
-    border-bottom: 1px solid var(--rule);
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  .group .hint {
-    font-size: 12px;
-    letter-spacing: normal;
-    text-transform: none;
-  }
-
-  .sub > .title {
-    flex: 1 1 auto;
-  }
-
-  .control.length {
-    width: 130px;
-  }
-
-  /* A setting of a group: its text and control on a line of their own, indented. */
-  .sub {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 16px;
-    padding-left: 16px;
-  }
-
-  .note {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12px;
   }
 
   .levels {
@@ -860,10 +729,6 @@
   .warning :global(svg) {
     margin-top: 1px;
     color: var(--warn);
-  }
-
-  .bake {
-    border-bottom: 0;
   }
 
   /* Very large windows: two columns of rules. */

@@ -27,6 +27,9 @@
   import { showToast } from "$lib/ui/toasts.svelte";
   import { drops, takeDrops } from "./drops.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
+  import Rule from "./Rule.svelte";
+  import RuleText from "./RuleText.svelte";
+  import SectionHeading from "./SectionHeading.svelte";
   import { plural } from "./shared";
   import {
     baseOf,
@@ -226,20 +229,9 @@
   );
 </script>
 
-{#snippet about(title: string, hint: string)}
-  <div class="about">
-    <span class="title">{title}</span>
-    {#if hint}<span class="hint">{hint}</span>{/if}
-  </div>
-{/snippet}
-
 {#snippet tokens(which: ThemeText)}
   {@const prose = PROSE_TEXTS.includes(which)}
-  <div class="rule stack">
-    <div class="about" id={`theme-${which}`}>
-      <span class="title">{t(TEXTS[which].title)}</span>
-      <span class="hint">{t(TEXTS[which].hint)}</span>
-    </div>
+  <Rule title={t(TEXTS[which].title)} hint={t(TEXTS[which].hint)} id={`theme-${which}`} stacked>
     <div class="tokens">
       {#if prose}
         <textarea
@@ -284,102 +276,92 @@
         </span>
       </p>
     {/if}
-  </div>
+  </Rule>
 {/snippet}
 
-<div class="head">
-  <h3>{t("appearance.allLanguages")} <span class="hint">{t("appearance.allLanguagesHint")}</span></h3>
-</div>
+<div class="appearance">
+  <SectionHeading title={t("appearance.allLanguages")} hint={t("appearance.allLanguagesHint")} ruled />
 
-{#if !part}
-  <p class="hint">{t("appearance.none")}</p>
-{:else}
-  <div class="rule stack">
-    {@render about(t("appearance.base"), t("appearance.baseHint"))}
-    <ThemeGallery selected={part.base ?? DEFAULT_THEME} onselect={(id) => editor.setBase(id)} label={t("appearance.base")} />
-  </div>
+  {#if !part}
+    <p class="hint">{t("appearance.none")}</p>
+  {:else}
+    <Rule title={t("appearance.base")} hint={t("appearance.baseHint")} stacked>
+      <ThemeGallery selected={part.base ?? DEFAULT_THEME} onselect={(id) => editor.setBase(id)} label={t("appearance.base")} />
+    </Rule>
 
-  <div class="rule">
-    {@render about(t("appearance.accent"), t("appearance.accentHint"))}
-    <div class="control swatches">
-      {#each swatches(base?.accent) as colour (colour)}
-        <button
-          type="button"
-          class="swatch"
-          class:on={same(colour, accent)}
-          style:background={colour}
-          aria-label={colour}
-          aria-pressed={same(colour, accent)}
-          onclick={() => setAccent(colour)}
-        ></button>
-      {/each}
-      <input
-        class="hex mono"
-        type="text"
-        maxlength="7"
-        aria-label={t("appearance.accentHex")}
-        aria-invalid={typed !== null && !isAccent(typed)}
-        value={typed ?? accent.toUpperCase()}
-        oninput={(event) => typeAccent(event.currentTarget.value.trim())}
-        onblur={() => (typed = null)}
-      />
-    </div>
-  </div>
+    <Rule title={t("appearance.accent")} hint={t("appearance.accentHint")}>
+      <div class="swatches">
+        {#each swatches(base?.accent) as colour (colour)}
+          <button
+            type="button"
+            class="swatch"
+            class:on={same(colour, accent)}
+            style:background={colour}
+            aria-label={colour}
+            aria-pressed={same(colour, accent)}
+            onclick={() => setAccent(colour)}
+          ></button>
+        {/each}
+        <input
+          class="hex mono"
+          type="text"
+          maxlength="7"
+          aria-label={t("appearance.accentHex")}
+          aria-invalid={typed !== null && !isAccent(typed)}
+          value={typed ?? accent.toUpperCase()}
+          oninput={(event) => typeAccent(event.currentTarget.value.trim())}
+          onblur={() => (typed = null)}
+        />
+      </div>
+    </Rule>
 
-  <div class="rule stack">
-    {@render about(t("appearance.fonts"), t("appearance.fontsHint"))}
-    <div class="fonts">
-      {#each FONT_SLOTS as slot (slot.key)}
-        {@const current = part.fonts?.[slot.key] ?? slot.fallback}
-        <div class="field">
-          <span class="caption" id={`font-${slot.key}`}>{slot.label}</span>
-          <Select
-            options={fonts(current)}
-            onopen={loadFonts}
-            value={current}
-            onchange={(family) => setIn("fonts", slot.key, family, slot.fallback)}
-            labelledby={`font-${slot.key}`}
-          />
-        </div>
-      {/each}
-    </div>
-  </div>
+    <Rule title={t("appearance.fonts")} hint={t("appearance.fontsHint")} stacked>
+      <div class="fonts">
+        {#each FONT_SLOTS as slot (slot.key)}
+          {@const current = part.fonts?.[slot.key] ?? slot.fallback}
+          <div class="field">
+            <span class="caption" id={`font-${slot.key}`}>{slot.label}</span>
+            <Select
+              options={fonts(current)}
+              onopen={loadFonts}
+              value={current}
+              onchange={(family) => setIn("fonts", slot.key, family, slot.fallback)}
+              labelledby={`font-${slot.key}`}
+            />
+          </div>
+        {/each}
+      </div>
+    </Rule>
 
-  <div class="rule">
-    {@render about(t("appearance.logo"), installed ? t("appearance.logoHint") : t("appearance.saveFirst"))}
-    <div class="control logo" class:dragging={drops.dragging && installed}>
-      {#if part.logo}
-        <span class="logo-file">
-          {#if logoFile}
-            <img class="logo-picture" {@attach picture(`${imageUrl(logoFile)}?logo=${encodeURIComponent(editor.saved.modified ?? "")}`)} alt={t("appearance.logo")} loading="lazy" decoding="async" />
-          {:else}
-            <Icon name="file" size={15} />
-          {/if}
-          <code>{themeFileName(part.logo)}</code>
-        </span>
-        <Button size="small" disabled={!installed} onclick={chooseLogo}>{t("editor.replace")}</Button>
-        <Button size="small" disabled={!installed} onclick={() => attempt(() => editor.setThemeFile("logo", null))}>
-          {t("appearance.remove")}
-        </Button>
-      {:else}
-        <span class="drop-hint">{t("appearance.logoDrop")}</span>
-        <Button size="small" disabled={!installed} onclick={chooseLogo}>{t("appearance.choose")}</Button>
-      {/if}
-    </div>
-  </div>
+    <Rule title={t("appearance.logo")} hint={installed ? t("appearance.logoHint") : t("appearance.saveFirst")}>
+      <div class="logo" class:dragging={drops.dragging && installed}>
+        {#if part.logo}
+          <span class="logo-file">
+            {#if logoFile}
+              <img class="logo-picture" {@attach picture(`${imageUrl(logoFile)}?logo=${encodeURIComponent(editor.saved.modified ?? "")}`)} alt={t("appearance.logo")} loading="lazy" decoding="async" />
+            {:else}
+              <Icon name="file" size={15} />
+            {/if}
+            <code>{themeFileName(part.logo)}</code>
+          </span>
+          <Button size="small" disabled={!installed} onclick={chooseLogo}>{t("editor.replace")}</Button>
+          <Button size="small" disabled={!installed} onclick={() => attempt(() => editor.setThemeFile("logo", null))}>
+            {t("appearance.remove")}
+          </Button>
+        {:else}
+          <span class="drop-hint">{t("appearance.logoDrop")}</span>
+          <Button size="small" disabled={!installed} onclick={chooseLogo}>{t("appearance.choose")}</Button>
+        {/if}
+      </div>
+    </Rule>
 
-  <div class="rule">
-    {@render about(t("appearance.cover"), t("appearance.coverHint"))}
-    <div class="control">
+    <Rule title={t("appearance.cover")} hint={t("appearance.coverHint")}>
       <Switch checked={part.cover ?? base?.cover ?? false} onchange={(on) => set("cover", on, base?.cover)}>
         <span class="sr-only">{t("appearance.cover")}</span>
       </Switch>
-    </div>
-  </div>
+    </Rule>
 
-  <div class="rule">
-    {@render about(t("appearance.toc"), t("appearance.tocHint"))}
-    <div class="control">
+    <Rule title={t("appearance.toc")} hint={t("appearance.tocHint")}>
       <SegmentedControl
         options={TOC}
         value={part.toc?.show ?? base?.toc ?? "auto"}
@@ -394,21 +376,15 @@
           disabled={(part.toc?.show ?? base?.toc) === "never"}
         />
       </div>
-    </div>
-  </div>
+    </Rule>
 
-  <div class="rule">
-    {@render about(t("appearance.numbering"), t("appearance.numberingHint"))}
-    <div class="control">
+    <Rule title={t("appearance.numbering")} hint={t("appearance.numberingHint")}>
       <Switch checked={part.numbering ?? base?.numbering ?? false} onchange={(on) => set("numbering", on, base?.numbering)}>
         <span class="sr-only">{t("appearance.numbering")}</span>
       </Switch>
-    </div>
-  </div>
+    </Rule>
 
-  <div class="rule">
-    {@render about(t("appearance.pageSize"), t("appearance.pageSizeHint"))}
-    <div class="control">
+    <Rule title={t("appearance.pageSize")} hint={t("appearance.pageSizeHint")}>
       <SegmentedControl
         options={[
           { value: "a4", label: "A4" },
@@ -418,12 +394,9 @@
         onchange={(size) => set("page", size, "a4")}
         label={t("appearance.pageSize")}
       />
-    </div>
-  </div>
+    </Rule>
 
-  <div class="rule">
-    {@render about(t("appearance.web"), t("appearance.webHint"))}
-    <div class="control">
+    <Rule title={t("appearance.web")} hint={t("appearance.webHint")}>
       <SegmentedControl
         options={[
           { value: "auto", label: t("appearance.schemeAuto") },
@@ -443,145 +416,86 @@
         onchange={(where) => setIn("html", "fonts", where, "embed")}
         label={t("appearance.webFonts")}
       />
-    </div>
-  </div>
+    </Rule>
 
-  <div class="rule stack advanced">
-    <div class="advanced-head">
-      {@render about(
-        t("appearance.advanced"),
-        t("appearance.advancedHint", { files: custom.length > 0 ? custom.join(", ") : t("appearance.noFile") }),
-      )}
-      <Button size="small" disabled={!installed} onclick={exportStarter}>{t("appearance.exportStarter")}</Button>
-    </div>
-    {#each [{ slot: "typst" as const, label: t("appearance.typst"), file: part.custom?.typst }, { slot: "css" as const, label: t("appearance.css"), file: part.custom?.css }] as item (item.slot)}
-      <div class="custom">
-        <span class="custom-name">{item.label}</span>
-        <code>{item.file ? themeFileName(item.file) : t("appearance.noFile")}</code>
-        <span class="custom-actions">
-          <Button size="small" disabled={!installed} onclick={() => chooseCustom(item.slot)}>
-            {item.file ? t("editor.replace") : t("appearance.choose")}
-          </Button>
-          {#if item.file}
-            <Button size="small" disabled={!installed} onclick={() => attempt(() => editor.setThemeFile(item.slot, null))}>
-              {t("appearance.remove")}
-            </Button>
-          {/if}
-        </span>
+    <Rule stacked>
+      <div class="advanced-head">
+        <RuleText
+          title={t("appearance.advanced")}
+          hint={t("appearance.advancedHint", { files: custom.length > 0 ? custom.join(", ") : t("appearance.noFile") })}
+        />
+        <Button size="small" disabled={!installed} onclick={exportStarter}>{t("appearance.exportStarter")}</Button>
       </div>
+      {#each [{ slot: "typst" as const, label: t("appearance.typst"), file: part.custom?.typst }, { slot: "css" as const, label: t("appearance.css"), file: part.custom?.css }] as item (item.slot)}
+        <div class="custom">
+          <span class="custom-name">{item.label}</span>
+          <code>{item.file ? themeFileName(item.file) : t("appearance.noFile")}</code>
+          <span class="custom-actions">
+            <Button size="small" disabled={!installed} onclick={() => chooseCustom(item.slot)}>
+              {item.file ? t("editor.replace") : t("appearance.choose")}
+            </Button>
+            {#if item.file}
+              <Button size="small" disabled={!installed} onclick={() => attempt(() => editor.setThemeFile(item.slot, null))}>
+                {t("appearance.remove")}
+              </Button>
+            {/if}
+          </span>
+        </div>
+      {/each}
+      <p class="trust"><Icon name="warn" size={14} /><span>{t("appearance.trust")}</span></p>
+    </Rule>
+
+    <div class="texts-heading" bind:this={textsBlock}>
+      <SectionHeading title={t("appearance.texts")} hint={t("appearance.textsHint")} ruled>
+        <VariantSwitch {editor} {attempt} />
+      </SectionHeading>
+    </div>
+    <p class="hint rule-hint">{t("appearance.textsRule")}</p>
+    {#each THEME_TEXTS as which (which)}
+      {@render tokens(which)}
     {/each}
-    <p class="trust"><Icon name="warn" size={14} /><span>{t("appearance.trust")}</span></p>
-  </div>
+    {#if editor.family.variants[shownLang]?.template}
+      <Rule>
+        <Switch
+          checked={editor.family.variants[shownLang]?.theme?.pdf === "default"}
+          onchange={(on) => setThemePdf(editor.family, shownLang, on)}
+          hint={t("appearance.pdfDefaultHint")}
+        >
+          {t("appearance.pdfDefault")}
+        </Switch>
+      </Rule>
+    {/if}
+    <Rule title={t("appearance.wordsHeading")} hint={t("appearance.wordsHint")}>
+      <Button size="small" onclick={() => (editor.wordsFor = shownLang)}>{t("card.words")}</Button>
+    </Rule>
 
-  <div class="head texts-head" bind:this={textsBlock}>
-    <h3>{t("appearance.texts")} <span class="hint">{t("appearance.textsHint")}</span></h3>
-    <VariantSwitch {editor} {attempt} />
-  </div>
-  <p class="hint rule-hint">{t("appearance.textsRule")}</p>
-  {#each THEME_TEXTS as which (which)}
-    {@render tokens(which)}
-  {/each}
-  {#if editor.family.variants[shownLang]?.template}
-    <div class="rule">
-      <Switch
-        checked={editor.family.variants[shownLang]?.theme?.pdf === "default"}
-        onchange={(on) => setThemePdf(editor.family, shownLang, on)}
-        hint={t("appearance.pdfDefaultHint")}
-      >
-        {t("appearance.pdfDefault")}
-      </Switch>
-    </div>
+    {#if installed && editor.wordLanguages.length > 0}
+      <Rule title={t("parts.removeThemeHeading")} hint={t("parts.removeThemeHint")}>
+        <span title={themeOnly.length > 0 ? t("parts.removeThemeBlocked", { langs: themeOnly.map((lang) => lang.toUpperCase()).join(", ") }) : undefined}>
+          <Button size="small" disabled={themeOnly.length > 0} onclick={removeTheme}>{t("parts.removeTheme")}</Button>
+        </span>
+      </Rule>
+    {/if}
   {/if}
-  <div class="rule">
-    {@render about(t("appearance.wordsHeading"), t("appearance.wordsHint"))}
-    <Button size="small" onclick={() => (editor.wordsFor = shownLang)}>{t("card.words")}</Button>
-  </div>
-
-  {#if installed && editor.wordLanguages.length > 0}
-    <div class="rule">
-      {@render about(t("parts.removeThemeHeading"), t("parts.removeThemeHint"))}
-      <span title={themeOnly.length > 0 ? t("parts.removeThemeBlocked", { langs: themeOnly.map((lang) => lang.toUpperCase()).join(", ") }) : undefined}>
-        <Button size="small" disabled={themeOnly.length > 0} onclick={removeTheme}>{t("parts.removeTheme")}</Button>
-      </span>
-    </div>
-  {/if}
-{/if}
+</div>
 
 <style>
-  .head {
+  /* The section as one column, as the pane it fills. */
+  .appearance {
+    --rule-text-width: 14rem;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--rule);
+    flex-direction: column;
+    gap: 12px;
   }
 
-  h3 {
-    margin: 0;
-    font-size: 14.5px;
-    font-weight: 500;
-  }
-
-  .hint {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 400;
-  }
-
-  h3 .hint {
-    margin-left: 8px;
-  }
-
-  p.hint {
-    margin: 0;
-  }
-
-  /* A setting: its text, then its control on the right, which goes under the text when
-     the row is too narrow for both. A stacked one has its control on a line of its own. */
-  .rule {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 16px;
-    padding: 11px 0;
-    border-bottom: 1px solid var(--rule);
-  }
-
-  .rule:last-child {
+  .appearance > :global(.rule:last-child) {
     border-bottom: 0;
   }
 
-  .rule.stack {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .stack > .about,
-  .stack .about {
-    flex: none;
-  }
-
-  .about {
-    display: flex;
-    flex: 1 1 14rem;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .title {
-    color: var(--head);
-    font-size: 13.5px;
-  }
-
-  .control {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+  .hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
   }
 
   .caption {
@@ -592,7 +506,11 @@
     text-transform: uppercase;
   }
 
-  .swatches {
+  .swatches,
+  .logo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 7px;
   }
 
@@ -637,6 +555,7 @@
   }
 
   .logo {
+    gap: 8px;
     min-height: 44px;
     padding: 6px 10px;
     border-radius: var(--radius);
@@ -678,7 +597,7 @@
   }
 
   /* The second block starts after the last setting of the first, with room above. */
-  .texts-head {
+  .texts-heading {
     margin-top: 12px;
   }
 
@@ -755,11 +674,6 @@
   }
 
   @media (max-width: 1099.98px) {
-    h3 .hint {
-      display: block;
-      margin: 2px 0 0;
-    }
-
     .fonts {
       grid-template-columns: minmax(0, 1fr);
     }
