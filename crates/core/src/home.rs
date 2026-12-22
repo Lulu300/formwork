@@ -165,7 +165,9 @@ pub fn write_keeping_flushed(
     match unchanged {
         _ if linked => written.full_flush &= copy_over(temp, path)?,
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        Some(unchanged) => return exchange(temp, path, unchanged, swap, written),
+        Some(unchanged) if known_to_swap(temp.path()) => {
+            return exchange(temp, path, unchanged, swap, written);
+        }
         _ => persist(temp, path)?,
     }
     Ok(Some(written))
@@ -175,6 +177,25 @@ pub fn write_keeping_flushed(
 fn persist(temp: tempfile::NamedTempFile, path: &Path) -> Result<(), Error> {
     temp.persist(path).map_err(|e| Error::Io(e.error))?;
     Ok(())
+}
+
+/// Whether the volume of `path` may be asked for a [`swap`]. On macOS only APFS: on a FAT32
+/// volume the call once blocked for good, in a process that could not be killed.
+#[cfg(target_os = "macos")]
+fn known_to_swap(path: &Path) -> bool {
+    is_apfs(rustix::fs::statfs(path).map(|volume| volume.f_fstypename))
+}
+
+/// Linux file systems that cannot swap say so.
+#[cfg(target_os = "linux")]
+fn known_to_swap(_: &Path) -> bool {
+    true
+}
+
+/// Whether statfs(2) names the file system `apfs`; not when it failed.
+#[cfg(target_os = "macos")]
+fn is_apfs(name: rustix::io::Result<[std::ffi::c_char; 16]>) -> bool {
+    name.is_ok_and(|name| name.map(i8::cast_unsigned).starts_with(b"apfs\0"))
 }
 
 /// Swaps the files `a` and `b` in one step. A file system that cannot (ENC-06 lists them)
@@ -188,7 +209,8 @@ fn swap(a: &Path, b: &Path) -> io::Result<()> {
 /// Whether the error of [`swap`] says that the file system cannot swap these files, though it
 /// can still rename one over the other.
 ///
-/// - Both: `ENOTSUP` (rename(2) of macOS; a FUSE server on Linux) and `ENOSYS` (macOS or
+/// - Both: `ENOTSUP` (rename(2) of macOS, for an APFS volume that would refuse, as the others
+///   are not asked, see [`known_to_swap`]; a FUSE server on Linux) and `ENOSYS` (macOS or
 ///   Linux older than the call).
 /// - Linux: `EINVAL` (rename(2): "the filesystem does not support one of the flags") and
 ///   `EXDEV` (ext4 and fscrypt, for two files of one folder with another project or key).
@@ -750,6 +772,26 @@ mod tests {
                 assert_eq!(doc.contents(), ["new"]);
             }
         }
+    }
+
+    /// Only an APFS volume is asked for a swap on macOS: no other name, and none when the
+    /// question fails.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn enc_06_macos_swaps_on_apfs_only() {
+        let named = |name: &str| {
+            let mut field = [0; 16];
+            for (to, from) in field.iter_mut().zip(name.bytes()) {
+                *to = from.cast_signed();
+            }
+            is_apfs(Ok(field))
+        };
+        assert!(named("apfs"));
+        for other in ["", "msdos", "exfat", "hfs", "smbfs", "nfs", "apfs2", "ntfs"] {
+            assert!(!named(other), "{other}");
+        }
+        assert!(!is_apfs(Err(rustix::io::Errno::IO)));
+        assert!(!known_to_swap(Path::new("/formwork-no-such-file")));
     }
 
     /// Only the errors that say the file system cannot swap lead to the plain rename; any

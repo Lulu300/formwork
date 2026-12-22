@@ -55,6 +55,10 @@
         },
         {
           "file": "crates/core/src/home.rs",
+          "name": "enc_06_macos_swaps_on_apfs_only"
+        },
+        {
+          "file": "crates/core/src/home.rs",
           "name": "enc_06_an_error_around_the_swap_keeps_and_names_the_files_that_are_there"
         },
         {
