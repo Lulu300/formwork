@@ -2,7 +2,7 @@
 // message replaces the one shown.
 
 /** A button of a message, such as "Open" or "Undo". */
-export interface ToastAction {
+interface ToastAction {
   label: string;
   run: () => void;
 }
@@ -18,8 +18,8 @@ export interface Toast {
 }
 
 /** How long a message stays, in milliseconds; one with actions stays longer. */
-export const TOAST_DURATION = 5000;
-export const TOAST_ACTION_DURATION = 8000;
+const TOAST_DURATION = 5000;
+const TOAST_ACTION_DURATION = 8000;
 
 /** The message shown, if any; `id` changes with each new message. */
 export const toasts = $state<{ current: (Toast & { id: number }) | null }>({ current: null });

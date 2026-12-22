@@ -13,6 +13,7 @@
   import { untrack } from "svelte";
 
   import * as api from "$lib/api";
+  import DocumentToolDialog from "$lib/components/DocumentToolDialog.svelte";
   import FieldsSection from "$lib/components/FieldsSection.svelte";
   import FileSection from "$lib/components/FileSection.svelte";
   import ConversionOptions from "$lib/components/ConversionOptions.svelte";
@@ -55,37 +56,31 @@
     pdfChoice,
     requestEngine,
     pdfSourceKey,
-    retryEngine,
     themeKey,
-    pdfFailure,
     profileStamp,
     loadedValues,
     rerunFolder,
-    resultFiles,
     splitProperties,
     toggleWanted,
     usedFields,
     wantedOutputs,
-    withExtension,
-    withPdf,
   } from "$lib/convert";
   import {
     type DocumentKeys,
+    type DocumentTool,
     documentKeys,
     keyValues,
-    nextAuthor,
     readsKey,
     reloadedKeys,
   } from "$lib/document-tools";
   import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
   import { familyParts, hasTheme, hasWord, languageParts, themeBase } from "$lib/parts";
-  import { builtInThemes, findTheme } from "$lib/parts.svelte";
+  import { findTheme } from "$lib/parts.svelte";
   import { pdfEngines } from "$lib/probes";
+  import { exportPdfOf } from "$lib/pdf-export";
   import { closePdfFailure, showPdfFailure, updatePdfFailure } from "$lib/pdf-failure.svelte";
-  import { fileStem, patternKeys } from "$lib/profiles";
-  import { findProfile, languageInText, profileList } from "$lib/profiles.svelte";
-  import ProfilePicker from "$lib/screens/picker/ProfilePicker.svelte";
-  import { preselect } from "$lib/screens/picker/picker";
+  import { patternKeys } from "$lib/profiles";
+  import { findProfile, languageInText } from "$lib/profiles.svelte";
   import { newMarkdownDocument } from "$lib/screens/profiles/actions";
   import { appSettings, changeSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
@@ -98,16 +93,14 @@
   import {
     changeProfile,
     closeFile,
-    closePicker,
     openFile,
     pdfSourceTag,
-    pickerHooks,
-    revealLabel,
-    useProfile,
+    toastConverted,
     useVariant,
     work,
     type WorkProfile,
   } from "$lib/work.svelte";
+  import FilePicker from "./FilePicker.svelte";
 
   interface Props {
     /** The screen is the one shown. */
@@ -154,7 +147,7 @@
   /** What the open file says about itself (`formwork info`). */
   let summary = $state.raw<api.DocumentSummary | null>(null);
   /** The document tool window open, if any. */
-  let tool = $state<"version" | "history" | "check" | "info" | null>(null);
+  let tool = $state<DocumentTool | null>(null);
   let writeBack = $state(true);
   /** The boxes the user wants; the variant may not allow them all. */
   let wanted = $state<Outputs>({ document: true, pdf: false, html: false });
@@ -184,7 +177,7 @@
   let zooming = $state(false);
   let feedback = $state<HTMLElement>();
   /** How the last conversion asked for its PDF: for "Retry the PDF". */
-  let lastPdf: { onExisting: api.OnExisting; outputDir?: string; request: api.ConvertRequest } | null = null;
+  let lastPdf: { onExisting: api.OnExisting; request: api.ConvertRequest } | null = null;
   /** Drops the forms of a profile or file that is no longer the chosen one. */
   const loads = newestOnly();
   let shownSession = 0;
@@ -218,22 +211,6 @@
       ]),
     ),
   );
-  /** The profile the picker shows first (D19): the file's, the folder's, else the default one. */
-  const preselected = $derived.by(() => {
-    const file = work.picking;
-    if (!file) return null;
-    const stated = file.detected && file.detected.source !== "guess" ? file.detected.lang : undefined;
-    return preselect({
-      named: file.named,
-      namedLang: stated,
-      namedTheme: file.namedTheme,
-      markdown: inputFormat(file.path) === "md",
-      folder: file.folderProfile,
-      defaultProfile: settings.default_profile,
-      available: profileList.profiles.map((profile) => profile.id),
-      themes: builtInThemes().map((theme) => theme.id),
-    });
-  });
   /** The profile the file names when it is not installed: the conversion uses another one. */
   const profileNotes = $derived(
     session?.file.named && !findProfile(session.file.named)
@@ -558,7 +535,7 @@
    */
   async function convertAsking(asked: api.ConvertRequest): Promise<api.Output<api.Converted> | null> {
     const policy = asked.on_existing ?? "fail";
-    lastPdf = { onExisting: policy, outputDir: asked.output_dir, request: asked };
+    lastPdf = { onExisting: policy, request: asked };
     if (policy !== "fail") return api.convert(asked);
     const existing = await api.existingOutputs(asked);
     if (existing.length === 0) return api.convert(asked);
@@ -569,39 +546,7 @@
     lastPdf.onExisting = (pdfStep ?? first).on_existing;
     const document = await api.convert({ ...asked, to: first.to, on_existing: first.on_existing });
     if (!pdfStep) return document;
-    return exportPdfOf(document, asked, pdfStep.on_existing);
-  }
-
-  /**
-   * The PDF of a document just written, made apart: with its result, or with its failure.
-   * A theme PDF comes from the Markdown input again, beside the document; any other from
-   * the DOCX, with the engine of the settings now, e.g. LibreOffice chosen after Word failed.
-   */
-  async function exportPdfOf(
-    document: api.Output<api.Converted>,
-    asked: api.ConvertRequest,
-    onExisting: api.OnExisting,
-  ): Promise<api.Output<api.Converted>> {
-    const from = asked.input;
-    // A Markdown input gives the DOCX the PDF comes from; a Word input is that DOCX.
-    const markdown = inputFormat(from) === "md";
-    const docx = markdown ? document.value.output : from;
-    const outputDir = markdown ? undefined : (lastPdf?.outputDir ?? folderOf(document.value.output));
-    try {
-      const pdf =
-        // The source the conversion used or attempted, else the one it asked for.
-        (document.value.pdf_engine ?? asked.pdf_engine) === "theme"
-          ? await api.exportThemePdf({ ...asked, output: withExtension(document.value.output, "pdf"), on_existing: onExisting })
-          : await api.exportPdf(
-              docx,
-              retryEngine(settings.pdf_engine, document.value.pdf_engine, asked.pdf_engine),
-              onExisting,
-              outputDir,
-            );
-      return withPdf(document, pdf);
-    } catch (e) {
-      return withPdf(document, pdfFailure(api.commandError(e)));
-    }
+    return exportPdfOf(document, asked, pdfStep.on_existing, settings.pdf_engine);
   }
 
   /** Shows the existing-file window and resolves with the answer, `null` when cancelled. */
@@ -629,27 +574,7 @@
     if (action === "open_folder") void attempt(() => api.revealPath(main));
     const seen = active && work.stage === "work" && action === "show_result";
     if (seen) feedback?.scrollIntoView({ block: "nearest" });
-    else toastDone(done.input, done.result.value);
-  }
-
-  /** The message of a conversion done, with Open and Show in folder (08-03). */
-  function toastDone(from: string, converted: api.Converted) {
-    const formats = resultFiles(converted)
-      .filter((file) => file.kind === "document" || file.kind === "pdf" || file.kind === "html")
-      .map((file) => {
-        if (file.kind === "pdf") return file.engine ? `PDF (${pdfSourceTag(file.engine)})` : "PDF";
-        if (file.kind === "html") return t("work.webPage");
-        return t(format === "md" ? "work.word" : "work.markdown");
-      });
-    const main = converted.output;
-    showToast({
-      message: t("work.converted", { name: fileStem(from) }),
-      detail: `${formats.join(" · ")} · ${fileName(folderOf(main))}`,
-      actions: [
-        { label: t("convert.open"), run: () => void attempt(() => api.openPath(main)) },
-        { label: revealLabel(), run: () => void attempt(() => api.revealPath(main)) },
-      ],
-    });
+    else toastConverted(done.input, done.result.value);
   }
 
   /**
@@ -669,11 +594,11 @@
     retrying = true;
     try {
       if (!lastPdf) return;
-      const result = await exportPdfOf(shown.result, lastPdf.request, lastPdf.onExisting);
+      const result = await exportPdfOf(shown.result, lastPdf.request, lastPdf.onExisting, settings.pdf_engine);
       outcome = outcomeOf(shown.input, result, shown.at);
       if (outcome.status === "done") {
         closePdfFailure(result.value.output);
-        toastDone(shown.input, result.value);
+        toastConverted(shown.input, result.value);
       } else showFailureOf(outcome, true);
     } finally {
       retrying = false;
@@ -693,29 +618,7 @@
 
 <div class="screen convert" class:picking={work.stage === "picker"}>
   {#if work.stage === "picker" && work.picking}
-    {@const file = work.picking}
-    <ProfilePicker
-      mode="use"
-      file={file.path}
-      detected={file.detected}
-      {preselected}
-      current={work.changing && !session?.profile.theme ? session?.profile.id : null}
-      mostUsed={pickerHooks.mostUsed()}
-      currentTheme={work.changing && session?.profile.theme ? session.profile.id : null}
-      onpick={(id, lang) =>
-        useProfile({ id, lang, reason: preselected?.id === id && !preselected.theme ? preselected.reason : "picked" })}
-      onpicktheme={inputFormat(file.path) === "md"
-        ? (id) =>
-            useProfile({
-              id,
-              lang: file.detected?.lang ?? "",
-              theme: true,
-              reason: preselected?.theme && preselected.id === id ? preselected.reason : "picked",
-            })
-        : undefined}
-      onclose={closePicker}
-      onchangefile={pickFile}
-    />
+    <FilePicker file={work.picking} onchangefile={pickFile} />
   {:else if work.stage === "work" && session && input && format}
     <div class="main">
       <div class="back">
@@ -883,53 +786,18 @@
   {/await}
 {/if}
 
-{#if tool === "version" && input && form}
-  {#await import("$lib/components/NewVersionDialog.svelte")}
-    <Spinner label={t("editor.loading")} />
-  {:then { default: NewVersionDialog }}
-    <NewVersionDialog
-      {input}
-      author={nextAuthor(form.history, form.author)}
-      ondone={(bumped) => toolDone(t("version.done", { version: bumped.value }), bumped.warnings)}
-      onclose={() => (tool = null)}
-    />
-  {:catch}
-    <LoadFailed />
-  {/await}
-{:else if tool === "history" && input && form && session}
-  {#await import("$lib/components/HistoryDialog.svelte")}
-    <Spinner label={t("editor.loading")} />
-  {:then { default: HistoryDialog }}
-    <HistoryDialog
-      {input}
-      history={form.history}
-      hash={form.hash}
-      table={variant?.version_table}
-      author={nextAuthor(form.history, form.author)}
-      lang={session.profile.lang || uiLanguage()}
-      ondone={(saved) => toolDone(t("history.saved"), saved.warnings)}
-      onrefresh={freshForm}
-      onclose={() => (tool = null)}
-    />
-  {:catch}
-    <LoadFailed />
-  {/await}
-{:else if tool === "check" && input}
-  {#await import("$lib/components/CheckDialog.svelte")}
-    <Spinner label={t("editor.loading")} />
-  {:then { default: CheckDialog }}
-    <CheckDialog {input} onclose={() => (tool = null)} />
-  {:catch}
-    <LoadFailed />
-  {/await}
-{:else if tool === "info" && input && summary}
-  {#await import("$lib/components/InfoDialog.svelte")}
-    <Spinner label={t("editor.loading")} />
-  {:then { default: InfoDialog }}
-    <InfoDialog {input} {summary} onclose={() => (tool = null)} />
-  {:catch}
-    <LoadFailed />
-  {/await}
+{#if tool && input}
+  <DocumentToolDialog
+    {tool}
+    {input}
+    {form}
+    {summary}
+    table={variant?.version_table}
+    lang={session?.profile.lang || uiLanguage()}
+    ondone={toolDone}
+    onrefresh={freshForm}
+    onclose={() => (tool = null)}
+  />
 {/if}
 
 {#if zooming && family && session}

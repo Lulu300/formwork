@@ -25,30 +25,18 @@
   --line-hover: #52615C;
   --focus: #3A8055;
   --hover: #EEF2EF;
-  --field: #FFFFFF;
   --warn: #8A5A00;
   --menu-bg: #FFFFFF;
   --menu-edge: #C9D3CE;
   --menu-hover: #EEF3EF;
-  --menu-shadow: rgba(20,40,30,.18);
   --link: #184F44;
   --res-bg: #EEF6F0;
   --res-edge: #A8CDB7;
   --res-rule: #CFE3D6;
-  --doc: #184F44;
-  --doc-fold: #6FA888;
-  --on-doc: #FFFFFF;
-  --fold: #E1EEE5;
-  --fold-edge: #3A8055;
   --fill: #F5F8F6;
   --paper: #FFFFFF;
   --paper-edge: #D5DED9;
-  --paper-title: #184F44;
   --paper-mut: #52615C;
-  --paper-rule: #DFE6E1;
-  --cvA: #184F44;
-  --cvA2: #6FA888;
-  --cvN: #3A8055;
   --fld-bg: #FFFFFF;
   --fld-edge: #BCC7C1;
   --fld-hot: #7F8E87;
@@ -78,28 +66,18 @@
   --line-hover: #5B625F;
   --focus: #8FE0B4;
   --hover: #272A29;
-  --field: #202221;
   --warn: #F5C451;
   --menu-bg: #202221;
   --menu-edge: #444947;
   --menu-hover: #2E3130;
-  --menu-shadow: rgba(0,0,0,.75);
   --link: #8FE0B4;
   --res-bg: #18211D;
   --res-edge: #1E4734;
   --res-rule: #1A2D25;
-  --wdot: #F5A524;
-  --doc: var(--go);
-  --doc-fold: #7FBF9F;
-  --fold: #1A2D25;
-  --fold-edge: #8FE0B4;
   --fill: #1B1E1D;
   --gotxt: #8FE0B4;
   --rule-strong: #267F57;
-  --sel: #232424;
   --err: #FF8A7E;
-  --err-tint: #2A1C1E;
-  --line: #267F57;
   --paper-edge: transparent;
   --fld-bg: #1B201E;
   --fld-edge: #38423D;
@@ -129,28 +107,18 @@
   --line-hover: #8A8A8A;
   --focus: #8FE0B4;
   --hover: #151515;
-  --field: #101010;
   --warn: #F5C451;
   --menu-bg: #0B0B0B;
   --menu-edge: #333333;
   --menu-hover: #1A1A1A;
-  --menu-shadow: rgba(0,0,0,.75);
   --link: #8FE0B4;
   --res-bg: #030A07;
   --res-edge: #113927;
   --res-rule: #081911;
-  --wdot: #F5A524;
-  --doc: var(--go);
-  --doc-fold: #7FBF9F;
-  --fold: #081911;
-  --fold-edge: #8FE0B4;
   --fill: #0A0A0A;
   --gotxt: #8FE0B4;
   --rule-strong: #267F57;
-  --sel: #0D0D0D;
   --err: #FF8A7E;
-  --err-tint: #2A1C1E;
-  --line: #267F57;
   --paper-edge: transparent;
   --fld-bg: #060807;
   --fld-edge: #27302C;
@@ -213,7 +181,6 @@
   --shadow-card: 0 0 0 1px var(--card-edge), 0 1px 2px rgba(0, 0, 0, 0.04),
     0 8px 24px -12px rgba(20, 40, 30, 0.18);
   --shadow-menu: 0 0 0 1px var(--fld-edge), 0 12px 30px rgba(10, 25, 18, 0.16);
-  --backdrop: rgba(14, 26, 21, 0.32);
   --paper-dim: transparent;
 }
 
@@ -221,7 +188,6 @@
 [data-theme="oled"] {
   --shadow-card: 0 0 0 1px var(--card-edge);
   --shadow-menu: 0 0 0 1px var(--fld-edge), 0 12px 30px rgba(0, 0, 0, 0.6);
-  --backdrop: rgba(0, 0, 0, 0.62);
   /* Pictures of documents stay white paper, a little dimmed via an overlay instead of CSS
      filter so WebKit does not allocate one GPU compositing layer per card. */
   --paper-dim: rgba(0, 0, 0, 0.1);
