@@ -28,8 +28,8 @@ function commit(files) {
 /** The place of the function `name` in `path`, as jscpd reports it. */
 function at(path, name) {
   const lines = readFileSync(path, "utf8").split("\n");
-  const start = lines.findIndex(line => line.includes("fn " + name + "(")) + 1;
-  return { name: path, start, end: start + lines.slice(start).findIndex(line => line.trim() === "}" && !line.startsWith("        ")) + 1 };
+  const first = lines.findIndex(line => line.includes("fn " + name + "("));
+  return { name: path, start: first + 1, end: lines.indexOf(lines[first].split("fn ")[0] + "}", first) + 1 };
 }
 
 /** Run in a new repository that holds `files`, whose commit is the base. */
@@ -63,7 +63,9 @@ test("a moved file and a test module moved out, reindented and reformatted, are 
   const module = "mod tests {\n" + copy("second").replace(/^(?=.)/gm, "    ") + "}\n";
   const isNew = repository(t, { "a.rs": copy("first"), "b.rs": other + module });
   const wrapped = copy("second").replace("(scale, 2)", "(\n            scale,\n            2,\n        )");
-  commit({ "a.rs": null, "moved.rs": copy("first"), "b.rs": other + "mod tests;\n", "tests.rs": wrapped });
+  commit({ "b.rs": other + "mod tests;\n", "tests.rs": wrapped });
+  assert.ok(!isNew(at("a.rs", "first"), at("tests.rs", "second")));
+  commit({ "a.rs": null, "moved.rs": copy("first") });
   assert.ok(!isNew(at("moved.rs", "first"), at("tests.rs", "second")));
 });
 

@@ -1,8 +1,8 @@
 # Checks
 
-`./fw verify` checks the committed tree of a clean worktree. It compares `HEAD` with `origin/main`, runs the suites that the changed paths need and prints the test counts. A failure also prints the end of `target/fw.log`.
+`./fw verify` checks the committed tree of a clean worktree. It compares `HEAD` with `origin/main`, runs the suites that the changed paths need and prints the test counts. A failure prints the end of `target/fw.log`.
 
-`./fw ci <suite>` runs one suite whatever changed. On Windows, replace `./fw` with `node scripts/fw.mjs`. The exact commands are only in `scripts/fw/checks.mjs`.
+`./fw ci <suite>` runs one suite whatever changed. On Windows, use `node scripts/fw.mjs`. The exact commands are only in `scripts/fw/checks.mjs`.
 
 ## Suites
 
@@ -16,17 +16,17 @@
 
 `npm run check` runs svelte-check, ESLint and knip (unused code); a warning fails. Each exception has its reason beside it.
 
-Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. Where splitting a function hurts, use `#[expect(…, reason = "…")]`.
+Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. When splitting would make a function harder to follow, use `#[expect(…, reason = "…")]`.
 
-A clone is new when the branch added one of its places, not when it moved or edited them. A copy with other names is not found. Share the code, or put a justified copy between `jscpd:ignore-start: <reason>` and `jscpd:ignore-end` comments. Tests count: helpers can share setup. Svelte styles do not: each component owns them.
+A clone is new when the branch added one of its places, not when it moved or edited them. Renamed copies are not found. Share the code, or put a justified copy between `jscpd:ignore-start: <reason>` and `jscpd:ignore-end` comments. Tests count: helpers can share setup. Svelte styles do not: each component owns its own.
 
-`verify` and `tooling` reject a shallow checkout, and a private `samples` path in any commit since `origin/main`, even one removed later.
+`verify` and `tooling` reject a shallow checkout, and a private `samples` path in any commit since `origin/main`, even if removed later.
 
 Unknown paths select every suite except `scripts`. So do `docs/GUIDE.md`, the `docs/spec/mcp*.md` pages and the pitfall pages, which tests read. The app tests fail without the CLI beside them. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
 
 A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. PowerShell is not linted.
 
-To run a single test, call `cargo test -p <crate> <name>`, `npx vitest run <file>` in `app/`, or `node --test scripts/fw/<file>`.
+To run one test, call `cargo test -p <crate> <name>`, `npx vitest run <file>` in `app/`, or `node --test scripts/fw/<file>`.
 
 ## CI
 
