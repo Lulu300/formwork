@@ -13,9 +13,13 @@ Read the page your issue cites. Code and issues cite sections by number: the fir
 | | [profile-theme.md](profile-theme.md) | Theme part: look, texts, words, files |
 | | [profile-compat.md](profile-compat.md) | How to add a key, unknown keys and files, originals, limits, format versions |
 | | [profile-store.md](profile-store.md) | Store reads and writes, previews and their cache, pending templates |
-| §6.2–6.4 | [front-matter.md](front-matter.md) | Front matter, embedded metadata, review file |
-| §7, §9 | [md-to-docx.md](md-to-docx.md) | MD → DOCX, typography (§7.1), images (§9) |
+| §6.2 | [front-matter.md](front-matter.md) | Front matter keys, which value wins, write-back. Also: [dates](front-matter-dates.md), [Markdown starter](front-matter-starter.md) |
+| §6.3 | [embedded-metadata.md](embedded-metadata.md) | Metadata in the DOCX, plain mode |
+| §6.4 | [review-file.md](review-file.md) | Comments and tracked changes |
+| §7 | [md-to-docx.md](md-to-docx.md) | MD → DOCX: elements, headings, TOC. Also: [layout rules](md-to-docx-layout.md), [page numbers](md-to-docx-page-numbers.md), [formulas](md-to-docx-formulas.md), [Mermaid diagrams](md-to-docx-diagrams.md) |
+| §7.1 | [typography.md](typography.md) | Typography |
 | §8 | [docx-to-md.md](docx-to-md.md) | DOCX → MD |
+| §9 | [images.md](images.md) | Images, both ways |
 | §10 | [template-fields.md](template-fields.md) | Detection of fields, keys, places |
 | | [template-fill.md](template-fill.md) | Filling controls, bound copies, linked properties, `IF` and `STYLEREF` results |
 | | [template-marks.md](template-marks.md) | Marked templates, export |
@@ -24,9 +28,9 @@ Read the page your issue cites. Code and issues cite sections by number: the fir
 | | [template-layout.md](template-layout.md) | Layout report |
 | | [template-bake.md](template-bake.md) | Baking the layout rules into the template |
 | | [version-history.md](version-history.md) | Version bump, which version wins, version table |
-| §11 | [pdf.md](pdf.md) | PDF engines |
-| §12 | [cli.md](cli.md) | CLI, outputs, file names, config folder |
-| §13 | [mcp.md](mcp.md) | MCP server |
+| §11 | [pdf.md](pdf.md) | PDF engines, engine choice, Word, LibreOffice. Also: [ONLYOFFICE](pdf-onlyoffice.md), [theme PDF](pdf-theme.md) |
+| §12 | [cli.md](cli.md) | CLI commands, results, `info`, Formwork folder. Also: [`convert`](cli-convert.md), [output files and `--write-back`](cli-files.md), [`profile`](cli-profiles.md), [`profile template`](cli-templates.md), [theme commands](cli-themes.md), [web page](web-page.md), [built-in themes](themes.md) |
+| §13 | [mcp.md](mcp.md) | MCP server, results, cancel. Also: [document tools](mcp-documents.md), [profile tools](mcp-profiles.md), [template tools](mcp-templates.md) |
 | §14 | [app.md](app.md) | App window, look, engine messages, helper processes |
 | | [app-home.md](app-home.md) | Home page, history, recent files, pinned folders |
 | | [app-convert.md](app-convert.md) | Profile picker, work screen, options, result |

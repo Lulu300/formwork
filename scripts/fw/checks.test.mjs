@@ -8,7 +8,7 @@ test("actual workspace edges decide standalone, desktop and transitive shared bu
   const local = ["rust", "tooling"];
   const suites = (...paths) => requiredSuites(workspace(), paths);
   assert.deepEqual(suites("AGENTS.md", "README.md", "docs/agents/verifier.md", "docs/checks.md", "docs/RELEASE.md",
-    "docs/ci.md", "docs/release/package.md", "docs/spec/app-home.md",
+    "docs/ci.md", "docs/release/package.md", "docs/spec/app-home.md", "docs/spec/web-page.md",
     "docs/assets/banner-dark.png", "docs/spec/cli.md", "docs/pitfalls/evidence.json",
     ".forgejo/issue_template/task.md", ".forgejo/pull_request_template.md"), ["tooling"]);
   for (const path of ["fw", "scripts/fw.mjs", "scripts/fw/checks.mjs"]) {
@@ -22,7 +22,7 @@ test("actual workspace edges decide standalone, desktop and transitive shared bu
     assert.deepEqual(suites(path), ["tooling", "cli", "app"]);
   }
   for (const path of ["crates/core/src/lib.rs", "Cargo.lock", "crates/gone/Cargo.toml", "docs/spec/mcp.md",
-    "docs/GUIDE.md", "docs/pitfalls/TPL.md", "CHANGELOG.md", "tests/fixtures/hdg/input.md", "unknown"]) {
+    "docs/spec/mcp-profiles.md", "docs/GUIDE.md", "docs/pitfalls/TPL.md", "docs/pitfalls/TPL-24.md", "CHANGELOG.md", "tests/fixtures/hdg/input.md", "unknown"]) {
     assert.deepEqual(suites(path), [...local, "cli", "app"]);
   }
 });

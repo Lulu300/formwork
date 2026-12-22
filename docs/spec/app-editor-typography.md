@@ -2,7 +2,7 @@
 
 ## Typography
 
-The rules of the language shown, each at its language default until set ([§7.1](md-to-docx.md)). A sample sentence shows the engine's result.
+The rules of the language shown, each at its language default until set ([§7.1](typography.md)). A sample sentence shows the engine's result.
 
 - **Apply the typography rules** (`typography.enabled`). Off writes `enabled: false` into the rules edited, greys them (a disabled group) and keeps their values; the sample shows the text as typed. On removes the key.
 - **Formulas** (`math`) and **Mermaid diagrams** (`mermaid`) sit below, outside that group: they are options, not typography rules, and one setting serves Word and the theme. Off writes `false`, on removes the option, the default. They are here because they change how the body text of that language is written.

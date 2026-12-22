@@ -18,7 +18,7 @@ Clippy checks all targets, then production code alone, which may not `unwrap` or
 
 `verify` and `tooling` also reject a private `samples` path in any commit since `origin/main`, even one removed later. They fail in a shallow checkout.
 
-An unknown path selects every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp.md` and the pitfall pages, which tests read. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
+An unknown path selects every suite except `scripts`. So do `docs/GUIDE.md`, the `docs/spec/mcp*.md` pages and the pitfall pages, which tests read. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
 
 A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `scripts` needs the exact ShellCheck and actionlint versions named in `scripts/fw/script-checks.mjs`; `ci/Dockerfile` shows where to download them. It does not lint PowerShell.
 
