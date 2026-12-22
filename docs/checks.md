@@ -20,7 +20,7 @@ Clippy checks all targets, then production code alone, which may not `unwrap` or
 
 A clone is new when the branch added one of its places, not when it moved or edited them. Renamed copies are not found. Share the code, or put a justified copy between `jscpd:ignore-start: <reason>` and `jscpd:ignore-end` comments. Tests count: helpers can share setup. Svelte styles do not: each component owns its own.
 
-Comments state a purpose: a `WP-` or `FIX-` number in a source, script or workflow file fails `tooling`.
+Comments and pages state a purpose: a task or decision number (`WP-`, `FIX-`, `STUDY-`, `V4-D`) fails `tooling`.
 
 A Rust, Svelte or script source over 1,000 lines fails `tooling`, unless `longFiles` in `scripts/fw/lints.test.mjs` gives a reason.
 

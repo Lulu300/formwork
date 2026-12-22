@@ -1,5 +1,5 @@
 //! Names held for the outputs of a conversion, so that no other conversion takes them
-//! before they are written (D17).
+//! before they are written.
 
 use std::collections::HashMap;
 use std::env;

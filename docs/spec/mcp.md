@@ -32,6 +32,6 @@ A cancelled call ends at once, and MCP lets the server send no reply for it. `fo
 - makes the web page without its fonts (SMP-07);
 - stops its Word, LibreOffice or ONLYOFFICE export ([§11](pdf.md#time-limit-and-cancel)): the export looks at the cancel every 50 ms, also while it waits for another export of its engine, then kills the engine and every process it started, and writes no PDF. On macOS, Word is asked to close the document instead, which it does once the step it is in ends. Only when the user's own Word keeps the document does the conversion's result say so, as a PDF error (`pdf.failed`, "Word could not be cleaned up").
 
-A document or web page already written stays (D18).
+A document or web page already written stays.
 
 **Idle.** Twenty seconds after the last call ends with none running, the server releases the engine caches (`syntect`, the system font index) and trims its heap on Linux and Windows, as the app does (§15). Calls in a row keep the caches.

@@ -14,7 +14,7 @@ use crate::message;
 /// Environment variable that moves the Formwork folder, e.g. for tests or portable installs.
 pub const HOME_VARIABLE: &str = "FORMWORK_HOME";
 
-/// Name of the settings file shared by the CLI, the MCP server and the app (D12).
+/// Name of the settings file shared by the CLI, the MCP server and the app.
 pub const CONFIG_FILE: &str = "config.json";
 
 /// The Formwork folder: `$FORMWORK_HOME` when the variable is set, else the OS config

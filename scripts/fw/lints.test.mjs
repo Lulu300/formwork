@@ -50,20 +50,26 @@ test("a lint missing, added or changed in a copy is found", () => {
 
 const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
 
-/** The lines that cite a work package or a fix by number, as `path:line`. */
+/** The lines that cite a work package, a fix, a study or a decision by number, as `path:line`. */
 function taskNumbers(path, text) {
-  return text.split("\n").flatMap((line, i) => /\b(?:WP|FIX)-\d/.test(line) ? [path + ":" + (i + 1)] : []);
+  const number = /\b(?:WP|FIX|STUDY)-\d|\bV\d[- ]D\d|\(D\d/;
+  return text.split("\n").flatMap((line, i) => number.test(line) ? [path + ":" + (i + 1)] : []);
 }
 
-test("a comment states its purpose, not the task it came from", () => {
-  const commented = /(?:\.(?:rs|ts|svelte|js|mjs|css|typ|awk|sh|ps1|nsh|toml|ya?ml|html)|(?:^|\/)(?:fw|Dockerfile))$/;
-  assert.deepEqual(taskNumbers("a.rs", "// See WP-" + "12b.\n// TPL-07\nfn a() {} // FIX-" + "3"), ["a.rs:1", "a.rs:3"]);
-  assert.deepEqual(tracked.filter(path => commented.test(path)).flatMap(path => taskNumbers(path, readFileSync(path, "utf8"))), []);
+test("a comment or a page states its purpose, not the task or decision it came from", () => {
+  const written = /(?:\.(?:md|expect|rs|ts|svelte|js|mjs|css|typ|awk|sh|ps1|nsh|toml|ya?ml|html)|(?:^|\/)(?:fw|Dockerfile))$/;
+  // Change logs tell the past.
+  const logs = ["CHANGELOG.md", "crates/math/CHANGES.md"];
+  const sample = ["// See WP-" + "12b.", "// TPL-07", "fn a() {} // FIX-" + "3", "Kept (" + "D18).", "As V4-" + "D3 says", "(STUDY-" + "7)"];
+  assert.deepEqual(taskNumbers("a", sample.join("\n")), ["a:1", "a:3", "a:4", "a:5", "a:6"]);
+  const files = tracked.filter(path => written.test(path) && !logs.includes(path));
+  assert.deepEqual(files.flatMap(path => taskNumbers(path, readFileSync(path, "utf8"))), []);
 });
 
 /** The source files that stay over the limit, each with its reason. */
 const longFiles = {
   "crates/core/src/message.rs": "one catalog: every message with its texts, looked up by key",
+  "crates/core/src/message/tests.rs": "one table: each message with its expected English text",
 };
 
 /** What is wrong with the length of the `files` (path to line count): over the limit, or allowed for nothing. */

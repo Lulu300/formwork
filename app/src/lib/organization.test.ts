@@ -17,7 +17,7 @@ const profiles = [
 ];
 const ids = (list: ProfileFamily[]) => list.map((profile) => profile.id);
 
-describe("organization filter (D23)", () => {
+describe("organization filter", () => {
   it("keeps every profile without a filter", () => {
     expect(filterByOrganization(profiles, null)).toEqual(profiles);
   });

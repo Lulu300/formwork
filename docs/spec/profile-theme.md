@@ -1,6 +1,6 @@
 # 6.1 Profile: theme part
 
-The family `theme` record is the look of the PDF made through Typst and of the web page (§11, §12), for every language (V4-D12). Its presence, even empty (`theme: {}`), gives the profile a theme part. Every key is optional; an unset one takes the value of `base`. Built-in themes are not profiles (V4-D11), and `default` has no theme.
+The family `theme` record is the look of the PDF made through Typst and of the web page (§11, §12), for every language. Its presence, even empty (`theme: {}`), gives the profile a theme part. Every key is optional; an unset one takes the value of `base`. Built-in themes are not profiles, and `default` has no theme.
 
 ```yaml
 theme:

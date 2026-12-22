@@ -55,7 +55,7 @@ describe("output check boxes", () => {
     expect(allowedOnly(wantedOutputs(["pdf"]), WORD)).toEqual({ document: false, pdf: true, html: false });
   });
 
-  it("are what the variant allows: Word with a template, the web page with a theme (V4-D12)", () => {
+  it("are what the variant allows: Word with a template, the web page with a theme", () => {
     expect(WORD).toEqual({ document: true, pdf: true, html: false });
     expect(BOTH).toEqual({ document: true, pdf: true, html: true });
     expect(THEME).toEqual({ document: false, pdf: true, html: true });
@@ -101,7 +101,7 @@ describe("output check boxes", () => {
   });
 });
 
-describe("PDF source (V4-D12)", () => {
+describe("PDF source", () => {
   const variant = (pdf?: "default"): Variant => ({ body: null, fields: {}, options: {}, theme: pdf ? { pdf } : {} });
 
   it("is the only part a variant has, else Word unless its theme is the default", () => {

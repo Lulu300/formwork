@@ -97,7 +97,7 @@ describe("status", () => {
     expect(writtenFormats(conversion("/a.md", { output: "/a.pdf", pdf: "/a.pdf" }))).toEqual(["pdf"]);
   });
 
-  it("names the web page and where a PDF comes from when a theme was in play (V4-D12)", () => {
+  it("names the web page and where a PDF comes from when a theme was in play", () => {
     const theme = conversion("/a.md", {
       formats: ["pdf", "html"],
       output: "/a.html",
@@ -314,7 +314,7 @@ describe("pinned folders", () => {
     expect(openOptions(themed, ["default"]).folderProfile).toEqual({ id: "report", theme: true });
   });
 
-  it("open their files with their profile and output (D19, D20)", () => {
+  it("open their files with their profile and output", () => {
     const installed = ["default", "memo"];
     expect(openOptions(notes, installed)).toEqual({
       folderProfile: { id: "memo", lang: undefined },
@@ -367,7 +367,7 @@ describe("pin dialog", () => {
     expect(pinnedFrom(folder.path, pinChoices(folder))).toEqual(folder);
   });
 
-  it("pins a built-in theme without a language (V4-D12)", () => {
+  it("pins a built-in theme without a language", () => {
     const choices = { ...pinChoices(), profile: "folder" as const, profileId: "report", theme: true, lang: "fr" };
     const folder = pinnedFrom("/docs/a", choices);
     expect(folder?.profile).toEqual({ id: "report", lang: null, theme: true });
@@ -514,7 +514,7 @@ describe("folder tree", () => {
 });
 
 describe("profileLabel", () => {
-  it("shows the profile name first and keeps the full title for tooltips (D04)", () => {
+  it("shows the profile name first and keeps the full title for tooltips", () => {
     const family = { name: "Rapport", organization: "Acme Industries", kind: "Note" } as ProfileFamily;
     expect(profileLabel(family, "acme")).toEqual({ name: "Rapport", title: "Acme Industries — Rapport" });
     expect(profileLabel(undefined, "gone")).toEqual({ name: "gone", title: "gone" });

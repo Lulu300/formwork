@@ -1,6 +1,6 @@
 # 12. The web page (`--to html`)
 
-`--to html` writes one self-contained `.html` file from Formwork's own writer (`formwork-html`), never from raw HTML (V4-D11). It needs a theme ([outputs](cli-convert.md#outputs)). The page works offline.
+`--to html` writes one self-contained `.html` file from Formwork's own writer (`formwork-html`), never from raw HTML. It needs a theme ([outputs](cli-convert.md#outputs)). The page works offline.
 
 ## Content
 
@@ -43,4 +43,4 @@ The page embeds, as `@font-face` `data:` URIs, only the faces it shows: the regu
 
 ## File
 
-The page follows the rules of [output files](cli-files.md). It is rendered in memory before anything is written, so its failure writes nothing. It is written before the PDF: a PDF that fails beside it is a partial result whose `output` is the page (D18).
+The page follows the rules of [output files](cli-files.md). It is rendered in memory before anything is written, so its failure writes nothing. It is written before the PDF: a PDF that fails beside it is a partial result whose `output` is the page.

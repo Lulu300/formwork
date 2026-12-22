@@ -15,7 +15,7 @@
 | ONLYOFFICE or Euro-Office (if installed and started once, not bundled) | All | Close; the table of contents gets its page numbers from a second export (PDF-15) |
 | Theme, through Typst, built in | All | The look of a theme, not of the Word template |
 
-`auto` tries Word, then LibreOffice, then ONLYOFFICE, and takes the first one available. It never picks the theme (V4-D10), except for a language without a Word template, which only the theme serves. The output always states which engine was used (`word`, `libreoffice`, `onlyoffice` or `theme`).
+`auto` tries Word, then LibreOffice, then ONLYOFFICE, and takes the first one available. It never picks the theme, except for a language without a Word template, which only the theme serves. The output always states which engine was used (`word`, `libreoffice`, `onlyoffice` or `theme`).
 
 **Where they are found:**
 
@@ -50,7 +50,7 @@ One PDF per conversion: from the Word template, or from the theme. The first of 
 
 ## Partial result
 
-The document (DOCX, or Markdown from a DOCX) is written first, then the PDF is exported (D18). When the export fails, a theme PDF included, the document stays and the result carries `pdf_error`: the catalog `key` and `args`, the English `message` and the technical `detail` (the engine's output when it gave one).
+The document (DOCX, or Markdown from a DOCX) is written first, then the PDF is exported. When the export fails, a theme PDF included, the document stays and the result carries `pdf_error`: the catalog `key` and `args`, the English `message` and the technical `detail` (the engine's output when it gave one).
 
 When only a PDF was asked for, the failure is an error and nothing stays: the temporary DOCX goes with its folder. `export_pdf` in `formwork-ops` exports the PDF of an existing DOCX again (the app's "Retry the PDF"), with the same engine choice and existing-file rule.
 

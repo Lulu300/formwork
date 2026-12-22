@@ -23,7 +23,7 @@ const both = family("acme-report", { fr: word, es: themeOnly }, { base: "report"
 const notes = family("orbis-notes", { en: themeOnly }, {});
 const builtIn = family("default", { en: word });
 
-describe("parts (V4-D12)", () => {
+describe("parts", () => {
   it("come from the Word templates and the theme of a profile", () => {
     expect(familyParts(wordOnly)).toBe("word");
     expect(familyParts(both)).toBe("word+theme");

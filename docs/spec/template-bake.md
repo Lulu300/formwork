@@ -27,7 +27,7 @@ A conversion with the baked template and the remaining rules gives the same docu
 
 ## Languages
 
-V4-D4, LAY-10. The bake lists the styles whose own proofing language (`w:lang`) is not the variant's, except the code styles of the profile, the styles based on them, and the styles that turn proofing off (`w:noProof`, along `basedOn`).
+LAY-10. The bake lists the styles whose own proofing language (`w:lang`) is not the variant's, except the code styles of the profile, the styles based on them, and the styles that turn proofing off (`w:noProof`, along `basedOn`).
 
 - Each one asked for takes the variant's language with a region, as TPL-14 writes it. Its East Asian and complex script languages stay.
 - Each listed style names the styles that inherit its language through `basedOn` (`inherited`), which follow it, and the code or no-proof styles among them (`kept`), which get their current language written on themselves when it is aligned, so that they keep it.

@@ -14,7 +14,7 @@ function family(id: string, extra: Partial<ProfileFamily> = {}, languages = ["fr
   };
 }
 
-describe("preselection (D19)", () => {
+describe("preselection", () => {
   const available = ["default", "corp", "memo", "lyon"];
   const base = { named: null, defaultProfile: null, available };
 
@@ -128,7 +128,7 @@ describe("picker groups", () => {
   });
 });
 
-describe("outputs filter and built-in themes (V4-D12)", () => {
+describe("outputs filter and built-in themes", () => {
   const theme = { body: null, fields: {}, options: {} };
   const profiles = [
     family("default", { name: "Default" }),
