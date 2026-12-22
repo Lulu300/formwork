@@ -171,18 +171,28 @@ pub enum Inline {
     Math(String),
 }
 
+/// The pattern of an inline that holds `$content`: formatting or a link.
+macro_rules! container {
+    ($content:ident) => {
+        Inline::Emphasis($content)
+            | Inline::Strong($content)
+            | Inline::Strikethrough($content)
+            | Inline::Underline($content)
+            | Inline::Subscript($content)
+            | Inline::Superscript($content)
+            | Inline::Link {
+                content: $content,
+                ..
+            }
+    };
+}
+
 impl Inline {
     /// The inlines inside a formatting element or a link; empty for any other. Not the
     /// blocks of a footnote.
     pub fn children(&self) -> &[Inline] {
         match self {
-            Inline::Emphasis(content)
-            | Inline::Strong(content)
-            | Inline::Strikethrough(content)
-            | Inline::Underline(content)
-            | Inline::Subscript(content)
-            | Inline::Superscript(content)
-            | Inline::Link { content, .. } => content,
+            container!(content) => content,
             _ => &[],
         }
     }
@@ -190,13 +200,7 @@ impl Inline {
     /// [`Inline::children`], to change.
     pub(crate) fn children_mut(&mut self) -> &mut [Inline] {
         match self {
-            Inline::Emphasis(content)
-            | Inline::Strong(content)
-            | Inline::Strikethrough(content)
-            | Inline::Underline(content)
-            | Inline::Subscript(content)
-            | Inline::Superscript(content)
-            | Inline::Link { content, .. } => content,
+            container!(content) => content,
             _ => &mut [],
         }
     }
