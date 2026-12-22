@@ -95,9 +95,13 @@ test("verify selects suites from the committed diff and prints counts", t => {
   commit("AGENTS.md", "synthetic");
   const small = fw(["verify"]);
   assert.equal(small.status, 0, small.output);
-  assert.ok(small.output.includes("OK  rust, tooling  at " + git("rev-parse", "HEAD")));
-  assert.match(small.output, /cargo test --locked  [\d.]+ s  2 passed, 0 failed, 1 ignored, 1 unavailable\n  skipped: optional/);
+  assert.ok(small.output.includes("OK  tooling  at " + git("rev-parse", "HEAD")));
   assert.match(small.output, /node --test .+ 1 passed, 0 failed/);
+  commit("crates/ops/lib.rs", "synthetic");
+  const engine = fw(["verify"]);
+  assert.equal(engine.status, 0, engine.output);
+  assert.match(engine.output, /OK {2}rust, tooling {2}at/);
+  assert.match(engine.output, /cargo test --locked  [\d.]+ s  2 passed, 0 failed, 1 ignored, 1 unavailable\n  skipped: optional/);
   commit("app/test.ts", "synthetic");
   const full = fw(["verify"]);
   assert.equal(full.status, 0, full.output);
@@ -108,7 +112,7 @@ test("verify selects suites from the committed diff and prints counts", t => {
 
 test("failed, cancelled, unavailable, skipped and empty runs cannot pass, and a failure shows the log", t => {
   const { cwd, commit, fw } = fixture(t);
-  commit("AGENTS.md", "synthetic");
+  commit("crates/ops/lib.rs", "synthetic");
   for (const scenario of ["failed", "cancelled", "missing", "skipped", "empty"]) {
     const { status, output } = fw(["verify"], scenario);
     assert.equal(status, 1, output);
@@ -132,6 +136,7 @@ test("the app suite rejects a missing or failed CLI and never counts silent skip
 test("a dirty tree, and a tree or HEAD changed by the checks, are rejected", t => {
   const { cwd, git, commit, fw } = fixture(t);
   commit("AGENTS.md", "synthetic");
+  commit("crates/ops/lib.rs", "synthetic");
   writeFileSync(join(cwd, "untracked"), "");
   assert.match(fw(["verify"]).output, /clean worktree/);
   rmSync(join(cwd, "untracked"));

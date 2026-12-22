@@ -2,42 +2,26 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { counts, requiredSuites } from "./checks.mjs";
-
-function workspace() {
-  const local = dir => ({ path: resolve(dir) });
-  function member(name, dir, dependencies = [], binary) {
-    const targets = [{ kind: ["test"], name: "all", src_path: resolve(dir, "tests/all/main.rs") }];
-    if (binary) targets.push({ kind: ["test"], name: binary, src_path: resolve(dir, "tests/" + binary + ".rs") });
-    return { id: name, name, targets, dependencies, manifest_path: resolve(dir, "Cargo.toml") };
-  }
-  const packages = [
-    member("core", "crates/core"),
-    member("pdf", "crates/pdf", [], "libreoffice"),
-    member("ops", "crates/ops", [local("crates/core"), local("crates/pdf")], "store"),
-    member("render", "crates/render"),
-    member("formwork", "crates/cli", [local("crates/ops"), local("crates/render")]),
-    member("formwork-app", "app/src-tauri", [local("crates/ops")]),
-  ];
-  const ids = packages.map(pkg => pkg.id);
-  return { packages, workspace_members: ids, workspace_default_members: ids.slice(0, -1) };
-}
+import { workspace } from "./test-workspace.mjs";
 
 test("actual workspace edges decide standalone, desktop and transitive shared builds", () => {
   const local = ["rust", "tooling"];
   const suites = (...paths) => requiredSuites(workspace(), paths);
-  assert.deepEqual(suites("AGENTS.md", "docs/agents/verifier.md", "docs/checks.md", "docs/pitfalls/evidence.json",
-    ".forgejo/issue_template/task.md", ".forgejo/pull_request_template.md"), local);
+  assert.deepEqual(suites("AGENTS.md", "README.md", "docs/agents/verifier.md", "docs/checks.md", "docs/RELEASE.md",
+    "docs/assets/banner-dark.png", "docs/spec/cli.md", "docs/pitfalls/evidence.json",
+    ".forgejo/issue_template/task.md", ".forgejo/pull_request_template.md"), ["tooling"]);
   for (const path of ["fw", "scripts/fw.mjs", "scripts/fw/checks.mjs"]) {
-    assert.deepEqual(suites(path), [...local, "scripts"]);
+    assert.deepEqual(suites(path), ["tooling", "scripts"]);
   }
   for (const path of ["scripts/pdf-check.sh", ".forgejo/workflows/ci.yml", "ci/actionlint.yaml"]) {
     assert.deepEqual(suites(path), [...local, "scripts", "cli", "app"]);
   }
   assert.deepEqual(suites("crates/render/src/lib.rs"), [...local, "cli"]);
-  for (const path of ["app/src-tauri/src/lib.rs", "app/package-lock.json"]) {
-    assert.deepEqual(suites(path), [...local, "cli", "app"]);
+  for (const path of ["app/src-tauri/src/lib.rs", "app/package-lock.json", "app/src/lib/api.ts"]) {
+    assert.deepEqual(suites(path), ["tooling", "cli", "app"]);
   }
-  for (const path of ["crates/core/src/lib.rs", "Cargo.lock", "crates/gone/Cargo.toml", "docs/spec/mcp.md", "unknown"]) {
+  for (const path of ["crates/core/src/lib.rs", "Cargo.lock", "crates/gone/Cargo.toml", "docs/spec/mcp.md",
+    "docs/GUIDE.md", "docs/pitfalls/TPL.md", "CHANGELOG.md", "tests/fixtures/hdg/input.md", "unknown"]) {
     assert.deepEqual(suites(path), [...local, "cli", "app"]);
   }
 });

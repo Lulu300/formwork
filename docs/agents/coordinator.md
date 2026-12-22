@@ -15,7 +15,7 @@
 
 ## Merge
 
-- Merge the reviewed commit after PASS and green CI. Check that jobs ran and were not skipped or cancelled.
+- Merge the reviewed commit after PASS, once `gate` is green. It skips the jobs a change does not need. When it selected Windows, read `windows-1`: `windows` shows green even when skipped. Look at the nightly run on the Actions page, since nothing else reports its failure.
 - Then remove the branch, the worktree with its `target/`, and old CI artifacts. [Machines](../machines.md) covers the runners and leftover CI containers.
 
 ## Phases and releases

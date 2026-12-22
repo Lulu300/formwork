@@ -14,13 +14,20 @@ const isolated = new Map([
   ["crates/pdf/tests/libreoffice.rs", "libreoffice"],
 ]);
 
-// Read by no product build or test. Any other path outside the packages selects both products.
-const buildsNothing = new RegExp([
-  /^(?:scripts\/)?fw(?:\/|\.mjs$|$)/, /^scripts\/board\.mjs$/, /^(?:AGENTS|CLAUDE)\.md$/, /^docs\/agents\//,
-  /^docs\/(?:checks|corpus-checks|machines)\.md$/, /^docs\/pitfalls\/evidence\.json$/,
+/**
+ * Paths that no product build or test reads. Any other path outside the packages selects every suite:
+ * tests read docs/GUIDE.md, docs/spec/mcp.md and the pages of docs/pitfalls.
+ */
+export const buildsNothing = new RegExp([
+  /^(?:scripts\/)?fw(?:\/|\.mjs$|$)/, /^scripts\/board\.mjs$/, /^(?:AGENTS|CLAUDE|README)\.md$/,
+  /^docs\/(?:agents|assets)\//, /^docs\/(?:RELEASE|checks|corpus-checks|machines)\.md$/,
+  /^docs\/spec\/(?!mcp\.md$)[^/]+\.md$/, /^docs\/pitfalls\/evidence\.json$/,
   /^\.forgejo\/(?:issue_template\/|pull_request_template\.md$)/,
 ].map(pattern => pattern.source).join("|"));
 const linted = /^(?:scripts\/|ci\/|\.forgejo\/workflows\/|fw$)|\.(?:sh|bash|dash|ksh)$/;
+
+/** Describe the workspace. It needs neither the network nor a build. */
+export const metadataArgs = ["metadata", "--locked", "--offline", "--format-version", "1", "--no-deps"];
 
 /** Check Cargo's actual test targets and follow local dependencies, including renamed ones. */
 export function requiredSuites(metadata, paths) {
@@ -66,7 +73,8 @@ export function requiredSuites(metadata, paths) {
   }
   const buildApp = affected(app) || both;
   const buildCli = affected(cli) || both;
-  const suites = ["rust", "tooling"];
+  const rust = both || [...changed].some(pkg => pkg.name !== app);
+  const suites = rust ? ["rust", "tooling"] : ["tooling"];
   if (paths.some(path => linted.test(path))) suites.push("scripts");
   if (buildApp) suites.push(...appSuites);
   else if (buildCli) suites.push("cli");
@@ -89,6 +97,7 @@ const commands = {
   cli: [["cargo build --locked -p formwork"]],
   app: [
     ["npm ci"], ["npm run check"], ["npm test", "vitest"], ["npm run build"],
+    ["cargo fmt -p formwork-app -- --check"],
     ["cargo clippy --locked -p formwork-app --all-targets -- -D warnings"],
     ["cargo test --locked -p formwork-app", "cargo"],
   ],
@@ -155,8 +164,7 @@ export function runChecks({ paths, suite }, log, report = () => {}) {
   let target = process.env.CARGO_TARGET_DIR ?? "target";
   if (!suite || suite === "rust" || suite === "app") {
     let text;
-    const probe = execute("cargo", ["metadata", "--locked", "--offline", "--format-version", "1", "--no-deps"],
-      ".", output => { text = output; });
+    const probe = execute("cargo", metadataArgs, ".", output => { text = output; });
     if (probe.record.status !== "ok") {
       log(text);
       result.error = "cargo metadata " + probe.record.status;
