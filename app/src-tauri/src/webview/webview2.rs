@@ -29,7 +29,7 @@ struct Minimized {
 /// resumes when the window comes back. Lowered or suspended, WebView2 pages memory out and
 /// pauses timers, so this only runs while minimized, never on mere focus loss. Older
 /// WebView2 runtimes lacking `ICoreWebView2_19` or `ICoreWebView2_3` are skipped quietly.
-pub fn lower_while_minimized<R: Runtime>(window: &WebviewWindow<R>) {
+pub(super) fn lower_while_minimized<R: Runtime>(window: &WebviewWindow<R>) {
     let state = Arc::new(Minimized::default());
     {
         let (window, state) = (window.clone(), Arc::clone(&state));

@@ -447,27 +447,10 @@ pub(crate) fn bake(
             }
         }
     }
-    if let Some(levels) = profile.layout.rules().toc_levels {
-        let (main, document, body) = body_of(&docx, profile)?;
-        match toc::with_toc_depth(&document, &body, levels)? {
-            None => {
-                reasons.insert(LayoutKey::TocLevels, KeptReason::NoTemplateToc);
-            }
-            Some(deeper) => {
-                if deeper != document {
-                    docx.set_part(&main, deeper.into_bytes());
-                    report.changes.push(BakeChange::TocLevels { levels });
-                }
-                for level in 1..=levels {
-                    let mut added = Vec::new();
-                    style_id(&mut docx, profile, StyleKey::Toc(level), &mut added)?;
-                    if !added.is_empty() {
-                        let style = format!("TOC {level}");
-                        report.changes.push(BakeChange::TocStyle { style });
-                    }
-                }
-            }
-        }
+    if let Some(levels) = profile.layout.rules().toc_levels
+        && !bake_toc(&mut docx, profile, levels, &mut report.changes)?
+    {
+        reasons.insert(LayoutKey::TocLevels, KeptReason::NoTemplateToc);
     }
     report.changes.extend(aligned);
     let baked = docx.save()?;
@@ -491,6 +474,33 @@ pub(crate) fn bake(
         },
         warnings,
     })
+}
+
+/// Writes the TOC depth `levels` into the TOC field of the template, with the `TOC n` styles
+/// it needs, and adds what changed to `changes`. Returns whether the template has a TOC.
+fn bake_toc(
+    docx: &mut Package,
+    profile: &Profile,
+    levels: u8,
+    changes: &mut Vec<BakeChange>,
+) -> Result<bool, Error> {
+    let (main, document, body) = body_of(docx, profile)?;
+    let Some(deeper) = toc::with_toc_depth(&document, &body, levels)? else {
+        return Ok(false);
+    };
+    if deeper != document {
+        docx.set_part(&main, deeper.into_bytes());
+        changes.push(BakeChange::TocLevels { levels });
+    }
+    for level in 1..=levels {
+        let mut added = Vec::new();
+        style_id(docx, profile, StyleKey::Toc(level), &mut added)?;
+        if !added.is_empty() {
+            let style = format!("TOC {level}");
+            changes.push(BakeChange::TocStyle { style });
+        }
+    }
+    Ok(true)
 }
 
 /// The table rules a table style carries (LAY-09, LAY-15, LAY-16).
@@ -842,17 +852,7 @@ pub(super) fn align_languages(
             .into_iter()
             .flat_map(|styles| styles.children_named("w:style"))
             .collect();
-        // Each style's own language element and value, by id.
-        let mut own: HashMap<String, (&Element, String)> = HashMap::new();
-        for style in &all {
-            let id = style.attr(&xml, "w:styleId");
-            let old = style.child("w:rPr").and_then(|rpr| rpr.child("w:lang"));
-            if let (Some(id), Some(old)) = (id, old)
-                && let Some(value) = old.attr(&xml, "w:val")
-            {
-                own.insert(id, (old, value));
-            }
-        }
+        let own = own_languages(&all, &xml);
         // The style whose own language a style shows: the nearest of its chain with one.
         let source = |id: &str| {
             styles
@@ -929,10 +929,37 @@ pub(super) fn align_languages(
             docx.set_part(&part, splice(&xml, edits).into_bytes());
         }
     }
-    let asked = match align {
-        Align::Named(names) => names,
-        Align::All => &[],
-    };
+    if let Align::Named(names) = align {
+        check_listed(names, &listed, lang)?;
+    }
+    Ok((
+        listed.into_iter().map(|(_, style)| style).collect(),
+        changes,
+    ))
+}
+
+/// The language element and value each of `styles` has of its own, by style id.
+fn own_languages<'e>(styles: &[&'e Element], xml: &str) -> HashMap<String, (&'e Element, String)> {
+    let mut own = HashMap::new();
+    for style in styles {
+        let id = style.attr(xml, "w:styleId");
+        let old = style.child("w:rPr").and_then(|rpr| rpr.child("w:lang"));
+        if let (Some(id), Some(old)) = (id, old)
+            && let Some(value) = old.attr(xml, "w:val")
+        {
+            own.insert(id, (old, value));
+        }
+    }
+    own
+}
+
+/// Fails when one of the `asked` styles, by name or id, is not among the `listed` ones,
+/// those in another proofing language than `lang`.
+fn check_listed(
+    asked: &[String],
+    listed: &[(String, StyleLanguage)],
+    lang: &str,
+) -> Result<(), Error> {
     let unknown: Vec<&str> = asked
         .iter()
         .filter(|asked| {
@@ -942,23 +969,20 @@ pub(super) fn align_languages(
         })
         .map(String::as_str)
         .collect();
-    if !unknown.is_empty() {
-        let candidates: Vec<&str> = listed.iter().map(|(_, s)| s.style.as_str()).collect();
-        let candidates = if candidates.is_empty() {
-            "-".to_owned()
-        } else {
-            candidates.join(", ")
-        };
-        return Err(Error::Usage(message::usage_align_unknown_style(
-            unknown.join(", "),
-            lang,
-            candidates,
-        )));
+    if unknown.is_empty() {
+        return Ok(());
     }
-    Ok((
-        listed.into_iter().map(|(_, style)| style).collect(),
-        changes,
-    ))
+    let candidates: Vec<&str> = listed.iter().map(|(_, s)| s.style.as_str()).collect();
+    let candidates = if candidates.is_empty() {
+        "-".to_owned()
+    } else {
+        candidates.join(", ")
+    };
+    Err(Error::Usage(message::usage_align_unknown_style(
+        unknown.join(", "),
+        lang,
+        candidates,
+    )))
 }
 
 /// The edit that writes the language `lang` on the style `style` itself, in its run

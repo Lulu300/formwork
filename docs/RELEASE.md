@@ -28,8 +28,10 @@ From a clean checkout of that commit:
 ```sh
 cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
+cargo clippy -- -D warnings -D unreachable_pub -D clippy::unwrap_used
 cargo test
 cargo clippy -p formwork-app --all-targets -- -D warnings
+cargo clippy -p formwork-app -- -D warnings -D unreachable_pub -D clippy::unwrap_used
 cargo test -p formwork-app
 (cd app && npm ci && npm run check && npx vitest run)
 scripts/libreoffice-check.sh                          # finds soffice via $SOFFICE, PATH or LibreOffice.app

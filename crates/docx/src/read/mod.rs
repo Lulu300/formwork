@@ -33,7 +33,7 @@ mod review_tests;
 #[cfg(test)]
 mod tests;
 
-pub use images::ImagePlacer;
+pub(crate) use images::ImagePlacer;
 use inline::{Field, Following};
 pub(crate) use inline::{TASK_GLYPHS, canonical as canonical_inlines, on_off};
 pub use review::Review;

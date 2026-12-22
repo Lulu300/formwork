@@ -33,7 +33,7 @@ pub(crate) struct FormworkWorld {
 impl FormworkWorld {
     /// The world of `job` with `fonts`. A file path the virtual file system refuses (such
     /// as one leaving the root) is an error.
-    pub fn new(job: &TypstJob, fonts: Fonts) -> Result<Self, String> {
+    pub(crate) fn new(job: &TypstJob, fonts: Fonts) -> Result<Self, String> {
         let main = id(MAIN)?;
         let mut sources = HashMap::from([(main, Source::new(main, job.main.clone()))]);
         let mut files = HashMap::new();

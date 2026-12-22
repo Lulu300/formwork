@@ -23,7 +23,7 @@ static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 /// The font families of this computer, sorted by name, without hidden system families
 /// (named with a leading dot): those read before while no font folder changed, unless
 /// `refresh` asks to read them again.
-pub fn families(refresh: bool) -> Vec<String> {
+pub(crate) fn families(refresh: bool) -> Vec<String> {
     let stamp = font_folders_stamp();
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(known) = known

@@ -49,7 +49,7 @@ pub(crate) struct Indent {
 
 impl Indent {
     /// The indent of a `w:ind` element; `w:start` stands for `w:left`.
-    pub fn read(ind: &Element, xml: &str) -> Self {
+    pub(crate) fn read(ind: &Element, xml: &str) -> Self {
         let number = |name: &str| ind.attr(xml, name)?.parse().ok();
         Self {
             left: number("w:left").or_else(|| number("w:start")).unwrap_or(0),
@@ -219,38 +219,16 @@ pub(crate) fn extend(
             1 => 0,
             _ => (deepest.left - indent(k - 1).left).max(0),
         };
-        let mut own: Vec<Property> = vec![
-            (
-                "w:ind".into(),
-                Indent {
-                    left: deepest.left + step * i64::try_from(level - k).unwrap_or(0),
-                    ..deepest
-                }
-                .xml(),
-            ),
-            (
-                "w:outlineLvl".into(),
-                format!(r#"<w:outlineLvl w:val="{}"/>"#, level - 1),
-            ),
-        ];
         let numbered = chain
             .levels
             .get(level - 1)
             .and_then(Option::as_ref)
             .is_some_and(|l| l.format != "none");
+        let left = deepest.left + step * i64::try_from(level - k).unwrap_or(0);
+        let indent = Indent { left, ..deepest };
         // `numId` 0 stops a numbering inherited through `w:basedOn`.
-        let num_id = if numbered {
-            esc(chain.num_id.as_str())
-        } else {
-            "0".to_owned()
-        };
-        own.push((
-            "w:numPr".into(),
-            format!(
-                r#"<w:numPr><w:ilvl w:val="{}"/><w:numId w:val="{num_id}"/></w:numPr>"#,
-                level - 1
-            ),
-        ));
+        let num_id = if numbered { &chain.num_id } else { "0" };
+        let own = level_properties(level, &indent, num_id);
         let copied: Vec<Property> = last
             .child("w:pPr")
             .map_or_else(Vec::new, |p| children(p, &xml))
@@ -300,6 +278,26 @@ pub(crate) fn extend(
         }));
     }
     Ok(warnings)
+}
+
+/// The paragraph properties `heading {level}` has of its own: `indent`, its outline level
+/// and its level in the list `num_id`.
+fn level_properties(level: usize, indent: &Indent, num_id: &str) -> [Property; 3] {
+    let index = level - 1;
+    [
+        ("w:ind".into(), indent.xml()),
+        (
+            "w:outlineLvl".into(),
+            format!(r#"<w:outlineLvl w:val="{index}"/>"#),
+        ),
+        (
+            "w:numPr".into(),
+            format!(
+                r#"<w:numPr><w:ilvl w:val="{index}"/><w:numId w:val="{}"/></w:numPr>"#,
+                esc(num_id)
+            ),
+        ),
+    ]
 }
 
 /// The indent of a chain heading: its style's own, else the one of its list level.

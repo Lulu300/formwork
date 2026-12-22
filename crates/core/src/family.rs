@@ -411,7 +411,7 @@ pub struct PackageSummary {
     /// Lowercase hex SHA-256 that stands for [`FamilyPackage::hash`]: of the same
     /// `profile.yaml` text, then of each template and theme file by path, size and CRC-32.
     pub digest: String,
-    /// What reading the package gives, as [`FamilyPackage::family_from_bytes`] gives them.
+    /// What reading the package gives, as [`FamilyPackage::family_from_reader`] gives them.
     pub warnings: Vec<Warning>,
 }
 
@@ -1068,21 +1068,14 @@ impl FamilyPackage {
         Self::read_archive(&mut open_archive(Cursor::new(bytes))?, Payloads::All)
     }
 
-    /// The family of a `.formwork-profile` zip and the warnings reading it gives, without
-    /// keeping the templates or reading the originals, the preview images and the theme
-    /// files: what a listing needs. Same checks and warnings as
+    /// The family of the `.formwork-profile` zip in `reader` and the warnings reading it
+    /// gives, without loading the templates, the originals, the preview images and the
+    /// theme files into memory: what a listing needs. Same checks and warnings as
     /// [`FamilyPackage::from_bytes`] (PRF-01, PRF-05, PRF-06, PRF-07, PRF-09, SMP-04,
     /// SMP-16), except that a preview image is checked only for its size and PNG signature,
     /// and a template stored as Formwork writes it only from the zip directories: its own,
     /// read in place, says it is a zip without inflating it, so damaged bytes inside it fail
     /// only a load.
-    pub fn family_from_bytes(bytes: &[u8]) -> Result<Output<ProfileFamily>, Error> {
-        Self::family_from_reader(Cursor::new(bytes))
-    }
-
-    /// Like [`FamilyPackage::family_from_bytes`], streaming directly from `reader` so the
-    /// package's templates, preview images, originals and other files are never loaded
-    /// into memory.
     pub fn family_from_reader<R: Read + Seek>(reader: R) -> Result<Output<ProfileFamily>, Error> {
         let package = Self::read_archive(&mut open_archive(reader)?, Payloads::None)?;
         Ok(Output {
@@ -1247,7 +1240,7 @@ impl FamilyPackage {
     }
 
     /// Reads a package, keeping whole what `payloads` asks for; the other entries it keeps
-    /// are left empty ([`FamilyPackage::family_from_bytes`]).
+    /// are left empty ([`FamilyPackage::family_from_reader`]).
     fn read_archive<R: Read + Seek>(
         archive: &mut ZipArchive<R>,
         payloads: Payloads,

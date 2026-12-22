@@ -266,6 +266,7 @@ pub enum HelperError {
 #[derive(Debug, Clone)]
 pub struct CliCompiler {
     cli: PathBuf,
+    /// The time each job may take.
     time_limit: Duration,
     cancel: Cancel,
 }
@@ -278,12 +279,6 @@ impl CliCompiler {
             time_limit: TIME_LIMIT,
             cancel: Cancel::default(),
         }
-    }
-
-    /// The same compiler with another time limit per job.
-    pub fn with_time_limit(mut self, limit: Duration) -> Self {
-        self.time_limit = limit;
-        self
     }
 
     /// The same compiler, which gives up when `cancel` is cancelled: the helper is killed.
@@ -658,9 +653,11 @@ mod tests {
         let path = folder.path().join("formwork");
         std::fs::write(&path, format!("#!/bin/sh\ncat > /dev/null\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        CliCompiler::new(path)
-            .with_time_limit(limit)
-            .run(&job("x"), Render::Pdf)
+        let compiler = CliCompiler {
+            time_limit: limit,
+            ..CliCompiler::new(path)
+        };
+        compiler.run(&job("x"), Render::Pdf)
     }
 
     #[cfg(unix)]

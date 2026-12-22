@@ -1845,8 +1845,13 @@ fn later_theme_yaml() -> String {
         .replace("pdf: default }", "pdf: default, future: 1 }")
 }
 
+/// What a listing reads of the package `bytes`.
+fn listed(bytes: &[u8]) -> Result<Output<ProfileFamily>, Error> {
+    FamilyPackage::family_from_reader(Cursor::new(bytes))
+}
+
 #[test]
-fn family_from_bytes_gives_the_family_and_warnings_of_from_bytes() {
+fn family_from_reader_gives_the_family_and_warnings_of_from_bytes() {
     let with_files: Entries = vec![
         ("previews/fr/previews.yaml".into(), b"pages: many".to_vec()),
         ("../logo.svg".into(), b"x".to_vec()),
@@ -1886,7 +1891,7 @@ fn family_from_bytes_gives_the_family_and_warnings_of_from_bytes() {
     ];
     for zip in &packages {
         let full = FamilyPackage::from_bytes(zip).unwrap();
-        let light = FamilyPackage::family_from_bytes(zip).unwrap();
+        let light = listed(zip).unwrap();
         assert_eq!(light.value, full.family);
         let ids = |warnings: &[Warning]| warnings.iter().map(|w| w.id).collect::<Vec<_>>();
         assert_eq!(ids(&light.warnings), ids(&full.warnings));
@@ -1896,11 +1901,9 @@ fn family_from_bytes_gives_the_family_and_warnings_of_from_bytes() {
     }
     // PRF-01 and PRF-06 fail alike.
     let later = theme_zip(&THEME_YAML.replace("format_version: 2", "format_version: 4"));
-    assert!(needs_later_formwork(
-        &FamilyPackage::family_from_bytes(&later).unwrap_err()
-    ));
+    assert!(needs_later_formwork(&listed(&later).unwrap_err()));
     let no_template = zip_of(&[("profile.yaml", FAMILY_YAML.as_bytes())]);
-    assert!(FamilyPackage::family_from_bytes(&no_template).is_err());
+    assert!(listed(&no_template).is_err());
     // PRF-01: a template that is not a zip fails both reads, so `list` skips the package.
     let corrupt = zip_of(&[
         ("profile.yaml", FAMILY_YAML.as_bytes()),
@@ -1908,9 +1911,7 @@ fn family_from_bytes_gives_the_family_and_warnings_of_from_bytes() {
         ("templates/en.docx", &docx_in("en-GB")),
     ]);
     let full = FamilyPackage::from_bytes(&corrupt).unwrap_err().to_string();
-    let light = FamilyPackage::family_from_bytes(&corrupt)
-        .unwrap_err()
-        .to_string();
+    let light = listed(&corrupt).unwrap_err().to_string();
     assert_eq!(light, full);
 }
 
@@ -1977,16 +1978,12 @@ fn documents_and_images_are_stored_and_text_is_deflated() {
 }
 
 #[test]
-fn family_from_reader_matches_family_from_bytes() {
+fn single_entries_read_from_a_reader_as_the_package_holds_them() {
     let mut package = package_with(Vec::new());
     package
         .theme_files
         .insert("theme/logo.svg".into(), LOGO.to_vec());
     let bytes = package.to_bytes().unwrap();
-    let from_bytes = FamilyPackage::family_from_bytes(&bytes).unwrap();
-    let from_reader = FamilyPackage::family_from_reader(Cursor::new(bytes.as_slice())).unwrap();
-    assert_eq!(from_reader.value, from_bytes.value);
-    assert_eq!(from_reader.warnings, from_bytes.warnings);
     assert_eq!(
         FamilyPackage::read_entry_from_reader(Cursor::new(bytes.as_slice()), "theme/logo.svg")
             .unwrap(),
@@ -2190,17 +2187,15 @@ fn a_stored_template_that_is_not_a_zip_fails_a_listing_as_a_load() {
         package.templates.insert("templates/fr.docx".into(), broken);
         let bytes = package.to_bytes().unwrap();
         let full = FamilyPackage::from_bytes(&bytes).unwrap_err().to_string();
-        let listed = FamilyPackage::family_from_bytes(&bytes)
-            .unwrap_err()
-            .to_string();
-        assert_eq!(listed, full);
+        let light = listed(&bytes).unwrap_err().to_string();
+        assert_eq!(light, full);
         assert!(full.contains("is not a .docx or .dotx file"), "{full}");
     }
     // Damaged bytes inside a stored template: its CRC-32 tells only a whole read.
     let mut bytes = family_package().to_bytes().unwrap();
     let data = data_of(&bytes, "templates/fr.docx");
     bytes[(data.start + 40) as usize] ^= 0xff;
-    assert!(FamilyPackage::family_from_bytes(&bytes).is_ok());
+    assert!(listed(&bytes).is_ok());
     assert!(FamilyPackage::from_bytes(&bytes).is_err());
 }
 

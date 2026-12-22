@@ -276,16 +276,7 @@ pub(crate) fn read_back(
         }
         // Without a value of its own, the field showed its recorded text, e.g. a default.
         let shown = Some(record.text.trim().to_owned()).filter(|text| !text.is_empty());
-        let (key, source) = (&record.key, &record.source);
-        warnings.push(Warning::new(match (old.or(shown), &new) {
-            (Some(old), Some(new)) => {
-                message::wrd_11_changed(key, source, format!("{old:?}"), format!("{new:?}"))
-            }
-            (None, Some(new)) => message::wrd_11_set(key, source, format!("{new:?}")),
-            (old, None) => {
-                message::wrd_11_emptied(key, source, format!("{:?}", old.unwrap_or_default()))
-            }
-        }));
+        warnings.push(changed_value(record, old.or(shown), new.as_deref()));
         warnings.extend(note.map(Warning::new));
         // Another place of this field that was edited differently is a conflict too.
         let other = differing[1..].iter().find_map(|text| {
@@ -623,6 +614,20 @@ fn applied(
     let mut copy = front_matter.clone();
     set(&mut copy, record, several, &value, lang).ok()?.ok()?;
     Some(copy.text(&record.source, profile))
+}
+
+/// The warning of a field whose value changed from `old` to `new`.
+fn changed_value(record: &FieldRecord, old: Option<String>, new: Option<&str>) -> Warning {
+    let (key, source) = (&record.key, &record.source);
+    Warning::new(match (old, new) {
+        (Some(old), Some(new)) => {
+            message::wrd_11_changed(key, source, format!("{old:?}"), format!("{new:?}"))
+        }
+        (None, Some(new)) => message::wrd_11_set(key, source, format!("{new:?}")),
+        (old, None) => {
+            message::wrd_11_emptied(key, source, format!("{:?}", old.unwrap_or_default()))
+        }
+    })
 }
 
 /// The warning of a place whose edit differs from the one the field kept.

@@ -30,7 +30,13 @@ pub(super) struct CellText {
 impl CellText {
     /// The room the cell holding `content`, with pictures `picture` twips wide at most,
     /// asks for.
-    pub fn new(content: &[Inline], column: usize, span: usize, header: bool, picture: u32) -> Self {
+    pub(super) fn new(
+        content: &[Inline],
+        column: usize,
+        span: usize,
+        header: bool,
+        picture: u32,
+    ) -> Self {
         let mut measure = Measure::default();
         measure.inlines(content);
         measure.end_line();

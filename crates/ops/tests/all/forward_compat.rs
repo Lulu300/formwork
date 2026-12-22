@@ -119,6 +119,10 @@ fn team_bundle() -> Vec<u8> {
 }
 
 #[test]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "one scenario: each step starts from the state the one before left"
+)]
 fn prf_06_a_theme_survives_import_edit_template_replace_and_export() {
     let home = Home::new();
     let store = home.store();

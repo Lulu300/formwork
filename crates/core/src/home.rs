@@ -121,8 +121,9 @@ pub fn write_atomic_flushed(path: &Path, bytes: &[u8]) -> Result<bool, Error> {
 }
 
 /// Replaces the existing file `path` with what `data` reads, keeping what makes it that
-/// file (ENC-06). Returns the names of the extended attributes that could not be kept, or
-/// `None` when `ready` said no and the file was left alone.
+/// file (ENC-06). Returns what could not be kept and whether every flush was a full one, so
+/// that the caller can warn (ENC-06.flush-weakened), or `None` when `ready` said no and the
+/// file was left alone.
 ///
 /// The new bytes are first written in full beside the file and flushed to disk. Then
 /// `ready` runs, just before they take its place, e.g. to check that nobody saved the
@@ -132,16 +133,6 @@ pub fn write_atomic_flushed(path: &Path, bytes: &[u8]) -> Result<bool, Error> {
 /// the other names see the new content: the new bytes are copied over it in one pass. A
 /// crash during that copy leaves it half written, but the new bytes stay complete in the
 /// `.formwork-*.tmp` file beside it, as they do when the copy fails.
-pub fn write_keeping(
-    path: &Path,
-    data: impl Read,
-    ready: impl FnOnce() -> io::Result<bool>,
-) -> Result<Option<Vec<String>>, Error> {
-    Ok(write_keeping_flushed(path, data, ready)?.map(|written| written.lost))
-}
-
-/// As [`write_keeping`], and also says whether every flush was a full one, so that the
-/// caller can warn when it was not (ENC-06.flush-weakened).
 pub fn write_keeping_flushed(
     path: &Path,
     mut data: impl Read,
@@ -161,7 +152,7 @@ pub fn write_keeping_flushed(
     Ok(Some(Written { lost, full_flush }))
 }
 
-/// What [`write_keeping`] wrote and what it could not keep of the replaced file.
+/// What [`write_keeping_flushed`] wrote and what it could not keep of the replaced file.
 #[derive(Debug)]
 pub struct Written {
     /// The extended attributes that could not be copied onto the new file.
@@ -475,13 +466,13 @@ mod tests {
             }
             let before = names(dir.path());
 
-            let refused = write_keeping(&path, &b"new"[..], || Ok(false)).unwrap();
+            let refused = write_keeping_flushed(&path, &b"new"[..], || Ok(false)).unwrap();
             assert!(refused.is_none());
             assert_eq!(fs::read(&path).unwrap(), b"old and longer");
             assert_eq!(names(dir.path()), before);
 
             let mut staged = None;
-            let kept = write_keeping(&path, &b"new"[..], || {
+            let kept = write_keeping_flushed(&path, &b"new"[..], || {
                 let temp = names(dir.path())
                     .into_iter()
                     .find(|name| name.starts_with(".formwork-"))
@@ -491,7 +482,7 @@ mod tests {
                 Ok(true)
             })
             .unwrap();
-            assert_eq!(kept, Some(Vec::new()));
+            assert_eq!(kept.map(|written| written.lost), Some(Vec::new()));
             assert_eq!(staged.as_deref(), Some(&b"new"[..]));
             assert_eq!(fs::read(&path).unwrap(), b"new");
             if linked {

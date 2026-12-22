@@ -194,21 +194,23 @@ struct RawEntry {
     bookmark: String,
 }
 
+/// What [`Scan`] reads of the main document part: field parts, links, bookmarks, sections.
+static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"[^>]*>"#,
+        r"|<w:instrText\b[^>]*>([^<]*)</w:instrText>",
+        r#"|<w:fldSimple\b[^>]*?w:instr="([^"]*)""#,
+        r"|<w:hyperlink\b([^>]*)>",
+        r"|(</w:hyperlink>)",
+        r#"|<w:bookmarkStart\b[^>]*?w:name="([^"]*)""#,
+        r"|<w:sectPr\b[^>]*>((?s:.*?))</w:sectPr>",
+    ))
+    .expect("valid regex")
+});
+
 impl Scan {
     /// Reads the fields, links, bookmarks and sections of the main document part `xml`.
     fn new(xml: &str) -> Self {
-        static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(concat!(
-                r#"<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"[^>]*>"#,
-                r"|<w:instrText\b[^>]*>([^<]*)</w:instrText>",
-                r#"|<w:fldSimple\b[^>]*?w:instr="([^"]*)""#,
-                r"|<w:hyperlink\b([^>]*)>",
-                r"|(</w:hyperlink>)",
-                r#"|<w:bookmarkStart\b[^>]*?w:name="([^"]*)""#,
-                r"|<w:sectPr\b[^>]*>((?s:.*?))</w:sectPr>",
-            ))
-            .expect("valid regex")
-        });
         let mut fields: Vec<Field> = Vec::new();
         let mut links = 0;
         let mut in_link = false;

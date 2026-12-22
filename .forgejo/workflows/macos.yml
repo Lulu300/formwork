@@ -83,6 +83,7 @@ jobs:
           npm ci
           npm run check
       - run: cargo clippy -p formwork-app --all-targets -- -D warnings
+      - run: cargo clippy -p formwork-app -- -D warnings -D unreachable_pub -D clippy::unwrap_used
       - run: cargo test
       # SPEC §11: the LibreOffice PDF engine, on the debug build of the tests. The Word
       # tests are opt-in and stay off here.

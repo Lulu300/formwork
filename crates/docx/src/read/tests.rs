@@ -1876,6 +1876,10 @@ fn mth_02_toc_copies_of_equations_are_skipped() {
 /// Word keeps brackets, operators and radical signs out of the runs' text, and leaves
 /// out the default ones: the LaTeX has them.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "mostly the literal table of expected results"
+)]
 fn mth_02_word_structures_read_as_latex() {
     // Each helper takes the inner XML of its parts.
     let t = |text: &str| format!("<m:r><m:t>{text}</m:t></m:r>");

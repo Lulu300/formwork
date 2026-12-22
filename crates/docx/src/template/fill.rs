@@ -112,137 +112,11 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
         .map(|(f, _)| *f)
         .collect();
     let clears = |f: &ResolvedField| !kept(f) && matches!(f.target, Target::ContentControl(_));
-    // The other fields edit the parts together (TPL-17 rows included), each part read and
-    // written once.
-    let mut batch: Option<Batch> = None;
-    // Loaded at the first control, written back before a property changes the core
-    // properties they hold, and at the end.
-    let mut stores: Option<Stores> = None;
-    let mut placeholder_style: Option<Option<String>> = None;
-    for field in others
+    let others: Vec<&ResolvedField> = others
         .into_iter()
         .filter(|f| !f.text.is_empty() || clears(f))
-    {
-        let batch = match &mut batch {
-            Some(batch) => batch,
-            None => batch.insert(Batch::load(package, &parts)?),
-        };
-        let found = match &field.target {
-            // Filled above.
-            Target::Text { .. } => continue,
-            Target::ContentControl(name) => {
-                let style = match &placeholder_style {
-                    Some(style) => style.clone(),
-                    None => placeholder_style
-                        .insert(package.find_style_id("Placeholder Text")?)
-                        .clone(),
-                };
-                let date_format = cx.profile.fields.get(&field.key).and_then(|config| {
-                    let source = config.source_or(&field.key);
-                    field_date_format(cx.profile, cx.front_matter, config, source)
-                });
-                let config = cx.profile.fields.get(&field.key);
-                let multiple = config.is_some_and(|f| f.holds_several(&field.key));
-                // A label of another language names the option at its position (TPL-22).
-                let option = |value| cx.profile.option_for(&field.key, value);
-                let control = ControlValue {
-                    key: &field.key,
-                    name,
-                    value: if multiple {
-                        &field.text
-                    } else {
-                        option(&field.text)
-                    },
-                    values: field.values.iter().map(|v| option(v)).collect(),
-                    multiple,
-                    profile: cx.profile,
-                    date_format,
-                    date_lang: cx.date_lang,
-                    lang: cx.lang,
-                };
-                let filled = batch
-                    .add(|root, xml| Ok(fill_control(root, xml, &control, style.as_deref())))?;
-                let stores = match &mut stores {
-                    Some(stores) => stores,
-                    None => stores.insert(Stores::load(package)?),
-                };
-                let mut held = false;
-                for added in &filled {
-                    held |= added.value.held;
-                    for effect in &added.value.effects {
-                        match effect {
-                            Effect::Warn(warning) => warn_once(&mut warnings, warning.clone()),
-                            Effect::Bind { node, span, value } => {
-                                let written = node
-                                    .as_ref()
-                                    .is_some_and(|(store, xpath)| stores.set(store, xpath, value));
-                                if !written {
-                                    warnings
-                                        .push(Warning::new(message::tpl_19_binding_dropped(name)));
-                                    batch.push(added.part, (span.clone(), String::new()));
-                                }
-                            }
-                        }
-                    }
-                }
-                filled.iter().any(|added| added.edited) || held
-            }
-            Target::Property(name) => {
-                if let Some(stores) = stores.take() {
-                    stores.save(package);
-                }
-                props::set_property(package, name, &field.text)?;
-                batch.add(|_, xml| Ok((props::refresh_fields(xml, name, &field.text)?, ())))?;
-                true
-            }
-            Target::Choice(label) => {
-                let options = cx
-                    .profile
-                    .fields
-                    .get(&field.key)
-                    .map_or(&[][..], |f| f.options.as_slice());
-                // A label of another language names the option at its position (TPL-22).
-                let values: Vec<&str> = field
-                    .values
-                    .iter()
-                    .map(|value| cx.profile.option_for(&field.key, value))
-                    .collect();
-                let group = (field.key.as_str(), label.as_str());
-                let filled =
-                    batch.add(|root, xml| Ok(fill_choice(root, xml, group, &values, options)))?;
-                let mut unknown: Vec<usize> = Vec::new();
-                for i in filled.iter().flat_map(|added| &added.value) {
-                    if !unknown.contains(i) {
-                        unknown.push(*i);
-                    }
-                }
-                if unknown.len() == field.values.len() && !unknown.is_empty() {
-                    // No box matches: the boxes stay as they are.
-                    warnings.push(Warning::new(message::tpl_06_not_an_option(
-                        format!("{:?}", field.text),
-                        &field.target,
-                    )));
-                } else {
-                    for &i in &unknown {
-                        warnings.push(Warning::new(message::tpl_41_no_box(
-                            format!("{:?}", field.values[i]),
-                            &field.target,
-                        )));
-                    }
-                }
-                filled.iter().any(|added| added.edited) || !unknown.is_empty()
-            }
-        };
-        if !found && !field.text.is_empty() {
-            missing.push(field);
-        }
-    }
-    if let Some(batch) = batch {
-        batch.save(package);
-    }
-    if let Some(stores) = stores {
-        stores.save(package);
-    }
+        .collect();
+    missing.extend(fill_others(package, cx, &parts, &others, &mut warnings)?);
     for field in missing {
         warnings.push(Warning::new(not_found(field)));
     }
@@ -260,6 +134,188 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
         value: occurrences,
         warnings,
     })
+}
+
+/// Fills `fields`, none of them a `text:` one, into the text parts `parts`, the document
+/// properties and the data stores. The fields edit the parts together (TPL-17 rows
+/// included), each part read and written once. Returns the fields whose target is missing.
+fn fill_others<'f>(
+    package: &mut Package,
+    cx: &Context,
+    parts: &[String],
+    fields: &[&'f ResolvedField],
+    warnings: &mut Vec<Warning>,
+) -> Result<Vec<&'f ResolvedField>, Error> {
+    let mut missing = Vec::new();
+    if fields.is_empty() {
+        return Ok(missing);
+    }
+    let mut filling = Filling {
+        cx,
+        batch: Batch::load(package, parts)?,
+        stores: None,
+        placeholder_style: None,
+    };
+    for &field in fields {
+        let found = match &field.target {
+            // Filled by `fill_text`.
+            Target::Text { .. } => continue,
+            Target::ContentControl(name) => filling.control(package, field, name, warnings)?,
+            Target::Property(name) => filling.property(package, field, name)?,
+            Target::Choice(label) => filling.choice(field, label, warnings)?,
+        };
+        if !found && !field.text.is_empty() {
+            missing.push(field);
+        }
+    }
+    filling.batch.save(package);
+    if let Some(stores) = filling.stores {
+        stores.save(package);
+    }
+    Ok(missing)
+}
+
+/// What [`fill_others`] keeps from one field to the next. Each method fills one kind of
+/// target and returns whether it found it.
+struct Filling<'a> {
+    cx: &'a Context<'a>,
+    batch: Batch,
+    /// Loaded at the first control, written back before a property changes the core
+    /// properties they hold, and at the end.
+    stores: Option<Stores>,
+    /// The id of the placeholder style, looked up at the first control.
+    placeholder_style: Option<Option<String>>,
+}
+
+impl Filling<'_> {
+    /// Fills the content controls named `name` and the store nodes they are bound to.
+    fn control(
+        &mut self,
+        package: &Package,
+        field: &ResolvedField,
+        name: &str,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<bool, Error> {
+        let cx = self.cx;
+        let style = match &self.placeholder_style {
+            Some(style) => style.clone(),
+            None => self
+                .placeholder_style
+                .insert(package.find_style_id("Placeholder Text")?)
+                .clone(),
+        };
+        let date_format = cx.profile.fields.get(&field.key).and_then(|config| {
+            let source = config.source_or(&field.key);
+            field_date_format(cx.profile, cx.front_matter, config, source)
+        });
+        let config = cx.profile.fields.get(&field.key);
+        let multiple = config.is_some_and(|f| f.holds_several(&field.key));
+        // A label of another language names the option at its position (TPL-22).
+        let option = |value| cx.profile.option_for(&field.key, value);
+        let control = ControlValue {
+            key: &field.key,
+            name,
+            value: if multiple {
+                &field.text
+            } else {
+                option(&field.text)
+            },
+            values: field.values.iter().map(|v| option(v)).collect(),
+            multiple,
+            profile: cx.profile,
+            date_format,
+            date_lang: cx.date_lang,
+            lang: cx.lang,
+        };
+        let filled = self
+            .batch
+            .add(|root, xml| Ok(fill_control(root, xml, &control, style.as_deref())))?;
+        let stores = match &mut self.stores {
+            Some(stores) => stores,
+            None => self.stores.insert(Stores::load(package)?),
+        };
+        let mut held = false;
+        for added in &filled {
+            held |= added.value.held;
+            for effect in &added.value.effects {
+                match effect {
+                    Effect::Warn(warning) => warn_once(warnings, warning.clone()),
+                    Effect::Bind { node, span, value } => {
+                        let written = node
+                            .as_ref()
+                            .is_some_and(|(store, xpath)| stores.set(store, xpath, value));
+                        if !written {
+                            warnings.push(Warning::new(message::tpl_19_binding_dropped(name)));
+                            self.batch.push(added.part, (span.clone(), String::new()));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(filled.iter().any(|added| added.edited) || held)
+    }
+
+    /// Sets the document property `name` and refreshes the Word fields showing it.
+    fn property(
+        &mut self,
+        package: &mut Package,
+        field: &ResolvedField,
+        name: &str,
+    ) -> Result<bool, Error> {
+        if let Some(stores) = self.stores.take() {
+            stores.save(package);
+        }
+        props::set_property(package, name, &field.text)?;
+        self.batch
+            .add(|_, xml| Ok((props::refresh_fields(xml, name, &field.text)?, ())))?;
+        Ok(true)
+    }
+
+    /// Ticks the boxes of the group `label` that match the values (TPL-06, TPL-41).
+    fn choice(
+        &mut self,
+        field: &ResolvedField,
+        label: &str,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<bool, Error> {
+        let cx = self.cx;
+        let options = cx
+            .profile
+            .fields
+            .get(&field.key)
+            .map_or(&[][..], |f| f.options.as_slice());
+        // A label of another language names the option at its position (TPL-22).
+        let values: Vec<&str> = field
+            .values
+            .iter()
+            .map(|value| cx.profile.option_for(&field.key, value))
+            .collect();
+        let group = (field.key.as_str(), label);
+        let filled = self
+            .batch
+            .add(|root, xml| Ok(fill_choice(root, xml, group, &values, options)))?;
+        let mut unknown: Vec<usize> = Vec::new();
+        for i in filled.iter().flat_map(|added| &added.value) {
+            if !unknown.contains(i) {
+                unknown.push(*i);
+            }
+        }
+        if unknown.len() == field.values.len() && !unknown.is_empty() {
+            // No box matches: the boxes stay as they are.
+            warnings.push(Warning::new(message::tpl_06_not_an_option(
+                format!("{:?}", field.text),
+                &field.target,
+            )));
+        } else {
+            for &i in &unknown {
+                warnings.push(Warning::new(message::tpl_41_no_box(
+                    format!("{:?}", field.values[i]),
+                    &field.target,
+                )));
+            }
+        }
+        Ok(filled.iter().any(|added| added.edited) || !unknown.is_empty())
+    }
 }
 
 /// TPL-41 for each of `values` of the field `key` that is none of its `options` and no

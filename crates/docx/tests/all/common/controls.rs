@@ -168,6 +168,10 @@ pub fn repeating_history() -> Vec<u8> {
 pub const BODY_MARKER: &str = r#"<w:sdt><w:sdtPr><w:tag w:val="formwork:body"/><w:id w:val="7009"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Body goes here</w:t></w:r></w:p></w:sdtContent></w:sdt>"#;
 
 /// The body of the controls template.
+#[expect(
+    clippy::too_many_lines,
+    reason = "mostly the literal content of the fixture"
+)]
 pub fn controls_body() -> String {
     let cell = |content: &str| {
         format!(r#"<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>{content}</w:tc>"#)

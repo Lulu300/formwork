@@ -44,7 +44,7 @@ pub(crate) struct Stores {
 impl Stores {
     /// Reads the custom XML parts of the main document, each under the id its properties
     /// part gives, and the core and extended properties.
-    pub fn load(package: &Package) -> Result<Self, Error> {
+    pub(crate) fn load(package: &Package) -> Result<Self, Error> {
         let mut items = Vec::new();
         for (id, part) in custom_stores(package)? {
             if let Some(xml) = package.part_str(&part) {
@@ -74,7 +74,7 @@ impl Stores {
 
     /// The text of the node `xpath` of the store `store_id`; `None` when the store or the
     /// node is missing, the node holds elements, or the path is not a plain element path.
-    pub fn get(&self, store_id: &str, xpath: &str) -> Option<String> {
+    pub(crate) fn get(&self, store_id: &str, xpath: &str) -> Option<String> {
         let store = (self.items.iter()).find(|s| s.id.eq_ignore_ascii_case(store_id))?;
         let root = parse(&store.xml).ok()?;
         let node = text_node(&root, xpath)?;
@@ -84,7 +84,7 @@ impl Stores {
     /// Writes `value` into the node `xpath` of the store `store_id`. Returns `false`, and
     /// changes nothing, when the store or the node is missing or the path is not a plain
     /// element path.
-    pub fn set(&mut self, store_id: &str, xpath: &str, value: &str) -> bool {
+    pub(crate) fn set(&mut self, store_id: &str, xpath: &str, value: &str) -> bool {
         let Some(store) = (self.items.iter_mut()).find(|s| s.id.eq_ignore_ascii_case(store_id))
         else {
             return false;
@@ -101,7 +101,7 @@ impl Stores {
     }
 
     /// Writes the changed stores back into `package`.
-    pub fn save(self, package: &mut Package) {
+    pub(crate) fn save(self, package: &mut Package) {
         for store in self.items.into_iter().filter(|s| s.changed) {
             package.set_part(&store.part, store.xml.into_bytes());
         }

@@ -2157,6 +2157,10 @@ async fn the_guide_covers_every_layout_key() {
 /// edited; its PDF comes from its theme, its web page stops until the HTML writer comes.
 /// Acme is made up.
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scenario: each step starts from the state the one before left"
+)]
 async fn the_theme_arguments_shape_the_tools() {
     let home = Home::new();
     let client = connect(&home).await;

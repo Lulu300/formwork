@@ -78,6 +78,10 @@ fn render_fills_each_argument_once_in_the_language() {
 /// The English texts as V1 wrote them with `format!`, for sample values. Every catalog
 /// message is listed, so a changed or new text must be checked here.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "mostly the literal table of expected results"
+)]
 fn english_texts_are_unchanged() {
     let io = std::io::Error::other("gone");
     let cases: Vec<(Text, &str)> = vec![
