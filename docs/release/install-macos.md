@@ -14,7 +14,7 @@ There is no clean macOS account (user decision, 2026-12-18). The user opens the 
 
 Unpack its package with `pkgutil --expand-full` into a `formwork-` temporary folder, removed afterwards. Its CLI is `Contents/MacOS/formwork`. Run both only with a temporary `FORMWORK_HOME`.
 
-- **Untouched profile.** One made by the previous release, then `profile show` and `profile save` with the new one: `profile show` prints the same, and only `modified` changes in its `profile.yaml`. The previous CLI reads and saves the result the same way. Compare the unzipped files, not the packages. The same input gives the same `word/document.xml`.
+- **Untouched profile.** One made by the previous release, then `profile show` and `profile save` with the new one: only `modified` changes, in what `profile show` prints and in `profile.yaml`. The previous CLI reads and saves the result the same way. Compare the unzipped files, not the packages. The same input gives the same `word/document.xml`.
 - **New profile keys.** The previous CLI lists, shows, saves and converts with a profile that has them. It keeps new family and variant keys, and drops exactly the new keys inside a record, nothing else ([compatibility](../spec/profile-compat.md)).
 - **DOCX.** One made by the new release converts back in the previous one without an error, to the same Markdown as the new release reads, except for what the previous one cannot read, such as a new kind of paragraph. One made by the previous release converts back to the same Markdown in the new one.
 - **Settings.** With both apps on the same `FORMWORK_HOME`, ONLYOFFICE chosen and a font folder added, the settings of one (language, theme…) are kept by the other. Check on screen.
