@@ -58,7 +58,7 @@ fn tbl_09_huge_column_counts_give_a_table_of_a_normal_size() {
         row("", &[cell("", "b"), cell("", "c"), cell("", "d")]),
     ];
     let (markdown, warnings) = read(&format!("<w:tbl>{}</w:tbl>", table.concat()));
-    assert_eq!(keys(&warnings), ["TBL-09.span"]);
+    assert_eq!(keys(&warnings), ["TBL-09.skipped", "TBL-09.span"]);
     // The span ends where the other rows do.
     assert_eq!(
         markdown,
@@ -77,6 +77,12 @@ fn tbl_09_huge_column_counts_give_a_table_of_a_normal_size() {
     assert_eq!(keys(&warnings), [""; 0]);
     assert_eq!(markdown.matches(">late<").count(), 1_000);
     assert!(markdown.matches("<td").count() < 110_000);
+    // A row that skips too many columns warns in a table with a cell in each column too.
+    let (_, warnings) = read(&format!(
+        "<w:tbl>{}</w:tbl>",
+        row(&skip("1001"), &[cell("", "late")]).repeat(2)
+    ));
+    assert!(keys(&warnings).contains(&"TBL-09.skipped"));
 }
 
 /// TBL-09: merges in a Word file are kept whatever their number, as each cell they cover is

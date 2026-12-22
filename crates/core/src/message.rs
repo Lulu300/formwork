@@ -1186,6 +1186,10 @@ catalog! {
         en: "A table is far too large for its content: only its first {columns} columns are kept, the most Word allows, and the text of the others is dropped",
         fr: "Un tableau est bien trop grand pour son contenu : seules ses {columns} premières colonnes sont gardées, le maximum de Word, et le texte des autres est supprimé",
     }
+    tbl_09_skipped() "TBL-09.skipped" {
+        en: "A table row skips more columns than any table has; its cells now start at the first column",
+        fr: "Une ligne de tableau saute plus de colonnes qu’aucun tableau n’en a ; ses cellules commencent maintenant à la première colonne",
+    }
     tbl_09_span() "TBL-09.span" {
         en: "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
         fr: "Une fusion de cellules chevauche une autre cellule, dépasse la dernière ligne ou est plus grande qu’un tableau ne le permet ; elle est raccourcie",

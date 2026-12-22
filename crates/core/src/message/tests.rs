@@ -995,6 +995,10 @@ fn english_texts_are_unchanged() {
             "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
         ),
         (
+            tbl_09_skipped(),
+            "A table row skips more columns than any table has; its cells now start at the first column",
+        ),
+        (
             tbl_09_unmerged(),
             "The merged cells of a table cover far more cells than it holds; they are split, and the cells next to them may move to other columns",
         ),

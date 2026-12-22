@@ -30,6 +30,9 @@ impl Reader<'_> {
             .collect();
         let first = rows.first()?;
         self.table_widths(table, &rows);
+        if rows.iter().any(|row| grid_before(row) > MAX_COLSPAN) {
+            self.warn(message::tbl_09_skipped());
+        }
         let cells: Vec<Vec<&Node>> = rows
             .iter()
             .map(|row| row.elements().filter(|c| c.name == "w:tc").collect())
