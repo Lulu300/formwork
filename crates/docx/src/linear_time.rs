@@ -40,7 +40,7 @@ fn thread_cpu() -> u64 {
     let status = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) };
     assert_eq!(status, 0, "no CPU clock for the thread");
     let part = |value| u64::try_from(value).expect("a CPU time is not negative");
-    part(time.tv_sec) * 1_000_000_000 + part(i64::from(time.tv_nsec))
+    part(time.tv_sec) * 1_000_000_000 + part(time.tv_nsec)
 }
 
 /// The CPU time the calling thread has used, in processor cycles: `GetThreadTimes`
