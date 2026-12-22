@@ -46,15 +46,14 @@ test("the gate always runs and waits for every job, and each job obeys the selec
 });
 
 test("the jobs run every suite and check, and the supported Linux builds the app", () => {
-  assert.ok(jobs.tooling.includes("- run: ./fw ci tooling"));
+  for (const suite of ["tooling", "scripts"]) assert.ok(jobs.tooling.includes("- run: ./fw ci " + suite));
   assert.match(jobs.tooling, /checkout@v4\n        with:\n          fetch-depth: 0\n/);
   for (const [name, suite] of [["linux", "rust"], ["app", "app"]]) {
     assert.ok(jobs[name].includes("- if: " + manualLinux + "\n        run: ./fw ci " + suite));
   }
   for (const text of [jobs.app, linux]) assert.match(text, /formwork-ci:[\d.-]+-22\.04/);
   assert.equal((ci + linux).match(/\.\/fw ci app\b/g)?.length, 1);
-  for (const command of ["libreoffice-check.sh", "schema-check.sh", "pdf-check.sh", "--example perf",
-    "corpus::"]) assert.ok(jobs.linux.includes(command));
+  for (const command of ["libreoffice-check.sh", "schema-check.sh", "pdf-check.sh", "--example perf"]) assert.ok(jobs.linux.includes(command));
   // The CLI built alone, with its own features, makes the corpus.
   assert.match(jobs.linux, /run: scripts\/convert-fixtures\.sh --corpus "\$FORMWORK_CORPUS"$/m);
   assert.match(readFileSync(join(import.meta.dirname, "../convert-fixtures.sh"), "utf8"),
