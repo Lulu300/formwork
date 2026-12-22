@@ -11,6 +11,7 @@ use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
 
 use super::*;
+use crate::model::{AlertKind, List};
 use crate::model::{Alignment, ListItem, ListKind, Table};
 use formwork_core::diagram::NoRenderer;
 
