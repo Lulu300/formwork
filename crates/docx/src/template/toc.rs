@@ -177,7 +177,7 @@ fn code_with_depth(xml: &str, field: &Field, levels: Option<u8>) -> Result<Strin
 
 /// The main document `xml` with its TOC field listing `levels` heading levels, as a
 /// conversion with `toc_levels` writes it: the first TOC outside `body`, the range the
-/// generated body replaces, which is the one a conversion keeps (L5). `None` when the
+/// generated body replaces, which is the one a conversion keeps. `None` when the
 /// template has no such TOC; the same text when it already lists them.
 pub(crate) fn with_toc_depth(
     xml: &str,

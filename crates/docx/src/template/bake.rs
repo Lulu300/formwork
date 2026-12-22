@@ -1,11 +1,11 @@
-//! Bake (L5, SPEC §10): the layout rules of a variant that a template can carry, written
+//! Bake (SPEC §10): the layout rules of a variant that a template can carry, written
 //! into the template itself, so that every Word user of the template gets them. The style
 //! and settings rules, the TOC depth, the page numbers, the body rules and the heading
 //! numbering go in with the code a conversion uses (`layout.rs`, `toc.rs`,
 //! `page_numbers.rs`, `body_style.rs`, `headings.rs`); the table width, split rows, cell
 //! padding and default borders go into the profile's table style, which a conversion
 //! follows (LAY-09, LAY-15, LAY-16). The styles whose proofing language differs from the
-//! variant's are listed, and aligned one by one on request (V4-D4, LAY-10).
+//! variant's are listed, and aligned one by one on request (LAY-10).
 
 mod language;
 mod report;
@@ -73,7 +73,7 @@ const RULES: [LayoutKey; 19] = [
 /// leaves the profile only when
 /// the baked template, prepared as a conversion prepares it, already does all it asks;
 /// else it stays, so the output never changes. The styles in another proofing language than
-/// `lang` are listed, and those named in `align` (by name or id) take it (V4-D4). The
+/// `lang` are listed, and those named in `align` (by name or id) take it (LAY-10). The
 /// warnings are those of the page numbers (LAY-06 to LAY-08).
 pub(crate) fn bake(
     template: &[u8],

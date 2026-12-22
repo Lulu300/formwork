@@ -1,4 +1,4 @@
-//! DOCX → document model: styles, runs, tracked changes, images (WP-09).
+//! DOCX → document model: styles, runs, tracked changes, images (SPEC §8).
 //!
 //! The body XML becomes a flat list of [`Item`]s (paragraphs, finished blocks and
 //! quote bounds), which [`Reader::group`] folds into code blocks, lists, quotes and alerts.

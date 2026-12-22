@@ -1,4 +1,4 @@
-//! The look of the theme outputs (V4-D11): the manifest of each built-in theme (its
+//! The look of the theme outputs: the manifest of each built-in theme (its
 //! design tokens and the front matter keys it reads), the settings of a theme part
 //! resolved against it, what a theme shows around the body, and every word a theme shows,
 //! in English and French. The Typst PDF and the web page both start from here, so that a
@@ -301,7 +301,7 @@ pub struct Look {
     pub header: Option<String>,
     /// The page footer pattern, with field tokens; `None` for the theme's own.
     pub footer: Option<String>,
-    /// The theme text slots (4.2): the notice, cover note and closing patterns, with
+    /// The theme text slots: the notice, cover note and closing patterns, with
     /// field tokens and inline Markdown; `None` or `""` shows nothing.
     slots: [Option<String>; 3],
     /// What the theme part sets that the web page of this theme cannot use, as warnings.

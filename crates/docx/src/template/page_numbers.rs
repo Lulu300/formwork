@@ -1,4 +1,4 @@
-//! Page numbers in the footer (`page_numbers:`, SPEC §7.2): what the pages of the body
+//! Page numbers in the footer (`page_numbers:`, SPEC §7): what the pages of the body
 //! section show, and the changes a variant asks for, made on the output at conversion
 //! (LAY-06 to LAY-08). The template itself never changes.
 

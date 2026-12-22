@@ -1,4 +1,4 @@
-//! What `formwork check` reports on a body beyond the warnings of its conversion: links lists
+//! What `formwork check` reports on a body beyond the warnings of its conversion: link lists
 //! that stand for a table of contents, manual numbers, Mermaid diagrams a renderer refuses.
 
 use comrak::Arena;
@@ -21,7 +21,7 @@ pub(crate) struct Lint {
     pub fences: Vec<(String, Location)>,
 }
 
-/// [`parse_with_math`], with what the lint reads from the same tree.
+/// [`parse_with_math`](super::parse_with_math), with what the lint reads from the same tree.
 pub(crate) fn parse_linted(body: &str, math: bool) -> (Output<Vec<Block>>, Lint) {
     let arena = Arena::new();
     let root = parse_tree(&arena, body, math);

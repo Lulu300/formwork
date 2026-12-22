@@ -117,7 +117,7 @@ pub(crate) fn control_mark(sdt: &Element, xml: &str) -> Option<String> {
     marked_key(&control_name(sdt, xml)?)
 }
 
-/// What a content control is, from its `w:sdtPr` (STUDY-74 §1.1). The order of the
+/// What a content control is, from its `w:sdtPr`. The order of the
 /// children does not count: Word writes `w15:appearance` after `w:id`, LibreOffice first.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ControlKind {

@@ -1,4 +1,4 @@
-//! The fixed texts of a template (SPEC §10, "Template texts", 4.7): the lines of its
+//! The fixed texts of a template (SPEC §10, "Template texts"): the lines of its
 //! cover, TOC title, version table header, headers and footers that no field fills,
 //! listed with every item that is not plain text as a `{…}` token, and edited line by
 //! line, so that fields, controls, marks, bookmarks and pictures stay (TPL-31 to TPL-34).

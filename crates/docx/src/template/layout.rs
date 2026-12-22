@@ -1,7 +1,7 @@
-//! The style and settings layout rules, written into the output's styles part (V4-D3), or
+//! The style and settings layout rules, written into the output's styles part, or
 //! into the template by a bake (`bake.rs`): heading page breaks, keep with next and widow
 //! control; the body rules go into a style of their own (`body_style.rs`). The table
-//! rules and the TOC depth go into the body and the TOC Formwork writes (`write.rs`,
+//! rules and the TOC depth go into the body and the TOC Formwork writes (`write/`,
 //! `toc.rs`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -50,7 +50,7 @@ pub(crate) fn apply(
 
 /// The changes the heading and widow rules of `profile`'s layout make to the styles of
 /// `package`, which a conversion writes into the output and a bake into the template
-/// (L5). Nothing changes when they are all as the template.
+/// Nothing changes when they are all as the template.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct StyleChanges {
     /// The paragraph properties each style gets, by style id, with the value each one

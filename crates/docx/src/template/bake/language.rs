@@ -16,13 +16,13 @@ use crate::template::xml::{Edit, Element, parse, splice};
 /// Which styles in another proofing language [`align_languages`] aligns.
 #[derive(Clone, Copy)]
 pub(in crate::template) enum Align<'a> {
-    /// Those named, by name or id (a bake, V4-D4); a name not listed fails.
+    /// Those named, by name or id (a bake, LAY-10); a name not listed fails.
     Named(&'a [String]),
     /// Every one (a conversion with `align_proofing`, TPL-14).
     All,
 }
 
-/// The styles of `docx` whose own proofing language is not `lang`'s (V4-D4): never a code
+/// The styles of `docx` whose own proofing language is not `lang`'s: never a code
 /// style of `profile` or a style based on one, nor a style that turns proofing off
 /// (`w:noProof`), itself or through `w:basedOn` (LAY-10). Each one `align` asks for takes
 /// `lang` with a region, as TPL-14 writes it, and so do the styles that inherit its

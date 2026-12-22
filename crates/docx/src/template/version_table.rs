@@ -160,7 +160,7 @@ pub(crate) fn cell_texts(row: &Element, xml: &str) -> Vec<String> {
 /// goes in a copy of its first item, and the section stays so that Word can add rows; an
 /// empty history leaves one item there with its cells empty, which reads back as no
 /// entry (TPL-37). A cell with a content
-/// control, such as a date picker, keeps it with the value in it ([`cell_with_value`]);
+/// control, such as a date picker, keeps it with the value in it;
 /// `placeholder_style` is the id of the style of placeholder text. `None` when the header
 /// row is missing, with a TPL-07 warning.
 pub(crate) fn fill(

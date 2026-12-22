@@ -13,7 +13,7 @@ pub struct Baked {
     pub report: BakeReport,
 }
 
-/// What a bake changes in a template and in its variant (L5).
+/// What a bake changes in a template and in its variant.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BakeReport {
     /// The changes to the template, in the order they are made.
@@ -24,7 +24,7 @@ pub struct BakeReport {
     /// The rules that stay in the profile, and why (LAY-09).
     pub kept: Vec<KeptRule>,
     /// The styles whose proofing language differs from the variant's, code and no-proof
-    /// styles left out (V4-D4, LAY-10), each aligned only when asked.
+    /// styles left out (LAY-10), each aligned only when asked.
     pub languages: Vec<StyleLanguage>,
     /// The variant's `layout` after the bake, without the rules it removes.
     pub layout: Layout,
@@ -102,7 +102,7 @@ pub enum BakeChange {
         /// Whether they are numbered.
         on: bool,
     },
-    /// The proofing language of a style, aligned with the variant's (V4-D4).
+    /// The proofing language of a style, aligned with the variant's (LAY-10).
     Language {
         /// The style name as the template stores it.
         style: String,

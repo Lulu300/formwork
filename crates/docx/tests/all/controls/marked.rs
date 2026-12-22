@@ -14,7 +14,7 @@ fn plain_body() -> String {
     .concat()
 }
 
-/// The template of [`plain_body`] marked as Formwork marks it (STUDY-74 §1.3): each
+/// The template of [`plain_body`] marked as Formwork marks it: each
 /// placeholder in a hidden control tagged `formwork:<key>`, the date as a date picker,
 /// the boxes and their texts in one container.
 fn marked_body() -> String {

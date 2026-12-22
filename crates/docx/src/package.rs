@@ -1,8 +1,8 @@
-//! DOCX package layer: zip parts, relationships, metadata part, styles and numbering (WP-05).
+//! DOCX package layer: zip parts, relationships, metadata part, styles and numbering.
 //!
 //! [`Package`] keeps every part as raw bytes. Parts nobody touches are written back
 //! unchanged, so foreign parts such as SharePoint custom XML survive (TPL-13).
-//! Phase 2 edits XML as strings or events; there is no object model here.
+//! XML is edited as strings or events; there is no object model here.
 
 mod metadata;
 mod relationships;

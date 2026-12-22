@@ -1,4 +1,4 @@
-//! Marks the fields of a template (STUDY-74, TPL-28, TPL-29): each place a field fills
+//! Marks the fields of a template (TPL-28, TPL-29): each place a field fills
 //! gets an invisible content control tagged `formwork:<key>`, so that the field is found
 //! by its tag whatever the language or the version of the template. Marks are run-level
 //! and single-level, since LibreOffice flattens the others, and the controls of other
@@ -40,7 +40,7 @@ pub struct Marked {
     pub template: Vec<u8>,
     /// The target that finds each field whose places are all marked, by key:
     /// `cc:formwork:<key>` for text, date and list fields, while a checkbox group keeps
-    /// its `choice:` target, which finds the group by its mark first (D1). A field left
+    /// its `choice:` target, which finds the group by its mark first. A field left
     /// out keeps its target: its place was not found, or could not be marked (TPL-28).
     pub targets: BTreeMap<String, Target>,
 }
@@ -56,7 +56,7 @@ pub struct Marked {
 ///
 /// A place inside another control or a repeating section, or across a field code, a
 /// link or a checkbox, is left as it is with a TPL-28 warning, as are legacy boxes made
-/// by `AUTOTEXTLIST` fields, which LibreOffice spaces otherwise inside a mark (R7): such
+/// by `AUTOTEXTLIST` fields, which LibreOffice spaces otherwise inside a mark: such
 /// a group is still found by its label. `prop:` fields and controls of other tools are
 /// never marked.
 pub fn mark(template: &[u8], profile: &Profile, lang: &str) -> Result<Output<Marked>, Error> {
@@ -106,7 +106,7 @@ pub fn unmark(template: &[u8]) -> Result<Vec<u8>, Error> {
     }
 }
 
-/// The invisible frame of a mark (Word 2013+; Word 2010 skips it, STUDY-74 §7).
+/// The invisible frame of a mark (Word 2013+; Word 2010 skips it).
 const HIDDEN: &str = r#"<w15:appearance w15:val="hidden"/>"#;
 
 /// The end of a mark.
@@ -151,7 +151,7 @@ enum Skip {
     Repeating,
     Split,
     /// Legacy boxes made by `AUTOTEXTLIST` fields: LibreOffice shows them with other
-    /// spacing inside a container (R7).
+    /// spacing inside a container.
     FieldBoxes,
 }
 
@@ -439,7 +439,7 @@ impl Writer {
     }
 
     /// Marks a checkbox group: each checkbox control tagged, and the legacy boxes of each
-    /// paragraph with their option texts in one container (D5).
+    /// paragraph with their option texts in one container.
     fn group(&mut self, part: usize, view: &View, group: &Group, spec: &Spec) -> Result<(), Skip> {
         let foreign = group.options.iter().any(|option| match option.mark {
             Mark::Control(sdt) => {

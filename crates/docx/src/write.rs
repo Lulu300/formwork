@@ -1,4 +1,4 @@
-//! Document model → DOCX body (WP-07, SPEC §7).
+//! Document model → DOCX body (SPEC §7).
 
 pub(crate) mod code;
 mod container;

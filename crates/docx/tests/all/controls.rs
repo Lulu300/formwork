@@ -1,6 +1,6 @@
-//! Fields read from Word content controls and from `formwork:` marks (TPL-24 to TPL-27,
-//! STUDY-74 §1.1): each control type inspects, fills and reads back. Also a version table
-//! whose rows sit in a repeating section, with date pickers (TPL-37).
+//! Fields read from Word content controls and from `formwork:` marks (TPL-24 to TPL-27):
+//! each control type inspects, fills and reads back. Also a version table whose rows sit in
+//! a repeating section, with date pickers (TPL-37).
 
 mod marked;
 mod repeating;
@@ -223,7 +223,7 @@ fn tpl_24_to_26_every_control_type_fills_and_reads_back() {
         3
     );
     assert!(!document.contains("2026-01-15"));
-    // Controls of other tools keep their tag (R6).
+    // Controls of other tools keep their tag.
     assert!(document.contains(r#"<w:tag w:val="ows_Client"/>"#));
     // TPL-24: the repeating section is still one: its item is filled inside it.
     assert!(document.contains(r#"<w15:repeatingSection/></w:sdtPr><w:sdtContent><w:sdt>"#));

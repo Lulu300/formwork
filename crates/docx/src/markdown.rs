@@ -1,6 +1,5 @@
-//! Markdown → document model, with comrak (WP-03).
-//!
-//! Also holds the Markdown lint behind `formwork check`.
+//! Markdown → document model, with comrak: the options it parses with, and the entry
+//! points of a body, a field value and the lint behind `formwork check`.
 
 mod convert;
 mod lint;

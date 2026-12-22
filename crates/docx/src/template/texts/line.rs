@@ -97,7 +97,7 @@ pub(super) struct Walker<'a, 'f> {
     run: Option<&'a Element>,
     /// The complex field being read: its token, its nesting depth and its code.
     field: Option<(usize, usize, String)>,
-    /// The token of each split ([`splits`]), by its id.
+    /// The token of each split ([`splits`](super::field::splits)), by its id.
     split_tokens: HashMap<usize, usize>,
 }
 

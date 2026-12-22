@@ -34,7 +34,7 @@ fn markdown_fixtures_survive_a_docx_round_trip() {
 }
 
 /// The layout rules change the Word output only: every fixture reads back as with the
-/// layout turned off, with and without the metadata (V4-D3, LAY-01, LAY-12), and none of
+/// layout turned off, with and without the metadata (LAY-01, LAY-12), and none of
 /// the sizes they write is taken for one set in Word (TBL-06, IMG-02, MER-01).
 #[test]
 fn layout_rules_leave_the_round_trip_as_it_is() {

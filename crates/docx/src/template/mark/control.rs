@@ -68,7 +68,7 @@ pub(super) fn refresh(
 
 /// The edits that give the mark `sdt` the type of `kind`: the field's date format and
 /// language, or its options as list items. Plain text replaces a date or a list only:
-/// the field's format and options are authoritative (STUDY-74 §1.5). A plain text mark
+/// the field's format and options are authoritative. A plain text mark
 /// of a field with values one per line also takes several lines (TPL-41).
 fn retype(sdt: &Element, pr: &Element, xml: &str, kind: &Kind) -> Vec<Edit> {
     let current = pr

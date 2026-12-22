@@ -1,4 +1,4 @@
-//! Tests of the bake (L5, LAY-09 to LAY-12): the layout rules a template can carry, written
+//! Tests of the bake (LAY-09 to LAY-12): the layout rules a template can carry, written
 //! into it, the rules that stay in the profile, the language alignment, and a conversion
 //! with the baked template that gives the same document. All content is made up.
 

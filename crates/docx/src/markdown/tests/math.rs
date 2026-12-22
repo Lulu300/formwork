@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn mth_01_prices_and_variables_are_not_math() {
-    // The probes of the WP-48 spike.
+    // Prices, shell variables and other `$` that open no formula.
     for src in [
         "It costs $5 and $10.",
         "Pay $5, then $10 more.",
@@ -404,8 +404,8 @@ fn mth_01_math_follows_the_pandoc_rules() {
         ])]
     );
     assert_eq!(blocks("$`a+b`$"), [para(vec![math("a+b")])]);
-    // The false positives: the one the spike found, and a spaced `$` before a suffix
-    // amount. `\$` forces text.
+    // The false positives: a `$` before one amount and after the next, and a spaced `$`
+    // before a suffix amount. `\$` forces text.
     assert_eq!(
         blocks("from $10 to 20$ more"),
         [para(vec![text("from "), math("10 to 20"), text(" more")])]

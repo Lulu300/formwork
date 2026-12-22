@@ -1,4 +1,4 @@
-//! Typography rules at MD → DOCX (SPEC §7.1, V3 D15; TYP-01…TYP-04).
+//! Typography rules at MD → DOCX (SPEC §7.1; TYP-01…TYP-04).
 //!
 //! The settings and the language defaults live in `formwork_core::typography`; this module
 //! applies them to the body model before it is written, and to field values. The rules

@@ -1,5 +1,5 @@
 //! What a template already does for each layout rule and for its page numbers, as a
-//! conversion sees it (SPEC §10, V4-D3): shown next to the rules, so that a rule the
+//! conversion sees it (SPEC §10): shown next to the rules, so that a rule the
 //! template already follows reads as redundant and a heading rule that reaches the cover
 //! reads as a warning.
 
