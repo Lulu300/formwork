@@ -10,7 +10,9 @@
   import { tick, untrack } from "svelte";
 
   import type * as api from "$lib/api";
+  import FoldHeading from "$lib/components/FoldHeading.svelte";
   import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
+  import ProfileFilters from "$lib/components/ProfileFilters.svelte";
   import { fileName, folderOf } from "$lib/convert";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -21,7 +23,7 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
+  import SearchField from "$lib/ui/SearchField.svelte";
   import PickerCard from "./PickerCard.svelte";
   import { type Preselection, pickerGroups, pickerThemes, variantFor } from "./picker";
 
@@ -198,30 +200,10 @@
       {/if}
     </div>
     <div class="tools">
-      <label class="search">
-        <span class="sr-only">{t("profiles.search")}</span>
-        <Icon name="search" size={14} />
-        <input bind:this={searchField} type="search" bind:value={search} placeholder={t("profiles.search")} />
-      </label>
-      <span class="caption" id="picker-group-by">{t("profiles.groupBy")}</span>
-      <SegmentedControl
-        options={[
-          { value: "organization", label: t("profiles.byOrganization") },
-          { value: "kind", label: t("profiles.byKind") },
-        ]}
-        bind:value={groupBy}
-        labelledby="picker-group-by"
-      />
-      <span class="caption" id="picker-outputs">{t("parts.filter")}</span>
-      <SegmentedControl
-        options={[
-          { value: "all", label: t("parts.all") },
-          { value: "word", label: t("parts.word") },
-          { value: "theme", label: t("parts.theme") },
-        ]}
-        bind:value={outputsFilter.value}
-        labelledby="picker-outputs"
-      />
+      <div class="search">
+        <SearchField bind:field={searchField} bind:value={search} label={t("profiles.search")} />
+      </div>
+      <ProfileFilters bind:groupBy wide />
     </div>
     <p class="hint">
       {#if mode === "default"}
@@ -239,7 +221,7 @@
 
     {#if (first || firstTheme) && preselected && !search}
       <section class="group">
-        <h3 class="label">{t(REASONS[preselected.reason])}</h3>
+        <h3>{t(REASONS[preselected.reason])}</h3>
         <div class="grid">
           {#if first}
             <PickerCard
@@ -263,18 +245,12 @@
 
     {#each groups as group (group.key)}
       <section class="group">
-        <h3>
-          <button
-            type="button"
-            class="fold"
-            aria-expanded={!folded[group.key]}
-            onclick={() => (folded = { ...folded, [group.key]: !folded[group.key] })}
-          >
-            <span class="chevron" class:closed={folded[group.key]}><Icon name="chevron" size={14} /></span>
-            {groupName(group)}
-            <span class="count">{group.profiles.length}</span>
-          </button>
-        </h3>
+        <FoldHeading
+          name={groupName(group)}
+          count={group.profiles.length}
+          folded={folded[group.key] ?? false}
+          ontoggle={() => (folded = { ...folded, [group.key]: !folded[group.key] })}
+        />
         {#if !folded[group.key]}
           <div class="grid">
             {#each group.profiles as profile (profile.id)}
@@ -295,19 +271,13 @@
 
     {#if themes.length > 0}
       <section class="group">
-        <h3>
-          <button
-            type="button"
-            class="fold"
-            aria-expanded={!themesFolded}
-            onclick={() => (folded = { ...folded, [THEMES]: !themesFolded })}
-          >
-            <span class="chevron" class:closed={themesFolded}><Icon name="chevron" size={14} /></span>
-            {t("picker.builtInThemes")}
-            <span class="count">{themes.length}</span>
-          </button>
-          <span class="group-note">{t(themesFolded ? "picker.builtInNote" : "picker.builtInNoteOpen")}</span>
-        </h3>
+        <FoldHeading
+          name={t("picker.builtInThemes")}
+          count={themes.length}
+          folded={themesFolded}
+          ontoggle={() => (folded = { ...folded, [THEMES]: !themesFolded })}
+          note={t(themesFolded ? "picker.builtInNote" : "picker.builtInNoteOpen")}
+        />
         {#if !themesFolded}
           <div class="grid">
             {#each themes as theme (theme.id)}
@@ -406,29 +376,7 @@
   }
 
   .search {
-    position: relative;
-    display: flex;
-    align-items: center;
     width: 240px;
-    color: var(--muted);
-  }
-
-  .search :global(svg) {
-    position: absolute;
-    left: 10px;
-  }
-
-  .search input {
-    padding-left: 30px;
-  }
-
-  .caption {
-    margin-right: -8px;
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
 
   .detected {
@@ -476,45 +424,8 @@
 
   h3 {
     margin: 0 0 10px;
-    font-size: 14px;
-    font-weight: 500;
-  }
-
-  h3.label {
     color: var(--title);
-    font-weight: 600;
-  }
-
-  .fold {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 2px 0;
-    border: 0;
-    background: none;
-    color: var(--head);
-    cursor: pointer;
-  }
-
-  .chevron {
-    display: inline-flex;
-    transition: transform 0.12s;
-  }
-
-  .chevron.closed {
-    transform: rotate(-90deg);
-  }
-
-  .count {
-    color: var(--muted);
-    font-size: 12px;
-  }
-
-  .group-note {
-    margin-left: 12px;
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 400;
+    font-size: 14px;
   }
 
   .grid {
@@ -550,7 +461,6 @@
       max-width: 240px;
     }
 
-    .caption,
     .source {
       display: none;
     }
