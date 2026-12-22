@@ -47,6 +47,18 @@
         },
         {
           "file": "crates/core/src/home.rs",
+          "name": "enc_06_a_save_just_before_the_swap_is_put_back"
+        },
+        {
+          "file": "crates/core/src/home.rs",
+          "name": "enc_06_without_a_swap_the_file_is_replaced_by_a_rename"
+        },
+        {
+          "file": "crates/core/src/home.rs",
+          "name": "enc_06_a_save_that_cannot_be_put_back_is_kept_and_named"
+        },
+        {
+          "file": "crates/core/src/home.rs",
           "name": "a_full_flush_refused_as_unsupported_falls_back_to_a_plain_one_and_only_then"
         },
         {

@@ -1935,6 +1935,7 @@ dependencies = [
  "directories",
  "indexmap 2.14.2",
  "regex",
+ "rustix",
  "serde",
  "serde-saphyr",
  "serde_json",

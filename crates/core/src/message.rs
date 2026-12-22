@@ -418,6 +418,14 @@ catalog! {
         en: "{path} cannot be written: it is read-only or you may not change it (ENC-06); allow writing and try again",
         fr: "{path} ne peut pas être écrit : il est en lecture seule ou vous n’avez pas le droit de le modifier (ENC-06) ; autorisez l’écriture puis réessayez",
     }
+    usage_save_set_aside(path, kept) "usage.save-set-aside" {
+        en: "another program saved {path} while Formwork replaced it (ENC-06), and that save could not be put back: it is in {kept}, and Formwork wrote its own version to {path}; keep the one you want",
+        fr: "Un autre programme a enregistré {path} pendant que Formwork le remplaçait (ENC-06), et cet enregistrement n’a pas pu être remis en place : il est dans {kept}, et Formwork a écrit sa version dans {path} ; gardez celle que vous voulez",
+    }
+    usage_two_saves(path, kept) "usage.two-saves" {
+        en: "another program saved {path} twice while Formwork replaced it (ENC-06): the first save is in {path}, the later one in {kept}; keep the one you want",
+        fr: "Un autre programme a enregistré {path} deux fois pendant que Formwork le remplaçait (ENC-06) : le premier enregistrement est dans {path}, le suivant dans {kept} ; gardez celui que vous voulez",
+    }
     usage_config_unreadable(path, error) "usage.config-unreadable" {
         en: "cannot read the Formwork settings {path}: {error}",
         fr: "Impossible de lire les réglages de Formwork {path} : {error}",
