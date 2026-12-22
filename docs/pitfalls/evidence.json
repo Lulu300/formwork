@@ -59,6 +59,14 @@
         },
         {
           "file": "crates/core/src/home.rs",
+          "name": "enc_06_a_rename_waits_for_a_program_that_holds_the_file_and_only_then"
+        },
+        {
+          "file": "crates/core/src/home.rs",
+          "name": "enc_06_windows_tells_a_held_file_from_a_read_only_one"
+        },
+        {
+          "file": "crates/core/src/home.rs",
           "name": "enc_06_an_error_around_the_swap_keeps_and_names_the_files_that_are_there"
         },
         {

@@ -11,6 +11,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Fixed
 
 - Write-back and `version bump` on macOS (APFS) and Linux: a save made by another program in the instant before the Markdown is replaced is put back instead of lost, and when that is not possible every version stays on disk and is named (ENC-06).
+- Windows: replacing a file (write-back, `version bump`, `--force`, profiles, settings) no longer fails as "read-only" while another program, or another Formwork job, reads it. A file held for a moment is tried again for half a second, and one held for longer is reported as held (ENC-06).
 
 ## [4.14.0] - 2026-12-18
 
