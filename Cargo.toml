@@ -11,7 +11,8 @@ rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Lulu300/formwork"
 
-# Seven members also forbid unsafe code and must mirror these rules (docs/work/RUST-CHECKS.md).
+# Seven members also forbid unsafe code and must mirror these rules
+# (https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/RUST-CHECKS.md).
 [workspace.lints.rust]
 missing_docs = "warn"
 

@@ -360,7 +360,7 @@ samples/           private real-world files (git-ignored)
 
 ## Development
 
-Rules for contributors and agents: [AGENTS.md](AGENTS.md). Plan and progress: [docs/work/](docs/work/).
+Rules for contributors and agents: [AGENTS.md](AGENTS.md). Tasks are issues on the project's Forgejo. The plans and records up to 4.14.0 are in [docs/work at v4.14.0](https://github.com/Lulu300/formwork/tree/v4.14.0/docs/work).
 
 ## License
 

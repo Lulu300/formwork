@@ -1,5 +1,7 @@
 ## 13. MCP server
 
+The [V4 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/V4.md) explains the decisions `V4-Dn` cited here, and the [V3 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/archive/V3.md) the decisions `V3 Dn` and `Dn`.
+
 `formwork mcp` runs an MCP server on stdio (`rmcp`), named `formwork` with the crate version. Each tool calls `formwork-ops`, like the CLI. Results are JSON (text and structured content) with a `warnings` list of `{id, message, location?, key, args}`: `message` is in English, and `key` and `args` name the catalog message (V2, §14). Errors are tool errors carrying the ops message; an existing output or profile adds a hint to set `force`.
 
 | Tool | Arguments | Does |

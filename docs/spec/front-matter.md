@@ -1,5 +1,7 @@
 ### 6.2 Front matter
 
+The [V3 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/archive/V3.md) explains the decision `V3 D8` cited here.
+
 ```yaml
 ---
 title: Spécifications fonctionnelles

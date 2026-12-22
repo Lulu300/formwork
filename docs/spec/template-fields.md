@@ -1,5 +1,7 @@
 ## 10. Template fields and version table
 
+The [V4 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/V4.md) explains the decisions `V4-D4` and `D1` (marked fields) cited here.
+
 **Detection** (`formwork inspect template.docx`), most reliable first:
 1. Content controls (tag, title, placeholder text). A tag `formwork:<key>` gives the key `<key>` (4.1, TPL-27). Word's settings become the field's (4.1): the title (`w:alias`) its `label`, unless it only names a reserved key (`Title` or `Titre` on `title`, which the app names in the user's language), a date picker's format its `format`, mapped from Word to LDML (`M/d/yyyy` stays, `dddd d MMMM yyyy` gives `EEEE d MMMM yyyy`; TPL-26; time letters stay text + FMT-07 warning), the items of a drop-down list or combo box its `options` (TPL-25). A repeating section, or a control holding other controls, is no field + warning (TPL-24); a control around checkboxes marks their group (step 4)
 2. Document properties, and the fields that display them

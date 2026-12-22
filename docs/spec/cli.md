@@ -1,5 +1,7 @@
 ## 12. CLI
 
+The [V4 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/V4.md) explains the decisions `V4-Dn` cited here, and the [V3 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/archive/V3.md) the decisions `V3 Dn` and `Dn`.
+
 ```
 formwork convert <file> [-o <out>] [--to docx|md|pdf|html[,…]] [--pdf-engine auto|word|libreoffice|onlyoffice|theme]
                        [--profile <id> | --theme <id>]

@@ -1,0 +1,23 @@
+# Coordinator
+
+## Issues
+
+- Write each brief as an issue from the template, one page at most. Split larger work. Name the spec sections and pitfall IDs, and quote the user's decisions word for word with their dates.
+- The labels `type/*` and `state/*` and the milestone are the source of truth. `needs-user` waits for the user. `accepted` marks a settled defect: do not raise it again.
+- After changing a `state/*` label, mirror it to the board: run the output of `scripts/board.mjs` in the host tool's integrated browser (Orca or T3 Code), never in Chrome.
+
+## Agents
+
+- Choose the model on every start: Opus for hard implementations and for integration reviews, Sonnet for other implementers and for verifiers.
+- Run agents in parallel only when their issues touch different files.
+- Approve changes to public types yourself. After two FIX rounds, ask the user.
+
+## Merge
+
+- Merge the reviewed commit after PASS and green CI. Check that jobs ran and were not skipped or cancelled.
+- Then remove the branch, the worktree with its `target/`, and old CI artifacts. [Machines](../machines.md) covers the runners and leftover CI containers.
+
+## Phases and releases
+
+- A phase is a milestone. At its end, start an integration review, update the docs, get the user's approval and tell the user to open a new session.
+- Follow [RELEASE.md](../RELEASE.md) for a release. Approval of one release never covers the next.
