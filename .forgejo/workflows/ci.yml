@@ -1,11 +1,17 @@
-# Every integration gets the full Linux checks, even after cancellation or a docs push.
-# Linux packaging stays manual in linux.yml. Windows and macOS have their own workflows.
+# Runs what a change needs, once. `changes` selects the jobs (scripts/fw/changes.mjs) and
+# `gate`, the only check that `main` requires, compares every result with that selection.
+# A push runs everything, unless it merges a pull request whose gate passed on the same
+# tree. The nightly run always covers everything. A job reads the selection in its `if`:
+# a path filter on the workflow would leave the required check pending forever.
 name: CI
 
 on:
   push:
     branches: [main, "release/**"]
   pull_request:
+  # Night in Europe (the time is UTC). Runs on the default branch only.
+  schedule:
+    - cron: "0 1 * * *"
   workflow_dispatch:
     inputs:
       jobs:
@@ -22,13 +28,14 @@ on:
         options: [shared, standalone]
         default: shared
 
-# A new push to a branch cancels the run it supersedes. Manual runs queue behind each
-# other, and behind the manual runs of linux.yml and windows.yml: one heavy job at a time
-# on the runner host, which hosts the Linux runner and the Windows VM. Forgejo reads
-# `concurrency` at the workflow level only.
+# A new push to a pull request cancels the run it supersedes. A push to `main` cancels
+# nothing: the next pull request is only compared with a `main` that was tested. Manual
+# and nightly runs queue behind each other, and behind the manual runs of linux.yml and
+# windows.yml: one heavy job at a time on the runner host, which hosts the Linux runner
+# and the Windows VM. Forgejo reads `concurrency` at the workflow level only.
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && 'formwork-home-server' || format('ci-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && 'formwork-home-server' || format('ci-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -39,8 +46,26 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      # The comparison needs the commits since origin/main.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          MANUAL_JOBS: ${{ github.event.inputs.jobs }}
+          TOKEN: ${{ github.token }}
+        run: node scripts/fw/changes.mjs plan
+
   tooling:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, 'tooling')
     runs-on: ubuntu-latest
     container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
     steps:
@@ -70,7 +95,8 @@ jobs:
 
   # Exercise the standalone build independently of the app and the test features.
   cli:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, 'cli')
     runs-on: ubuntu-latest
     container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
     steps:
@@ -78,9 +104,8 @@ jobs:
       - run: ./fw ci cli
 
   linux:
-    if: >-
-      github.event_name != 'workflow_dispatch'
-      || contains(fromJSON('["lint", "linux"]'), github.event.inputs.jobs)
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, 'linux')
     runs-on: ubuntu-latest
     container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
     env:
@@ -142,9 +167,8 @@ jobs:
 
   # Same Ubuntu baseline as the installers. The CLI must exist beside the native tests.
   app:
-    if: >-
-      github.event_name != 'workflow_dispatch'
-      || contains(fromJSON('["lint", "linux"]'), github.event.inputs.jobs)
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, 'app')
     runs-on: ubuntu-latest
     container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-22.04
     timeout-minutes: 60
@@ -162,7 +186,8 @@ jobs:
   # against the dependencies (scripts/notices.mjs). cargo-deny and cargo-about are their
   # release binaries, in a temporary folder.
   dependencies:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, 'dependencies')
     runs-on: ubuntu-latest
     container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
     timeout-minutes: 15
@@ -188,7 +213,8 @@ jobs:
         run: node scripts/notices.mjs --check
 
   msrv:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, 'msrv')
     runs-on: ubuntu-latest
     container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
     steps:
@@ -196,3 +222,26 @@ jobs:
       # Keep in step with `rust-version` in Cargo.toml: the image holds that Rust
       # (ci/Dockerfile). +1.95 overrides the pin of rust-toolchain.toml.
       - run: cargo +1.95 check
+
+  # After the Linux checks: they share the host with the VM, where a slow run fails the
+  # time-limited tests, and a change that fails on Linux needs no Windows run. `always()`,
+  # because Forgejo otherwise skips a job when one it needs was skipped.
+  windows:
+    needs: [changes, tooling, cli, linux, app, dependencies, msrv]
+    if: >-
+      always() && contains(needs.changes.outputs.jobs, 'windows')
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.forgejo/workflows/windows.yml
+
+  # `always()` keeps the required check from being skipped, which would count as passed.
+  gate:
+    needs: [changes, tooling, cli, linux, app, dependencies, msrv, windows]
+    if: always()
+    runs-on: ubuntu-latest
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/fw/changes.mjs gate

@@ -1,5 +1,4 @@
-# Manual app checks and installers. ci.yml runs the app on pushes and pull requests.
-# Only the final release uses the dist profile.
+# Manual installers. ci.yml checks the app. Only the final release uses the dist profile.
 name: Linux
 
 on:
@@ -24,19 +23,9 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
-  app:
+  package:
     runs-on: ubuntu-latest
     # Ubuntu 22.04: the oldest release the installers support, see package-linux.sh.
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-22.04
-    # Cold build of the Tauri app, no cache between runs.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./fw ci app
-
-  package:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
     container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-22.04
     # Cold release build of the CLI and the app (full LTO for `release: true`).
     timeout-minutes: 90

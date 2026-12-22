@@ -114,7 +114,7 @@ test("direct Node workflow tests reject unsafe checkouts before reading or runni
   const git = fixture(t, Object.fromEntries(Object.keys(files).map(path => [path, sample("run: true")])));
   mkdirSync("scripts/fw", { recursive: true });
   const readers = ["script-checks.test.mjs", "workflows.test.mjs"];
-  for (const name of [...readers, "script-checks.mjs", "checks.mjs", "tracked-paths.mjs"]) {
+  for (const name of [...readers, "script-checks.mjs", "changes.mjs", "checks.mjs", "tracked-paths.mjs", "verify.mjs"]) {
     copyFileSync(join(import.meta.dirname, name), join("scripts/fw", name));
   }
   const marker = "SYNTHETIC_WORKFLOW_ONLY";
