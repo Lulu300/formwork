@@ -1,6 +1,6 @@
 # Markdown ⇄ Word pitfalls
 
-Each pitfall has an ID and a rule. A rule that says "+ warning" gives a warning `<ID>.<detail>`; the others are handled without one, because nothing is lost or for the reason the rule gives. Fixture folders and tests in `tests/` name the ID they cover.
+Each pitfall has an ID and a rule. `crates/core/src/message.rs` holds every message, under a key `<ID>.<detail>`: an ID with no key there gives no message of its own. A rule does not always name its warnings. Fixture folders and tests in `tests/` name the ID they cover.
 
 `formwork check` lists the warnings a conversion of one Markdown file would give, and a few that only a check sees, such as a table of contents typed by hand (FLD-02). It cannot see the traps of the other steps: DOCX → MD, the profile and template commands, and the PDF engines. Those commands warn themselves.
 

@@ -15,7 +15,7 @@ Formwork keeps what a later Formwork adds to a profile (PRF-06). A key of the fa
 - It is written back in its record, after the known keys of a variant and before `variants:` for the family. The writer chooses quotes and flow or block style, and a number such as `1.10` comes back as `1.1`.
 - Its value must be plain YAML: mappings with plain scalar keys (a number or boolean key comes back as a string), sequences and scalars, without tags.
 - An edit that leaves such a key out (the app, a variant mapping) keeps it. A whole family mapping that gives one replaces that key. The kept keys count in the profile hash.
-- **Strict and open records.** Only the family, the variants and the `theme` records (SMP-04) keep unknown keys. Inside the other records (`body`, each field, `version_table`, `styles`, `options`, `typography`, `layout`, `page_numbers`), an unknown key is ignored and dropped on save. A known key keeps its checks, and a field `default` mapping allows only `date`. An unknown value of a known key (`pdf_engine: theme`, a new style role) makes the whole profile unreadable, except the engine values of PRF-09.
+- **Strict and open records.** Only the family, the variants and the `theme` records (SMP-04) keep unknown keys. Inside the other records (`body`, each field, `version_table`, `styles`, `options`, `typography`, `layout`, `page_numbers`), an unknown key is ignored and dropped on save. A known key keeps its checks, and a field `default` mapping allows only `date`. An unknown value of a known key (`thematic_break: dotted`, a new style role) makes the whole profile unreadable. Only the engine values of PRF-09 load, with the option unset + warning.
 
 ## Unknown files
 

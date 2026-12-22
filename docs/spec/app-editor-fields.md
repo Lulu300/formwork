@@ -6,12 +6,12 @@ One list per language, behind the "Variant" selector. A field that a template su
 
 - **Label and Markdown key.** The key is made from the label for a new field.
 - **Markdown key read** (`source`): the field's own key (the default), the key another field reads, picked by that field's name, or another key typed. Saving writes `source` only when it differs from the key. It refuses an empty typed key and fields that read each other's key in a loop. A field reading another key says that the conversion form lists that key once.
-- **Place.** Picked among the template's places of a kind (Word input box, document property, template text, check boxes) with the fields already using each, or typed (a new custom property, a text, `#n` for its n-th occurrence), checked as the profile reader checks a target.
+- **Place.** Picked among the template's places of a kind (Word input box, document property, template text, check boxes) with the fields already using each, or typed (a new custom property, a text, `#n` for its n-th occurrence), even when the template lists places of that kind. A typed place is checked as the profile reader checks a target.
 - **State**: required, optional or disabled.
 - **Kind of value**: Text, Date or Version, for any field but one reading `date` or `version`. "Add a field" asks it too. A date takes `dd/MM/yyyy`, a version `x.yz`, text no format.
 - **Format.** Date presets, or a custom one typed with French letters (JJ, J, MM, MMM, MMMM, AA, AAAA, JJJJ) and stored in LDML; or the first version's format.
 - **Default**, used when the document has no value. For a date: the conversion day (offered first, with the hint "today, when converting"), the file's day, a fixed value or none.
-- **Order.** Arrows on each row, and Alt+↑ and Alt+↓, move it. The saved order is that of the conversion form and of the Markdown starter.
+- **Order.** Arrows on each row, and Alt+↑ and Alt+↓ move it. A new order is an unsaved change. The saved order is that of the conversion form and of the Markdown starter.
 
 A field for a standard property cannot be deleted, only disabled, since a new profile would add it again.
 

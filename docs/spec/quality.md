@@ -15,11 +15,12 @@
 |---|---|---|
 | A 100-page document, each direction, PDF excluded | 2 s | `crates/ops/examples/perf.rs` (release build), in CI |
 | Idle memory of the app, physical footprint | 100 MB | `scripts/app-memory.sh` (macOS, local) |
+| The same after a visit of every screen | about 100 MB | `scripts/app-memory.sh --tour convert,profiles,settings` |
 
 The footprint is what Activity Monitor shows. `app-memory.sh` launches the release bundle in the background and sums the app and its WebKit helper processes after 10 s idle. It also prints RSS, which counts the system libraries every process shares and is not the target. `--browse` measures again after a visit of every screen, and `--tour convert,profiles,settings` does that without a person: the app walks its own navigation when `FORMWORK_TOUR` is set (a measuring mode only) and keeps drawing while hidden.
 
 - Measure on a quiet machine: a heavy load adds a few MB. WebKit's GPU process frees about 8 MB some 9 s after the launch, so a measure at 10 s can vary by that much.
-- Reference, 4.14.0, empty folder: 91 to 99 MB idle and about 115 MB after the tour. The app process alone is 30 to 37 MB; the rest is WebKit.
+- Reference, 4.14.0, empty folder: 91 to 99 MB idle, and about 115 MB after the tour, over its target. The app process alone is 30 to 37 MB; the rest is WebKit.
 
 ## What keeps the app light
 

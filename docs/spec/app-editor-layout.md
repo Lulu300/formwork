@@ -7,7 +7,7 @@ The layout rules of the language shown ([§6.1](profile-layout.md)), each "As th
 - **What the template does.** Each row shows it, from the [layout report](template-layout.md), with the style named as Word shows it in the interface language (`heading 1` is "Titre 1" in French). The table width and split rows read the table style alone, so "Template: …" is what "As the template" writes (LAY-09).
 - **No effect.** A choice equal to the template's setting is marked "no effect" and stays usable. The table rules never are, since Formwork writes its own tables.
 - **Apply these rules** maps `enabled`. Off, the rows keep their values but are disabled under a note, and none is marked "no effect". The page break after the TOC, the filling of page numbers and the proofing language are options and stay usable.
-- **Outside the body.** A heading page break rule that reaches a paragraph outside the body, such as a cover title, warns under its row (LAY-02).
+- **Outside the body.** A heading page break rule that reaches a paragraph outside the body, such as a cover title, warns under its row (LAY-02): a level "Yes" checks, or a template break that "Yes" or "No" removes.
 - **Lengths** show and are typed in centimetres, with the decimal sign of the interface language, step 0.05. A length stored in another unit shows converted and is stored in `cm` only once changed.
 
 | Row | Choices besides "As the template" |
@@ -46,4 +46,4 @@ For a rule that no template can carry (page break after headings, captions, the 
 
 The bake is a draft, made at Save before the profile is saved, and the variant's rules show what it leaves in the profile. Reopened before Save, the window starts from the pending bake, and confirming again replaces it with the merged one.
 
-Replacing the template, removing the language or turning the rules off drops a pending bake, with a message. The variant gets back the rules the bake had taken out. With the rules turned off, the window bakes no rule and offers only the languages.
+Replacing the template, removing the language or turning the rules off drops a pending bake, with a message. The variant gets back the rules the bake had taken out. With the rules turned off, the window bakes no rule and offers only the languages, and the rules stay off.

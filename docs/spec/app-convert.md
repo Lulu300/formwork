@@ -25,7 +25,7 @@ Convert stays off while a required field is empty. "Convert anyway" converts wit
 
 **Formats.** The outputs are "Word" (`.docx`), "PDF" and "Web page" (`.html`), or Markdown and PDF for a Word input. The formats checked at first are the Settings `default_formats` among what the language allows, else PDF.
 
-- A profile with a Word template and a theme lists Word, PDF and Web page as rows, each enabled by what the language allows, with the theme's name on the Web page row. Other profiles show boxes in the heading, with only their formats (a theme-only profile: PDF and Web page).
+- A profile with a Word template and a theme lists Word, PDF and Web page as rows, each enabled by what the language allows ("no Word template in Spanish"), with the theme's name on the Web page row. Other profiles show boxes in the heading, with only their formats (a theme-only profile: PDF and Web page).
 - Changing the language reads the allowed formats again. A language without a Word template has no Word output, and its PDF comes from the theme. The boxes the user wanted come back with a language that allows them.
 
 **PDF source.** The PDF row switches between "from Word" and "Theme". It starts on "Theme" when the document's `formwork: pdf` asks for it, else when the language's `theme: { pdf: default }` says so, else on Word. One conversion makes one PDF. The file list tags it "Word" or "theme" when the profile has a theme.
@@ -42,7 +42,7 @@ What the CLI and the MCP server switch for one conversion, the work screen switc
 
 | Option | Choices |
 |---|---|
-| PDF engine | Default with the name that applies, Automatic, Word, LibreOffice and ONLYOFFICE as the Settings probe found them (all while it has no answer), and Theme for a Markdown input whose profile has a theme and a Word template. Shown only while the conversion writes a PDF that can come from Word. The PDF row and this choice follow each other |
+| PDF engine | Default with the name that applies, Automatic, Word, LibreOffice and ONLYOFFICE as the Settings probe found them (all while it has no answer), and Theme for a Markdown input whose profile has a theme and a Word template. Shown only while the conversion writes a PDF that can come from Word. Choosing Theme or a Word engine moves the PDF source of the output row. When they disagree, the row moves this choice back to Default |
 | Layout, typography | Profile default (yes or no) / No |
 | Formulas, Mermaid diagrams | Profile default, or Document default when the front matter sets `formwork: math` or `mermaid` / Yes / No |
 | Output name or path (`output`) | A bare name goes in the output folder shown, a path is used as typed. While a PDF or a web page is written, the extension must fit the first output; the area says at once which extensions fit |

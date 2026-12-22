@@ -26,7 +26,10 @@ One card per language, under one hint that depends on what the profile produces.
 - **THEME**: the state of the language's texts and words ("Texts: 3/5, 2 as FR · Words: built in, 2 changed"; "Words: English (SMP-19)" for a language without built-in words), "Texts…" and "Theme words…", which open Appearance and the words window on that language, and "⋯" (Reset the texts; Copy from FR…, which gives the language the default language's texts as its own, after asking when it has texts of its own).
 - **Without a theme**, one dashed "No theme · Add a theme…" follows the cards. It picks the base in the gallery and saves the theme at once.
 
-**Add a language.** On a profile with a theme, it offers to copy the template of a variant, to choose a Word template, or "No Word template" (saved at once). It says what the theme words are in that language: built in (to review) or none, with SMP-19. The switch "Open the theme words after adding" opens the words window once added. The new language takes no texts or words from the language it copies: its texts follow the default language until translated.
+**Add a language.** The new language copies the language shown in the editor, not the default one.
+
+- **Without a theme**, the button asks for a Word template file. The fields copied then follow that template, as in a [replace](template-replace.md).
+- **With a theme**, a window offers to copy the template of the language shown, to choose a Word template, or "No Word template" (saved at once). The window says what the theme words are in that language: built in (to review) or none, with SMP-19. The switch "Open the theme words after adding" opens the words window once added. The new language takes no texts or words from the language it copies: its texts follow the default language until translated.
 
 ## Replace and check a template
 
@@ -40,7 +43,7 @@ One card per language, under one hint that depends on what the profile produces.
 | Broken SharePoint properties part (TPL-39) | "Repair" repairs the stored template at once and checks again |
 
 - The user may leave first: the next visit of the editor shows the pending check again, with both choices, and the matches without Undo. Saving a fix checks the template again.
-- **Check at any time (TPL-23).** "Check the template" runs `check_template` on the stored template, not the draft, and shows the same panel, titled "Check of the {lang} template". "Keep" and "Go back" show only while a replace is pending; otherwise the panel has a close button. A check of the language already shown is refreshed in place and keeps its matched fields. A check of another language replaces the panel, and a pending replace shows again on the next visit. The check writes nothing, and a failure shows as a message.
+- **Check at any time (TPL-23)**, for an installed profile. "Check the template" runs `check_template` on the stored template, not the draft, and shows the same panel, titled "Check of the {lang} template". "Keep" and "Go back" show only while a replace is pending; otherwise the panel has a close button. A check of the language already shown is refreshed in place and keeps its matched fields. A check of another language replaces the panel, and a pending replace shows again on the next visit. The check writes nothing, and a failure shows as a message.
 
 ## Copy a template from another language
 
@@ -48,7 +51,7 @@ One card per language, under one hint that depends on what the profile produces.
 
 ## Template texts window
 
-One language's fixed texts ([§10](template-texts.md)), with a search and "Changed only". They come in groups by part (cover, table of contents, version table, header 1…, footer 1…), one row per line.
+One language's fixed texts ([§10](template-texts.md)), for a language with a Word template, with a search and "Changed only". They come in groups by part (cover, table of contents, version table, header 1…, footer 1…), one row per line.
 
 - On the left the original, read-only and muted. It has no language label, since the app does not guess which language a copy came from. On the right the current text, whose tokens are chips that cannot be removed or moved (`{PAGE}` reads "Page no.", a field its label).
 - A changed row has a button back to the original, offered only when the original has the same tokens.

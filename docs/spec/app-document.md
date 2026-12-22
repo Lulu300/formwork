@@ -7,7 +7,7 @@ The parts of the [work screen](app-convert.md#work-screen) that read and write t
 A Markdown input shows the profile's fields under their labels, prefilled from the front matter, with "Taken from … · n of m filled" and the write-back box. The values are written back to the front matter while that box is on, the default.
 
 - **Defaults.** A field with a profile default and no value in the file shows the default, marked "default" until edited. An unedited default is not written back: the engine applies it. `{date: conversion}` shows today.
-- **Property fields.** The fields whose place is a document property (`prop:`) are in a closed group, "Document properties", with how many are filled. It opens while a required one is empty. The title and subtitle stay above it.
+- **Property fields.** The fields whose place is a document property (`prop:`) are in a closed group, "Document properties", with how many are filled and the template's values as defaults. It opens while a required one is empty. The title and subtitle stay above it.
 - **Copies.** A field that reads the Markdown key another field reads (`source`, [§6.1](profile-fields.md#target-and-keys)) is a copy: greyed, read-only (`readonly`, announced by screen readers and described by its note), with the live value of the typed field under "Takes its value from the field {label}". The typed field is the one named like the key, else the first that is not a document property. It says "Also fills: {labels}" for its property copies. A copy is neither required, counted as filled nor sent in the request. It is a three-line box when the source field has `multiple`, whatever its own flag (TPL-40).
 
 | Field | Widget |

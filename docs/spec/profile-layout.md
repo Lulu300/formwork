@@ -17,7 +17,7 @@ The `layout` record (V4-D3) holds the layout rules of a variant, applied to the 
 | Key | Values | Effect |
 |---|---|---|
 | `tables.width` | `content`, `page` | The columns fit their content, or the table spans the text width with equal columns. Unset: `page` when the table style's `w:tblW` (along `w:basedOn`) is 100 % wide, else `content` (LAY-09) |
-| `tables.split_rows` | `false`, `true` | `false`: a row never splits across pages. Unset: rows may split unless the table style keeps them whole (`w:cantSplit` in its `w:trPr`); `w:cantSplit` then goes on each row, since LibreOffice ignores it in a style (LAY-09) |
+| `tables.split_rows` | `false`, `true` | `false`: a row never splits across pages. `true` lets rows split. Unset: rows may split unless the table style keeps them whole (`w:cantSplit` in its `w:trPr`); `w:cantSplit` then goes on each row, since LibreOffice ignores it in a style (LAY-09) |
 | `tables.cell_padding` | `horizontal`, `vertical`, each 0 to 2 cm | Space between a cell's border and its text. A side pair left unset follows the table style (LAY-15) |
 | `tables.borders` | `grid`, `horizontal` | Borders of a table whose style draws none: around and between every row and column, or above, below and between rows. A table style with borders keeps its own (LAY-16) |
 | `tables.align_numbers` | `true` | Right-aligns each column whose non-empty body cells are all numbers or amounts (`1 234,50 €`, `1,234.50`, `-12 %`), its header cells too. A column the Markdown aligns keeps its alignment. Two states (LAY-20) |

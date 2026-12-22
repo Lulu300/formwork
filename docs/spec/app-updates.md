@@ -31,5 +31,5 @@ The first start of the new version brings the window to the front. When macOS ke
 
 - The app keeps the version that ran last in `app-state.json` in the Formwork folder. It is not in the settings, because export, import and reset change them, and older versions rewrite them without the keys they do not know.
 - No version there while the folder holds files of 4.7.0 (settings, history, pinned folders or profiles) means an update from 4.7.0: the window shows this version's text.
-- A first install, the same version, an older one and a tour show nothing.
+- A first install (no folder, an empty one, or one without such files), the same version, an older one and a tour show nothing.
 - The texts are one Markdown file per app language in `app/src/lib/whats-new/`, embedded in the app: a `## <version>` section per release, of at most five short lines, for the people who use the app (what they see or can now do; never crates, CI or APIs). The full CHANGELOG stays in English on the GitHub release page.

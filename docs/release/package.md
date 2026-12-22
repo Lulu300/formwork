@@ -6,7 +6,7 @@ Every package script also:
 
 - **Signs the update files** through `scripts/sign-update.sh` (on Windows, in the script itself): the macOS app archive, the Windows setup file, the `.deb` and the AppImage each get a `.sig` file, bound to the version. The key comes from `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, which the `package` jobs take from the Forgejo secrets ([signing key](signing-key.md)). Without them a local build warns and writes no `.sig`; a `dist` build fails.
 - **Keeps the build machine's paths out.** It passes `--remap-path-prefix` to rustc for the home folder, the checkout, `$CARGO_HOME` and `$RUSTUP_HOME`, so that panic messages show `~`, `/formwork`, `/cargo` or `/rustup` (macOS and Linux: `scripts/package-paths.sh`). It then fails if the CLI or the app still holds a path under these folders, `/Users/`, `/home/` or `C:\Users\`. These folders must not hold a space, since Cargo splits its flags there. Local `cargo build` runs keep the full paths.
-- **Prints** each file's path and SHA-256, and writes a `.sha256` file next to it, in `target/package/`.
+- **Prints** each package's path and SHA-256, and writes a `.sha256` file next to it, in `target/package/`.
 
 Start each `package` job by hand (workflow dispatch).
 
