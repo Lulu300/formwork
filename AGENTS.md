@@ -6,6 +6,7 @@ Read this page, your role page and your issue, then open the code. Roles: [imple
 
 ## Work
 
+- Issues and pull requests are on Forgejo, the `origin` remote. The keychain item `formwork-forgejo-api` holds the API token. GitHub is only a public mirror.
 - One issue, one branch `<issue>-<slug>` in its own worktree, one pull request. Keep to the issue and its dated user decisions. Ask when something is unclear.
 - Ask the coordinator before widening the scope or changing public types or signatures of `formwork-core` or `formwork-docx`.
 - Read only the [spec](docs/spec/README.md) sections and pitfalls the issue cites (TPL-07 is in `docs/pitfalls/TPL.md`).

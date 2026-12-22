@@ -88,7 +88,7 @@ target/package/Formwork-<version>-macos-universal.app.tar.gz
 target/package/Formwork-<version>-macos-universal.app.tar.gz.sig
 ```
 
-The `.app.tar.gz` is the update: the same `Formwork.app`, CLI inside, which the script unpacks again to check its signature and its CLI. The `package` job of `macos.yml` runs the same script on the Mac runner, whose job cap is now 60 minutes (it was 30); a `dist` package took 23.5 minutes there when the CLI was built one architecture after the other (macos.yml run 3888, 4.14.0), and about 13 minutes on the 18-core development Mac with the two built at once (WP-197). Start it by hand (workflow dispatch of `macos.yml`, with the Mac runner running); it keeps the four files as the `formwork-macos-package` artifact.
+The `.app.tar.gz` is the update: the same `Formwork.app`, CLI inside, which the script unpacks again to check its signature and its CLI. The `package` job of `macos.yml` runs the same script on the Mac runner, whose job cap is now 60 minutes (it was 30); a `dist` package took 23.5 minutes there when the CLI was built one architecture after the other (macos.yml run 3888, 4.14.0), and about 13 minutes on the 18-core development Mac with the two built at once ([WP-197](https://github.com/Lulu300/formwork/blob/a43df660/docs/work/WP-197-report.md)). Start it by hand (workflow dispatch of `macos.yml`, with the Mac runner running); it keeps the four files as the `formwork-macos-package` artifact.
 
 ### Windows
 

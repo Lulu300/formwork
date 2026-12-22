@@ -4,7 +4,8 @@
 
 - Write each brief as an issue from the template, one page at most. Split larger work. Name the spec sections and pitfall IDs, and quote the user's decisions word for word with their dates.
 - The labels `type/*` and `state/*` and the milestone are the source of truth. `needs-user` waits for the user. `accepted` marks a settled defect: do not raise it again.
-- After changing a `state/*` label, mirror it to the board: run the output of `scripts/board.mjs` in the host tool's integrated browser (Orca or T3 Code), never in Chrome.
+- Set `state/ready` when the brief is complete and `state/in-progress` when an agent starts. The implementer sets `state/review` with the pull request; set it yourself when you open it.
+- After a label change, mirror it to the board. Run `FORGEJO_TOKEN=<token> node scripts/board.mjs <milestone>`, then evaluate its output on a page of the Forgejo repository in the host tool's integrated browser (Orca or T3 Code), never in Chrome.
 
 ## Agents
 
@@ -19,5 +20,5 @@
 
 ## Phases and releases
 
-- A phase is a milestone. At its end, start an integration review, update the docs, get the user's approval and tell the user to open a new session.
+- A phase is a milestone. Put every open issue in the next one, unless the user settles it. At its end, start an integration review, update the docs, get the user's approval and tell the user to open a new session.
 - Follow [RELEASE.md](../RELEASE.md) for a release. Approval of one release never covers the next.
