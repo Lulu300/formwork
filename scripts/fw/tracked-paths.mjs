@@ -65,14 +65,19 @@ export function trackedPaths() {
   });
 }
 
+/** Fail when the checkout may lack commits since origin/main. */
+export function requireHistory() {
+  if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "false") {
+    throw new Error("Cannot check the commits since origin/main in a shallow checkout");
+  }
+}
+
 /**
  * Reject a private path in any commit since origin/main, even one that a later commit removed:
  * a merge would still publish it. Fail when the checkout lacks that history.
  */
 export function checkHistory() {
-  if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "false") {
-    throw new Error("Cannot check the commits since origin/main in a shallow checkout");
-  }
+  requireHistory();
   const commits = git(["rev-list", "origin/main..HEAD"]);
   // -m compares a merge with each parent, so that a path added by the merge itself shows.
   const names = git(["diff-tree", "--stdin", "-r", "-m", "--root", "--no-commit-id", "--name-only",

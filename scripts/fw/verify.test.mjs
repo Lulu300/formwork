@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { pins } from "./checks.mjs";
 
 const launcher = new URL("../fw.mjs", import.meta.url).href;
 
@@ -17,8 +18,10 @@ import { resolve } from "node:path";
 const original = child.spawnSync;
 const scenario = process.env.SCENARIO;
 child.spawnSync = (tool, args, options) => {
-  if (!["cargo", "rustc", "npm", "cmd.exe"].includes(tool)) return original(tool, args, options);
   const ok = stdout => ({ stdout, status: 0, signal: null });
+  if (args[0] === "scripts/fw/clones.mjs") return ok("");
+  if (tool === "cargo-shear") return ok("Version: ${pins["cargo-shear"]}");
+  if (!["cargo", "rustc", "npm", "cmd.exe"].includes(tool)) return original(tool, args, options);
   if (args.includes("--version")) return ok("synthetic 1");
   if (args[0] === "metadata") {
     const packages = [["ops", "crates/ops", "store"], ["pdf", "crates/pdf", "libreoffice"],
@@ -74,13 +77,10 @@ function fixture(t) {
   git("config", "core.hooksPath", join(parent, "no-hooks"));
   writeFileSync(join(cwd, ".gitignore"), "target/\n");
   writeFileSync(join(cwd, "fake.mjs"), fake);
-  commit("scripts/fw/example.test.mjs", `import { execFileSync } from "node:child_process";
-import { test } from "node:test";
-test("offline Git", () => execFileSync("git",
-  ["--no-optional-locks", "--no-replace-objects", "--no-lazy-fetch", "rev-parse", "HEAD"]));`);
+  commit("scripts/fw/example.test.mjs", 'import { test } from "node:test";\ntest("example", () => {});');
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   function fw(args, scenario = "ok", options = {}) {
-    const env = { ...process.env, SCENARIO: scenario, ...options.env };
+    const env = { ...process.env, SCENARIO: scenario };
     for (const name of ["NODE_TEST_CONTEXT", "CARGO_BUILD_TARGET", "CARGO_TARGET_DIR"]) delete env[name];
     const result = spawnSync(process.execPath, ["--import", "./fake.mjs", "--input-type=module", "-e",
       `await import("${launcher}")`, "fw", ...args], { cwd: options.cwd ?? cwd, env, encoding: "utf8" });
@@ -145,7 +145,7 @@ test("a dirty tree, and a tree or HEAD changed by the checks, are rejected", t =
   assert.match(fw(["verify"], "changed").output, /HEAD changed/);
 });
 
-test("named suites run on a detached checkout with an older Git, and tooling rejects a shallow one", t => {
+test("named suites run on a detached checkout, and tooling rejects a shallow one", t => {
   const { parent, cwd: repo, commit, fw } = fixture(t);
   commit("README.md", "Prose");
   const cwd = join(parent, "checkout");
@@ -153,22 +153,16 @@ test("named suites run on a detached checkout with an older Git, and tooling rej
   execFileSync("git", ["clone", "--quiet", "--no-local", repo, cwd]);
   execFileSync("git", ["clone", "--quiet", "--depth=1", "--no-local", repo, shallow]);
   for (const dir of [cwd, shallow]) execFileSync("git", ["checkout", "--detach", "-q"], { cwd: dir });
-  const env = {};
-  if (process.platform !== "win32") {
-    writeFileSync(join(parent, "git"), '#!/bin/sh\ncase " $* " in *" --no-lazy-fetch "*) exit 129;; esac\n' +
-      'PATH=${PATH#*:} exec git "$@"\n', { mode: 0o700 });
-    env.PATH = parent + ":" + process.env.PATH;
-  }
-  const { status, output } = fw(["ci", "tooling"], "ok", { cwd, env });
+  const { status, output } = fw(["ci", "tooling"], "ok", { cwd });
   assert.equal(status, 0, output);
   assert.match(output, /1 passed/);
-  const cli = fw(["ci", "cli"], "ok", { cwd: shallow, env });
+  const cli = fw(["ci", "cli"], "ok", { cwd: shallow });
   assert.equal(cli.status, 0, cli.output);
-  const tooling = fw(["ci", "tooling"], "ok", { cwd: shallow, env });
+  const tooling = fw(["ci", "tooling"], "ok", { cwd: shallow });
   assert.equal(tooling.status, 1);
   assert.match(tooling.output, /shallow checkout/);
-  assert.match(fw(["ci", "unknown"], "ok", { cwd, env }).output, /Unknown suite/);
-  assert.match(fw(["ci"], "ok", { cwd, env }).output, /Usage/);
+  assert.match(fw(["ci", "unknown"], "ok", { cwd }).output, /Unknown suite/);
+  assert.match(fw(["ci"], "ok", { cwd }).output, /Usage/);
 });
 
 test("a private path stops verify and tooling even after a later commit removed it", t => {

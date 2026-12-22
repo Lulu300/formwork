@@ -2027,7 +2027,6 @@ dependencies = [
 name = "formwork-ops"
 version = "4.14.0"
 dependencies = [
- "base64 0.23.1",
  "chrono",
  "formwork-core",
  "formwork-docx",
