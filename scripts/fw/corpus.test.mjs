@@ -217,6 +217,22 @@ test("the conversion script keeps its standalone usage", unix, () => {
   assert.match(result.stderr, /usage: scripts\/convert-fixtures\.sh <folder>/);
 });
 
+test("a failing example stops the conversion, and an unknown fixture fails by name without any example", unix, t => {
+  const dir = scratch(t);
+  // Builds succeed and examples fail.
+  writeFileSync(join(dir, "cargo"), "#!/bin/sh\n[ \"$1\" = build ]\n", { mode: 0o755 });
+  const run = (...names) => spawnSync("bash", [convert, join(dir, "out"), ...names], {
+    encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+  });
+  const example = run();
+  assert.notEqual(example.status, 0);
+  assert.doesNotMatch(example.stdout, /Converting|Building/);
+  const unknown = run("no-such-fixture");
+  assert.notEqual(unknown.status, 0);
+  assert.match(unknown.stderr, /^FAIL no-such-fixture: no fixture at tests\/fixtures\/\*\/no-such-fixture\/input\.md$/m);
+  assert.match(unknown.stdout, /^Building/m);
+});
+
 test("the schema check stops on an incomplete corpus before reading any schema", withTools, t => {
   const folder = sealedCorpus(t, {
     "valid-document": valid,
