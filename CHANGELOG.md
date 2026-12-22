@@ -12,9 +12,6 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Fixed
 
 - A crafted or damaged file no longer takes gigabytes of memory, or crashes the conversion, through a count it holds: a huge `w:gridSpan` or `w:gridBefore`, a `rowspan` or `colspan` over many rows of an HTML table (TBL-09), a note referred to thousands of times (FTN-01), fields, quote ranges and text boxes nested in each other (HTM-01, WRD-03). What is lost gives a warning. A Word file whose XML nests more than 512 levels deep is refused with an error instead of overflowing the stack.
-
-### Fixed
-
 - With `join: comma`, a value that holds a comma and a space ("Paris, France") comes back whole from Word when it is an option of the field, another name of an option or the default, not only when the document already held it, and also in a Word file without Formwork's data or when typography changed it (`Wait...` shown as `Wait…`). A list whose values are all known no longer warns. A new value typed in Word with a comma still reads as two. The warning now also comes when the list has no more values than before, if two new values follow each other; `Paris, Texas` typed where `Paris` is a known value still reads as two without it. The warning (WRD-11, WRD-09) says how to fix the Markdown (TPL-41).
 
 ## [4.14.0] - 2026-12-18
