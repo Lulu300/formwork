@@ -24,7 +24,7 @@ The `linux` and `app` jobs of `ci.yml` restore the crates registry and the compi
 
 ### Kept dependencies (Windows)
 
-The `windows` job builds in `formwork-target`, beside the runner's work folder. [Its script](../scripts/windows-target.ps1) keeps the compiled dependencies there: the job takes 9 minutes instead of 16.
+The `windows` job builds in `formwork-target`, beside the runner's work folder. [Its script](../scripts/windows-target.ps1) keeps the compiled dependencies there: the job takes 9 minutes, or 13 when it builds from nothing.
 
 - **Never our own crates.** At the end of a run, `cargo clean --workspace` removes them. Nothing is kept if one of their files is left.
 - **One job at a time.** The `owner` file names the checkout of the job that uses the folder. A second job builds in its own checkout.
