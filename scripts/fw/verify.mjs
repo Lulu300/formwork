@@ -1,7 +1,7 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { runChecks } from "./checks.mjs";
 import { checkHistory } from "./tracked-paths.mjs";
 
@@ -66,37 +66,9 @@ export function verify() {
   return ok;
 }
 
-// The Git of the CI images lacks --no-lazy-fetch, which quality.mjs uses. Drop the option and
-// deny every transport instead. Leave ordinary Git calls alone.
-function offlineGit(dir) {
-  if (spawnSync("git", ["--no-lazy-fetch", "--version"]).status === 0) return;
-  if (process.platform === "win32") throw new Error("Update Git to support --no-lazy-fetch");
-  writeFileSync(join(dir, "git"), `#!/bin/sh
-PATH=\${PATH#*:}
-if [ "$1" = --no-optional-locks ]; then
-  export GIT_OPTIONAL_LOCKS=0
-  shift
-fi
-if [ "$1" = --no-replace-objects ] && [ "$2" = --no-lazy-fetch ]; then
-  export GIT_ALLOW_PROTOCOL='' GIT_NO_REPLACE_OBJECTS=1
-  shift 2
-fi
-exec git "$@"
-`, { mode: 0o700 });
-  process.env.PATH = dir + delimiter + process.env.PATH;
-}
-
 /** Run one named suite, whatever changed. Only `tooling` needs the history since origin/main. */
 export function ci(suite) {
-  const dir = mkdtempSync(join(tmpdir(), "formwork-ci-"));
-  const path = process.env.PATH;
-  try {
-    offlineGit(dir);
-    const ok = run({ suite });
-    if (!ok) process.stderr.write(readFileSync(logFile));
-    return ok;
-  } finally {
-    process.env.PATH = path;
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const ok = run({ suite });
+  if (!ok) process.stderr.write(readFileSync(logFile));
+  return ok;
 }

@@ -466,6 +466,7 @@ impl BodyBookmark {
                 table,
                 cx.front_matter,
                 cx.date_lang,
+                version_table::RecordedRows::Shown,
             )?,
             None => None,
         };
@@ -965,14 +966,7 @@ fn each_footnote(inlines: &mut [Inline], f: &mut impl FnMut(&mut Vec<Block>)) {
     for inline in inlines {
         match inline {
             Inline::Footnote(content) => each_block_list(content, f),
-            Inline::Emphasis(content)
-            | Inline::Strong(content)
-            | Inline::Strikethrough(content)
-            | Inline::Underline(content)
-            | Inline::Subscript(content)
-            | Inline::Superscript(content)
-            | Inline::Link { content, .. } => each_footnote(content, f),
-            _ => {}
+            other => each_footnote(other.children_mut(), f),
         }
     }
 }
