@@ -20,6 +20,10 @@ Clippy checks all targets, then production code alone, which may not `unwrap` or
 
 A clone is new when the branch added one of its places, not when it moved or edited them. Renamed copies are not found. Share the code, or put a justified copy between `jscpd:ignore-start: <reason>` and `jscpd:ignore-end` comments. Tests count: helpers can share setup. Svelte styles do not: each component owns its own.
 
+Comments state a purpose: a `WP-` or `FIX-` number in a source, script or workflow file fails `tooling`.
+
+A Rust, Svelte or script source over 1,000 lines fails `tooling`, unless `longFiles` in `scripts/fw/lints.test.mjs` gives a reason.
+
 `verify` and `tooling` reject a shallow checkout, and a private `samples` path in any commit since `origin/main`, even if removed later.
 
 Unknown paths select every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp*.md` and the pitfall pages, which tests read. The app tests fail without the CLI beside them. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
