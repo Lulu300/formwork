@@ -1,6 +1,7 @@
 //! Modified for Formwork: the upstream unit tests of `omml_to_latex.rs`, in English,
 //! moved to their own file, with tests for the fixes. See CHANGES.md.
 
+use super::structures::ends_with_script;
 use super::*;
 
 /// Wraps raw inner XML in a proper `<m:oMath>` envelope.
@@ -137,7 +138,7 @@ fn nary_sum() {
 
 #[test]
 fn nary_without_chr_is_an_integral() {
-    // Word leaves out m:chr when it is the default ∫ (WP-48).
+    // Word leaves out m:chr when it is the default ∫.
     let xml = omath(
         "<m:nary><m:naryPr><m:limLoc m:val=\"subSup\"/></m:naryPr>\
          <m:sub><m:r><m:t>0</m:t></m:r></m:sub><m:sup><m:r><m:t>1</m:t></m:r></m:sup>\

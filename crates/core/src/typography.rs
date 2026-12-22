@@ -1,5 +1,5 @@
-//! Typography settings of a profile variant and the defaults of each language (SPEC §7.1,
-//! V3 D15). The rules themselves run in the output format's crate, which knows what is
+//! Typography settings of a profile variant and the defaults of each language
+//! (SPEC §7.1). The rules themselves run in the output format's crate, which knows what is
 //! text and what is code, a URL or a field code.
 
 use serde::{Deserialize, Serialize};

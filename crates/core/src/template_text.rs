@@ -1,6 +1,6 @@
 //! The fixed texts of a variant's Word template (SPEC §10, "Template texts", 4.7): the
 //! lines of its cover, TOC title, version table header, headers and footers that no field
-//! fills. The output format's crate lists and rewrites them (WP-121); this module holds the
+//! fills. The output format's crate lists and rewrites them; this module holds the
 //! records the ops API returns and the rule that an edit keeps every token of its line
 //! (TPL-32).
 

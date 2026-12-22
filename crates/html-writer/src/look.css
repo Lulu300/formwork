@@ -1,5 +1,5 @@
 /* Formwork's web theme base, in the look of the default theme, paper (GitHub). The
-   fw-* tokens before this file come from the theme's manifest and settings (V4-D11):
+   fw-* tokens before this file come from the theme's manifest and settings:
    the accent, the alert colours, the fonts of each role and the text size. Each theme's
    CSS follows this file and redefines what it styles its own way. The rules after the
    dark mark are the dark colours, used as the theme's colour scheme says. */

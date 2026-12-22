@@ -1,4 +1,4 @@
-//! Formwork's document model → one self-contained web page (V4-D11): semantic HTML with
+//! Formwork's document model → one self-contained web page: semantic HTML with
 //! its CSS, pictures and diagrams inside, and no script. See SPEC §12 and the SMP rows of
 //! docs/pitfalls/SMP.md.
 //!
@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 pub use crate::look::css_family;
 use crate::writer::{Face, PageParts, Writer, escape};
 
-/// A web page without its fonts, and the faces it uses (V4-D11).
+/// A web page without its fonts, and the faces it uses.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageJob {
     /// The document's language tag, for `<html lang>`.

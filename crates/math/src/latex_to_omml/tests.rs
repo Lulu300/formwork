@@ -276,7 +276,7 @@ fn nested_environment_cells() {
 
 #[test]
 fn leading_space_is_preserved() {
-    // \pmod writes " (": the run keeps its space (WP-49r F10)
+    // \pmod writes " (": the run keeps its space (F10)
     ok_contains(r"a\pmod{n}", "<m:t xml:space=\"preserve\"> (</m:t>");
 }
 
@@ -368,7 +368,7 @@ fn a_starred_row_break_is_a_row_break() {
     assert!(!omml.contains('*') && !omml.contains("pt"), "{omml}");
 }
 
-// ===== WP-49c round 2: \genfrac and limit locations =====
+// ===== \genfrac and limit locations =====
 
 #[test]
 fn genfrac_gives_a_fraction_with_or_without_bar() {
@@ -408,7 +408,7 @@ fn limits_and_nolimits_set_the_limit_location() {
     ok_contains(r"\int_0^1 x", "<m:limLoc m:val=\"subSup\"/>");
 }
 
-/// LaTeX skips spaces before an argument: the space is not the argument (WP-61).
+/// LaTeX skips spaces before an argument: the space is not the argument.
 #[test]
 fn space_before_an_argument_is_skipped() {
     assert_eq!(convert(r"\hat x").unwrap(), convert(r"\hat{x}").unwrap());
@@ -419,8 +419,7 @@ fn space_before_an_argument_is_skipped() {
     assert_eq!(convert(r"\not =").unwrap(), convert(r"\not=").unwrap());
 }
 
-/// `\operatorname *{…}` is the starred form, and a line separator in a name is a space
-/// (WP-61).
+/// `\operatorname *{…}` is the starred form, and a line separator in a name is a space.
 #[test]
 fn operator_name_star_and_separators() {
     assert_eq!(

@@ -86,11 +86,11 @@
     "TPL-41": {
       "tests": [
         {
-          "file": "crates/core/src/front_matter.rs",
+          "file": "crates/core/src/front_matter/fields/tests.rs",
           "name": "tpl_41_several_values_come_from_a_list_lines_or_a_default"
         },
         {
-          "file": "crates/core/src/front_matter.rs",
+          "file": "crates/core/src/front_matter/fields/tests.rs",
           "name": "tpl_41_a_single_value_source_refuses_multiple_values_only_when_used"
         },
         {
@@ -150,15 +150,15 @@
     "FMT-07": {
       "tests": [
         {
-          "file": "crates/core/src/front_matter.rs",
+          "file": "crates/core/src/front_matter/date/tests.rs",
           "name": "fmt_07_dates_are_read_in_every_accepted_form"
         },
         {
-          "file": "crates/core/src/front_matter.rs",
+          "file": "crates/core/src/front_matter/date/tests.rs",
           "name": "fmt_07_an_ambiguous_or_impossible_date_is_kept_with_the_accepted_forms"
         },
         {
-          "file": "crates/core/src/front_matter.rs",
+          "file": "crates/core/src/front_matter/date/tests.rs",
           "name": "fmt_07_word_date_formats_format_and_parse"
         },
         {

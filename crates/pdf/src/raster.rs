@@ -1,4 +1,4 @@
-//! Images of PDF pages, for profile previews (V3 D11). The pages are drawn with `hayro`,
+//! Images of PDF pages, for profile previews. The pages are drawn with `hayro`,
 //! a PDF renderer in pure Rust, so every OS gives the same images without any program
 //! or library on the user's computer (PDF-06).
 

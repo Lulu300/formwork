@@ -108,7 +108,7 @@ fn corpus_theme_outputs_are_safe() {
     }
 }
 
-/// The render check (WP-61). With `FORMWORK_TYPST` set to a Typst CLI, the corpus and
+/// The render check. With `FORMWORK_TYPST` set to a Typst CLI, the corpus and
 /// the injection attempts as a Typst document must compile without error or warning. With `FORMWORK_RENDER_DIR` set,
 /// the document, its PNG pages and an HTML page of the corpus MathML are written there,
 /// to look at (the HTML in a browser).
@@ -240,7 +240,7 @@ fn word_saved() -> Vec<(String, Vec<(String, String)>)> {
 /// A Word equation read with no stored LaTeX (an equation edited in Word, a 3.x file)
 /// passes the round-trip check when its LaTeX gives an equation with the same
 /// fingerprint. The share of the corpus, as Word saved it, that does so is measured
-/// here; WP-49c's report quotes it. No equation is refused.
+/// here. No equation is refused.
 #[test]
 fn corpus_reads_back_without_stored_latex() {
     let (mut total, mut checked, mut exact) = (0, 0, 0);
