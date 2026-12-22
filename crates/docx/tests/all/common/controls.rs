@@ -1,4 +1,4 @@
-//! A synthetic template with one of each Word content control (STUDY-74 §1.1): plain and
+//! A synthetic template with one of each Word content control: plain and
 //! rich text, date pickers with Word formats, a drop-down list, a combo box, checkbox
 //! controls, a control with a title only, one showing its placeholder, a `formwork:` mark,
 //! `{{…}}` texts, controls in a table cell and around a cell, a repeating section, a

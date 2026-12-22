@@ -90,12 +90,13 @@ pub(super) struct TextBlock {
 pub(super) fn block_text_openers(text: &str, block: TextBlock) -> Option<Vec<usize>> {
     let start = block.range.start;
     let raw = text.get(block.range.clone())?;
-    // comrak keeps this backslash, which `CellReader` does not count.
-    if block.cell && raw.contains(r"\\|") {
-        return None;
-    }
     let content = if block.cell {
-        Cow::Owned(raw.replace(r"\|", "|"))
+        // As `CellReader` counts: `\\|` keeps both its backslashes.
+        let parts: Vec<String> = raw
+            .split(r"\\")
+            .map(|part| part.replace(r"\|", "|"))
+            .collect();
+        Cow::Owned(parts.join(r"\\"))
     } else {
         Cow::Borrowed(raw)
     };
@@ -483,8 +484,9 @@ fn destination(bytes: &[u8]) -> Option<usize> {
 }
 
 /// Finds where the bytes of table cells are in the source text, where a `|` of a cell is
-/// written `\|`. It goes on from the byte it found last, so that asking for the bytes of a
-/// cell in order reads the cell once.
+/// written `\|`. Backslashes pair from the left, as outside a table: `\\|` is an escaped
+/// backslash, then a `|`, and the cell holds all of it. The reader goes on from the byte it
+/// found last, so that asking for the bytes of a cell in order reads the cell once.
 #[derive(Default)]
 struct CellReader {
     /// Where the cell starts.
@@ -508,9 +510,15 @@ impl CellReader {
         }
         let bytes = text.as_bytes();
         while self.at < at {
-            let escaped_pipe = bytes.get(self.source..self.source + 2) == Some(b"\\|");
-            self.source += if escaped_pipe { 2 } else { 1 };
-            self.at += 1;
+            let (source, read) = match bytes.get(self.source..self.source + 2) {
+                Some(br"\|") => (2, 1),
+                // Between the two, stay before them: the second one escapes nothing.
+                Some(br"\\") if self.at + 1 == at => return self.source + 1,
+                Some(br"\\") => (2, 2),
+                _ => (1, 1),
+            };
+            self.source += source;
+            self.at += read;
         }
         self.source
     }

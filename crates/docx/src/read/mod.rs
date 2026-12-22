@@ -1,52 +1,54 @@
-//! DOCX → document model: styles, runs, tracked changes, images (WP-09).
+//! DOCX → document model: styles, runs, tracked changes, images (SPEC §8).
 //!
 //! The body XML becomes a flat list of [`Item`]s (paragraphs, finished blocks and
 //! quote bounds), which [`Reader::group`] folds into code blocks, lists, quotes and alerts.
 
+mod images;
+mod inline;
+mod list;
+mod math;
+mod quote;
+mod review;
+#[cfg(test)]
+mod review_tests;
+mod sizes;
+mod styles;
+mod table;
+#[cfg(test)]
+mod tests;
+pub(crate) mod xml;
+
+pub(crate) use images::ImagePlacer;
+pub(crate) use inline::{TASK_GLYPHS, canonical as canonical_inlines, on_off};
+pub use review::Review;
+pub(crate) use review::read as read_review;
+pub(crate) use styles::{PropertySource, Role, Styles, body_font_family};
+
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use formwork_core::message::{self, Text};
+use formwork_core::message::Text;
 use formwork_core::metadata::Bookmark;
 use formwork_core::warning::Location;
-use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
+use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning, message};
+use inline::{Field, Following};
+use styles::Numbering;
+use xml::Node;
 
+use self::list::continues;
+use self::quote::{alert, nest_quotes};
 use crate::html_table::Room;
-use crate::markdown::{FOOTNOTE_SLACK, MAX_DEPTH};
-use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
+use crate::markdown::FOOTNOTE_SLACK;
+use crate::model::{Block, Inline, ListKind};
 use crate::package::{Package, Relationship};
 use crate::template::{heading_break, toc_break};
 use crate::write::slug::Slugger;
 use crate::write::xml::INDENT_STEP;
-use crate::write::{
-    ALERT_BOOKMARK, CAPTION_BOOKMARK, CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOOKMARK,
-};
-
-mod images;
-mod inline;
-mod math;
-mod review;
-mod sizes;
-mod styles;
-mod table;
-pub(crate) mod xml;
-
-#[cfg(test)]
-mod review_tests;
-#[cfg(test)]
-mod tests;
-
-pub(crate) use images::ImagePlacer;
-use inline::{Field, Following};
-pub(crate) use inline::{TASK_GLYPHS, canonical as canonical_inlines, on_off};
-pub use review::Review;
-pub(crate) use review::read as read_review;
-use styles::Numbering;
-pub(crate) use styles::{PropertySource, Role, Styles, body_font_family};
-use xml::Node;
+use crate::write::{CAPTION_BOOKMARK, CODE_BOOKMARK};
 
 const REL_FOOTNOTES: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
+
 const REL_ENDNOTES: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes";
 
@@ -510,41 +512,6 @@ impl<'a> Reader<'a> {
         out.extend(items);
     }
 
-    /// The quote bound a bookmark element marks, if it bounds a Formwork quote (QUO-02)
-    /// or alert (QUO-05). A quote inside a list item is not restored: its bookmark raises
-    /// a warning, and only tells its list items apart. A range opened inside
-    /// [`MAX_DEPTH`] others is flattened into them, with a warning.
-    fn quote_bound(&mut self, bookmark: &Node) -> Option<Item> {
-        let id = bookmark.attr("w:id")?.to_owned();
-        let name = bookmark.attr("w:name").unwrap_or_default();
-        match bookmark.name.as_str() {
-            "w:bookmarkStart"
-                if name.starts_with(QUOTE_BOOKMARK) || name.starts_with(ALERT_BOOKMARK) =>
-            {
-                if self.open_quotes.len() >= MAX_DEPTH {
-                    self.warn_once(message::htm_01_too_deep(MAX_DEPTH));
-                    return None;
-                }
-                if !self.open_quotes.insert(id.clone()) {
-                    return None;
-                }
-                let alert = name.starts_with(ALERT_BOOKMARK);
-                Some(Item::QuoteStart { id, alert })
-            }
-            "w:bookmarkStart" if name.starts_with(LIST_QUOTE_BOOKMARK) => {
-                self.warn(message::quo_02_in_list());
-                self.open_list_quotes.insert(id);
-                None
-            }
-            "w:bookmarkEnd" if self.open_quotes.remove(&id) => Some(Item::QuoteEnd(id)),
-            "w:bookmarkEnd" => {
-                self.open_list_quotes.remove(&id);
-                None
-            }
-            _ => None,
-        }
-    }
-
     /// Folds paragraphs into code blocks, lists, quotes and alerts, for the items of
     /// `scope`.
     fn group(&mut self, items: Vec<Item>, scope: Scope) -> Vec<Block> {
@@ -665,245 +632,6 @@ impl<'a> Reader<'a> {
         }
         Block::CodeBlock { language, code }
     }
-
-    /// A quote from a run of `Quote` paragraphs; deeper indents were nested quotes (QUO-01).
-    fn quote(&mut self, paragraphs: Vec<Para>) -> Block {
-        let first_indent = paragraphs[0].indent;
-        if paragraphs.iter().any(|p| p.indent != first_indent) {
-            self.warn_nested_quote();
-        }
-        Block::Quote(
-            paragraphs
-                .into_iter()
-                .flat_map(|mut p| p.take_blocks())
-                .collect(),
-        )
-    }
-
-    /// A quote rebuilt from the items between its bookmarks, with the lists and code
-    /// it holds (QUO-02). Nested quotes are flattened into it (QUO-01).
-    fn marked_quote(&mut self, mut items: Vec<Item>) -> Block {
-        // The quote indents everything it holds by one step: without it, lists and
-        // code read as they do outside a quote.
-        for item in &mut items {
-            if let Item::Para(para) = item {
-                para.indent = (para.indent - STEP).max(0);
-            }
-        }
-        if has_nested_quote(&items) {
-            self.warn_nested_quote();
-        }
-        let content = self
-            .group(items, Scope::Quote)
-            .into_iter()
-            .flat_map(|block| match block {
-                Block::Quote(content) => content,
-                block => vec![block],
-            })
-            .collect();
-        Block::Quote(content)
-    }
-
-    /// An alert rebuilt from the items between its bookmarks: the blocks that are not
-    /// in the callout style, such as code and lists, go back into it (QUO-05). When the
-    /// label paragraph lost its style in Word, the blocks stay as they read. An alert
-    /// nested in it, with a range of its own, stays an alert of its own.
-    fn marked_alert(&mut self, items: Vec<Item>) -> Vec<Block> {
-        // The blocks of the nested ranges, which come through grouping in order.
-        let mut nested = Vec::new();
-        let mut flat = Vec::new();
-        for item in nest_quotes(items) {
-            match item {
-                Item::Quote {
-                    content,
-                    alert: true,
-                } => {
-                    for block in self.marked_alert(content) {
-                        nested.push(block.clone());
-                        flat.push(Item::Block(block));
-                    }
-                }
-                item => flat.push(item),
-            }
-        }
-        let mut blocks = self.group(flat, Scope::Alert);
-        let rest: Vec<Block> = blocks.drain(1.min(blocks.len())..).collect();
-        let mut next_nested = 0;
-        let Some(Block::Alert { kind, content }) = blocks.first_mut() else {
-            blocks.extend(rest);
-            return blocks;
-        };
-        for block in rest {
-            if nested.get(next_nested) == Some(&block) {
-                next_nested += 1;
-                content.push(block);
-                continue;
-            }
-            match block {
-                // Callout paragraphs after a code block or a list read as an alert of their own.
-                Block::Alert {
-                    kind: more,
-                    content: paragraphs,
-                } if more == *kind => content.extend(paragraphs),
-                block => content.push(block),
-            }
-        }
-        blocks
-    }
-
-    fn warn_nested_quote(&mut self) {
-        self.warn_once(message::quo_01_nested());
-    }
-
-    /// Builds the lists of a run of list items and continuation paragraphs (LST-03…08).
-    fn lists(&mut self, mut run: Vec<Para>, blocks: &mut Vec<Block>) {
-        if run.iter().any(|p| p.fake) {
-            self.warn(message::lst_07_typed());
-        }
-        // A list cannot skip a level: each item is at most one level below the previous one.
-        let mut previous = None;
-        for list in run.iter_mut().filter_map(|p| p.list.as_mut()) {
-            list.level = previous.map_or(0, |p: u32| list.level.min(p + 1));
-            previous = Some(list.level);
-        }
-        let mut position = 0;
-        blocks.extend(self.list_level(&mut run, &mut position, 0));
-    }
-
-    /// Reads the lists at `level`, until an item of a shallower level.
-    ///
-    /// A new list starts when the kind changes (LST-08) or, at the top level, when
-    /// the numbering instance changes, since each Markdown list has its own.
-    fn list_level(&mut self, run: &mut [Para], position: &mut usize, level: u32) -> Vec<Block> {
-        let mut lists: Vec<List> = Vec::new();
-        let mut current_num = String::new();
-        while let Some(list_ref) = run.get(*position).and_then(|p| p.list.clone()) {
-            if list_ref.level < level {
-                break;
-            }
-            let mut content = run[*position].take_blocks();
-            // An item that starts with another block has no text of its own (LST-04).
-            content.retain(|block| !matches!(block, Block::Paragraph(c) if c.is_empty()));
-            *position += 1;
-            let same_list = lists.last().is_some_and(|l| {
-                std::mem::discriminant(&l.kind) == std::mem::discriminant(&list_ref.kind)
-            }) && (level > 0 || current_num == list_ref.num_id);
-            if !same_list {
-                lists.push(List {
-                    kind: list_ref.kind,
-                    items: Vec::new(),
-                });
-            }
-            current_num = list_ref.num_id;
-            let mut item = ListItem {
-                task: list_ref.task,
-                content,
-            };
-            self.item_body(run, position, level, &mut item);
-            if let Some(list) = lists.last_mut() {
-                list.items.push(item);
-            }
-        }
-        lists.into_iter().map(Block::List).collect()
-    }
-
-    /// Adds continuation paragraphs and nested lists to a list item.
-    fn item_body(
-        &mut self,
-        run: &mut [Para],
-        position: &mut usize,
-        level: u32,
-        item: &mut ListItem,
-    ) {
-        while let Some(next) = run.get(*position) {
-            match &next.list {
-                Some(list) if list.level > level => {
-                    item.content
-                        .extend(self.list_level(run, position, level + 1));
-                }
-                Some(_) => break,
-                None => {
-                    let start = *position;
-                    while run.get(*position).is_some_and(|p| p.list.is_none()) {
-                        *position += 1;
-                    }
-                    let blocks = self.continuation(&mut run[start..*position]);
-                    item.content.extend(blocks);
-                }
-            }
-        }
-    }
-
-    /// Continuation paragraphs of a list item: text and code (LST-04).
-    fn continuation(&mut self, paragraphs: &mut [Para]) -> Vec<Block> {
-        let mut blocks = Vec::new();
-        let mut code: Vec<Vec<Inline>> = Vec::new();
-        let mut index = None;
-        for para in paragraphs {
-            if !code.is_empty() && (para.role != Role::CodeBlock || para.code_start) {
-                blocks.push(self.code_block(index, &std::mem::take(&mut code)));
-            }
-            if para.role == Role::CodeBlock {
-                if code.is_empty() {
-                    index = para.code;
-                }
-                code.push(std::mem::take(&mut para.content));
-            } else {
-                blocks.extend(para.take_blocks());
-            }
-        }
-        if !code.is_empty() {
-            blocks.push(self.code_block(index, &code));
-        }
-        blocks
-    }
-}
-
-/// True when the items of a quote hold a nested quote (QUO-01): a quote paragraph indented
-/// deeper than the quote's own content. Content indents are read after the quote's own step:
-/// a list item at level `n` sits `n + 1` steps in, and its continuation paragraphs at the
-/// same indent as the item.
-fn has_nested_quote(items: &[Item]) -> bool {
-    // Indent of the list item the following paragraphs continue.
-    let mut item_indent = None;
-    items.iter().any(|item| {
-        let Item::Para(p) = item else {
-            item_indent = None;
-            return false;
-        };
-        let quote = p.role == Role::Quote;
-        if let Some(list) = &p.list {
-            let level = i32::try_from(list.level).expect("list levels are capped at MAX_LEVEL");
-            let own = STEP * (level + 1);
-            item_indent = Some(p.indent.max(own));
-            return quote && p.indent > own;
-        }
-        match item_indent {
-            // A nested quote sits deeper than the item, or off the step grid (see `Ctx::indent`).
-            Some(indent) if p.indent > 0 => quote && (p.indent > indent || p.indent % STEP != 0),
-            _ => {
-                item_indent = None;
-                quote && p.indent > 0
-            }
-        }
-    })
-}
-
-/// True when `next` belongs to the same group as `first` (list, code, quote, alert).
-/// A paragraph that starts a bookmarked code block, or follows a code separator, starts
-/// a new group (COD-02, COD-12).
-/// Inside a quote range, an indented quote paragraph continues a list item (QUO-02);
-/// elsewhere it is a quote of its own, and so are the list items of a quote in a list
-/// item.
-fn continues(first: &Para, next: &Para, in_quote: bool) -> bool {
-    if first.list.is_some() {
-        let role = matches!(next.role, Role::Body | Role::CodeBlock)
-            || (in_quote && next.role == Role::Quote);
-        let same_quote = in_quote || (first.role == Role::Quote) == (next.role == Role::Quote);
-        (next.list.is_some() && same_quote) || (next.indent > 0 && role)
-    } else {
-        next.list.is_none() && next.role == first.role && !next.code_start
-    }
 }
 
 /// True when `nodes` hold the bookmark of a Formwork code block (COD-02).
@@ -1003,95 +731,6 @@ fn with_acc_title(source: &str, title: Option<&str>) -> String {
         out.push('\n');
     }
     out
-}
-
-/// Folds the items between the bounds of each Formwork quote or alert into one item
-/// (QUO-02, QUO-05). An alert inside a quote is folded inside the quote's item. A bound
-/// without its pair is dropped, its items left in place: styles decide there.
-fn nest_quotes(items: Vec<Item>) -> Vec<Item> {
-    let mut out = Vec::new();
-    let mut open: Vec<(String, bool, Vec<Item>)> = Vec::new();
-    for item in items {
-        match item {
-            Item::QuoteStart { id, alert } => open.push((id, alert, Vec::new())),
-            Item::QuoteEnd(id) => {
-                let Some(depth) = open.iter().rposition(|(start, _, _)| *start == id) else {
-                    continue;
-                };
-                while open.len() > depth + 1 {
-                    close_unpaired(&mut open, &mut out);
-                }
-                if let Some((_, alert, content)) = open.pop() {
-                    add_item(&mut open, &mut out, Item::Quote { content, alert });
-                }
-            }
-            item => add_item(&mut open, &mut out, item),
-        }
-    }
-    while !open.is_empty() {
-        close_unpaired(&mut open, &mut out);
-    }
-    out
-}
-
-/// Adds an item to the innermost open range, else to `out`.
-fn add_item(open: &mut [(String, bool, Vec<Item>)], out: &mut Vec<Item>, item: Item) {
-    match open.last_mut() {
-        Some((_, _, content)) => content.push(item),
-        None => out.push(item),
-    }
-}
-
-/// Drops the innermost open range, whose end is missing: its items go to the range around it.
-fn close_unpaired(open: &mut Vec<(String, bool, Vec<Item>)>, out: &mut Vec<Item>) {
-    if let Some((_, _, content)) = open.pop() {
-        for item in content {
-            add_item(open, out, item);
-        }
-    }
-}
-
-/// An alert from callout paragraphs. Its first line is the type label when `rule`
-/// accepts it (QUO-03).
-fn alert(kind: AlertKind, mut paragraphs: Vec<Para>, rule: Label) -> Block {
-    let label = format!("{kind:?}").to_lowercase();
-    if let Some(first) = paragraphs
-        .first_mut()
-        .map(|p| &mut p.content)
-        .filter(|_| rule != Label::None)
-    {
-        let split = first
-            .iter()
-            .position(|i| matches!(i, Inline::LineBreak))
-            .unwrap_or(first.len());
-        let head = &first[..split];
-        if flat_text(head)
-            .trim()
-            .trim_end_matches(':')
-            .eq_ignore_ascii_case(&label)
-            && (rule == Label::Any || is_bold(head))
-        {
-            first.drain(..(split + 1).min(first.len()));
-        }
-    }
-    Block::Alert {
-        kind,
-        content: paragraphs
-            .iter_mut()
-            .flat_map(Para::take_blocks)
-            .filter(|block| !matches!(block, Block::Paragraph(c) if c.is_empty()))
-            .collect(),
-    }
-}
-
-/// Whether inlines are bold text, apart from spaces.
-fn is_bold(inlines: &[Inline]) -> bool {
-    inlines.iter().any(|i| matches!(i, Inline::Strong(_)))
-        && inlines.iter().all(|i| match i {
-            Inline::Strong(_) => true,
-            Inline::Text(text) => text.trim().is_empty(),
-            _ => false,
-        })
 }
 
 /// The text of inlines, without formatting.

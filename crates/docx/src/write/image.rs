@@ -36,7 +36,7 @@ const WORD_FONTS: &str = "/Applications/Microsoft Word.app/Contents/Resources/DF
 
 /// System fonts for text inside SVG images and Mermaid diagrams: those of the OS and, on
 /// macOS, those of Word (MER-03). The index keeps each face's names and style; a font file
-/// is memory-mapped while it is read, never copied whole (FIX-25). Cached while in use and
+/// is memory-mapped while it is read, never copied whole. Cached while in use and
 /// droppable through [`crate::release_caches`] in long-lived hosts.
 static FONTS: Mutex<Option<Arc<usvg::fontdb::Database>>> = Mutex::new(None);
 

@@ -444,7 +444,7 @@ mod tests {
 
     #[test]
     fn font_files_are_mapped_not_read_whole() {
-        // FIX-25: `Source::SharedFile` exists only when fontdb maps font files
+        // `Source::SharedFile` exists only when fontdb maps font files
         // (`resvg/memmap-fonts`). Without it, indexing the system fonts reads every file
         // whole, about 460 MB on macOS, and this test no longer compiles.
         let mapped = |source: &Source| matches!(source, Source::SharedFile(..));

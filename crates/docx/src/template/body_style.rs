@@ -1,4 +1,4 @@
-//! The style of the body paragraphs, `Formwork Body` (4.7, SPEC §7, LAY-17): the
+//! The style of the body paragraphs, `Formwork Body` (SPEC §7, LAY-17): the
 //! `layout.body` rules go on it, never on the template's own styles, which the cover, the
 //! tables and the other roles inherit. A conversion adds it to its output and a bake to the
 //! template; the layout report says what the body paragraphs get without the rules.
@@ -165,7 +165,7 @@ fn line_spacing<'a>(styles: &'a Styles, id: &str) -> Option<(Spacing, PropertySo
     Some((spacing, source))
 }
 
-/// What the body paragraphs of `package` get without the body rules (SPEC §10, Layout
+/// What the body paragraphs of `package` get without the body rules (SPEC §10, layout
 /// report): the first-line indent, the line spacing and whether they are justified, from
 /// `Formwork Body` when the template has it, else the body style's chain, else the
 /// document defaults.

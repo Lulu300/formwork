@@ -1,5 +1,5 @@
 //! The default profile of `profiles/default/`: a generator that builds its template and
-//! settings in code, and the checks that the committed files match it (WP-13).
+//! settings in code, and the checks that the committed files match it.
 //!
 //! Run with `FORMWORK_REGENERATE=1` to rewrite the committed files, then
 //! `scripts/default-previews.sh` to render the previews shipped with them.

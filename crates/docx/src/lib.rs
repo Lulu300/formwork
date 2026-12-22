@@ -587,13 +587,13 @@ pub fn binding_warning(template: &[u8]) -> Result<Option<Warning>, Error> {
 }
 
 /// Bakes the layout rules of `profile`, a variant in the language `lang`, that a template
-/// can carry into `template` (L5, SPEC §10): heading page breaks, keep with next and widow
+/// can carry into `template` (SPEC §10): heading page breaks, keep with next and widow
 /// control into its styles, the TOC depth into its TOC, the page numbers into its footers,
 /// the table width, split rows, cell padding and borders into its table style (LAY-09).
 /// The rules the baked template already follows leave the variant (`BakeReport::layout`
 /// and `page_numbers`); those it cannot make redundant stay, with their reason.
 /// The styles whose proofing language is not `lang`'s are listed; those named in `align`
-/// take it (V4-D4, LAY-10).
+/// take it (LAY-10).
 pub fn bake_template(
     template: &[u8],
     profile: &Profile,
@@ -605,7 +605,7 @@ pub fn bake_template(
 
 /// Every place of a template that a field can target: content controls, displayed
 /// properties, checkbox groups, placeholders and short fixed texts of the cover, headers
-/// and footers, with their label and whether `inspect` proposes them (SPEC §10, D10).
+/// and footers, with their label and whether `inspect` proposes them (SPEC §10).
 pub fn template_places(template: &[u8]) -> Result<Vec<Place>, Error> {
     template::places::template_places(template)
 }

@@ -1,5 +1,5 @@
 //! What the theme writers (the Typst PDF, the web page) take from a Markdown document
-//! (SPEC §6.1, V4-D12): the front matter, the fields, the typography, the formulas, the
+//! (SPEC §6.1): the front matter, the fields, the typography, the formulas, the
 //! tables, the pictures and the diagrams of a DOCX conversion, without a Word template.
 //! Each function reuses the DOCX path, so that a document reads the same in every output.
 
@@ -28,7 +28,7 @@ use look::Word;
 use words::Words;
 
 /// The front matter keys a theme shows when its profile has no fields, as a built-in
-/// theme has none (V4-D12): fields from the front matter only.
+/// theme has none: fields from the front matter only.
 const FRONT_MATTER_FIELDS: [&str; 6] = ["title", "subtitle", "author", "date", "version", "status"];
 
 /// A Markdown document as the theme writers take it.
@@ -231,9 +231,9 @@ fn theme_wording(warning: &mut Warning) {
 
 /// The profile a theme output reads the document with: the document's options win, and
 /// each field has a place, since a theme shows every field by its label rather than in a
-/// template (V4-D12), the values of a field with several values joined with `, `. Without
+/// template, the values of a field with several values joined with `, `. Without
 /// fields, the front matter's own keys stand in. The theme's own typography, when the
-/// language unlinked it, replaces the variant's (4.2).
+/// language unlinked it, replaces the variant's.
 fn theme_profile(package: &ProfilePackage, fm: &FrontMatter) -> Profile {
     let profile = &package.profile;
     let mut fields = profile.fields.clone();

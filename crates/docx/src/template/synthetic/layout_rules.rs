@@ -1,5 +1,5 @@
 //! Tests of the layout rules a conversion writes into the output's styles, TOC and body
-//! (V4-D3, LAY-01…05, LAY-12), on variants of the synthetic template. All content is made up.
+//! (LAY-01…05, LAY-12), on variants of the synthetic template. All content is made up.
 
 use std::path::Path;
 
