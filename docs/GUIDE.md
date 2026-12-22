@@ -249,7 +249,7 @@ flowchart LR
 
 **What fails.** A diagram with a syntax error, of an unknown type, too large or too slow to draw stays a code block, with an MER-02 warning naming the diagram (its number and first line) and the reason. `formwork check` draws the diagrams and lists the same warnings before you convert. The desktop app draws them through the CLI installed with it (never a `formwork` found on `PATH`), so a diagram comes out the same in the app, the CLI and the MCP server.
 
-**Back to Markdown.** A picture left unchanged in Word gives back its code block exactly as written, also when it was resized. A cropped picture gives back the whole diagram, with a warning that the crop is lost. A picture changed in Word (Change Picture, an edited SVG) comes back as an image in `<name>_assets/`, and so does a picture that shares its paragraph with text or sits in a heading or a table cell; one converted to shapes is dropped, with an IMG-09 warning. Either way, and for a picture deleted in Word, an MER-01 warning names the diagram by its first line: its Mermaid source is not kept. A DOCX without Formwork's hidden data gives images.
+**Back to Markdown.** A picture left unchanged in Word gives back its code block exactly as written. So does a resized or cropped one, with a warning that the size or the crop is lost (MER-01). A picture changed in Word (Change Picture, an edited SVG) comes back as an image in `<name>_assets/`, and so does a picture that shares its paragraph with text or sits in a heading or a table cell; one converted to shapes is dropped, with an IMG-09 warning. Either way, and for a picture deleted in Word, an MER-01 warning names the diagram by its first line: its Mermaid source is not kept. A DOCX without Formwork's hidden data gives images.
 
 **Turning it off.** `mermaid: false` in a variant's options, or under `formwork:` in the front matter, keeps every `mermaid` block as code, as in Formwork 3.0. In the app, it is the "Mermaid diagrams" switch of the Typography tab. `formwork check` follows the same switch.
 
@@ -1175,7 +1175,7 @@ The warnings of the 4.1 and 4.2 features:
 | TXT-12 | Characters a Word document cannot hold become U+FFFD, with one warning that lists them. |
 | FMT-12 | `formwork: pdf_engine: theme` in the front matter, which 4.0 cannot read: ignored; write `pdf: theme`. |
 
-The layout rules give no warning of their own: `inspect` and `profile show --layout-report` say beforehand what each rule changes. The [LAY entries](pitfalls/LAY.md) explain how the rules are written into the Word file.
+The layout rules give no warning of their own: `inspect` and `profile show --layout-report` say beforehand what each rule changes. The LAY entries ([01 to 12](pitfalls/LAY.md), [13 to 21](pitfalls/LAY-13.md)) explain how the rules are written into the Word file.
 
 ## Known limitations
 
@@ -1189,7 +1189,7 @@ The layout rules give no warning of their own: `inspect` and `profile show --lay
 - **A content control bound to data** (SharePoint columns, custom XML) keeps its binding, and Formwork writes the value into the bound node too. If it cannot find that node, the binding is removed with a TPL-19 warning, and the control no longer updates itself. Bindings that use a full XPath (attributes, `//`, predicates other than a position) are not understood.
 - **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.
 - **A block changed in Word comes back as canonical Markdown, whole.** Change one item and the whole list is rewritten in one style. When kept text would read differently next to an edited block (for example, a footnote label used both by a kept block and by an edited one), the whole body is canonical, with a TXT-05 warning. A DOCX made by Formwork 1.0.0 keeps the text of unchanged blocks, but not nested quotes or remote images.
-- **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.
+- **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning. So are column widths (TBL-06) and picture sizes and crops (IMG-02), which Markdown cannot hold.
 - **A caption edited only in its punctuation or spaces** in Word does not change the picture's title (French writes `Figure 1 : Titre`, so punctuation is not compared). A caption made in Word, or one separated from its picture, reads as a paragraph of its text.
 - **PDF needs Word, LibreOffice or ONLYOFFICE.** Formwork drives an installed engine; it has no PDF engine of its own yet. On Windows, Word exports only in a user session (not from a service); otherwise use LibreOffice or a theme, which needs neither.
 - **Formulas in Word and LibreOffice** have the limits listed under [Formulas](#formulas): a heading's formula becomes flat text when Word updates the table of contents, and LibreOffice draws equations with its own fonts and spacing.

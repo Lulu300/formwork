@@ -11,6 +11,7 @@ use formwork_core::metadata::Bookmark;
 use formwork_core::warning::Location;
 use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
 
+use crate::markdown::{FOOTNOTE_SLACK, MAX_DEPTH};
 use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
 use crate::package::{Package, Relationship};
 use crate::template::{heading_break, toc_break};
@@ -24,9 +25,10 @@ mod images;
 mod inline;
 mod math;
 mod review;
+mod sizes;
 mod styles;
 mod table;
-mod xml;
+pub(crate) mod xml;
 
 #[cfg(test)]
 mod review_tests;
@@ -128,6 +130,7 @@ pub(crate) fn read_pieces(
     let mut blocks = reader.group(items, Scope::Body);
     reader.settle_equations(&mut blocks);
     reader.warn_unmatched_diagrams();
+    reader.warn_sizes();
     debug_assert!(
         !math::holds_placeholder(&mut blocks),
         "an equation placeholder is left in the body"
@@ -241,6 +244,10 @@ struct Reader<'a> {
     rels: HashMap<String, Relationship>,
     part: String,
     notes: HashMap<String, Node>,
+    /// The elements of each note read so far, and how many more its repeated references may
+    /// give (FTN-01).
+    note_sizes: HashMap<String, usize>,
+    note_budget: usize,
     /// Relationships of the footnotes (`f`) and endnotes (`e`) parts, by id.
     note_rels: HashMap<String, HashMap<String, Relationship>>,
     /// Word bookmark name → heading slug, derived from the headings (LNK-01).
@@ -284,6 +291,8 @@ struct Reader<'a> {
     math_marks: Vec<(String, String, usize, usize)>,
     /// Which diagrams of the metadata a picture has matched so far (MER-01).
     diagrams_matched: Vec<bool>,
+    /// The sizes that Markdown drops, and what tells them (TBL-06, IMG-02, MER-01).
+    sizes: sizes::Sizes,
 }
 
 impl<'a> Reader<'a> {
@@ -328,6 +337,8 @@ impl<'a> Reader<'a> {
             rels,
             part,
             notes,
+            note_sizes: HashMap::new(),
+            note_budget: FOOTNOTE_SLACK,
             note_rels,
             heading_targets: HashMap::new(),
             warnings: Vec::new(),
@@ -353,6 +364,7 @@ impl<'a> Reader<'a> {
             html_tables: Vec::new(),
             math_marks: Vec::new(),
             diagrams_matched: vec![false; metadata.map_or(0, |m| m.mermaid.len())],
+            sizes: sizes::Sizes::new(package)?,
         })
     }
 
@@ -496,7 +508,8 @@ impl<'a> Reader<'a> {
 
     /// The quote bound a bookmark element marks, if it bounds a Formwork quote (QUO-02)
     /// or alert (QUO-05). A quote inside a list item is not restored: its bookmark raises
-    /// a warning, and only tells its list items apart.
+    /// a warning, and only tells its list items apart. A range opened inside
+    /// [`MAX_DEPTH`] others is flattened into them, with a warning.
     fn quote_bound(&mut self, bookmark: &Node) -> Option<Item> {
         let id = bookmark.attr("w:id")?.to_owned();
         let name = bookmark.attr("w:name").unwrap_or_default();
@@ -504,7 +517,13 @@ impl<'a> Reader<'a> {
             "w:bookmarkStart"
                 if name.starts_with(QUOTE_BOOKMARK) || name.starts_with(ALERT_BOOKMARK) =>
             {
-                self.open_quotes.insert(id.clone());
+                if self.open_quotes.len() >= MAX_DEPTH {
+                    self.warn_once(message::htm_01_too_deep(MAX_DEPTH));
+                    return None;
+                }
+                if !self.open_quotes.insert(id.clone()) {
+                    return None;
+                }
                 let alert = name.starts_with(ALERT_BOOKMARK);
                 Some(Item::QuoteStart { id, alert })
             }

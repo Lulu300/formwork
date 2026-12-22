@@ -47,7 +47,9 @@
   $effect(() => {
     if (active && !looked) {
       looked = true;
-      untrack(() => cliLookup().then((value) => (found = value), () => (found = "failed")));
+      untrack(() => {
+        cliLookup().then((value) => (found = value), () => (found = "failed"));
+      });
     }
   });
 </script>

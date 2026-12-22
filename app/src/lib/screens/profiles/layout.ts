@@ -70,41 +70,70 @@ const valueOf = (choice: Choice): boolean | undefined =>
   choice === "template" ? undefined : choice === "on";
 
 /** The rows of a `layout` record; unset rules show "as the template", tables fit their content. */
-export function toRows(layout: api.Layout | undefined): LayoutRows {
-  const breaks = layout?.headings?.page_break_before;
-  const after = layout?.headings?.page_break_after ?? [];
+export function toRows(layout: api.Layout = {}): LayoutRows {
   return {
-    enabled: layout?.enabled !== false,
-    tableWidth: layout?.tables?.width ?? "template",
-    splitRows: choiceOf(layout?.tables?.split_rows),
-    pageBreaks: breaks === undefined ? "template" : breaks.length > 0 ? "on" : "off",
+    enabled: layout.enabled !== false,
+    ...tableRows(layout.tables),
+    ...headingRows(layout.headings),
+    ...imageRows(layout.images),
+    ...bodyRows(layout.body),
+    widowControl: choiceOf(layout.widow_control),
+    tocLevels: layout.toc_levels ?? null,
+    keepWithIntro: layout.lists?.keep_with_intro === true,
+  };
+}
+
+const tableRows = (tables: NonNullable<api.Layout["tables"]> = {}) => ({
+  tableWidth: tables.width ?? ("template" as const),
+  splitRows: choiceOf(tables.split_rows),
+  cellPadding: {
+    horizontal: tables.cell_padding?.horizontal ?? null,
+    vertical: tables.cell_padding?.vertical ?? null,
+  },
+  borders: tables.borders ?? null,
+  alignNumbers: tables.align_numbers === true,
+});
+
+function headingRows(headings: NonNullable<api.Layout["headings"]> = {}) {
+  const breaks = headings.page_break_before;
+  const after = headings.page_break_after ?? [];
+  return {
+    pageBreaks: choiceOf(breaks && breaks.length > 0),
     levels: breaks ?? [],
     breaksAfter: after.length > 0,
     afterLevels: after,
-    keepWithNext: choiceOf(layout?.headings?.keep_with_next),
-    widowControl: choiceOf(layout?.widow_control),
-    tocLevels: layout?.toc_levels ?? null,
-    cellPadding: {
-      horizontal: layout?.tables?.cell_padding?.horizontal ?? null,
-      vertical: layout?.tables?.cell_padding?.vertical ?? null,
-    },
-    borders: layout?.tables?.borders ?? null,
-    alignNumbers: layout?.tables?.align_numbers === true,
-    imageWidth: layout?.images?.max_width ?? null,
-    imageAlign: layout?.images?.align ?? null,
-    captions: layout?.images?.captions === true,
-    indent: layout?.body?.first_line_indent ?? null,
-    justify: choiceOf(layout?.body?.justify),
-    lineSpacing: layout?.body?.line_spacing ?? null,
-    numbering: choiceOf(layout?.headings?.numbering),
-    keepWithIntro: layout?.lists?.keep_with_intro === true,
+    keepWithNext: choiceOf(headings.keep_with_next),
+    numbering: choiceOf(headings.numbering),
   };
 }
+
+const imageRows = (images: NonNullable<api.Layout["images"]> = {}) => ({
+  imageWidth: images.max_width ?? null,
+  imageAlign: images.align ?? null,
+  captions: images.captions === true,
+});
+
+const bodyRows = (body: NonNullable<api.Layout["body"]> = {}) => ({
+  indent: body.first_line_indent ?? null,
+  justify: choiceOf(body.justify),
+  lineSpacing: body.line_spacing ?? null,
+});
 
 /** `record` without its unset (`undefined` or `null`) keys; `undefined` when none is set. */
 function setOnly<T extends object>(record: T): { [K in keyof T]?: NonNullable<T[K]> } | undefined {
   const set = Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined && value !== null));
   return Object.keys(set).length > 0 ? (set as { [K in keyof T]?: NonNullable<T[K]> }) : undefined;
+}
+
+/** The `headings` rules of the rows, `undefined` when they set nothing. */
+function headingRecord(rows: LayoutRows): api.Layout["headings"] {
+  const sorted = (levels: number[]) => [...new Set(levels)].toSorted((a, b) => a - b);
+  return setOnly({
+    page_break_before: rows.pageBreaks === "template" ? undefined : rows.pageBreaks === "on" ? sorted(rows.levels) : [],
+    page_break_after: rows.breaksAfter ? sorted(rows.afterLevels) : undefined,
+    keep_with_next: valueOf(rows.keepWithNext),
+    numbering: valueOf(rows.numbering),
+  });
 }
 
 /**
@@ -137,15 +166,8 @@ export function toLayout(rows: LayoutRows): api.Layout | undefined {
     line_spacing: rows.lineSpacing ?? undefined,
   });
   if (body) layout.body = body;
-  const headings: NonNullable<api.Layout["headings"]> = {};
-  if (rows.pageBreaks === "on") headings.page_break_before = [...new Set(rows.levels)].toSorted((a, b) => a - b);
-  if (rows.pageBreaks === "off") headings.page_break_before = [];
-  if (rows.breaksAfter) headings.page_break_after = [...new Set(rows.afterLevels)].toSorted((a, b) => a - b);
-  const keep = valueOf(rows.keepWithNext);
-  if (keep !== undefined) headings.keep_with_next = keep;
-  const numbering = valueOf(rows.numbering);
-  if (numbering !== undefined) headings.numbering = numbering;
-  if (Object.keys(headings).length > 0) layout.headings = headings;
+  const headings = headingRecord(rows);
+  if (headings) layout.headings = headings;
   const widows = valueOf(rows.widowControl);
   if (widows !== undefined) layout.widow_control = widows;
   if (rows.tocLevels !== null) layout.toc_levels = rows.tocLevels;
@@ -428,6 +450,18 @@ export type Row =
   | "lineSpacing"
   | "numbering";
 
+/** Whether the heading page breaks chosen are those of the template: a level it leaves unset has none. */
+function samePageBreaks(rows: LayoutRows, report: api.LayoutReport): boolean {
+  return (
+    rows.pageBreaks !== "template" &&
+    HEADING_LEVELS.every((level) => {
+      const wanted = rows.pageBreaks === "on" && rows.levels.includes(level);
+      const state = report.page_break_before[level - 1]?.state ?? "unset";
+      return wanted ? state === "on" : state === "off" || state === "unset";
+    })
+  );
+}
+
 /**
  * Whether the choice of a row changes nothing, since the template already does it: the
  * row says "no effect", and stays usable. "As the template" never is, nor is any rule
@@ -442,14 +476,7 @@ export function noEffect(row: Row, rows: LayoutRows, report: api.LayoutReport | 
     (choice === "on" && rule.state === "on") || (choice === "off" && rule.state === "off");
   switch (row) {
     case "pageBreaks":
-      return (
-        rows.pageBreaks !== "template" &&
-        HEADING_LEVELS.every((level) => {
-          const wanted = rows.pageBreaks === "on" && rows.levels.includes(level);
-          const state = report.page_break_before[level - 1]?.state ?? "unset";
-          return wanted ? state === "on" : state === "off" || state === "unset";
-        })
-      );
+      return samePageBreaks(rows, report);
     case "keepWithNext":
       return same(rows.keepWithNext, report.keep_with_next);
     case "widowControl":
@@ -471,8 +498,7 @@ export function noEffect(row: Row, rows: LayoutRows, report: api.LayoutReport | 
       return rows.lineSpacing !== null && Number(report.line_spacing.value) === rows.lineSpacing;
     // Without a numbered chain, there is no number to remove (LAY-18).
     case "numbering":
-      return (rows.numbering === "on" && report.heading_numbering.state === "on") ||
-        (rows.numbering === "off" && report.heading_numbering.state !== "on");
+      return rows.numbering === (report.heading_numbering.state === "on" ? "on" : "off");
   }
 }
 

@@ -23,7 +23,7 @@
   import Icon from "$lib/ui/Icon.svelte";
   import NumberField from "$lib/ui/NumberField.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Select, { type SelectOption } from "$lib/ui/Select.svelte";
+  import Select from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import {
     breaksAfterToc,
@@ -34,27 +34,22 @@
     cmLength,
     coverReached,
     HEADING_LEVELS,
-    imageWidths,
     LINE_SPACINGS,
     lengthCm,
     OTHER_SPACING,
     prefilledPadding,
     type LayoutRows,
     noEffect,
-    PAGE_FORMATS,
-    PAGE_POSITIONS,
     pageBreakChip,
     pageNoEffect,
     pageNumberChips,
     type PageNumberRows,
     pageShared,
-    positionText,
     formatSample,
     prefilledLevels,
     ruleChip,
     styleName,
     tableChip,
-    TOC_LEVELS,
     tocBreakChip,
     tocBreakNoEffect,
     tocChip,
@@ -63,8 +58,8 @@
     toPageRows,
     toRows,
   } from "./layout";
+  import { layoutOptions } from "./layout-options";
   import type { ProfileEditor } from "./profile-editor.svelte";
-  import { formatNumber } from "$lib/ui/number";
   import { plural } from "./shared";
   import VariantSwitch from "./VariantSwitch.svelte";
 
@@ -203,69 +198,8 @@
   /** A paragraph text short enough for one warning line. */
   const clipped = (text: string) => (text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text);
 
-  const CHOICES = $derived<{ value: Choice; label: string }[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    { value: "on", label: t("layout.yes") },
-    { value: "off", label: t("layout.no") },
-  ]);
-  const WIDTHS = $derived<{ value: api.TableWidth | "template"; label: string }[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    { value: "content", label: t("layout.widthContent") },
-    { value: "page", label: t("layout.widthPage") },
-  ]);
-  const FORMATS = $derived<SelectOption[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    ...PAGE_FORMATS.map((format) => ({ value: format, label: formatSample(format, editor.lang) })),
-  ]);
-  const POSITIONS = $derived<SelectOption[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    ...PAGE_POSITIONS.map((position) => ({ value: position, label: positionText(position, t) })),
-  ]);
-  const BORDERS = $derived<{ value: api.TableBorders | "template"; label: string }[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    { value: "grid", label: t("layout.bordersGrid") },
-    { value: "horizontal", label: t("layout.bordersHorizontal") },
-  ]);
-  const ALIGNS = $derived<{ value: api.PageNumberPosition | "template"; label: string }[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    { value: "left", label: t("layout.left") },
-    { value: "center", label: t("layout.center") },
-    { value: "right", label: t("layout.right") },
-  ]);
-  /** Rows no template can carry (page break after headings, captions, number columns, lists kept with their introduction, TOC fill, proofing): "As the template" changes nothing. */
-  const NOTHING = $derived<{ value: "template" | "on"; label: string }[]>([
-    { value: "template", label: t("layout.asTemplateNothing") },
-    { value: "on", label: t("layout.yes") },
-  ]);
-  /** The page break after the TOC: unset, Formwork adds one. */
-  const TOC_BREAKS = $derived<{ value: "template" | "off"; label: string }[]>([
-    { value: "template", label: t("layout.asTemplateBreak") },
-    { value: "off", label: t("layout.no") },
-  ]);
-  const CUSTOM = $derived<{ value: "template" | "custom"; label: string }[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    { value: "custom", label: t("layout.custom") },
-  ]);
-  const PADDING = $derived<{ value: "template" | "custom"; label: string }[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    { value: "custom", label: t("layout.paddingCustom") },
-  ]);
-  const SPACINGS = $derived<{ value: string; label: string }[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    ...LINE_SPACINGS.map((spacing) => ({ value: String(spacing), label: formatNumber(spacing, language) })),
-    { value: "other", label: t("layout.other") },
-  ]);
-  const WIDTHS_PERCENT = $derived<SelectOption[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    ...imageWidths(rows.imageWidth).map((width) => ({ value: String(width), label: t("layout.percent", { count: width }) })),
-  ]);
-  const TOC = $derived<SelectOption[]>([
-    { value: "template", label: t("layout.asTemplate") },
-    ...TOC_LEVELS.map((count) => ({
-      value: String(count),
-      label: count === 1 ? t("layout.tocLevel1") : t("layout.tocLevelsTo", { count }),
-    })),
-  ]);
+  /** What the selects and switches of the rows offer. */
+  const lists = $derived(layoutOptions(editor.lang, rows.imageWidth));
 </script>
 
 {#snippet about(title: string, hint: string, chip: Chip | null | undefined, idle: boolean)}
@@ -330,7 +264,7 @@
       {@render about(t("layout.tableWidth"), t("layout.tableWidthHint"), chips?.width, false)}
       <div class="control">
         <SegmentedControl
-          options={WIDTHS}
+          options={lists.tableWidths}
           value={rows.tableWidth}
           label={t("layout.tableWidth")}
           onchange={(width) => update({ tableWidth: width })}
@@ -342,7 +276,7 @@
       {@render about(t("layout.splitRows"), t("layout.splitRowsHint"), chips?.split, false)}
       <div class="control">
         <SegmentedControl
-          options={CHOICES}
+          options={lists.choices}
           value={rows.splitRows}
           label={t("layout.splitRows")}
           onchange={(choice) => update({ splitRows: choice })}
@@ -355,7 +289,7 @@
       {@render about(t("layout.cellPadding"), t("layout.cellPaddingHint"), more?.padding, false)}
       <div class="control">
         <SegmentedControl
-          options={PADDING}
+          options={lists.padding}
           value={paddingSet ? "custom" : "template"}
           label={t("layout.cellPadding")}
           onchange={(choice) => setPadding(choice === "custom")}
@@ -387,7 +321,7 @@
       {@render about(t("layout.borders"), t("layout.bordersHint"), more?.borders, false)}
       <div class="control">
         <SegmentedControl
-          options={BORDERS}
+          options={lists.borders}
           value={rows.borders ?? "template"}
           label={t("layout.borders")}
           onchange={(choice) => update({ borders: choice === "template" ? null : choice })}
@@ -402,7 +336,7 @@
       {@render about(t("layout.alignNumbers"), t("layout.alignNumbersHint"), more?.alignNumbers, false)}
       <div class="control">
         <SegmentedControl
-          options={NOTHING}
+          options={lists.nothingOrOn}
           value={rows.alignNumbers ? "on" : "template"}
           label={t("layout.alignNumbers")}
           onchange={(choice) => update({ alignNumbers: choice === "on" })}
@@ -414,7 +348,7 @@
     <div class="rule">
       {@render about(t("layout.pageBreaks"), t("layout.pageBreaksHint"), chips?.breaks, noEffect("pageBreaks", rows, report))}
       <div class="control">
-        <SegmentedControl options={CHOICES} value={rows.pageBreaks} label={t("layout.pageBreaks")} onchange={setPageBreaks} />
+        <SegmentedControl options={lists.choices} value={rows.pageBreaks} label={t("layout.pageBreaks")} onchange={setPageBreaks} />
       </div>
       {#if rows.pageBreaks === "on"}
         {@render levelChips(rows.levels, (level, on) => update({ levels: toggled(rows.levels, level, on) }))}
@@ -431,7 +365,7 @@
       {@render about(t("layout.pageBreaksAfter"), t("layout.pageBreaksAfterHint"), chips?.after, false)}
       <div class="control">
         <SegmentedControl
-          options={NOTHING}
+          options={lists.nothingOrOn}
           value={rows.breaksAfter ? "on" : "template"}
           label={t("layout.pageBreaksAfter")}
           onchange={setBreaksAfter}
@@ -448,7 +382,7 @@
       {@render about(t("layout.keepWithNext"), t("layout.keepWithNextHint"), chips?.keep, noEffect("keepWithNext", rows, report))}
       <div class="control">
         <SegmentedControl
-          options={CHOICES}
+          options={lists.choices}
           value={rows.keepWithNext}
           label={t("layout.keepWithNext")}
           onchange={(choice) => update({ keepWithNext: choice })}
@@ -460,7 +394,7 @@
       {@render about(t("layout.numbering"), t("layout.numberingHint"), more?.numbering, noEffect("numbering", rows, report))}
       <div class="control">
         <SegmentedControl
-          options={CHOICES}
+          options={lists.choices}
           value={rows.numbering}
           label={t("layout.numbering")}
           onchange={(choice) => update({ numbering: choice })}
@@ -478,7 +412,7 @@
       {@render about(t("layout.indent"), t("layout.indentHint"), more?.indent, noEffect("indent", rows, report))}
       <div class="control">
         <SegmentedControl
-          options={CUSTOM}
+          options={lists.custom}
           value={rows.indent === null ? "template" : "custom"}
           label={t("layout.indent")}
           onchange={(choice) => setIndent(choice === "custom")}
@@ -506,7 +440,7 @@
       {@render about(t("layout.justify"), t("layout.justifyHint"), more?.justify, noEffect("justify", rows, report))}
       <div class="control">
         <SegmentedControl
-          options={CHOICES}
+          options={lists.choices}
           value={rows.justify}
           label={t("layout.justify")}
           onchange={(choice) => update({ justify: choice })}
@@ -517,7 +451,7 @@
     <div class="rule">
       {@render about(t("layout.lineSpacing"), t("layout.lineSpacingHint"), more?.lineSpacing, noEffect("lineSpacing", rows, report))}
       <div class="control">
-        <SegmentedControl options={SPACINGS} value={spacingChoice} label={t("layout.lineSpacing")} onchange={setSpacing} />
+        <SegmentedControl options={lists.spacings} value={spacingChoice} label={t("layout.lineSpacing")} onchange={setSpacing} />
       </div>
       {#if spacingChoice === "other"}
         <div class="extra sub">
@@ -540,7 +474,7 @@
       {@render about(t("layout.widowControl"), t("layout.widowControlHint"), chips?.widows, noEffect("widowControl", rows, report))}
       <div class="control">
         <SegmentedControl
-          options={CHOICES}
+          options={lists.choices}
           value={rows.widowControl}
           label={t("layout.widowControl")}
           onchange={(choice) => update({ widowControl: choice })}
@@ -552,7 +486,7 @@
       {@render about(t("layout.keepWithIntro"), t("layout.keepWithIntroHint"), more?.keepWithIntro, false)}
       <div class="control">
         <SegmentedControl
-          options={NOTHING}
+          options={lists.nothingOrOn}
           value={rows.keepWithIntro ? "on" : "template"}
           label={t("layout.keepWithIntro")}
           onchange={(choice) => update({ keepWithIntro: choice === "on" })}
@@ -565,7 +499,7 @@
       {@render about(t("layout.imageWidth"), t("layout.imageWidthHint"), more?.imageWidth, noEffect("imageWidth", rows, report))}
       <div class="control select">
         <Select
-          options={WIDTHS_PERCENT}
+          options={lists.imageWidths}
           value={rows.imageWidth === null ? "template" : String(rows.imageWidth)}
           labelledby="layout-image-width"
           onchange={(next) => update({ imageWidth: next === "template" ? null : Number(next) })}
@@ -578,7 +512,7 @@
       {@render about(t("layout.imageAlign"), t("layout.imageAlignHint"), more?.imageAlign, noEffect("imageAlign", rows, report))}
       <div class="control">
         <SegmentedControl
-          options={ALIGNS}
+          options={lists.imageAligns}
           value={rows.imageAlign ?? "template"}
           label={t("layout.imageAlign")}
           onchange={(choice) => update({ imageAlign: choice === "template" ? null : choice })}
@@ -590,7 +524,7 @@
       {@render about(t("layout.captions"), t("layout.captionsHint"), more?.captions, false)}
       <div class="control">
         <SegmentedControl
-          options={NOTHING}
+          options={lists.nothingOrOn}
           value={rows.captions ? "on" : "template"}
           label={t("layout.captions")}
           onchange={(choice) => update({ captions: choice === "on" })}
@@ -607,7 +541,7 @@
       {@render about(t("layout.tocLevels"), t("layout.tocLevelsHint"), chips?.toc, noEffect("tocLevels", rows, report))}
       <div class="control select">
         <Select
-          options={TOC}
+          options={lists.tocLevels}
           value={rows.tocLevels === null ? "template" : String(rows.tocLevels)}
           labelledby="layout-toc-levels"
           onchange={(next) => update({ tocLevels: next === "template" ? null : Number(next) })}
@@ -620,7 +554,7 @@
       {@render about(t("layout.pageNumbers"), t("layout.pageNumbersHint"), pageChips?.enabled, pageNoEffect("enabled", pageRows, rows.enabled, report))}
       <div class="control">
         <SegmentedControl
-          options={CHOICES}
+          options={lists.choices}
           value={pageRows.enabled}
           label={t("layout.pageNumbers")}
           onchange={(choice) => updatePages({ enabled: choice })}
@@ -631,7 +565,7 @@
           {@render about(t("layout.pageFormat"), "", pageChips?.format, pageNoEffect("format", pageRows, rows.enabled, report))}
           <div class="control select">
             <Select
-              options={FORMATS}
+              options={lists.pageFormats}
               value={pageRows.format ?? "template"}
               labelledby="layout-page-format"
               onchange={(next) => updatePages({ format: next === "template" ? null : (next as api.PageNumberFormat) })}
@@ -643,7 +577,7 @@
           {@render about(t("layout.pagePosition"), "", pageChips?.position, pageNoEffect("position", pageRows, rows.enabled, report))}
           <div class="control select">
             <Select
-              options={POSITIONS}
+              options={lists.pagePositions}
               value={pageRows.position ?? "template"}
               labelledby="layout-page-position"
               onchange={(next) => updatePages({ position: next === "template" ? null : (next as api.PageNumberPosition) })}
@@ -672,7 +606,7 @@
     {@render about(t("layout.tocBreak"), t("layout.tocBreakHint"), chips?.tocBreak, tocBreakNoEffect(tocBreak, report))}
     <div class="control">
       <SegmentedControl
-        options={TOC_BREAKS}
+        options={lists.tocBreaks}
         value={tocBreak ? "template" : "off"}
         label={t("layout.tocBreak")}
         onchange={(choice) => editor.setTocBreak(editor.lang, choice === "template")}
@@ -684,7 +618,7 @@
     {@render about(t("layout.tocUpdate"), t("layout.tocUpdateHint"), null, false)}
     <div class="control">
       <SegmentedControl
-        options={NOTHING}
+        options={lists.nothingOrOn}
         value={variant.options.toc_update_on_open ? "on" : "template"}
         label={t("layout.tocUpdate")}
         onchange={(choice) => editor.setTocUpdate(editor.lang, choice === "on")}
@@ -697,7 +631,7 @@
     {@render about(t("layout.proofing"), t("layout.proofingHint", { language: languageInText(editor.lang) }), null, false)}
     <div class="control">
       <SegmentedControl
-        options={NOTHING}
+        options={lists.nothingOrOn}
         value={variant.align_proofing ? "on" : "template"}
         label={t("layout.proofing")}
         onchange={(choice) => editor.setAlignProofing(editor.lang, choice === "on")}

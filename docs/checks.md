@@ -14,11 +14,13 @@
 | `cli` | Build of the standalone CLI | When the CLI can change |
 | `app` | The CLI build, then the front end's checks, tests and build, then format, Clippy and tests of the native app | When the app can change |
 
+`npm run check` runs svelte-check, ESLint and knip (unused code); a warning fails. Each exception has its reason beside it.
+
 Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. When splitting a long function would make it harder to follow, use `#[expect(…, reason = "…")]`.
 
 `verify` and `tooling` also reject a private `samples` path in any commit since `origin/main`, even one removed later. They fail in a shallow checkout.
 
-An unknown path selects every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp.md` and the pitfall pages, which tests read. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
+An unknown path selects every suite except `scripts`. So do `docs/GUIDE.md`, the `docs/spec/mcp*.md` pages and the pitfall pages, which tests read. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
 
 A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `scripts` needs the exact ShellCheck and actionlint versions named in `scripts/fw/script-checks.mjs`; `ci/Dockerfile` shows where to download them. It does not lint PowerShell.
 
@@ -43,7 +45,7 @@ In `ci.yml`, the `changes` job selects the jobs with the rules above (`scripts/f
 | Manifest or lockfile | `dependencies` and `msrv` too |
 | Unknown path, workflow, `ci/`, `fw` | All |
 
-A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all. A new job must be in `allJobs` and in the `needs` of `gate`. [RELEASE.md](RELEASE.md#ci-runs) explains manual runs and queues.
+A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all. A new job must be in `allJobs` and in the `needs` of `gate`. [CI](ci.md#ci-runs) explains manual runs and queues.
 
 ## Pitfall evidence
 

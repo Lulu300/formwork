@@ -69,7 +69,7 @@ check_bundle_type() {
 }
 
 # The AppImage tools the bundler (tauri-bundler 2.10.4, in @tauri-apps/cli 2.12.4) would
-# download unpinned. To update them, see docs/RELEASE.md, section 4, Linux.
+# download unpinned. To update them, see docs/release/package.md, AppImage tools.
 apprun_sha=f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
 linuxdeploy_sha=36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
 appimage_plugin_sha=992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3
@@ -79,7 +79,7 @@ fetch_tool() {
     local actual
     curl --proto '=https' --tlsv1.2 -sSfL -o "$2" "$1" || fail "download of $1 failed"
     actual=$(sha256sum "$2" | cut -d' ' -f1)
-    [[ $actual == "$3" ]] || fail "checksum of $1 is $actual, expected $3; see docs/RELEASE.md, section 4, Linux"
+    [[ $actual == "$3" ]] || fail "checksum of $1 is $actual, expected $3; see docs/release/package.md, AppImage tools"
     chmod +x "$2"
 }
 

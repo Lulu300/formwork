@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks a release folder offline before anything is published (docs/RELEASE.md, "Check the
-# update files"). The folder must hold exactly the files the package rules name for this
+# Checks a release folder offline before anything is published (docs/release/
+# update-files.md). The folder must hold exactly the files the package rules name for this
 # version (`release_names` in package-paths.sh): the five packages and their .sha256 files,
 # the macOS app archive, the four .sig files and latest.json, 16 files. Each .sha256 must
 # match its package. Each .sig must verify against `plugins.updater.pubkey` of
@@ -17,7 +17,7 @@
 #
 # Usage: scripts/release-preflight.sh <version> <folder> [<evidence>]
 #   <folder>    the files scripts/publish-github-release.sh uploads, and nothing else
-#   <evidence>  the JSON record of the release source (docs/RELEASE.md, "Release evidence")
+#   <evidence>  the JSON record of the release source (docs/release/evidence.md)
 # Needs: Node, which reads the JSON files and checks the signatures, and git with
 # <evidence>. Exits 1 when a check fails, after listing every failure.
 set -euo pipefail

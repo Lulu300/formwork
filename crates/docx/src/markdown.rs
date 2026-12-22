@@ -124,7 +124,7 @@ const MAX_FOOTNOTE_DEPTH: usize = 16;
 
 /// The footnote nodes a document may expand beyond its own node count, for the footnotes
 /// it references more than once: further references are cut (FTN-01).
-const FOOTNOTE_SLACK: usize = 10_000;
+pub(crate) const FOOTNOTE_SLACK: usize = 10_000;
 
 /// The footnote definitions of `root` by label. A label defined again replaces its
 /// earlier definition, which is dropped with a warning (FTN-02).

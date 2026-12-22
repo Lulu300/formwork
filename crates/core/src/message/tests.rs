@@ -4,13 +4,20 @@ use std::path::PathBuf;
 use super::*;
 use crate::Error;
 
-/// The pitfall file of one category, e.g. `docs/pitfalls/TPL.md`.
-fn pitfalls(category: &str) -> String {
-    let path = format!(
-        "{}/../../docs/pitfalls/{category}.md",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("{path} is missing"))
+/// The page of `docs/pitfalls/` that the ID leads to: the last one of its category named after an
+/// ID up to it. `TPL-07` is in `TPL.md`, `TPL-28` in `TPL-24.md`.
+fn pitfall_page(id: &str) -> String {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/pitfalls");
+    let page = std::fs::read_dir(folder)
+        .expect("docs/pitfalls")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            name.starts_with(&id[..3]) && name <= id
+        })
+        .max_by_key(|path| path.file_stem().unwrap().to_owned())
+        .unwrap_or_else(|| panic!("no page for {id}"));
+    std::fs::read_to_string(page).unwrap()
 }
 
 /// The `{name}` placeholders of a text.
@@ -53,7 +60,7 @@ fn warning_keys_start_with_a_known_pitfall_id() {
         }
         assert!(id.is_match(prefix), "{}: not a pitfall ID", message.key);
         assert!(
-            pitfalls(&prefix[..3]).contains(&format!("| {prefix} |")),
+            pitfall_page(prefix).contains(&format!("| {prefix} |")),
             "{prefix} is not in docs/pitfalls/"
         );
     }
@@ -471,6 +478,14 @@ fn english_texts_are_unchanged() {
             "Image `a.png` cannot be read; its alt text is kept: denied",
         ),
         (
+            img_02_crop(2),
+            "The crop of pictures in the document is lost, as Markdown has none: they come back whole, and the next conversion gives them their native size, capped to the text width; pictures concerned: 2",
+        ),
+        (
+            img_02_size(2),
+            "The size pictures have in the document is dropped, as Markdown has none: the next conversion gives them their native size, capped to the text width; pictures concerned: 2",
+        ),
+        (
             img_04_bad_data_uri(),
             "An image `data:` URI cannot be decoded; its alt text is kept",
         ),
@@ -586,6 +601,10 @@ fn english_texts_are_unchanged() {
         (
             mer_01_changed("flowchart LR"),
             "Mermaid diagram `flowchart LR` was changed or removed in Word: its source is dropped, and a changed picture comes back as an image",
+        ),
+        (
+            mer_01_resized("flowchart LR"),
+            "Mermaid diagram `flowchart LR` was resized in Word: the size is lost, its whole source comes back",
         ),
         (
             mer_01_placed("pie"),
@@ -968,12 +987,20 @@ fn english_texts_are_unchanged() {
             "a table without a header row uses its first row as header",
         ),
         (
+            tbl_06_widths(2),
+            "Column widths set in the document are dropped, as Markdown has none: the next conversion works them out again; tables concerned: 2",
+        ),
+        (
             tbl_08_extra_cells(3),
             "A row has more cells than the header; the table gets 3 columns",
         ),
         (
             tbl_09_span(),
-            "A cell span overlaps another cell or passes the last row; it is shortened",
+            "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
+        ),
+        (
+            tbl_09_columns(63),
+            "A table is far too large for its content: only its first 63 columns are kept, the most Word allows, and the text of the others is dropped",
         ),
         (
             tpl_01_not_found("placeholder:[Title]", "title"),

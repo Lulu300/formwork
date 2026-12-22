@@ -327,7 +327,7 @@ export function openTargets(path: string, conversion: api.Conversion | null): Op
 }
 
 /** Whether `path` is `folder` or lies inside it, with `/` or `\` separators. */
-export function isInside(path: string, folder: string): boolean {
+function isInside(path: string, folder: string): boolean {
   if (path === folder) return true;
   const base = folder.replace(/[\\/]+$/, "");
   return path.startsWith(`${base}/`) || path.startsWith(`${base}\\`);

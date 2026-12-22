@@ -145,6 +145,7 @@ export function themeCover(profile: api.ProfileFamily, lang: string): string | n
 export const MAX_COVERS = 3;
 
 /** The covers being made, by key, so that each is made once at a time. */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- never shown
 const making = new Set<string>();
 
 /** The covers waiting for a free slot, in the order asked. */
@@ -179,8 +180,8 @@ export function loadThemeCover(profile: api.ProfileFamily, lang: string): void {
 
 /** Forgets the covers of profile variants that are no longer in `profiles` or were saved since: their keys would stay for the session. */
 export function forgetStaleCovers(profiles: api.ProfileFamily[]): void {
-  const live = new Set(profiles.flatMap((profile) => Object.keys(profile.variants).map((lang) => coverKey(profile, lang))));
-  for (const key of [...covers.keys()]) if (!live.has(key)) covers.delete(key);
+  const live = profiles.flatMap((profile) => Object.keys(profile.variants).map((lang) => coverKey(profile, lang)));
+  for (const key of [...covers.keys()]) if (!live.includes(key)) covers.delete(key);
 }
 
 /** Forgets every cover and cancels those not started: the profile list was read again, and each cover is asked for again. */

@@ -14,7 +14,7 @@ const evidenceFile = "docs/pitfalls/evidence.json";
 export function inventory(root) {
   const dir = join(root, "docs/pitfalls");
   const rows = new Map();
-  for (const name of readdirSync(dir).filter(n => /^[A-Z]{3}\.md$/.test(n)).sort()) {
+  for (const name of readdirSync(dir).filter(n => /^[A-Z]{3}(?:-\d{2,3})?\.md$/.test(n)).sort()) {
     for (const line of readFileSync(join(dir, name), "utf8").split("\n")) {
       const cells = line.split("|").map(cell => cell.trim());
       if (cells.length < 5 || !idPattern.test(cells[1])) continue;

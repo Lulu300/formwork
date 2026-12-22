@@ -8,9 +8,11 @@ use formwork_core::message;
 use formwork_core::warning::Location;
 
 use super::math::{Equation, placeholder_of};
+use super::sizes::{Change, cropped_blips};
 use super::styles::Role;
 use super::xml::Node;
 use super::{Item, ListRef, Para, Reader, Scope};
+use crate::markdown::MAX_DEPTH;
 use crate::model::{Block, Inline, ListKind, push_inline};
 use crate::package::sha256_hex;
 use crate::write::{CODE_BOOKMARK, MATH_BOOKMARK, MAX_LEVEL};
@@ -101,6 +103,8 @@ pub(super) struct Field {
     instr: String,
     in_result: bool,
     result: Vec<Atom>,
+    /// Fields open in this one, nested too deep to be read: their results are its own.
+    too_deep: usize,
 }
 
 enum FieldKind {
@@ -114,6 +118,13 @@ enum FieldKind {
 }
 
 impl Field {
+    /// Whether the instruction starts with `keyword`, told without reading all of it: this
+    /// is asked for each run and paragraph in the field.
+    fn is(&self, keyword: &str) -> bool {
+        let first = self.instr.split_whitespace().next();
+        first.is_some_and(|word| word.eq_ignore_ascii_case(keyword))
+    }
+
     fn kind(&self) -> FieldKind {
         let words = split_instruction(&self.instr);
         match words.first().map(|w| w.to_uppercase()).as_deref() {
@@ -235,11 +246,14 @@ impl Reader<'_> {
         let saved_heading = self.in_heading;
         self.in_code = role == Role::CodeBlock;
         self.in_heading = matches!(role, Role::Heading(_));
+        let indents = self.indents_of(role, ppr);
+        let saved_indents = self.sizes.enter_paragraph(indents);
         self.toc_here = false;
         let mut atoms = Vec::new();
         self.walk(p, &mut atoms);
         self.in_code = saved_code;
         self.in_heading = saved_heading;
+        self.sizes.enter_paragraph(saved_indents);
         let pending = std::mem::replace(&mut self.pending, saved_pending);
         if inside_toc {
             return;
@@ -314,7 +328,9 @@ impl Reader<'_> {
     pub(super) fn paragraph_inlines(&mut self, p: &Node) -> Vec<Inline> {
         self.paragraphs_seen += 1;
         let mut atoms = Vec::new();
+        let saved_indents = self.sizes.enter_paragraph(vec![0]);
         self.walk(p, &mut atoms);
+        self.sizes.enter_paragraph(saved_indents);
         let atoms = self.resolve_hidden(atoms);
         let atoms = self.place_diagrams(atoms);
         let mut content = nest(atoms);
@@ -514,11 +530,7 @@ impl Reader<'_> {
     // ---- Walking inline content ----
 
     fn in_link(&self) -> bool {
-        self.link_depth > 0
-            || self
-                .fields
-                .iter()
-                .any(|f| matches!(f.kind(), FieldKind::Hyperlink { .. }))
+        self.link_depth > 0 || self.fields.iter().any(|f| f.is("HYPERLINK"))
     }
 
     /// Adds an atom to the innermost open field result, else to `out`. An instruction is not content.
@@ -537,10 +549,10 @@ impl Reader<'_> {
                 "w:r" => self.run(child, out),
                 "w:hyperlink" => self.hyperlink(child, out),
                 "w:fldSimple" => {
-                    self.fields.push(Field {
+                    self.open_field(Field {
                         instr: child.attr("w:instr").unwrap_or_default().to_owned(),
                         in_result: true,
-                        result: Vec::new(),
+                        ..Field::default()
                     });
                     self.mark_toc();
                     self.walk(child, out);
@@ -706,6 +718,10 @@ impl Reader<'_> {
             (None, None) => None,
         };
         match target {
+            Some(_) if self.link_depth + self.fields.len() >= MAX_DEPTH => {
+                self.warn_once(message::htm_01_too_deep(MAX_DEPTH));
+                inner.into_iter().for_each(|a| self.push(out, a));
+            }
             Some(url) if !inner.is_empty() => {
                 let content = nest(inner);
                 let link = Inline::Link {
@@ -730,26 +746,40 @@ impl Reader<'_> {
     /// True while reading the entries of a TOC field. Word regenerates them, so
     /// nothing found there is content and nothing there is worth a warning.
     pub(super) fn in_toc(&self) -> bool {
-        self.fields
-            .iter()
-            .any(|f| f.in_result && matches!(f.kind(), FieldKind::Toc))
+        self.fields.iter().any(|f| f.in_result && f.is("TOC"))
     }
 
     fn mark_toc(&mut self) {
         if self
             .fields
             .last()
-            .is_some_and(|f| f.in_result && matches!(f.kind(), FieldKind::Toc))
+            .is_some_and(|f| f.in_result && f.is("TOC"))
         {
             self.toc_here = true;
         }
     }
 
+    /// Opens a field. One past the [`MAX_DEPTH`]th open is not read, only its result: links
+    /// nested in links would make the content too deep to walk.
+    fn open_field(&mut self, field: Field) {
+        if self.fields.len() < MAX_DEPTH {
+            self.fields.push(field);
+        } else if let Some(deepest) = self.fields.last_mut() {
+            deepest.too_deep += 1;
+            self.warn_once(message::htm_01_too_deep(MAX_DEPTH));
+        }
+    }
+
+    /// The innermost open field, when it is read.
+    fn field(&mut self) -> Option<&mut Field> {
+        self.fields.last_mut().filter(|field| field.too_deep == 0)
+    }
+
     fn field_char(&mut self, kind: &str, out: &mut Vec<Atom>) {
         match kind {
-            "begin" => self.fields.push(Field::default()),
+            "begin" => self.open_field(Field::default()),
             "separate" => {
-                if let Some(field) = self.fields.last_mut() {
+                if let Some(field) = self.field() {
                     field.in_result = true;
                 }
                 self.mark_toc();
@@ -761,6 +791,10 @@ impl Reader<'_> {
 
     /// Closes a field: links and references become links, others keep their result (WRD-05).
     fn end_field(&mut self, out: &mut Vec<Atom>) {
+        if let Some(deepest) = self.fields.last_mut().filter(|field| field.too_deep > 0) {
+            deepest.too_deep -= 1;
+            return;
+        }
         let Some(field) = self.fields.pop() else {
             return;
         };
@@ -859,7 +893,7 @@ impl Reader<'_> {
                     }
                 }
                 "w:instrText" => {
-                    if let Some(field) = self.fields.last_mut().filter(|f| !f.in_result) {
+                    if let Some(field) = self.field().filter(|f| !f.in_result) {
                         field.instr.push_str(&child.text());
                     }
                 }
@@ -981,7 +1015,8 @@ impl Reader<'_> {
 
     /// Reads what a drawing holds. False when there is nothing Markdown can keep.
     fn drawing_content(&mut self, node: &Node, out: &mut Vec<Atom>) -> bool {
-        let boxes = node.descendants("w:txbxContent", &["mc:Fallback"]);
+        // A text box in another one is read with it.
+        let boxes = node.descendants("w:txbxContent", &["mc:Fallback", "w:txbxContent"]);
         if !boxes.is_empty() {
             self.warn(message::wrd_03_text_box());
             let (saved_code, saved_toc, saved_pending) = (
@@ -1003,27 +1038,32 @@ impl Reader<'_> {
             .and_then(|p| p.attr("title"))
             .filter(|t| !t.is_empty());
         // Each picture's parts, best first: the SVG source before its PNG fallback,
-        // so the image matches its manifest entry (IMG-04).
-        let mut pictures: Vec<Vec<&str>> = node
+        // so the image matches its manifest entry (IMG-04). And whether it is cropped.
+        let crops = cropped_blips(node);
+        let mut pictures: Vec<(Vec<&str>, bool)> = node
             .descendants("a:blip", &[])
             .into_iter()
             .map(|blip| {
-                blip.descendants("asvg:svgBlip", &[])
+                let ids = blip
+                    .descendants("asvg:svgBlip", &[])
                     .into_iter()
                     .chain([blip])
                     .filter_map(|b| b.attr("r:embed"))
-                    .collect()
+                    .collect();
+                (ids, crops.contains(&std::ptr::from_ref(blip)))
             })
             .collect();
         pictures.extend(
             node.descendants("v:imagedata", &[])
                 .into_iter()
                 .filter_map(|d| d.attr("r:id").or(d.attr("o:relid")))
-                .map(|id| vec![id]),
+                .map(|id| (vec![id], false)),
         );
         let package = self.package;
         let mut found = false;
-        for ids in pictures {
+        // A size shared by several pictures, as in a group, is that of none of them.
+        let alone = pictures.len() == 1;
+        for (ids, cropped) in pictures {
             let Some((target, data)) = ids.into_iter().find_map(|id| {
                 let rel = self.rels.get(id).filter(|r| !r.external)?;
                 Some((rel.target.clone(), package.part(&rel.target)?))
@@ -1031,7 +1071,15 @@ impl Reader<'_> {
                 continue;
             };
             found = true;
-            if let Some(source) = self.matched_diagram(node, data) {
+            // A crop changes the size too: one warning says that both are lost.
+            let change = if cropped {
+                Some(Change::Cropped)
+            } else if alone && self.is_resized(node, &target, data) {
+                Some(Change::Resized)
+            } else {
+                None
+            };
+            if let Some(source) = self.matched_diagram(data, change) {
                 let diagram = Diagram {
                     source,
                     part: target,
@@ -1041,6 +1089,9 @@ impl Reader<'_> {
                 let leaf = Leaf::Diagram(Box::new(diagram));
                 self.push(out, Atom { fmt: 0, leaf });
                 continue;
+            }
+            if let Some(change) = change {
+                self.count_changed_picture(change);
             }
             let src = self.images.place(&target, data);
             let image = Inline::Image {
@@ -1061,9 +1112,9 @@ impl Reader<'_> {
 
     /// The source of the diagram whose SVG part is `data`: the first entry of the
     /// metadata with its hash that no picture has matched yet, so that duplicates match in
-    /// order (MER-01). A cropped picture still matches, with a warning that the crop is
-    /// lost.
-    fn matched_diagram(&mut self, drawing: &Node, data: &[u8]) -> Option<String> {
+    /// order (MER-01). A cropped or resized picture still matches, with a warning that the
+    /// `change` is lost.
+    fn matched_diagram(&mut self, data: &[u8], change: Option<Change>) -> Option<String> {
         let entries = &self.metadata?.mermaid;
         let hash = sha256_hex(data);
         let index = entries
@@ -1072,13 +1123,10 @@ impl Reader<'_> {
             .position(|(entry, matched)| !matched && entry.hash == hash)?;
         self.diagrams_matched[index] = true;
         let source = entries[index].source.clone();
-        let cropped = drawing.descendants("a:srcRect", &[]).iter().any(|rect| {
-            ["l", "t", "r", "b"]
-                .iter()
-                .any(|side| rect.attr(side).is_some_and(|v| v.parse::<i64>() != Ok(0)))
-        });
-        if cropped {
-            self.warn(crate::diagram::cropped(&source));
+        match change {
+            Some(Change::Cropped) => self.warn(crate::diagram::cropped(&source)),
+            Some(Change::Resized) => self.warn(crate::diagram::resized(&source)),
+            None => {}
         }
         Some(source)
     }
@@ -1107,12 +1155,24 @@ impl Reader<'_> {
             .collect()
     }
 
-    /// The content of a footnote or endnote, read with the body rules (FTN).
+    /// The content of a footnote or endnote, read with the body rules (FTN). Word refers to
+    /// each note once: what a crafted file repeats is bounded (FTN-01).
     fn note(&mut self, prefix: &str, id: &str) -> Option<Vec<Block>> {
         if self.note_depth > 0 {
             return None;
         }
-        let note = self.notes.get(&format!("{prefix}{id}"))?.clone();
+        let key = format!("{prefix}{id}");
+        let note = self.notes.get(&key)?;
+        if let Some(size) = self.note_sizes.get(&key) {
+            let Some(left) = self.note_budget.checked_sub(*size) else {
+                self.warn_once(message::ftn_01_cut(id));
+                return None;
+            };
+            self.note_budget = left;
+        } else {
+            self.note_sizes.insert(key, note.size());
+        }
+        let note = note.clone();
         self.note_depth += 1;
         // Links and images of a note use the relationships of its own part.
         let own_rels = self.note_rels.remove(prefix).unwrap_or_default();
@@ -1192,23 +1252,27 @@ impl Following {
 
 /// A paragraph with no list, to be filled in.
 fn plain_para(ppr: Option<&Node>) -> Para {
-    let indent = ppr
-        .and_then(|n| n.child("w:ind"))
-        .and_then(|i| i.attr("w:left").or(i.attr("w:start")))
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0)
-        // A negative indent reaches into the margin: for reading, it is no indent.
-        .max(0);
     Para {
         role: Role::Body,
         list: None,
-        indent,
+        indent: own_indent(ppr),
         content: Vec::new(),
         fake: false,
         code: None,
         code_start: false,
         display: Vec::new(),
     }
+}
+
+/// The left indent a paragraph with the properties `ppr` sets itself, in twips; 0 without
+/// one.
+pub(super) fn own_indent(ppr: Option<&Node>) -> i32 {
+    ppr.and_then(|n| n.child("w:ind"))
+        .and_then(|i| i.attr("w:left").or(i.attr("w:start")))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+        // A negative indent reaches into the margin: for reading, it is no indent.
+        .max(0)
 }
 
 pub(super) fn symbol(sym: &Node) -> Option<char> {
