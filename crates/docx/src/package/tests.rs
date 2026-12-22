@@ -259,3 +259,12 @@ fn rejects_legacy_doc_and_garbage() {
     );
     assert!(matches!(Package::open(b"not a zip"), Err(Error::Docx(_))));
 }
+
+/// Documents store these hashes: their form must not change.
+#[test]
+fn a_hash_is_the_sha_256_in_lowercase_hex() {
+    assert_eq!(
+        sha256_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+}

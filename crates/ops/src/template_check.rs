@@ -94,10 +94,7 @@ pub(crate) fn replace_record(
 /// The SHA-256 of the Word template of the variant `key` of `package`; `None` without one.
 fn template_hash(package: &FamilyPackage, key: &str) -> Option<String> {
     let path = package.family.variants.get(key)?.template.as_ref()?;
-    Some(format!(
-        "{:x}",
-        Sha256::digest(package.templates.get(path)?)
-    ))
+    Some(hex::encode(Sha256::digest(package.templates.get(path)?)))
 }
 
 fn no_word_template(key: &str) -> Error {

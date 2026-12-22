@@ -427,7 +427,7 @@ fn hashes(blocks: &[Block]) -> Vec<String> {
         .map(|block| {
             let mut hasher = Hasher(Sha256::new());
             write!(hasher, "{block:?}").expect("hashing cannot fail");
-            format!("{:x}", hasher.0.finalize())
+            hex::encode(hasher.0.finalize())
         })
         .collect()
 }
