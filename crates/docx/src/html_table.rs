@@ -24,9 +24,44 @@ pub(crate) const MAX_COLSPAN: usize = 1000;
 /// The most columns Word gives a table.
 pub(crate) const MAX_COLUMNS: u8 = 63;
 
-/// The cells the tables of one document may add, in all, to those their content allows: see
+/// What the tables read from a file may still add to what it holds: see
 /// [`HtmlTable::fit`].
-pub(crate) const SPARE_CELLS: usize = 100_000;
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Room {
+    /// Cells a Word table needs besides those of the file: empty, or below a merged one.
+    pub cells: usize,
+    /// Slots of the grids.
+    pub slots: usize,
+}
+
+impl Room {
+    /// What the tables of one document share.
+    pub(crate) const DOCUMENT: Self = Self {
+        cells: 100_000,
+        slots: 1_000_000,
+    };
+    /// For tables bounded before.
+    pub(crate) const UNBOUNDED: Self = Self {
+        cells: usize::MAX,
+        slots: usize::MAX,
+    };
+
+    /// The room of a table for which the file holds `rows` rows and `cells` cells: that of
+    /// the document, and more for this content.
+    pub(crate) fn of_table(self, rows: usize, cells: usize) -> Self {
+        let slots = usize::from(MAX_COLUMNS) * (rows + cells);
+        Self {
+            cells: self.cells.saturating_add(8 * cells),
+            slots: self.slots.saturating_add(slots),
+        }
+    }
+
+    /// Takes what a table used of the room of the document: all but the `left` part.
+    pub(crate) fn keep(&mut self, left: Self) {
+        self.cells = self.cells.min(left.cells);
+        self.slots = self.slots.min(left.slots);
+    }
+}
 
 /// `rowspan="0"`: the cell spans the rows to the end of the table.
 const TO_LAST_ROW: usize = usize::MAX;
@@ -134,28 +169,22 @@ impl HtmlTable {
     }
 
     /// Lays out a table read from a file, whose spans may ask for far more than it holds:
-    /// what they add is bounded by its content, the cells `merged` into those above
-    /// included, and by the `spare` cells of the document, which it takes from. Gives the
-    /// warnings about what is lost (TBL-09).
+    /// what they add is bounded by `room`, which it takes from ([`Room::of_table`]). Gives
+    /// the warnings about what is lost (TBL-09).
     ///
     /// A span over [`MAX_COLSPAN`] columns ends at the last column of the other rows. A
     /// table still far larger than its content loses its spans, then its cells past column
     /// [`MAX_COLUMNS`].
-    pub(crate) fn fit(&mut self, merged: usize, spare: &mut usize) -> Vec<Text> {
-        let cells = merged + self.rows.iter().map(Vec::len).sum::<usize>();
-        let slots = 1_000_000 + usize::from(MAX_COLUMNS) * (self.rows.len() + cells);
-        // Cells a Word table needs besides those of the file, empty or below a merged one.
-        let allowed = 8 * cells;
-        let added = spare.saturating_add(allowed);
+    pub(crate) fn fit(&mut self, room: &mut Room) -> Vec<Text> {
         let mut shortened = self.shorten_spans();
         let mut warnings = Vec::new();
         let mut placed = self
-            .place(slots, added)
+            .place(room.slots, room.cells)
             .or_else(|| {
                 if self.unmerge() {
                     warnings.push(message::tbl_09_unmerged());
                 }
-                self.place(slots, added)
+                self.place(room.slots, room.cells)
             })
             .or_else(|| {
                 if self.cut_columns() {
@@ -168,8 +197,10 @@ impl HtmlTable {
         if shortened {
             warnings.insert(0, message::tbl_09_span());
         }
-        let used = placed.below + self.fill(&mut placed.grid, added - placed.below);
-        *spare -= used.saturating_sub(allowed);
+        room.cells -= placed.below;
+        room.cells -= self.fill(&mut placed.grid, room.cells);
+        let slots = placed.grid.iter().map(Vec::len).sum();
+        room.slots = room.slots.saturating_sub(slots);
         warnings
     }
 
@@ -493,9 +524,9 @@ pub(crate) struct Parsed<'h> {
 ///
 /// Header rows are the leading rows in `<thead>` or made of `<th>` cells. A nested table
 /// keeps its text in its cell; other tags and attributes a Word table cannot hold are
-/// dropped, their text kept. Each drop gives a warning (HTM-01). `spare`: see
-/// [`HtmlTable::fit`].
-pub(crate) fn parse<'h>(html: &'h str, spare: &mut usize) -> Option<Parsed<'h>> {
+/// dropped, their text kept. Each drop gives a warning (HTM-01). The table
+/// takes from the `room` of the document.
+pub(crate) fn parse<'h>(html: &'h str, room: &mut Room) -> Option<Parsed<'h>> {
     let (
         Token::Start {
             name,
@@ -520,7 +551,7 @@ pub(crate) fn parse<'h>(html: &'h str, spare: &mut usize) -> Option<Parsed<'h>> 
             break;
         }
     }
-    let (table, stray, warnings) = parser.finish(spare)?;
+    let (table, stray, warnings) = parser.finish(room)?;
     Some(Parsed {
         table,
         stray,
@@ -861,7 +892,7 @@ impl Parser {
     }
 
     /// The table, the stray content and the warnings. `None` without any cell.
-    fn finish(mut self, spare: &mut usize) -> Option<(HtmlTable, Vec<Inline>, Vec<Text>)> {
+    fn finish(mut self, room: &mut Room) -> Option<(HtmlTable, Vec<Inline>, Vec<Text>)> {
         self.close_row();
         if self.rows.iter().all(|row| row.cells.is_empty()) {
             return None;
@@ -875,7 +906,10 @@ impl Parser {
             rows: self.rows.into_iter().map(|row| row.cells).collect(),
             header_rows,
         };
-        self.warnings.extend(table.fit(0, spare));
+        let cells = table.rows.iter().map(Vec::len).sum();
+        let mut left = room.of_table(table.rows.len(), cells);
+        self.warnings.extend(table.fit(&mut left));
+        room.keep(left);
         let mut stray = self.stray;
         collapse_spaces(&mut stray, &mut false);
         Some((table, canonical_inlines(&stray), self.warnings))
@@ -1007,8 +1041,7 @@ mod tests {
     }
 
     fn parse(html: &str) -> Option<Parsed<'_>> {
-        let mut spare = SPARE_CELLS;
-        super::parse(html, &mut spare)
+        super::parse(html, &mut { Room::DOCUMENT })
     }
 
     /// The canonical HTML of the table `html` starts with, and the warning keys.
@@ -1115,8 +1148,11 @@ mod tests {
                 vec!["TBL-09.columns"],
             ),
         ] {
-            let mut spare = 5_000;
-            let parsed = super::parse(&html, &mut spare).expect("a table");
+            let mut room = Room {
+                cells: 5_000,
+                ..Room::DOCUMENT
+            };
+            let parsed = super::parse(&html, &mut room).expect("a table");
             let keys: Vec<_> = parsed.warnings.iter().map(Text::key).collect();
             assert_eq!(keys, expected, "{html:.40}");
             let mut table = parsed.table;
@@ -1138,10 +1174,10 @@ mod tests {
 
         // The tables of a document share what they may add.
         let html = table(cells("<td rowspan=0>a", 63), "<tr>");
-        let mut spare = SPARE_CELLS;
+        let mut room = Room::DOCUMENT;
         let mut warned = 0;
         for _ in 0..20 {
-            let parsed = super::parse(&html, &mut spare).expect("a table");
+            let parsed = super::parse(&html, &mut room).expect("a table");
             warned += parsed.warnings.len();
         }
         assert_eq!(warned, 19);

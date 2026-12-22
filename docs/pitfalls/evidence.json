@@ -235,6 +235,10 @@
         },
         {
           "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "tbl_09_skipped_columns_do_not_make_a_table_larger"
+        },
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
           "name": "tbl_09_wide_and_long_merged_word_tables_are_kept"
         },
         {
