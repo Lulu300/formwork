@@ -22,11 +22,14 @@ use crate::package::REL_BASE;
 /// EMUs per pixel at 96 DPI.
 const EMU_PER_PIXEL: f64 = 9525.0;
 /// EMUs per twip.
-pub(super) const EMU_PER_TWIP: u64 = 635;
+pub(crate) const EMU_PER_TWIP: u64 = 635;
 /// Scale of the PNG fallback of an SVG, for a sharp print.
 const SVG_FALLBACK_SCALE: f32 = 2.0;
 /// Largest side of the PNG fallback, in pixels.
 const SVG_FALLBACK_MAX: f32 = 4096.0;
+
+/// Room left under a diagram as tall as the text, for the spacing of its paragraph: 1 cm.
+const DIAGRAM_SPACING: u32 = 567;
 
 /// The fonts Word ships inside its app on macOS (Calibri, Cambria…), which the readers of
 /// a document made for Word have.
@@ -467,11 +470,46 @@ fn own_links(svg: &[u8]) -> usize {
     images.saturating_sub(embedded)
 }
 
-/// Size in EMUs and the scale applied: native size at 96 DPI, scaled down to fit
-/// `max_width` and `max_height` (IMG-02, MER-01).
-pub(super) fn extent(picture: &Picture, max_width: u64, max_height: u64) -> ((u64, u64), f64) {
-    let width = picture.width * EMU_PER_PIXEL;
-    let height = picture.height * EMU_PER_PIXEL;
+/// The native size in pixels, width then height, of an image as embedded; `None` when it
+/// cannot be told, as for a metafile. Nothing is rasterized.
+pub(crate) fn native_size(bytes: &[u8]) -> Option<(f64, f64)> {
+    if let Ok(format) = image::guess_format(bytes) {
+        let reader = ImageReader::with_format(Cursor::new(bytes), format);
+        let (width, height) = reader.into_dimensions().ok()?;
+        return Some((f64::from(width), f64::from(height)));
+    }
+    if !looks_like_svg(bytes) {
+        return None;
+    }
+    // The fonts only matter to an SVG that gives no view box, sized by what it draws.
+    let options = usvg::Options {
+        fontdb: match bytes.windows(7).any(|w| w == b"viewBox") {
+            true => Arc::default(),
+            false => fonts_for(bytes),
+        },
+        ..usvg::Options::default()
+    };
+    let size = usvg::Tree::from_data(bytes, &options).ok()?.size();
+    Some((f64::from(size.width()), f64::from(size.height())))
+}
+
+/// The widest a picture may be in `room` twips, in EMUs: the `share` percent of it that
+/// `images.max_width` allows (LAY-13), all of it by default (IMG-02).
+pub(crate) fn max_width(room: u32, share: u8) -> u64 {
+    u64::from(room) * EMU_PER_TWIP * u64::from(share) / 100
+}
+
+/// The tallest a diagram may be on a page whose text is `text_height` twips high, in EMUs
+/// (MER-01).
+pub(crate) fn max_diagram_height(text_height: u32) -> u64 {
+    u64::from(text_height.saturating_sub(DIAGRAM_SPACING)) * EMU_PER_TWIP
+}
+
+/// Size in EMUs and the scale applied to a picture of the size `native` in pixels: native
+/// size at 96 DPI, scaled down to fit `max_width` and `max_height` (IMG-02, MER-01).
+pub(crate) fn extent(native: (f64, f64), max_width: u64, max_height: u64) -> ((u64, u64), f64) {
+    let width = native.0 * EMU_PER_PIXEL;
+    let height = native.1 * EMU_PER_PIXEL;
     let scale = (max_width as f64 / width)
         .min(max_height as f64 / height)
         .min(1.0);

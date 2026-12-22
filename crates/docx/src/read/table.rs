@@ -41,6 +41,7 @@ impl Reader<'_> {
                 self.warn(message::tbl_01_html());
             }
             let html = self.html_table(&rows);
+            self.table_widths(table, &rows, &html);
             return Some(Block::Html(self.defer_table(html)));
         }
         if !is_header(first) {
@@ -54,11 +55,13 @@ impl Reader<'_> {
             .map(|column| column_alignment(&cells, column))
             .collect();
         let header = grid.remove(0);
-        Some(Block::Table(Table {
+        let read = Table {
             alignments,
             header,
             rows: grid,
-        }))
+        };
+        self.table_widths(table, &rows, &HtmlTable::from(&read));
+        Some(Block::Table(read))
     }
 
     /// True for a cell holding a table or a list, which a cell of the model cannot (TBL-01).
@@ -169,7 +172,7 @@ fn is_merged(cell: &Node) -> bool {
 }
 
 /// The grid columns a cell spans, at least 1.
-fn grid_span(cell: &Node) -> usize {
+pub(super) fn grid_span(cell: &Node) -> usize {
     cell.child("w:tcPr")
         .and_then(|p| p.child_val("w:gridSpan"))
         .and_then(|v| v.parse().ok())

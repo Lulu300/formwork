@@ -12,7 +12,7 @@ const CELL_PADDING: u32 = 300;
 
 /// How much room one cell asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct CellText {
+pub(crate) struct CellText {
     /// The first grid column of the cell.
     pub column: usize,
     /// The grid columns it spans, at least 1.
@@ -30,7 +30,7 @@ pub(super) struct CellText {
 impl CellText {
     /// The room the cell holding `content`, with pictures `picture` twips wide at most,
     /// asks for.
-    pub(super) fn new(
+    pub(crate) fn new(
         content: &[Inline],
         column: usize,
         span: usize,
@@ -82,7 +82,7 @@ impl CellText {
 /// each column first gets its words, body and header, up to an equal share of
 /// `available`, the width Formwork 3.0 gave it, and the over-wide ones share the rest.
 /// A cell spanning several columns spreads what they lack evenly over them.
-pub(super) fn estimate(cells: &[CellText], columns: usize, available: u32) -> Vec<u32> {
+pub(crate) fn estimate(cells: &[CellText], columns: usize, available: u32) -> Vec<u32> {
     // Single cells first, so that a span only adds what its columns lack.
     let mut ordered: Vec<&CellText> = cells.iter().filter(|c| c.column < columns).collect();
     ordered.sort_by_key(|c| c.span > 1);

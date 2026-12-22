@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Read-back warnings for sizes that Markdown cannot hold and that were dropped in silence: column widths set in Word (TBL-06) and pictures resized in Word (IMG-02), one warning per document with the number of tables or pictures, and each resized Mermaid diagram (MER-01). A document that Formwork wrote gives none, also once LibreOffice saved it.
+
 ## [4.14.0] - 2026-12-18
 
 ### Added

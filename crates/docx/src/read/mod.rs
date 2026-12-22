@@ -24,6 +24,7 @@ mod images;
 mod inline;
 mod math;
 mod review;
+mod sizes;
 mod styles;
 mod table;
 mod xml;
@@ -128,6 +129,7 @@ pub(crate) fn read_pieces(
     let mut blocks = reader.group(items, Scope::Body);
     reader.settle_equations(&mut blocks);
     reader.warn_unmatched_diagrams();
+    reader.warn_sizes();
     debug_assert!(
         !math::holds_placeholder(&mut blocks),
         "an equation placeholder is left in the body"
@@ -284,6 +286,8 @@ struct Reader<'a> {
     math_marks: Vec<(String, String, usize, usize)>,
     /// Which diagrams of the metadata a picture has matched so far (MER-01).
     diagrams_matched: Vec<bool>,
+    /// The sizes that Markdown drops, and what tells them (TBL-06, IMG-02, MER-01).
+    sizes: sizes::Sizes,
 }
 
 impl<'a> Reader<'a> {
@@ -353,6 +357,7 @@ impl<'a> Reader<'a> {
             html_tables: Vec::new(),
             math_marks: Vec::new(),
             diagrams_matched: vec![false; metadata.map_or(0, |m| m.mermaid.len())],
+            sizes: sizes::Sizes::new(package)?,
         })
     }
 

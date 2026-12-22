@@ -209,6 +209,25 @@ impl Reader<'_> {
         placeholder_of(self.html_tables.len() - 1)
     }
 
+    /// `table` with its equations as MD → DOCX measured them: the stored LaTeX of each one
+    /// left unchanged in Word (MTH-02).
+    pub(super) fn with_stored_formulas(&self, table: HtmlTable) -> HtmlTable {
+        let stored = self.metadata.map_or(&[][..], |m| m.equations.as_slice());
+        let mut table = table;
+        for cell in table.rows.iter_mut().flatten() {
+            each_inline(&mut cell.content, &mut [], &mut |spot| {
+                if let Spot::Inline(Inline::Math(latex)) = spot
+                    && let Some(found) = placeholder(latex).map(|k| &self.found[k])
+                    && let Some(formula) =
+                        (stored.iter()).find(|formula| formula.fingerprint == found.fingerprint)
+                {
+                    latex.clone_from(&formula.latex);
+                }
+            });
+        }
+        table
+    }
+
     /// The stored formula a refused formula's code reads back as: the entry whose code
     /// mark is `mark` (a bookmark name), when the code is still its LaTeX (MTH-02).
     pub(super) fn refused_formula(&self, mark: &str, code: &str) -> Option<String> {

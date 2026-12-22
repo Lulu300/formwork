@@ -16,7 +16,7 @@ use crate::package::attr_value;
 /// Twips of indentation per list or quote level.
 pub(crate) const INDENT_STEP: u32 = 720;
 /// Hanging indent of a numbered paragraph, the room for its number.
-pub(super) const HANGING: u32 = 360;
+pub(crate) const HANGING: u32 = 360;
 
 thread_local! {
     /// The characters [`esc`] replaced on this thread since [`take_replaced`] last ran.

@@ -1,7 +1,7 @@
 //! Document model → DOCX body (WP-07, SPEC §7).
 
 pub(crate) mod code;
-mod grid;
+pub(crate) mod grid;
 pub(crate) mod image;
 mod numbering;
 mod numbers;
@@ -94,8 +94,6 @@ const KEEP_TOGETHER_ITEMS: usize = 8;
 const DEFAULT_TEXT_WIDTH: u32 = 9071;
 /// Text height in twips when the document has no section properties: A4, 2.5 cm margins.
 const DEFAULT_TEXT_HEIGHT: u32 = 14004;
-/// Room left under a diagram as tall as the text, for the spacing of its paragraph: 1 cm.
-const DIAGRAM_SPACING: u32 = 567;
 /// Heading roles by level.
 pub(crate) const HEADINGS: [StyleRole; 6] = [
     StyleRole::Heading1,
@@ -389,12 +387,12 @@ fn max_in_parts(package: &Package, attr_prefix: &str) -> u32 {
 }
 
 /// Text width in twips, from the last section properties of the main document (IMG-02).
-fn text_width(package: &Package) -> Result<u32, Error> {
+pub(crate) fn text_width(package: &Package) -> Result<u32, Error> {
     Ok(text_extent(package, ("w", "left", "right"))?.unwrap_or(DEFAULT_TEXT_WIDTH))
 }
 
 /// Text height in twips, from the last section properties of the main document (MER-01).
-fn text_height(package: &Package) -> Result<u32, Error> {
+pub(crate) fn text_height(package: &Package) -> Result<u32, Error> {
     Ok(text_extent(package, ("h", "top", "bottom"))?.unwrap_or(DEFAULT_TEXT_HEIGHT))
 }
 
@@ -1738,7 +1736,7 @@ impl<'a> Writer<'a> {
             }
         };
         let (alt, title) = diagram::alt_and_title(source, self.lang);
-        let max_height = u64::from(self.text_height.saturating_sub(DIAGRAM_SPACING)) * EMU_PER_TWIP;
+        let max_height = image::max_diagram_height(self.text_height);
         let placed = self.picture(&mut media, &alt, title.as_deref(), max_height, ctx);
         self.diagram_media.insert(source.to_owned(), media);
         let placed = placed?;
@@ -1855,6 +1853,7 @@ impl<'a> Writer<'a> {
         ctx: Ctx,
     ) -> Result<Placed, Error> {
         let hash = media.hash.clone();
+        let native = (media.picture.width, media.picture.height);
         let picture = &mut media.picture;
         let key = (ctx.part, hash.clone());
         let (raster_rid, svg_rid) = match self.images.get(&key) {
@@ -1873,12 +1872,11 @@ impl<'a> Writer<'a> {
                 (raster_rid, svg_rid)
             }
         };
-        let room = u64::from(self.text_width.saturating_sub(ctx.indent())) * EMU_PER_TWIP;
-        // The share of the room `images.max_width` allows (LAY-13); all of it by default.
-        let max_width = room * u64::from(self.layout.image_max_width) / 100;
+        let room = self.text_width.saturating_sub(ctx.indent());
+        let max_width = image::max_width(room, self.layout.image_max_width);
         let id = self.next_drawing_id;
         self.next_drawing_id += 1;
-        let (extent, scale) = image::extent(&media.picture, max_width, max_height);
+        let (extent, scale) = image::extent(native, max_width, max_height);
         if let Some(widest) = &mut self.cell_picture {
             let width = u32::try_from(extent.0 / EMU_PER_TWIP).unwrap_or(u32::MAX);
             *widest = (*widest).max(width);
