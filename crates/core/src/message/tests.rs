@@ -995,6 +995,10 @@ fn english_texts_are_unchanged() {
             "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
         ),
         (
+            tbl_09_unmerged(),
+            "The merged cells of a table cover far more cells than it holds; they are split, and the cells next to them may move to other columns",
+        ),
+        (
             tbl_09_columns(63),
             "A table is far too large for its content: only its first 63 columns are kept, the most Word allows, and the text of the others is dropped",
         ),

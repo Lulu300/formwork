@@ -222,12 +222,20 @@
           "name": "tbl_09_a_table_with_many_rows_stays_about_as_large_as_its_content"
         },
         {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "tbl_09_wide_and_long_merged_word_tables_are_kept"
+        },
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "tbl_09_a_span_that_meets_a_merged_cell_warns"
+        },
+        {
           "file": "crates/docx/src/html_table.rs",
           "name": "tbl_09_a_table_stays_about_as_large_as_its_content"
         },
         {
           "file": "crates/docx/src/html_table.rs",
-          "name": "tbl_09_large_tables_that_hold_what_they_span_are_kept"
+          "name": "tbl_09_wide_and_merged_tables_are_kept"
         }
       ]
     },

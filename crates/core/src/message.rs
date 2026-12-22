@@ -1190,6 +1190,10 @@ catalog! {
         en: "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
         fr: "Une fusion de cellules chevauche une autre cellule, dépasse la dernière ligne ou est plus grande qu’un tableau ne le permet ; elle est raccourcie",
     }
+    tbl_09_unmerged() "TBL-09.unmerged" {
+        en: "The merged cells of a table cover far more cells than it holds; they are split, and the cells next to them may move to other columns",
+        fr: "Les cellules fusionnées d’un tableau couvrent bien plus de cellules qu’il n’en contient ; elles sont séparées, et leurs voisines peuvent changer de colonne",
+    }
     tpl_01_not_found(target, key) "TPL-01.not-found" {
         en: "{target} not found in the template; field {key} not filled",
         fr: "{target} introuvable dans le modèle ; le champ {key} n’est pas rempli",
