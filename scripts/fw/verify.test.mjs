@@ -140,12 +140,14 @@ test("a dirty tree, and a tree or HEAD changed by the checks, are rejected", t =
   assert.match(fw(["verify"], "changed").output, /HEAD changed/);
 });
 
-test("a named suite runs on a detached shallow checkout, including with an older Git", t => {
+test("named suites run on a detached checkout with an older Git, and tooling rejects a shallow one", t => {
   const { parent, cwd: repo, commit, fw } = fixture(t);
   commit("README.md", "Prose");
   const cwd = join(parent, "checkout");
-  execFileSync("git", ["clone", "--quiet", "--depth=1", "--no-local", repo, cwd]);
-  execFileSync("git", ["checkout", "--detach", "-q"], { cwd });
+  const shallow = join(parent, "shallow");
+  execFileSync("git", ["clone", "--quiet", "--no-local", repo, cwd]);
+  execFileSync("git", ["clone", "--quiet", "--depth=1", "--no-local", repo, shallow]);
+  for (const dir of [cwd, shallow]) execFileSync("git", ["checkout", "--detach", "-q"], { cwd: dir });
   const env = {};
   if (process.platform !== "win32") {
     writeFileSync(join(parent, "git"), '#!/bin/sh\ncase " $* " in *" --no-lazy-fetch "*) exit 129;; esac\n' +
@@ -155,6 +157,44 @@ test("a named suite runs on a detached shallow checkout, including with an older
   const { status, output } = fw(["ci", "tooling"], "ok", { cwd, env });
   assert.equal(status, 0, output);
   assert.match(output, /1 passed/);
+  const cli = fw(["ci", "cli"], "ok", { cwd: shallow, env });
+  assert.equal(cli.status, 0, cli.output);
+  const tooling = fw(["ci", "tooling"], "ok", { cwd: shallow, env });
+  assert.equal(tooling.status, 1);
+  assert.match(tooling.output, /shallow checkout/);
   assert.match(fw(["ci", "unknown"], "ok", { cwd, env }).output, /Unknown suite/);
   assert.match(fw(["ci"], "ok", { cwd, env }).output, /Usage/);
+});
+
+test("a private path stops verify and tooling even after a later commit removed it", t => {
+  const { git, commit, fw } = fixture(t);
+  commit("AGENTS.md", "synthetic");
+  commit("docs/Samples/synthetic name.txt", "synthetic");
+  git("rm", "-q", "docs/Samples/synthetic name.txt");
+  git("commit", "-qm", "test: remove the private path");
+  commit("AGENTS.md", "later");
+  for (const args of [["verify"], ["ci", "tooling"]]) {
+    const { status, output } = fw(args);
+    assert.equal(status, 1);
+    assert.match(output, /Private samples path/);
+    assert.doesNotMatch(output, /synthetic name/);
+  }
+  git("update-ref", "-d", "refs/remotes/origin/main");
+  assert.equal(fw(["ci", "tooling"]).status, 1);
+});
+
+test("a private path that only a merge commit adds is found", t => {
+  const { cwd, git, commit, fw } = fixture(t);
+  git("checkout", "-qb", "side");
+  commit("side.md", "synthetic");
+  git("checkout", "-q", "main");
+  commit("AGENTS.md", "synthetic");
+  git("merge", "-q", "--no-commit", "--no-ff", "side");
+  mkdirSync(join(cwd, "samples"));
+  writeFileSync(join(cwd, "samples/a"), "synthetic");
+  git("add", ".");
+  git("commit", "-qm", "test: merge");
+  git("rm", "-q", "samples/a");
+  git("commit", "-qm", "test: remove the private path");
+  assert.match(fw(["ci", "tooling"]).output, /Private samples path/);
 });

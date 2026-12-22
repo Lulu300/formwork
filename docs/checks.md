@@ -14,6 +14,8 @@
 | `cli` | Build of the standalone CLI | When the CLI can change |
 | `app` | The CLI build, then the front end's checks, tests and build, then Clippy and tests of the native app | When the app can change |
 
+`verify` and `tooling` also reject a private `samples` path in any commit since `origin/main`, even one removed later. They fail in a shallow checkout.
+
 An unknown path selects both `cli` and `app`. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
 
 A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `scripts` needs the exact ShellCheck and actionlint versions named in `scripts/fw/script-checks.mjs`; the `tooling` job of `ci.yml` shows where to download them. It does not lint PowerShell.

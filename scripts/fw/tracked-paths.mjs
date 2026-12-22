@@ -4,6 +4,10 @@ import { lstatSync, readdirSync } from "node:fs";
 // A malformed UTF-8 name must never be confused with a literal replacement character.
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
+function git(args, input) {
+  return decoder.decode(execFileSync("git", args, { input, maxBuffer: 32 * 1024 * 1024 }));
+}
+
 function alias(path) {
   return path.normalize("NFC").toLowerCase();
 }
@@ -48,9 +52,8 @@ function checkPath(path, names, directories) {
 export function trackedPaths() {
   const names = new Map();
   const directories = new Map();
-  const entries = decoder.decode(execFileSync("git", [
-    "--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "-z", "-v", "--stage",
-  ], { maxBuffer: 32 * 1024 * 1024 })).split("\0").filter(Boolean);
+  const entries = git(["--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "-z", "-v", "--stage"])
+    .split("\0").filter(Boolean);
   return entries.map(entry => {
     const path = entry.slice(entry.indexOf("\t") + 1);
     checkPrivate(path);
@@ -60,4 +63,19 @@ export function trackedPaths() {
     checkPath(path, names, directories);
     return path;
   });
+}
+
+/**
+ * Reject a private path in any commit since origin/main, even one that a later commit removed:
+ * a merge would still publish it. Fail when the checkout lacks that history.
+ */
+export function checkHistory() {
+  if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "false") {
+    throw new Error("Cannot check the commits since origin/main in a shallow checkout");
+  }
+  const commits = git(["rev-list", "origin/main..HEAD"]);
+  // -m compares a merge with each parent, so that a path added by the merge itself shows.
+  const names = git(["diff-tree", "--stdin", "-r", "-m", "--root", "--no-commit-id", "--name-only",
+    "--no-renames", "-z"], commits);
+  names.split("\0").forEach(checkPrivate);
 }

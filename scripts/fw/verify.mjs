@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { runChecks } from "./checks.mjs";
+import { checkHistory } from "./tracked-paths.mjs";
 
 const logFile = "target/fw.log";
 
@@ -25,6 +26,7 @@ function describe({ status, command, durationMs, counts, skips }) {
 /** Run a selection on the committed tree with a temporary Formwork home, and print its summary. */
 function run(selection) {
   requireClean();
+  if (!selection.suite || selection.suite === "tooling") checkHistory();
   const head = git("rev-parse", "HEAD");
   mkdirSync("target", { recursive: true });
   writeFileSync(logFile, "");
@@ -79,7 +81,7 @@ exec git "$@"
   process.env.PATH = dir + delimiter + process.env.PATH;
 }
 
-/** Run one named suite, whatever changed. It works on a shallow or detached checkout. */
+/** Run one named suite, whatever changed. Only `tooling` needs the history since origin/main. */
 export function ci(suite) {
   const dir = mkdtempSync(join(tmpdir(), "formwork-ci-"));
   const path = process.env.PATH;

@@ -27,6 +27,7 @@ test("push and PR run all suites with one supported Linux app and independent en
     assert.match(jobs[name], /^    if: >-\n      github.event_name != 'workflow_dispatch'\n      \|\| contains\(fromJSON\('\["lint", "linux"\]'\), github.event.inputs.jobs\)/);
   }
   for (const name of ["tooling", "cli"]) assert.ok(jobs[name].includes("- run: ./fw ci " + name));
+  assert.match(jobs.tooling, /checkout@v4\n        with:\n          fetch-depth: 0\n/);
   for (const [name, suite] of [["linux", "rust"], ["app", "app"]]) {
     assert.ok(jobs[name].includes("- if: " + full + "\n        run: ./fw ci " + suite));
   }
