@@ -125,7 +125,7 @@ pub(super) struct ParaProps {
 
 impl ParaProps {
     /// A paragraph in the given style.
-    pub fn styled(style: &str) -> Self {
+    pub(super) fn styled(style: &str) -> Self {
         Self {
             style: Some(style.to_owned()),
             ..Self::default()
@@ -133,14 +133,14 @@ impl ParaProps {
     }
 
     /// The `w:pPr` element; empty when no property is set.
-    pub fn xml(&self) -> String {
+    pub(super) fn xml(&self) -> String {
         let mut x = String::new();
         self.push(&mut x);
         x
     }
 
     /// Appends [`Self::xml`] to `out`.
-    pub fn push(&self, out: &mut String) {
+    pub(super) fn push(&self, out: &mut String) {
         push_wrapped(out, "w:pPr", |x| {
             if let Some(style) = &self.style {
                 x.push_str(r#"<w:pStyle w:val=""#);
@@ -215,14 +215,14 @@ pub(super) struct RunProps {
 
 impl RunProps {
     /// The `w:rPr` element; empty when no property is set.
-    pub fn xml(&self) -> String {
+    pub(super) fn xml(&self) -> String {
         let mut x = String::new();
         self.push(&mut x);
         x
     }
 
     /// Appends [`Self::xml`] to `out`.
-    pub fn push(&self, out: &mut String) {
+    pub(super) fn push(&self, out: &mut String) {
         push_wrapped(out, "w:rPr", |x| {
             if let Some(style) = &self.style {
                 x.push_str(r#"<w:rStyle w:val=""#);

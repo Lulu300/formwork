@@ -82,7 +82,7 @@ impl ProfileListCache {
 /// The installed profile families and the built-in `default`, sorted by id, with the
 /// PRF-01 warnings of the files that cannot be read.
 #[tauri::command]
-pub async fn list_profiles(
+pub(crate) async fn list_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     cache: State<'_, ProfileListCache>,
@@ -97,7 +97,7 @@ pub async fn list_profiles(
 
 /// Whether a profile file is installed; the built-in `default` alone is not.
 #[tauri::command]
-pub async fn is_installed(
+pub(crate) async fn is_installed(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -108,14 +108,14 @@ pub async fn is_installed(
 
 /// A readable id or field key for a label (SPEC §10), e.g. from a profile name.
 #[tauri::command]
-pub fn slug(text: String) -> String {
+pub(crate) fn slug(text: String) -> String {
     formwork_ops::slug(&text)
 }
 
 /// Detects the fields, version table and body start of a template; the proposed profile
 /// has an empty id, name and template. The window may then open the file in Word.
 #[tauri::command]
-pub async fn inspect_template(
+pub(crate) async fn inspect_template(
     ui: State<'_, UiLanguage>,
     openable: State<'_, OpenablePaths>,
     file: PathBuf,
@@ -132,7 +132,7 @@ pub async fn inspect_template(
 /// The language a variant made from a template file gets, e.g. `fr`; `und` when the
 /// template states none.
 #[tauri::command]
-pub async fn template_language(
+pub(crate) async fn template_language(
     ui: State<'_, UiLanguage>,
     file: PathBuf,
 ) -> Result<String, CommandError> {
@@ -143,7 +143,7 @@ pub async fn template_language(
 /// The places of a template file that a field can target, each with the keys of `fields`
 /// that write there: for a profile not installed yet.
 #[tauri::command]
-pub async fn template_places(
+pub(crate) async fn template_places(
     ui: State<'_, UiLanguage>,
     file: PathBuf,
     fields: Fields,
@@ -159,7 +159,7 @@ pub async fn template_places(
 /// The places of the template of a variant of an installed profile, each with the keys
 /// of `fields`, the fields being edited, that write there.
 #[tauri::command]
-pub async fn profile_places(
+pub(crate) async fn profile_places(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -179,7 +179,7 @@ pub async fn profile_places(
 /// template of a variant of an installed profile, with the fields being edited, and the
 /// TPL-40 reason when it cannot: the Fields tab shows it next to each property.
 #[tauri::command]
-pub async fn profile_links(
+pub(crate) async fn profile_links(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -192,7 +192,7 @@ pub async fn profile_links(
 
 /// [`profile_links`] for a template file: for a profile not installed yet.
 #[tauri::command]
-pub async fn template_links(
+pub(crate) async fn template_links(
     ui: State<'_, UiLanguage>,
     file: PathBuf,
     query: LinkQuery,
@@ -204,7 +204,7 @@ pub async fn template_links(
 /// What the template of the variant `lang` of an installed profile already does for each
 /// layout rule, as a conversion sees it: the editor's Layout tab shows it next to the rules.
 #[tauri::command]
-pub async fn template_layout(
+pub(crate) async fn template_layout(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -216,7 +216,7 @@ pub async fn template_layout(
 
 /// The fields each variant's template suggests that no field uses yet, by language.
 #[tauri::command]
-pub async fn profile_suggestions(
+pub(crate) async fn profile_suggestions(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -230,7 +230,7 @@ pub async fn profile_suggestions(
 /// installed when it fails. An empty name is the id, or `Default` for the built-in id. An
 /// installed profile with the same id is replaced only with `force`.
 #[tauri::command]
-pub async fn save_blank_profile(
+pub(crate) async fn save_blank_profile(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     family: serde_json::Value,
@@ -254,7 +254,7 @@ pub async fn save_blank_profile(
 /// template when unset). An installed profile with the same id is replaced only with
 /// `force`. Returns the saved family and the warnings of installing the template.
 #[tauri::command]
-pub async fn save_new_profile(
+pub(crate) async fn save_new_profile(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     profile: serde_json::Value,
@@ -284,7 +284,7 @@ pub async fn save_new_profile(
 /// which keep their templates. An empty name becomes the id (`Default` for the built-in
 /// id). Returns the saved family with the PRF-05 warnings of previews that cannot be read.
 #[tauri::command]
-pub async fn save_profile(
+pub(crate) async fn save_profile(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     family: serde_json::Value,
@@ -308,7 +308,7 @@ pub async fn save_profile(
 /// (else the default one), with the template `template` when given, and then the report
 /// of what became of its fields (TPL-22, TPL-20).
 #[tauri::command]
-pub async fn add_variant(
+pub(crate) async fn add_variant(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -332,7 +332,7 @@ pub async fn add_variant(
 
 /// Removes a language from an installed profile; the last one cannot be removed.
 #[tauri::command]
-pub async fn remove_variant(
+pub(crate) async fn remove_variant(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -350,7 +350,7 @@ pub async fn remove_variant(
 /// lost and new, and checks the new template, whose previous one is kept until accepted
 /// or restored (TPL-23); with `dry_run`, only reports and checks.
 #[tauri::command]
-pub async fn replace_template(
+pub(crate) async fn replace_template(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -378,7 +378,7 @@ pub async fn replace_template(
 /// with the other language's template, reported and checked as [`replace_template`]
 /// reports it, pending until accepted or restored; with `dry_run`, only reports.
 #[tauri::command]
-pub async fn copy_template(
+pub(crate) async fn copy_template(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -405,7 +405,7 @@ pub async fn copy_template(
 /// The fixed texts of the Word template of the variant `lang` (SPEC §10, "Template
 /// texts"), each with its text in the variant's original.
 #[tauri::command]
-pub async fn template_texts(
+pub(crate) async fn template_texts(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -418,7 +418,7 @@ pub async fn template_texts(
 /// Writes new fixed texts, by id, into the Word template of the variant `lang` and saves
 /// the profile at once (TPL-31 to TPL-35); an edit that loses a token saves nothing.
 #[tauri::command]
-pub async fn edit_template_texts(
+pub(crate) async fn edit_template_texts(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -442,7 +442,7 @@ pub async fn edit_template_texts(
 /// Checks the Word template of the variant `lang` (TPL-23), its problems in the UI
 /// language.
 #[tauri::command]
-pub async fn check_template(
+pub(crate) async fn check_template(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -459,7 +459,7 @@ pub async fn check_template(
 /// Repairs the broken SharePoint properties part in the stored template of the variant
 /// `lang` (TPL-39); returns whether the template changed.
 #[tauri::command]
-pub async fn repair_template(
+pub(crate) async fn repair_template(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -475,7 +475,7 @@ pub async fn repair_template(
 
 /// The languages of a profile whose new template is not accepted yet.
 #[tauri::command]
-pub async fn pending_templates(
+pub(crate) async fn pending_templates(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -486,7 +486,7 @@ pub async fn pending_templates(
 
 /// Keeps the new template of the variant `lang`: its previous one is deleted.
 #[tauri::command]
-pub async fn accept_template(
+pub(crate) async fn accept_template(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -503,7 +503,7 @@ pub async fn accept_template(
 /// Goes back to the template, fields and settings the variant `lang` had before its last
 /// replace; returns the saved profile.
 #[tauri::command]
-pub async fn restore_template(
+pub(crate) async fn restore_template(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -526,7 +526,7 @@ pub async fn restore_template(
     reason = "a Tauri command takes the window's arguments one by one"
 )]
 #[tauri::command]
-pub async fn bake_template(
+pub(crate) async fn bake_template(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -559,7 +559,7 @@ pub async fn bake_template(
 /// else the copy the profile works with, marked (TPL-28). The warnings tell when the
 /// original is lost (PRF-11).
 #[tauri::command]
-pub async fn export_template(
+pub(crate) async fn export_template(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -590,7 +590,7 @@ pub async fn export_template(
 /// Marks the fields of the variant `lang` of an installed profile in its template; with
 /// `dry_run`, only tells what would be marked (`formwork profile template mark`).
 #[tauri::command]
-pub async fn mark_template(
+pub(crate) async fn mark_template(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -613,7 +613,7 @@ pub async fn mark_template(
 /// Writes an installed profile to a `.formwork-profile` file. An existing file is replaced
 /// only with `force`. The warnings name the previews left out (PRF-05).
 #[tauri::command]
-pub async fn export_profile(
+pub(crate) async fn export_profile(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -636,7 +636,7 @@ pub async fn export_profile(
 /// open it in Word, and allows the window to open it. Returns its path; each call replaces
 /// the copy.
 #[tauri::command]
-pub async fn template_copy(
+pub(crate) async fn template_copy(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
@@ -678,7 +678,7 @@ pub async fn template_copy(
 
 /// Deletes an installed profile; removing `default` brings back the built-in one.
 #[tauri::command]
-pub async fn remove_profile(
+pub(crate) async fn remove_profile(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
@@ -703,7 +703,7 @@ pub async fn remove_profile(
 /// or already installed, with both modification dates, and a warning for each package left
 /// out.
 #[tauri::command]
-pub async fn read_bundle(
+pub(crate) async fn read_bundle(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     file: PathBuf,
@@ -715,7 +715,7 @@ pub async fn read_bundle(
 /// Installs the profiles of a bundle or a single package; an installed id follows its
 /// choice (replace, keep both, skip) and, without one, is left out.
 #[tauri::command]
-pub async fn import_profiles(
+pub(crate) async fn import_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     file: PathBuf,
@@ -732,7 +732,7 @@ pub async fn import_profiles(
 /// The preview images of a variant as files under the Formwork folder, which the window
 /// shows through the asset protocol; `None` when the variant has none.
 #[tauri::command]
-pub async fn profile_previews(
+pub(crate) async fn profile_previews(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
@@ -769,7 +769,7 @@ pub async fn profile_previews(
 /// seconds; a failure keeps the template and the earlier images. The render runs in the
 /// app's CLI ([`crate::commands::run_job`]), so the app process never loads the engines.
 #[tauri::command]
-pub async fn render_preview(
+pub(crate) async fn render_preview(
     ui: State<'_, UiLanguage>,
     home: State<'_, FormworkHome>,
     cli: State<'_, JobCli>,
@@ -800,7 +800,7 @@ pub async fn render_preview(
 /// `family` gives a document with these field values, cleaned unless the variant turns
 /// clean names off; `None` when the family has no pattern or a key lacks a value.
 #[tauri::command]
-pub async fn output_name_preview(
+pub(crate) async fn output_name_preview(
     ui: State<'_, UiLanguage>,
     family: serde_json::Value,
     lang: String,
@@ -819,7 +819,7 @@ pub async fn output_name_preview(
 /// An ISO date written with a date format in the language `lang`, e.g. to show what a
 /// format gives; FMT-07 when the format cannot be written in that language.
 #[tauri::command]
-pub fn date_example(
+pub(crate) fn date_example(
     ui: State<'_, UiLanguage>,
     date: String,
     format: String,
@@ -830,7 +830,7 @@ pub fn date_example(
 
 /// `text` as the `typography` record of a variant in the language `lang` writes it.
 #[tauri::command]
-pub async fn typeset_sample(
+pub(crate) async fn typeset_sample(
     ui: State<'_, UiLanguage>,
     typography: Typography,
     lang: String,
@@ -847,7 +847,7 @@ pub async fn typeset_sample(
 /// The typography record that a variant in the language `lang` follows when it sets no
 /// rule: every rule at the language default.
 #[tauri::command]
-pub fn typography_defaults(lang: String) -> Typography {
+pub(crate) fn typography_defaults(lang: String) -> Typography {
     formwork_ops::typography_defaults(&lang)
 }
 

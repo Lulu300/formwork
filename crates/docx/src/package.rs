@@ -42,16 +42,16 @@ pub(crate) const REL_BASE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// Relationship type of a custom XML part.
-pub const REL_CUSTOM_XML: &str =
+pub(crate) const REL_CUSTOM_XML: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml";
 /// Relationship type of the styles part.
-pub const REL_STYLES: &str =
+pub(crate) const REL_STYLES: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
 /// Relationship type of the numbering part.
-pub const REL_NUMBERING: &str =
+pub(crate) const REL_NUMBERING: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
 /// Relationship type of the main document part.
-pub const REL_OFFICE_DOCUMENT: &str =
+pub(crate) const REL_OFFICE_DOCUMENT: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
 
 /// Media formats that are compressed already: saving stores them as they are instead of
@@ -60,7 +60,7 @@ const COMPRESSED_MEDIA: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 /// One relationship of a part, with its target resolved to a package part name.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Relationship {
+pub(crate) struct Relationship {
     /// Relationship id, e.g. `rId4`.
     pub id: String,
     /// Full relationship type URI, e.g. [`REL_STYLES`].
@@ -84,7 +84,7 @@ fn is_xml(name: &str) -> bool {
 /// Part names have no leading slash, e.g. `word/document.xml`. Two packages are equal when
 /// they hold the same parts with the same bytes, in the same order.
 #[derive(Debug, Clone)]
-pub struct Package {
+pub(crate) struct Package {
     /// Parts in archive order: name and uncompressed bytes.
     parts: Vec<(String, Vec<u8>)>,
     /// Position of each part in `parts`. Names are unique: when an archive repeats one, the
@@ -143,7 +143,7 @@ impl Package {
     /// A legacy `.doc` file fails with [`Error::Unsupported`] (WRD-10); anything
     /// else that is not an Office package fails with [`Error::Docx`], as does a part past
     /// [`MAX_DOCX_PART_BYTES`] or parts past [`MAX_DOCX_BYTES`] in all, unpacked.
-    pub fn open(bytes: &[u8]) -> Result<Self, Error> {
+    pub(crate) fn open(bytes: &[u8]) -> Result<Self, Error> {
         Self::open_within(bytes, Budget::docx())
     }
 
@@ -174,7 +174,7 @@ impl Package {
     /// Serializes the package. Untouched parts keep their exact bytes, apart from a byte
     /// order mark dropped when opened. Pictures in a compressed format are stored as they
     /// are; every other part is deflated, at [`FAST_DEFLATE`].
-    pub fn save(&self) -> Result<Vec<u8>, Error> {
+    pub(crate) fn save(&self) -> Result<Vec<u8>, Error> {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
         let deflated = options
@@ -194,24 +194,24 @@ impl Package {
     }
 
     /// Returns the bytes of a part, or `None` when it does not exist.
-    pub fn part(&self, name: &str) -> Option<&[u8]> {
+    pub(crate) fn part(&self, name: &str) -> Option<&[u8]> {
         self.index.get(name).map(|&i| self.parts[i].1.as_slice())
     }
 
     /// Returns a part as UTF-8 text, or `None` when it is missing or not UTF-8.
-    pub fn part_str(&self, name: &str) -> Option<&str> {
+    pub(crate) fn part_str(&self, name: &str) -> Option<&str> {
         self.part(name).and_then(|d| std::str::from_utf8(d).ok())
     }
 
     /// Names of all parts, in archive order.
-    pub fn part_names(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn part_names(&self) -> impl Iterator<Item = &str> {
         self.parts.iter().map(|(n, _)| n.as_str())
     }
 
     /// Replaces the bytes of a part, or appends the part if it does not exist.
     ///
     /// This does not touch relationships or content types; use [`Package::add_part`] for that.
-    pub fn set_part(&mut self, name: &str, data: Vec<u8>) {
+    pub(crate) fn set_part(&mut self, name: &str, data: Vec<u8>) {
         self.forget(name);
         self.put(name, data);
     }
@@ -255,7 +255,7 @@ impl Package {
     ///
     /// `source` is the part that owns the relationship, e.g. `word/document.xml`, or
     /// `""` for the package itself. Returns the new relationship id.
-    pub fn add_part(
+    pub(crate) fn add_part(
         &mut self,
         name: &str,
         content_type: &str,
@@ -276,7 +276,7 @@ impl Package {
     /// Adds a copy of the part `from` as `name`, in the same folder, with its
     /// relationships, and links it from `source` as [`Package::add_part`] does. Returns the
     /// new relationship id.
-    pub fn copy_part(
+    pub(crate) fn copy_part(
         &mut self,
         from: &str,
         name: &str,
@@ -296,7 +296,7 @@ impl Package {
 
     /// Lists the relationships of `source` (a part name, or `""` for the package).
     /// A part without a `.rels` part has none.
-    pub fn relationships(&self, source: &str) -> Result<Vec<Relationship>, Error> {
+    pub(crate) fn relationships(&self, source: &str) -> Result<Vec<Relationship>, Error> {
         if self.is_main(source) {
             return Ok(self.main_rels()?.to_vec());
         }
@@ -312,7 +312,7 @@ impl Package {
     }
 
     /// Relationships of `source` that have the given type.
-    pub fn relationships_of_type(
+    pub(crate) fn relationships_of_type(
         &self,
         source: &str,
         rel_type: &str,
@@ -323,7 +323,7 @@ impl Package {
     }
 
     /// Part name of the main document, usually `word/document.xml`.
-    pub fn main_document(&self) -> Result<String, Error> {
+    pub(crate) fn main_document(&self) -> Result<String, Error> {
         self.main_name().map(str::to_owned)
     }
 
@@ -353,7 +353,7 @@ impl Package {
     /// Declares the main part a document when it is declared a template, as in a `.dotx`,
     /// so that Word opens the output as a `.docx` (WRD-10). Only that `Override` of
     /// `[Content_Types].xml` changes; any other type, a macro-enabled one included, stays.
-    pub fn declare_document(&mut self) -> Result<(), Error> {
+    pub(crate) fn declare_document(&mut self) -> Result<(), Error> {
         let part_name = format!("/{}", self.main_document()?);
         let xml = self
             .part_str(CONTENT_TYPES)
@@ -381,7 +381,7 @@ impl Package {
     }
 
     /// Target of the first relationship of the main document with this type.
-    pub fn main_related(&self, rel_type: &str) -> Result<Option<String>, Error> {
+    pub(crate) fn main_related(&self, rel_type: &str) -> Result<Option<String>, Error> {
         Ok(self
             .main_rels()?
             .iter()
@@ -490,7 +490,7 @@ impl Package {
     // ---- Embedded metadata (SPEC §6.3) ----
 
     /// Reads the Formwork metadata part. `None` when absent (plain mode, WRD-09).
-    pub fn metadata(&self) -> Result<Option<EmbeddedMetadata>, Error> {
+    pub(crate) fn metadata(&self) -> Result<Option<EmbeddedMetadata>, Error> {
         let Some(name) = self.metadata_part()? else {
             return Ok(None);
         };
@@ -504,7 +504,7 @@ impl Package {
     ///
     /// A new part is `customXml/itemN.xml` with the data item properties Word expects,
     /// linked from the main document and added next to any foreign custom XML parts (TPL-13).
-    pub fn set_metadata(&mut self, metadata: &EmbeddedMetadata) -> Result<(), Error> {
+    pub(crate) fn set_metadata(&mut self, metadata: &EmbeddedMetadata) -> Result<(), Error> {
         let json = serde_json::to_string(metadata).map_err(|e| Error::Docx(e.to_string()))?;
         let xml = metadata_xml(&json);
         if let Some(name) = self.metadata_part()? {
@@ -622,7 +622,7 @@ impl Package {
 
     /// Finds a style id by its built-in name (`w:name`, case-insensitive), e.g.
     /// `heading 1` finds `Titre1` in a French template. Never match on the id (HDG-02).
-    pub fn find_style_id(&self, name: &str) -> Result<Option<String>, Error> {
+    pub(crate) fn find_style_id(&self, name: &str) -> Result<Option<String>, Error> {
         let Some(part) = self.main_related(REL_STYLES)? else {
             return Ok(None);
         };
@@ -649,7 +649,7 @@ impl Package {
 
     /// Adds a style given as a complete `<w:style>...</w:style>` snippet.
     /// Check [`Package::find_style_id`] first to avoid duplicates.
-    pub fn add_style(&mut self, style_xml: &str) -> Result<(), Error> {
+    pub(crate) fn add_style(&mut self, style_xml: &str) -> Result<(), Error> {
         let part = self
             .main_related(REL_STYLES)?
             .ok_or_else(|| Error::Docx("package has no styles part".into()))?;
@@ -677,7 +677,7 @@ impl Package {
     /// whose level `ilvl` starts at `start`: the level of the list, nested or not
     /// (LST-03). One instance per Markdown list makes each list restart (LST-01).
     /// Returns the new `numId`.
-    pub fn add_numbering_instance_at(
+    pub(crate) fn add_numbering_instance_at(
         &mut self,
         abstract_id: u32,
         ilvl: u8,
@@ -758,7 +758,7 @@ impl Package {
 
     /// Adds a relationship from `source` to a URL outside the package, e.g. a
     /// hyperlink target. Returns the new relationship id.
-    pub fn add_external_relationship(
+    pub(crate) fn add_external_relationship(
         &mut self,
         source: &str,
         rel_type: &str,
@@ -769,13 +769,18 @@ impl Package {
 
     /// Links `source` to the existing part `name`, e.g. an image already embedded
     /// for another part. Returns the new relationship id.
-    pub fn link_part(&mut self, source: &str, rel_type: &str, name: &str) -> Result<String, Error> {
+    pub(crate) fn link_part(
+        &mut self,
+        source: &str,
+        rel_type: &str,
+        name: &str,
+    ) -> Result<String, Error> {
         self.add_relationship(source, rel_type, &relative_target(source, name))
     }
 
     /// Appends `snippet` as the last child of the root element of part `name`,
     /// e.g. a footnote or a font entry.
-    pub fn append_to_part(&mut self, name: &str, snippet: &str) -> Result<(), Error> {
+    pub(crate) fn append_to_part(&mut self, name: &str, snippet: &str) -> Result<(), Error> {
         self.forget(name);
         self.insert_at_root_end(name, snippet)
     }
@@ -783,7 +788,7 @@ impl Package {
     /// Adds an abstract numbering whose children (`w:multiLevelType`, `w:lvl`...)
     /// are `content`, and returns its `abstractNumId`. Used when the template has
     /// no list numbering to reuse (TPL-15).
-    pub fn add_abstract_numbering(&mut self, content: &str) -> Result<u32, Error> {
+    pub(crate) fn add_abstract_numbering(&mut self, content: &str) -> Result<u32, Error> {
         let part = self
             .main_related(REL_NUMBERING)?
             .ok_or_else(|| Error::Docx("package has no numbering part".into()))?;

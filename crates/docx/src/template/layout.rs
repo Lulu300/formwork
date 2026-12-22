@@ -62,7 +62,7 @@ pub(crate) struct StyleChanges {
 
 impl StyleChanges {
     /// Whether the rules change nothing: the template already does what they ask (LAY-05).
-    pub fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.styles.is_empty() && self.widow_control.is_none()
     }
 }

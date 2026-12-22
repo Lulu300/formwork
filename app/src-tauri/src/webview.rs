@@ -12,16 +12,16 @@ mod wkwebview;
 use tauri::{Runtime, WebviewWindow};
 
 #[cfg(target_os = "linux")]
-pub use webkitgtk::memory_pressure;
+pub(crate) use webkitgtk::memory_pressure;
 #[cfg(target_os = "macos")]
-pub use wkwebview::keep_drawing;
+pub(crate) use wkwebview::keep_drawing;
 
 /// Makes the web view of `window` keep less memory: WebKit on macOS and Linux frees the
 /// pictures no screen shows and drops its caches and the host's free heap once the window
 /// is minimized or hidden; macOS keeps no URL cache in the app; WebView2 on Windows lowers
 /// its memory use while the window is minimized. A platform without the setting is left
 /// as it is.
-pub fn save_memory<R: Runtime>(window: &WebviewWindow<R>) {
+pub(crate) fn save_memory<R: Runtime>(window: &WebviewWindow<R>) {
     #[cfg(target_os = "macos")]
     {
         wkwebview::release_pictures(window);

@@ -67,7 +67,7 @@ const IDLE_GRACE: Duration = Duration::from_secs(20);
 
 /// Runs the MCP server on stdin and stdout until the client disconnects. A tool call still
 /// running then, even a cancelled one, ends before the process exits.
-pub fn serve() -> std::io::Result<()> {
+pub(crate) fn serve() -> std::io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(MAX_BLOCKING_THREADS)
         .thread_keep_alive(BLOCKING_KEEP_ALIVE)

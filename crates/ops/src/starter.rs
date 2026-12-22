@@ -140,90 +140,22 @@ fn starter_markdown(variant: &ProfilePackage, today: &str) -> Result<String, Err
     )?;
 
     let mut sources = HashSet::new();
+    let writer = FieldWriter {
+        profile,
+        fields: &fields,
+        version: history.version.as_deref().unwrap_or_default(),
+        today,
+        words,
+        help,
+        date_lang,
+    };
     for item in &fields {
-        let field = &profile.fields[&item.key];
-        let source = profile.source_of(&item.key);
         // Fields that read one key share its line, written for the first of them.
-        if !sources.insert(source) {
-            continue;
+        if sources.insert(profile.source_of(&item.key))
+            && let Some(line) = writer.line(item)
+        {
+            yaml.push_str(&line);
         }
-        let value = match source {
-            "version" => history.version.clone().unwrap_or_default(),
-            _ => field_value(profile, item, today, words),
-        };
-        let group: Vec<&crate::FormField> = fields
-            .iter()
-            .filter(|other| profile.source_of(&other.key) == source)
-            .collect();
-        // A `multiple` field is a list, one item per value (TPL-41).
-        let multiple = group.iter().any(|other| other.multiple);
-        let mut line = FrontMatter::default();
-        let set = if multiple {
-            line.set_list(source, listed_values(item, value))
-        } else {
-            line.set(source, &value)
-        };
-        // `toc`, `history` and `formwork` hold no text: such a field gets no line.
-        if set.is_err() {
-            continue;
-        }
-        let date_default = match &field.default {
-            Some(FieldDefault::Date { date }) => Some(*date),
-            _ => None,
-        };
-        let name = field
-            .label
-            .clone()
-            .unwrap_or_else(|| words.readable(&item.key));
-        let need = if item.required {
-            help.required
-        } else {
-            help.optional
-        };
-        let mut comment = format!("{name} ({need})");
-        if is_free_text(field) {
-            comment.push_str(&format!(". {}", help.free_text));
-        } else if let Some(format) = field_date_format(profile, &line, field, source) {
-            let forms = date_forms(format, date_lang).join(", ");
-            comment.push_str(&format!(". {} {forms}", help.dates));
-        } else if !item.options.is_empty() {
-            comment.push_str(&format!(". {} {}", help.options, item.options.join(", ")));
-        } else if source == "version" {
-            comment.push_str(&format!(". {}", help.version));
-        }
-        if source == "author" {
-            comment.push_str(&format!(". {}", help.author_list));
-        } else if multiple {
-            comment.push_str(&format!(". {}", help.multiple));
-        }
-        if source == "title" {
-            // On a line of its own: the first line stays the name of the field.
-            comment.push_str(&format!("\n# {}", help.title_heading));
-        }
-        // The other fields of the line that fill a document property (TPL-40).
-        for other in &group[1..] {
-            if let Some(Target::Property(name)) = &profile.fields[&other.key].target {
-                comment.push_str(&format!(". {} {name}", help.also_property));
-            }
-        }
-        // Commented out, so that the date of the conversion or of the file applies, or the
-        // property keeps the template's value rather than the sample's.
-        let unset_property = matches!(field.target, Some(Target::Property(_)))
-            && item.default.is_none()
-            && !item.required;
-        let commented = match date_default {
-            Some(DateDefault::Conversion) => Some(help.default_conversion),
-            Some(DateDefault::File) => Some(help.default_file),
-            None => unset_property.then_some(help.unset_property),
-        };
-        let line = match commented {
-            Some(default) => {
-                comment.push_str(&format!(". {default}"));
-                format!("# {}", lines(&line))
-            }
-            None => lines(&line),
-        };
-        yaml.push_str(&format!("# {comment}\n{line}"));
     }
 
     if let Some(table) = table {
@@ -248,6 +180,124 @@ fn starter_markdown(variant: &ProfilePackage, today: &str) -> Result<String, Err
         "---\n{yaml}---\n\n# {}\n\n{}\n",
         help.heading, help.body
     ))
+}
+
+/// Writes the front matter line of each field of a starter.
+struct FieldWriter<'a> {
+    profile: &'a Profile,
+    /// Every field of the form, in order.
+    fields: &'a [crate::FormField],
+    /// The version of the newest sample history entry.
+    version: &'a str,
+    /// The ISO date of the day.
+    today: &'a str,
+    words: &'a Words,
+    help: &'a Help,
+    /// The language of month and day names.
+    date_lang: Option<&'a str>,
+}
+
+impl FieldWriter<'_> {
+    /// The line of `item`, with its sample value and its comment above. `None` for a field
+    /// whose key holds no text.
+    fn line(&self, item: &crate::FormField) -> Option<String> {
+        let profile = self.profile;
+        let field = &profile.fields[&item.key];
+        let source = profile.source_of(&item.key);
+        let value = match source {
+            "version" => self.version.to_owned(),
+            _ => field_value(profile, item, self.today, self.words),
+        };
+        let group: Vec<&crate::FormField> = (self.fields)
+            .iter()
+            .filter(|other| profile.source_of(&other.key) == source)
+            .collect();
+        // A `multiple` field is a list, one item per value (TPL-41).
+        let multiple = group.iter().any(|other| other.multiple);
+        let mut line = FrontMatter::default();
+        let set = if multiple {
+            line.set_list(source, listed_values(item, value))
+        } else {
+            line.set(source, &value)
+        };
+        // `toc`, `history` and `formwork` hold no text: such a field gets no line.
+        if set.is_err() {
+            return None;
+        }
+        let date_default = match &field.default {
+            Some(FieldDefault::Date { date }) => Some(*date),
+            _ => None,
+        };
+        let mut comment = self.comment(item, &group, &line);
+        // Commented out, so that the date of the conversion or of the file applies, or the
+        // property keeps the template's value rather than the sample's.
+        let unset_property = matches!(field.target, Some(Target::Property(_)))
+            && item.default.is_none()
+            && !item.required;
+        let commented = match date_default {
+            Some(DateDefault::Conversion) => Some(self.help.default_conversion),
+            Some(DateDefault::File) => Some(self.help.default_file),
+            None => unset_property.then_some(self.help.unset_property),
+        };
+        let line = match commented {
+            Some(default) => {
+                comment.push_str(&format!(". {default}"));
+                format!("# {}", lines(&line))
+            }
+            None => lines(&line),
+        };
+        Some(format!("# {comment}\n{line}"))
+    }
+
+    /// The comment above the `line` of `item`, which the fields of `group` share: its name,
+    /// whether it is required and what it accepts.
+    fn comment(
+        &self,
+        item: &crate::FormField,
+        group: &[&crate::FormField],
+        line: &FrontMatter,
+    ) -> String {
+        let (profile, help) = (self.profile, self.help);
+        let field = &profile.fields[&item.key];
+        let source = profile.source_of(&item.key);
+        let multiple = group.iter().any(|other| other.multiple);
+        let name = field
+            .label
+            .clone()
+            .unwrap_or_else(|| self.words.readable(&item.key));
+        let need = if item.required {
+            help.required
+        } else {
+            help.optional
+        };
+        let mut comment = format!("{name} ({need})");
+        if is_free_text(field) {
+            comment.push_str(&format!(". {}", help.free_text));
+        } else if let Some(format) = field_date_format(profile, line, field, source) {
+            let forms = date_forms(format, self.date_lang).join(", ");
+            comment.push_str(&format!(". {} {forms}", help.dates));
+        } else if !item.options.is_empty() {
+            comment.push_str(&format!(". {} {}", help.options, item.options.join(", ")));
+        } else if source == "version" {
+            comment.push_str(&format!(". {}", help.version));
+        }
+        if source == "author" {
+            comment.push_str(&format!(". {}", help.author_list));
+        } else if multiple {
+            comment.push_str(&format!(". {}", help.multiple));
+        }
+        if source == "title" {
+            // On a line of its own: the first line stays the name of the field.
+            comment.push_str(&format!("\n# {}", help.title_heading));
+        }
+        // The other fields of the line that fill a document property (TPL-40).
+        for other in &group[1..] {
+            if let Some(Target::Property(name)) = &profile.fields[&other.key].target {
+                comment.push_str(&format!(". {} {name}", help.also_property));
+            }
+        }
+        comment
+    }
 }
 
 /// The profile of `variant` whose fields a starter lists: a language without a Word

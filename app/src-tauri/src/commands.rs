@@ -29,7 +29,7 @@ use crate::settings::{LoadedSettings, Settings, SettingsFile};
 
 /// A failed command, as the window receives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct CommandError {
+pub(crate) struct CommandError {
     /// Readable explanation, in the UI language. A technical detail comes last, under its
     /// own label ("Détail technique"), never inside the sentence (SPEC §11).
     pub message: String,
@@ -48,7 +48,7 @@ pub struct CommandError {
 /// The failures the window handles itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ErrorKind {
+pub(crate) enum ErrorKind {
     /// The output file exists: the window asks before converting again with `force`.
     OutputExists,
     /// The profile is installed: the window asks before importing again with `force`.
@@ -447,14 +447,14 @@ impl OpenablePaths {
 
 /// The OS language as a BCP 47 tag (`fr-FR`), empty when unknown.
 #[tauri::command]
-pub fn locale() -> String {
+pub(crate) fn locale() -> String {
     sys_locale::get_locale().unwrap_or_default()
 }
 
 /// The screens a measuring tour visits (`FORMWORK_TOUR`, `scripts/app-memory.sh --tour`);
 /// `None` in a normal run.
 #[tauri::command]
-pub fn tour() -> Option<String> {
+pub(crate) fn tour() -> Option<String> {
     std::env::var("FORMWORK_TOUR")
         .ok()
         .filter(|steps| !steps.is_empty())
@@ -462,7 +462,7 @@ pub fn tour() -> Option<String> {
 
 /// The window size a screenshot asks for during a tour (`FORMWORK_WINDOW`, e.g. `900x600`
 /// in logical pixels, `scripts/app-screenshots.sh`); `None` in a normal run.
-pub fn tour_window() -> Option<(f64, f64)> {
+pub(crate) fn tour_window() -> Option<(f64, f64)> {
     tour()?;
     window_size(&std::env::var("FORMWORK_WINDOW").ok()?)
 }
@@ -476,14 +476,14 @@ fn window_size(text: &str) -> Option<(f64, f64)> {
 
 /// Sets the language of the messages the commands return.
 #[tauri::command]
-pub fn set_language(ui: State<'_, UiLanguage>, language: Language) {
+pub(crate) fn set_language(ui: State<'_, UiLanguage>, language: Language) {
     *ui.0.lock().unwrap_or_else(PoisonError::into_inner) = language;
 }
 
 /// The metadata form of a Markdown file: `profile`, else the document's one, in the
 /// variant `lang`, else the document's language.
 #[tauri::command]
-pub async fn form(
+pub(crate) async fn form(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     input: PathBuf,
@@ -506,7 +506,7 @@ pub async fn form(
 /// order: what the styles mapping of the Advanced tab picks from (TPL-15). A language
 /// without a Word template fails with PRF-08.
 #[tauri::command]
-pub async fn template_styles(
+pub(crate) async fn template_styles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -520,7 +520,7 @@ pub async fn template_styles(
 /// it has one, in the UI language. The app's CLI draws the Mermaid diagrams, as for a
 /// conversion (MER-02); nothing is written.
 #[tauri::command]
-pub async fn check_file(
+pub(crate) async fn check_file(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     cli: State<'_, DiagramCli>,
@@ -542,7 +542,7 @@ pub async fn check_file(
 /// does (SPEC §10, ENC-06): the new version. The open file's watcher does not report this
 /// write: the window reads the form again itself.
 #[tauri::command]
-pub async fn bump_version(
+pub(crate) async fn bump_version(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     input: PathBuf,
@@ -560,7 +560,7 @@ pub async fn bump_version(
 /// editor), keeping the rest of its front matter as written (FMT-09, ENC-06). As for
 /// [`bump_version`], the window reads the form again itself.
 #[tauri::command]
-pub async fn edit_document(
+pub(crate) async fn edit_document(
     ui: State<'_, UiLanguage>,
     input: PathBuf,
     edit: DocumentEdit,
@@ -576,7 +576,7 @@ pub async fn edit_document(
 /// The language of a `.md` or `.docx` file and where it comes from; `None` when nothing
 /// tells.
 #[tauri::command]
-pub async fn detect_language(
+pub(crate) async fn detect_language(
     ui: State<'_, UiLanguage>,
     input: PathBuf,
 ) -> Result<Option<DetectedLanguage>, CommandError> {
@@ -587,7 +587,7 @@ pub async fn detect_language(
 /// What the document asks of its conversion: the profile it names, installed or not, and
 /// for Markdown the built-in theme and the PDF source of its front matter.
 #[tauri::command]
-pub async fn document_choice(
+pub(crate) async fn document_choice(
     ui: State<'_, UiLanguage>,
     input: PathBuf,
 ) -> Result<DocumentChoice, CommandError> {
@@ -597,7 +597,7 @@ pub async fn document_choice(
 
 /// The files `convert` would write for `request`: the document, then the PDF.
 #[tauri::command]
-pub async fn output_paths(
+pub(crate) async fn output_paths(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     request: ConvertRequest,
@@ -608,7 +608,7 @@ pub async fn output_paths(
 
 /// An output file that a conversion would write over.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ExistingOutput {
+pub(crate) struct ExistingOutput {
     /// The file.
     pub path: PathBuf,
     /// When it was last modified, in milliseconds since 1970; `None` when the OS does not
@@ -619,7 +619,7 @@ pub struct ExistingOutput {
 /// The files `convert` would write for `request` that exist already, the document first:
 /// what the window asks about before replacing them (D17).
 #[tauri::command]
-pub async fn existing_outputs(
+pub(crate) async fn existing_outputs(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     request: ConvertRequest,
@@ -646,7 +646,7 @@ pub async fn existing_outputs(
 
 /// The app settings, with what loading them found.
 #[tauri::command]
-pub async fn settings(
+pub(crate) async fn settings(
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
 ) -> Result<LoadedSettings, CommandError> {
@@ -656,7 +656,7 @@ pub async fn settings(
 
 /// Saves the app settings, replacing the file.
 #[tauri::command]
-pub async fn save_settings(
+pub(crate) async fn save_settings(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     settings: Settings,
@@ -671,13 +671,13 @@ pub async fn save_settings(
 
 /// The font folders of this OS that the font watch always includes, for Settings.
 #[tauri::command]
-pub fn default_font_folders() -> Vec<PathBuf> {
+pub(crate) fn default_font_folders() -> Vec<PathBuf> {
     formwork_pdf::default_font_folders()
 }
 
 /// A PDF engine found on this computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct FoundEngine {
+pub(crate) struct FoundEngine {
     /// `word`, `libreoffice` or `onlyoffice`.
     pub engine: &'static str,
     /// Its version, e.g. `16.89`, when its files tell it.
@@ -689,7 +689,7 @@ pub struct FoundEngine {
 
 /// The PDF engines found on this computer, and what to do when there is none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PdfEngines {
+pub(crate) struct PdfEngines {
     /// The engines found with their versions, in the order `auto` tries them.
     pub found: Vec<FoundEngine>,
     /// With no engine found, how to install LibreOffice (`pdf.no-engine`), in the UI
@@ -713,7 +713,9 @@ impl PdfEngines {
 /// The PDF engines found on this computer with their versions, in the order `auto` tries
 /// them, and the install help when there is none. Looked up on each call, for "Redetect".
 #[tauri::command]
-pub async fn detect_pdf_engines(ui: State<'_, UiLanguage>) -> Result<PdfEngines, CommandError> {
+pub(crate) async fn detect_pdf_engines(
+    ui: State<'_, UiLanguage>,
+) -> Result<PdfEngines, CommandError> {
     let language = ui.get();
     let found = blocking(move || {
         formwork_pdf::available()
@@ -731,13 +733,13 @@ pub async fn detect_pdf_engines(ui: State<'_, UiLanguage>) -> Result<PdfEngines,
 
 /// The version of the app, e.g. `3.0.0`.
 #[tauri::command]
-pub fn app_version() -> &'static str {
+pub(crate) fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
 /// Writes the settings in effect to `out`. An existing file is replaced only with `force`.
 #[tauri::command]
-pub async fn export_settings(
+pub(crate) async fn export_settings(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
@@ -755,7 +757,7 @@ pub async fn export_settings(
 /// Replaces the settings with those of an exported file; its folders that do not exist
 /// here are kept and named.
 #[tauri::command]
-pub async fn import_settings(
+pub(crate) async fn import_settings(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
@@ -772,7 +774,7 @@ pub async fn import_settings(
 /// Puts every setting back to its default; the profiles, the profile folder and the
 /// history stay.
 #[tauri::command]
-pub async fn reset_settings(
+pub(crate) async fn reset_settings(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
@@ -787,7 +789,7 @@ pub async fn reset_settings(
 
 /// The profile folder, as Settings shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ProfilesFolder {
+pub(crate) struct ProfilesFolder {
     /// The folder in use, or the one `config.json` names when it cannot be reached.
     pub dir: PathBuf,
     /// `FORMWORK_HOME` is set: the folder is shown, not changed.
@@ -798,7 +800,7 @@ pub struct ProfilesFolder {
 
 /// The profile folder in use, and whether it can be changed here.
 #[tauri::command]
-pub async fn profiles_folder(
+pub(crate) async fn profiles_folder(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
@@ -841,7 +843,7 @@ fn profiles_folder_of(
 
 /// The ids of the profiles installed in `dir`, or in the profile folder in use when `None`.
 #[tauri::command]
-pub async fn installed_profiles(
+pub(crate) async fn installed_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     dir: Option<PathBuf>,
@@ -856,7 +858,7 @@ pub async fn installed_profiles(
 /// changes until `choices` says, for each such id, whether the current profile replaces
 /// the other one or the new folder keeps its own.
 #[tauri::command]
-pub async fn change_profiles_dir(
+pub(crate) async fn change_profiles_dir(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     store: State<'_, ProfileStore>,
@@ -889,7 +891,7 @@ pub async fn change_profiles_dir(
 
 /// Shows the profile folder in the OS file manager, creating it when missing.
 #[tauri::command]
-pub async fn open_profiles_dir(
+pub(crate) async fn open_profiles_dir(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
 ) -> Result<(), CommandError> {
@@ -905,7 +907,7 @@ pub async fn open_profiles_dir(
 /// Writes every installed profile to `out`, a bundle (D13). An existing file is replaced
 /// only with `force`. Returns the ids written.
 #[tauri::command]
-pub async fn export_all_profiles(
+pub(crate) async fn export_all_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     out: PathBuf,
@@ -925,7 +927,7 @@ pub async fn export_all_profiles(
 
 /// Deletes every installed profile; the built-in `default` stays. Returns the ids deleted.
 #[tauri::command]
-pub async fn remove_all_profiles(
+pub(crate) async fn remove_all_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
@@ -975,7 +977,7 @@ impl Drop for RunningJob {
 /// the app when it ran them in process. On macOS and Linux each helper leads its own
 /// process group, which its engines join; on Windows its process tree goes. The job's
 /// command then fails, which no window sees any more.
-pub fn stop_jobs() {
+pub(crate) fn stop_jobs() {
     let pids = RUNNING_JOBS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -1016,7 +1018,7 @@ fn stop(pids: &[u32]) {
 /// draws the Mermaid diagrams of a Markdown input, renders its theme PDF and embeds the
 /// fonts of its web page: the app process never loads the conversion engines.
 #[tauri::command]
-pub async fn convert(
+pub(crate) async fn convert(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
@@ -1057,7 +1059,7 @@ pub async fn convert(
 /// input must be openable (the last conversion's, or one of the history), and the PDF, or
 /// its failure, joins the newest conversion of that input in the history.
 #[tauri::command]
-pub async fn export_theme_pdf(
+pub(crate) async fn export_theme_pdf(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
@@ -1087,7 +1089,7 @@ pub async fn export_theme_pdf(
 /// A built-in theme as the window lists it (V4-D12): not a profile, but a look to convert
 /// with instead of one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct BuiltInThemeInfo {
+pub(crate) struct BuiltInThemeInfo {
     /// Id, as a conversion's `theme` names it, e.g. `paper`.
     pub id: &'static str,
     /// Its name in the language asked for.
@@ -1098,7 +1100,7 @@ pub struct BuiltInThemeInfo {
 
 /// The built-in themes, the default first, named in `language`.
 #[tauri::command]
-pub fn built_in_themes(language: Language) -> Vec<BuiltInThemeInfo> {
+pub(crate) fn built_in_themes(language: Language) -> Vec<BuiltInThemeInfo> {
     BUILT_IN_THEMES
         .iter()
         .map(|theme| BuiltInThemeInfo {
@@ -1119,7 +1121,7 @@ pub fn built_in_themes(language: Language) -> Vec<BuiltInThemeInfo> {
     clippy::too_many_arguments,
     reason = "Tauri injects four state handles alongside the window's arguments"
 )]
-pub async fn export_pdf(
+pub(crate) async fn export_pdf(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
@@ -1191,7 +1193,7 @@ fn finish_pdf_export(
 
 /// Opens a file of a conversion or of a pinned folder with its default app.
 #[tauri::command]
-pub async fn open_path(
+pub(crate) async fn open_path(
     ui: State<'_, UiLanguage>,
     openable: State<'_, OpenablePaths>,
     path: PathBuf,
@@ -1256,7 +1258,7 @@ fn xdg_open(target: &std::ffi::OsStr) -> Result<(), tauri_plugin_opener::Error> 
 /// Writes the Markdown starter of the variant `lang` of the profile `id` to `out`, replacing
 /// a file there (the save dialog asked first), and lets the window show it in its folder.
 #[tauri::command]
-pub async fn new_document(
+pub(crate) async fn new_document(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
@@ -1291,7 +1293,7 @@ fn write_starter(
 
 /// Shows a file of a conversion or of a pinned folder in the OS file manager.
 #[tauri::command]
-pub async fn reveal_path(
+pub(crate) async fn reveal_path(
     ui: State<'_, UiLanguage>,
     openable: State<'_, OpenablePaths>,
     path: PathBuf,

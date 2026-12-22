@@ -2236,6 +2236,11 @@ fn profile_remove_removes_its_preview_cache() {
 /// of a profile, languages without a Word template, the part filter and the built-in
 /// themes, and the conversions the output rules refuse. Acme is made up.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    reason = "one scenario: each step starts from the state the one before left"
+)]
 fn theme_commands_edit_list_and_refuse_what_the_rules_refuse() {
     let home = Home::new();
     let run = |args: &[&str]| {
@@ -2534,6 +2539,10 @@ fn convert_to_html_writes_one_page() {
 /// previews come from the cache the second time, and a theme-only language gets its first
 /// Word template. Acme is made up.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scenario: each step starts from the state the one before left"
+)]
 fn theme_files_export_set_preview_and_a_first_word_template() {
     let home = Home::new();
     let run = |args: &[&str]| {

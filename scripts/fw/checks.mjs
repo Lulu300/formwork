@@ -81,11 +81,14 @@ export function requiredSuites(metadata, paths) {
   return suites;
 }
 
+// Tests may unwrap, and their helpers are `pub` across test modules: production targets only.
+const production = " -- -D warnings -D unreachable_pub -D clippy::unwrap_used";
 // CI jobs and local verification run exactly these commands, in this order.
-const commands = {
+export const commands = {
   rust: [
     ["cargo fmt --all -- --check"],
     ["cargo clippy --locked --all-targets -- -D warnings"],
+    ["cargo clippy --locked" + production],
     ["cargo test --locked", "cargo"],
   ],
   tooling: [["node --test --test-reporter=tap", "node"]],
@@ -99,6 +102,7 @@ const commands = {
     ["npm ci"], ["npm run check"], ["npm test", "vitest"], ["npm run build"],
     ["cargo fmt -p formwork-app -- --check"],
     ["cargo clippy --locked -p formwork-app --all-targets -- -D warnings"],
+    ["cargo clippy --locked -p formwork-app" + production],
     ["cargo test --locked -p formwork-app", "cargo"],
   ],
 };

@@ -67,13 +67,13 @@ pub(super) struct Styles {
 
 impl Styles {
     /// How many styles were added to the template so far.
-    pub fn added(&self) -> usize {
+    pub(super) fn added(&self) -> usize {
         self.added
     }
 
     /// The style id for `key`. A style missing from the template is added from
     /// the Formwork defaults, with a TPL-15 warning.
-    pub fn id(
+    pub(super) fn id(
         &mut self,
         package: &mut Package,
         profile: &Profile,
@@ -272,99 +272,10 @@ impl Definition {
     }
 }
 
-/// The `w:style` element of a Formwork default style, children in schema order.
-fn definition(key: StyleKey, name: &str, id: &str, normal: Option<&str>) -> String {
-    let code_font = format!(
-        r#"<w:rFonts w:ascii="{CODE_FONT}" w:hAnsi="{CODE_FONT}" w:eastAsia="{CODE_FONT}" w:cs="{CODE_FONT}"/><w:noProof/>"#
-    );
-    let def = match key {
-        StyleKey::Role(role) => match role {
-            StyleRole::Heading1
-            | StyleRole::Heading2
-            | StyleRole::Heading3
-            | StyleRole::Heading4
-            | StyleRole::Heading5
-            | StyleRole::Heading6 => {
-                let level = heading_level(role);
-                let size = [32, 28, 26, 24, 22, 22][usize::from(level - 1)];
-                Definition::paragraph(
-                    format!(
-                        r#"<w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="60"/><w:outlineLvl w:val="{}"/>"#,
-                        level - 1
-                    ),
-                    format!(r#"<w:b/><w:sz w:val="{size}"/>"#),
-                )
-                .priority(9)
-            }
-            StyleRole::Body => Definition::paragraph("", ""),
-            StyleRole::TableText => {
-                Definition::paragraph(r#"<w:spacing w:before="0" w:after="0"/>"#, "")
-            }
-            // No shading: run shading covers the whole line height.
-            StyleRole::CodeChar => Definition::character(format!(
-                r#"{code_font}<w:color w:val="{CODE_TEXT}"/><w:sz w:val="20"/>"#
-            ))
-            .custom(),
-            // Borders in the fill color pad the box; consecutive lines share one box,
-            // with space around it but not between its lines.
-            StyleRole::CodeBlock => {
-                let border = |side: &str| {
-                    format!(
-                        r#"<w:{side} w:val="single" w:sz="4" w:space="4" w:color="{CODE_FILL}"/>"#
-                    )
-                };
-                let borders: String = ["top", "left", "bottom", "right"].map(border).concat();
-                Definition::paragraph(
-                    format!(
-                        r#"<w:pBdr>{borders}</w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="{CODE_FILL}"/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:contextualSpacing/>"#
-                    ),
-                    format!(r#"{code_font}<w:sz w:val="20"/>"#),
-                )
-                .custom()
-            }
-            StyleRole::ListBullet | StyleRole::ListNumber => {
-                Definition::paragraph(r#"<w:spacing w:after="60"/><w:contextualSpacing/>"#, "")
-            }
-            StyleRole::Quote => Definition::paragraph(
-                r#"<w:spacing w:before="120" w:after="120"/><w:ind w:left="720" w:right="720"/>"#,
-                r#"<w:i/><w:color w:val="57606A"/>"#,
-            )
-            .priority(29),
-            StyleRole::CalloutNote
-            | StyleRole::CalloutTip
-            | StyleRole::CalloutImportant
-            | StyleRole::CalloutWarning
-            | StyleRole::CalloutCaution => {
-                let (line, fill) = callout_colors(role);
-                Definition::paragraph(
-                    format!(
-                        r#"<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="{line}"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="{fill}"/><w:spacing w:before="0" w:after="0"/><w:ind w:left="240" w:right="240"/>"#
-                    ),
-                    "",
-                )
-                .custom()
-            }
-            StyleRole::Table => Definition {
-                kind: "table",
-                tbl_pr: r#"<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>"#,
-                ..Definition::paragraph(r#"<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>"#, "")
-            }
-            .priority(39),
-            StyleRole::Hyperlink => {
-                Definition::character(r#"<w:color w:val="0563C1"/><w:u w:val="single"/>"#)
-                    .priority(99)
-            }
-            StyleRole::FootnoteText => Definition::paragraph(
-                r#"<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>"#,
-                r#"<w:sz w:val="20"/>"#,
-            )
-            .priority(99),
-            StyleRole::HorizontalRule => Definition::paragraph(
-                r#"<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr><w:spacing w:before="120" w:after="120"/>"#,
-                "",
-            )
-            .custom(),
-        },
+/// The default look of the style `key`.
+fn default_look(key: StyleKey) -> Definition {
+    match key {
+        StyleKey::Role(role) => role_look(role),
         StyleKey::FootnoteReference => {
             Definition::character(r#"<w:vertAlign w:val="superscript"/>"#).priority(99)
         }
@@ -382,7 +293,106 @@ fn definition(key: StyleKey, name: &str, id: &str, normal: Option<&str>) -> Stri
             r#"<w:i/><w:iCs/><w:color w:val="44546A"/><w:sz w:val="18"/><w:szCs w:val="18"/>"#,
         )
         .priority(35),
-    };
+    }
+}
+
+/// The default look of the style of `role`.
+fn role_look(role: StyleRole) -> Definition {
+    let code_font = format!(
+        r#"<w:rFonts w:ascii="{CODE_FONT}" w:hAnsi="{CODE_FONT}" w:eastAsia="{CODE_FONT}" w:cs="{CODE_FONT}"/><w:noProof/>"#
+    );
+    match role {
+        StyleRole::Heading1
+        | StyleRole::Heading2
+        | StyleRole::Heading3
+        | StyleRole::Heading4
+        | StyleRole::Heading5
+        | StyleRole::Heading6 => {
+            let level = heading_level(role);
+            let size = [32, 28, 26, 24, 22, 22][usize::from(level - 1)];
+            Definition::paragraph(
+                format!(
+                    r#"<w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="60"/><w:outlineLvl w:val="{}"/>"#,
+                    level - 1
+                ),
+                format!(r#"<w:b/><w:sz w:val="{size}"/>"#),
+            )
+            .priority(9)
+        }
+        StyleRole::Body => Definition::paragraph("", ""),
+        StyleRole::TableText => {
+            Definition::paragraph(r#"<w:spacing w:before="0" w:after="0"/>"#, "")
+        }
+        // No shading: run shading covers the whole line height.
+        StyleRole::CodeChar => Definition::character(format!(
+            r#"{code_font}<w:color w:val="{CODE_TEXT}"/><w:sz w:val="20"/>"#
+        ))
+        .custom(),
+        // Borders in the fill color pad the box; consecutive lines share one box,
+        // with space around it but not between its lines.
+        StyleRole::CodeBlock => {
+            let border = |side: &str| {
+                format!(
+                    r#"<w:{side} w:val="single" w:sz="4" w:space="4" w:color="{CODE_FILL}"/>"#
+                )
+            };
+            let borders: String = ["top", "left", "bottom", "right"].map(border).concat();
+            Definition::paragraph(
+                format!(
+                    r#"<w:pBdr>{borders}</w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="{CODE_FILL}"/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:contextualSpacing/>"#
+                ),
+                format!(r#"{code_font}<w:sz w:val="20"/>"#),
+            )
+            .custom()
+        }
+        StyleRole::ListBullet | StyleRole::ListNumber => {
+            Definition::paragraph(r#"<w:spacing w:after="60"/><w:contextualSpacing/>"#, "")
+        }
+        StyleRole::Quote => Definition::paragraph(
+            r#"<w:spacing w:before="120" w:after="120"/><w:ind w:left="720" w:right="720"/>"#,
+            r#"<w:i/><w:color w:val="57606A"/>"#,
+        )
+        .priority(29),
+        StyleRole::CalloutNote
+        | StyleRole::CalloutTip
+        | StyleRole::CalloutImportant
+        | StyleRole::CalloutWarning
+        | StyleRole::CalloutCaution => {
+            let (line, fill) = callout_colors(role);
+            Definition::paragraph(
+                format!(
+                    r#"<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="{line}"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="{fill}"/><w:spacing w:before="0" w:after="0"/><w:ind w:left="240" w:right="240"/>"#
+                ),
+                "",
+            )
+            .custom()
+        }
+        StyleRole::Table => Definition {
+            kind: "table",
+            tbl_pr: r#"<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>"#,
+            ..Definition::paragraph(r#"<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>"#, "")
+        }
+        .priority(39),
+        StyleRole::Hyperlink => {
+            Definition::character(r#"<w:color w:val="0563C1"/><w:u w:val="single"/>"#)
+                .priority(99)
+        }
+        StyleRole::FootnoteText => Definition::paragraph(
+            r#"<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>"#,
+            r#"<w:sz w:val="20"/>"#,
+        )
+        .priority(99),
+        StyleRole::HorizontalRule => Definition::paragraph(
+            r#"<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr><w:spacing w:before="120" w:after="120"/>"#,
+            "",
+        )
+        .custom(),
+    }
+}
+
+/// The `w:style` element of a Formwork default style, children in schema order.
+fn definition(key: StyleKey, name: &str, id: &str, normal: Option<&str>) -> String {
+    let def = default_look(key);
     let custom = if def.custom {
         r#" w:customStyle="1""#
     } else {

@@ -111,6 +111,7 @@ jobs:
       - if: github.event.inputs.jobs == 'lint'
         run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy -- -D warnings -D unreachable_pub -D clippy::unwrap_used
       - name: npm ci
         working-directory: app
         run: npm ci
@@ -119,6 +120,7 @@ jobs:
         working-directory: app
         run: npm run check
       - run: cargo clippy -p formwork-app --all-targets -- -D warnings
+      - run: cargo clippy -p formwork-app -- -D warnings -D unreachable_pub -D clippy::unwrap_used
       # The steps from here on are skipped by a manual `lint` run.
       # Every failing test binary, not only the first.
       - if: github.event.inputs.jobs != 'lint'

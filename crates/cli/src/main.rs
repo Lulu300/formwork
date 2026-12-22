@@ -374,77 +374,12 @@ enum ProfileCommand {
     },
     /// Create a profile from a Word template, with the fields `inspect` detects, or from a
     /// built-in theme, without a Word template.
-    #[command(group(ArgGroup::new("source").required(true).args(["from", "theme"])))]
-    New {
-        /// Word template (.docx or .dotx).
-        #[arg(long)]
-        from: Option<PathBuf>,
-        /// Built-in theme the profile's theme starts from: the profile has no Word template.
-        #[arg(long, value_parser = theme_id)]
-        theme: Option<ThemeId>,
-        /// Profile id. Default: from the template file name, else the theme id.
-        #[arg(long)]
-        id: Option<String>,
-        /// Display name. Default: the template file name, else the id.
-        #[arg(long)]
-        name: Option<String>,
-        /// Organization the profile belongs to.
-        #[arg(long)]
-        organization: Option<String>,
-        /// Kind of document, e.g. Report.
-        #[arg(long)]
-        kind: Option<String>,
-        /// Language of the template, e.g. fr. Default: the template's proofing language.
-        /// With --theme, the languages, comma separated (default en).
-        #[arg(long)]
-        lang: Option<String>,
-        /// Replace an installed profile with the same id.
-        #[arg(long)]
-        force: bool,
-    },
+    New(NewProfileArgs),
     /// Print the profile folder in use, or change it.
-    Dir {
-        /// Use this folder from now on, as it is; it is created when missing.
-        #[arg(long, value_name = "PATH", conflicts_with = "reset")]
-        set: Option<PathBuf>,
-        /// Go back to the default folder.
-        #[arg(long)]
-        reset: bool,
-        /// Copy the profiles of the current folder into the new one first.
-        #[arg(long, conflicts_with = "move_profiles")]
-        copy: bool,
-        /// Copy them, check each copy, then delete the originals.
-        #[arg(long = "move", id = "move_profiles")]
-        move_profiles: bool,
-        /// With --copy or --move, for every id both folders hold: replace (the current
-        /// profile wins) or keep (the new folder's stays). Default: change nothing and
-        /// list the ids.
-        #[arg(long, value_enum)]
-        on_conflict: Option<ConflictArg>,
-        /// With --copy or --move, the choice for one id both folders hold, `ID=replace` or
-        /// `ID=keep`; it wins over --on-conflict. Repeat it for several ids.
-        #[arg(long = "conflict", value_name = "ID=CHOICE", value_parser = conflict_choice)]
-        conflicts: Vec<(String, ConflictArg)>,
-    },
+    Dir(DirArgs),
     /// Install the profiles of a .formwork-profile or .formwork-profiles file. An installed
     /// profile with the same id stops the import, unless a flag says what to do.
-    Import {
-        /// Profile package or bundle.
-        file: PathBuf,
-        /// Replace installed profiles with the same id.
-        #[arg(long, group = "existing")]
-        force: bool,
-        /// Keep installed profiles and import the others under a new id (`<id>-2`).
-        #[arg(long, group = "existing")]
-        keep_both: bool,
-        /// Keep installed profiles and skip the ones with the same id.
-        #[arg(long, group = "existing")]
-        skip_existing: bool,
-        /// List what would be installed, replaced, kept or skipped, with the same flags,
-        /// and write nothing.
-        #[arg(long)]
-        dry_run: bool,
-    },
+    Import(ImportArgs),
     /// Delete an installed profile. Removing `default` brings back the built-in one.
     Remove {
         /// Profile id.
@@ -459,44 +394,129 @@ enum ProfileCommand {
     },
     /// Render the preview images of a profile variant through Word or LibreOffice and
     /// store them in the profile. Prints the image files.
-    Preview {
-        /// Profile id.
-        id: String,
-        /// Language of the variant, e.g. fr. Default: the profile's default language.
-        #[arg(long)]
-        lang: Option<String>,
-        /// PDF engine. Default: the profile's, else auto.
-        #[arg(long, value_enum)]
-        pdf_engine: Option<Engine>,
-        /// The part to preview: word (default), or theme, rendered at once and kept in
-        /// the cache, not in the profile.
-        #[arg(long, value_enum, conflicts_with = "pdf_engine")]
-        part: Option<PartArg>,
-        /// Also write the images to this folder, as `<id>-<lang>-<n>.png`
-        /// (`<id>-<lang>-theme-<n>.png` for the theme).
-        #[arg(short, long, value_name = "FOLDER")]
-        output: Option<PathBuf>,
-        /// Overwrite existing images in the folder.
-        #[arg(long, requires = "output")]
-        force: bool,
-    },
+    Preview(PreviewArgs),
     /// Write installed profiles to a file: one profile to a .formwork-profile package,
     /// several to a .formwork-profiles bundle.
-    Export {
-        /// Profile ids.
-        #[arg(required_unless_present = "all")]
-        ids: Vec<String>,
-        /// Export every installed profile.
-        #[arg(long, conflicts_with = "ids")]
-        all: bool,
-        /// Output file. Default: `<id>.formwork-profile` for one profile, else
-        /// `profiles.formwork-profiles`, in the current folder.
-        #[arg(short, long)]
-        output: Option<PathBuf>,
-        /// Overwrite an existing file.
-        #[arg(long)]
-        force: bool,
-    },
+    Export(ExportArgs),
+}
+
+/// What `profile new` creates.
+#[derive(Args)]
+#[command(group(ArgGroup::new("source").required(true).args(["from", "theme"])))]
+struct NewProfileArgs {
+    /// Word template (.docx or .dotx).
+    #[arg(long)]
+    from: Option<PathBuf>,
+    /// Built-in theme the profile's theme starts from: the profile has no Word template.
+    #[arg(long, value_parser = theme_id)]
+    theme: Option<ThemeId>,
+    /// Profile id. Default: from the template file name, else the theme id.
+    #[arg(long)]
+    id: Option<String>,
+    /// Display name. Default: the template file name, else the id.
+    #[arg(long)]
+    name: Option<String>,
+    /// Organization the profile belongs to.
+    #[arg(long)]
+    organization: Option<String>,
+    /// Kind of document, e.g. Report.
+    #[arg(long)]
+    kind: Option<String>,
+    /// Language of the template, e.g. fr. Default: the template's proofing language.
+    /// With --theme, the languages, comma separated (default en).
+    #[arg(long)]
+    lang: Option<String>,
+    /// Replace an installed profile with the same id.
+    #[arg(long)]
+    force: bool,
+}
+
+/// The change `profile dir` makes; none prints the folder in use.
+#[derive(Args)]
+struct DirArgs {
+    /// Use this folder from now on, as it is; it is created when missing.
+    #[arg(long, value_name = "PATH", conflicts_with = "reset")]
+    set: Option<PathBuf>,
+    /// Go back to the default folder.
+    #[arg(long)]
+    reset: bool,
+    /// Copy the profiles of the current folder into the new one first.
+    #[arg(long, conflicts_with = "move_profiles")]
+    copy: bool,
+    /// Copy them, check each copy, then delete the originals.
+    #[arg(long = "move", id = "move_profiles")]
+    move_profiles: bool,
+    /// With --copy or --move, for every id both folders hold: replace (the current
+    /// profile wins) or keep (the new folder's stays). Default: change nothing and
+    /// list the ids.
+    #[arg(long, value_enum)]
+    on_conflict: Option<ConflictArg>,
+    /// With --copy or --move, the choice for one id both folders hold, `ID=replace` or
+    /// `ID=keep`; it wins over --on-conflict. Repeat it for several ids.
+    #[arg(long = "conflict", value_name = "ID=CHOICE", value_parser = conflict_choice)]
+    conflicts: Vec<(String, ConflictArg)>,
+}
+
+/// What `profile import` installs, and how.
+#[derive(Args)]
+struct ImportArgs {
+    /// Profile package or bundle.
+    file: PathBuf,
+    /// Replace installed profiles with the same id.
+    #[arg(long, group = "existing")]
+    force: bool,
+    /// Keep installed profiles and import the others under a new id (`<id>-2`).
+    #[arg(long, group = "existing")]
+    keep_both: bool,
+    /// Keep installed profiles and skip the ones with the same id.
+    #[arg(long, group = "existing")]
+    skip_existing: bool,
+    /// List what would be installed, replaced, kept or skipped, with the same flags,
+    /// and write nothing.
+    #[arg(long)]
+    dry_run: bool,
+}
+
+/// The preview `profile preview` renders.
+#[derive(Args)]
+struct PreviewArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant, e.g. fr. Default: the profile's default language.
+    #[arg(long)]
+    lang: Option<String>,
+    /// PDF engine. Default: the profile's, else auto.
+    #[arg(long, value_enum)]
+    pdf_engine: Option<Engine>,
+    /// The part to preview: word (default), or theme, rendered at once and kept in
+    /// the cache, not in the profile.
+    #[arg(long, value_enum, conflicts_with = "pdf_engine")]
+    part: Option<PartArg>,
+    /// Also write the images to this folder, as `<id>-<lang>-<n>.png`
+    /// (`<id>-<lang>-theme-<n>.png` for the theme).
+    #[arg(short, long, value_name = "FOLDER")]
+    output: Option<PathBuf>,
+    /// Overwrite existing images in the folder.
+    #[arg(long, requires = "output")]
+    force: bool,
+}
+
+/// What `profile export` writes.
+#[derive(Args)]
+struct ExportArgs {
+    /// Profile ids.
+    #[arg(required_unless_present = "all")]
+    ids: Vec<String>,
+    /// Export every installed profile.
+    #[arg(long, conflicts_with = "ids")]
+    all: bool,
+    /// Output file. Default: `<id>.formwork-profile` for one profile, else
+    /// `profiles.formwork-profiles`, in the current folder.
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// Overwrite an existing file.
+    #[arg(long)]
+    force: bool,
 }
 
 #[derive(Subcommand)]
@@ -578,25 +598,7 @@ enum TemplateCommand {
     },
     /// Write the template of a variant to a file: the marked copy the profile works with
     /// (default), or the original, as the user gave it.
-    Export {
-        /// Profile id.
-        id: String,
-        /// Language of the variant. Default: the profile's default language.
-        #[arg(long)]
-        lang: Option<String>,
-        /// The marked copy, as the profile works with it (default).
-        #[arg(long, conflicts_with = "original")]
-        marked: bool,
-        /// The file as the user gave it.
-        #[arg(long)]
-        original: bool,
-        /// The file to write.
-        #[arg(short, long, value_name = "FILE")]
-        output: PathBuf,
-        /// Overwrite the --output file.
-        #[arg(long)]
-        force: bool,
-    },
+    Export(TemplateExportArgs),
     /// Write the variant's layout rules that a template can carry into its template (heading
     /// page breaks, keep with next, widow control, TOC depth, page numbers, and the table
     /// width, split rows, cell padding and borders into its table style); they then leave
@@ -608,20 +610,7 @@ enum TemplateCommand {
     /// List the fixed texts of a variant's template (cover, TOC title, version table
     /// header, headers and footers) as YAML that `--apply` reads back, each field, Word
     /// field, checkbox or picture as a `{…}` token; or write edited texts (TPL-31 to TPL-35).
-    Texts {
-        /// Profile id.
-        id: String,
-        /// Language of the variant. Default: the profile's default language.
-        #[arg(long)]
-        lang: Option<String>,
-        /// A YAML map of text ids to texts, as this command prints it, whole or the lines
-        /// to change: the texts that differ are written into the template.
-        #[arg(long, value_name = "FILE")]
-        apply: Option<PathBuf>,
-        /// With --apply: check the texts without saving.
-        #[arg(long, requires = "apply")]
-        dry_run: bool,
-    },
+    Texts(TextsArgs),
     /// Give a variant the Word template of another language of the profile: its fields
     /// are matched as by a replace, its other settings stay (TPL-36). The previous
     /// template is kept until `accept` or `restore`.
@@ -648,6 +637,45 @@ struct VariantArgs {
     /// Language of the variant. Default: the profile's default language.
     #[arg(long)]
     lang: Option<String>,
+}
+
+/// The template `profile template export` writes.
+#[derive(Args)]
+struct TemplateExportArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant. Default: the profile's default language.
+    #[arg(long)]
+    lang: Option<String>,
+    /// The marked copy, as the profile works with it (default).
+    #[arg(long, conflicts_with = "original")]
+    marked: bool,
+    /// The file as the user gave it.
+    #[arg(long)]
+    original: bool,
+    /// The file to write.
+    #[arg(short, long, value_name = "FILE")]
+    output: PathBuf,
+    /// Overwrite the --output file.
+    #[arg(long)]
+    force: bool,
+}
+
+/// The texts `profile template texts` lists or writes.
+#[derive(Args)]
+struct TextsArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant. Default: the profile's default language.
+    #[arg(long)]
+    lang: Option<String>,
+    /// A YAML map of text ids to texts, as this command prints it, whole or the lines
+    /// to change: the texts that differ are written into the template.
+    #[arg(long, value_name = "FILE")]
+    apply: Option<PathBuf>,
+    /// With --apply: check the texts without saving.
+    #[arg(long, requires = "apply")]
+    dry_run: bool,
 }
 
 #[derive(Subcommand)]
@@ -838,9 +866,16 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             let version = formwork_ops::bump_version(&store, &file, &request)?;
             report(json, version, |v| format!("{v}\n"))
         }
-        Command::Theme {
-            command: ThemeCommand::List,
-        } => {
+        Command::Theme { command } => run_theme(&store, command, json)?,
+        Command::Profile { command } => run_profile(&store, command, json)?,
+    };
+    Ok(code)
+}
+
+/// Runs a `theme` command.
+fn run_theme(store: &ProfileStore, command: ThemeCommand, json: bool) -> Result<ExitCode, Error> {
+    let code = match command {
+        ThemeCommand::List => {
             let themes = formwork_ops::list_themes();
             report(json, plain(themes), |themes| {
                 themes
@@ -849,9 +884,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                     .collect()
             })
         }
-        Command::Theme {
-            command: ThemeCommand::Words { lang, profile },
-        } => {
+        ThemeCommand::Words { lang, profile } => {
             let family = profile
                 .map(|id| store.load(&id).map(|package| package.family))
                 .transpose()?;
@@ -862,440 +895,420 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                     .collect()
             })
         }
-        Command::Profile { command } => match command {
-            ProfileCommand::List {
+    };
+    Ok(code)
+}
+
+/// Runs a `profile` command.
+fn run_profile(
+    store: &ProfileStore,
+    command: ProfileCommand,
+    json: bool,
+) -> Result<ExitCode, Error> {
+    let code = match command {
+        ProfileCommand::List {
+            organization,
+            kind,
+            lang,
+            part,
+        } => {
+            let filter = ProfileFilter {
                 organization,
                 kind,
                 lang,
-                part,
-            } => {
-                let filter = ProfileFilter {
-                    organization,
-                    kind,
-                    lang,
-                    part: part.map(Part::from),
-                };
-                let Output { value, warnings } = formwork_ops::list_profiles(&store, &filter)?;
-                let listed = Output {
-                    value: formwork_ops::profile_summaries(value),
-                    warnings,
-                };
-                report(json, listed, |profiles| profiles.iter().map(row).collect())
-            }
-            ProfileCommand::Show {
-                id,
-                suggestions,
-                layout_report,
-            } => {
-                let package = store.load(&id)?;
-                let suggested = suggestions
-                    .then(|| formwork_ops::package_suggestions(&package))
-                    .transpose()?;
-                let layouts = layout_report.then(|| layout_reports(&package));
-                let shown = Shown {
-                    profile: &package.family,
-                    suggestions: suggested.as_ref(),
-                    layouts: layouts.as_ref(),
-                };
-                report(json, plain(shown), shown_text)
-            }
-            ProfileCommand::Places { id, lang } => {
-                let places = formwork_ops::profile_places(&store, &id, lang.as_deref())?;
-                report(json, plain(places), |places| {
-                    places.iter().map(place_row).collect()
-                })
-            }
-            ProfileCommand::Save { id, mapping, lang } => {
-                let mapping = formwork_ops::read_mapping(&mapping)?;
-                let saved = formwork_ops::save_mapping(&store, &id, mapping, lang.as_deref())?;
-                report(json, saved, |p| format!("{}\n", p.id))
-            }
-            ProfileCommand::Set {
-                id,
+                part: part.map(Part::from),
+            };
+            let Output { value, warnings } = formwork_ops::list_profiles(store, &filter)?;
+            let listed = Output {
+                value: formwork_ops::profile_summaries(value),
+                warnings,
+            };
+            report(json, listed, |profiles| profiles.iter().map(row).collect())
+        }
+        ProfileCommand::Show {
+            id,
+            suggestions,
+            layout_report,
+        } => {
+            let package = store.load(&id)?;
+            let suggested = suggestions
+                .then(|| formwork_ops::package_suggestions(&package))
+                .transpose()?;
+            let layouts = layout_report.then(|| layout_reports(&package));
+            let shown = Shown {
+                profile: &package.family,
+                suggestions: suggested.as_ref(),
+                layouts: layouts.as_ref(),
+            };
+            report(json, plain(shown), shown_text)
+        }
+        ProfileCommand::Places { id, lang } => {
+            let places = formwork_ops::profile_places(store, &id, lang.as_deref())?;
+            report(json, plain(places), |places| {
+                places.iter().map(place_row).collect()
+            })
+        }
+        ProfileCommand::Save { id, mapping, lang } => {
+            let mapping = formwork_ops::read_mapping(&mapping)?;
+            let saved = formwork_ops::save_mapping(store, &id, mapping, lang.as_deref())?;
+            report(json, saved, |p| format!("{}\n", p.id))
+        }
+        ProfileCommand::Set {
+            id,
+            name,
+            organization,
+            kind,
+            output_name,
+        } => {
+            let edit = formwork_ops::ProfileInfoEdit {
                 name,
                 organization,
                 kind,
                 output_name,
-            } => {
-                let edit = formwork_ops::ProfileInfoEdit {
-                    name,
-                    organization,
-                    kind,
-                    output_name,
-                };
-                let saved = formwork_ops::set_profile_info(&store, &id, &edit)?;
-                report(json, summary(saved), row)
-            }
-            ProfileCommand::Typography { command } => {
-                let (id, lang, unlink) = match command {
-                    TypographyLinkCommand::Unlink { id, lang } => (id, lang, true),
-                    TypographyLinkCommand::Link { id, lang } => (id, lang, false),
-                };
-                let saved =
-                    formwork_ops::set_typography_link(&store, &id, lang.as_deref(), unlink)?;
-                report(json, summary(saved), row)
-            }
-            ProfileCommand::Variant { command } => run_variant(&store, command, json)?,
-            ProfileCommand::Template {
-                command:
-                    TemplateCommand::Replace {
-                        id,
-                        file,
-                        lang,
-                        dry_run,
-                    },
-            } => {
-                let replaced =
-                    formwork_ops::replace_template(&store, &id, lang.as_deref(), &file, dry_run)?;
-                let variant = VariantArgs { id, lang };
-                report(json, replaced, |replaced| {
-                    yaml(&replaced.report) + &check_text(&replaced.check, &variant)
-                })
-            }
-            ProfileCommand::Template {
-                command:
-                    TemplateCommand::Copy {
-                        id,
-                        from,
-                        lang,
-                        dry_run,
-                    },
-            } => {
-                let copied =
-                    formwork_ops::copy_template(&store, &id, &from, lang.as_deref(), dry_run)?;
-                let variant = VariantArgs { id, lang };
-                report(json, copied, |copied| {
-                    yaml(&copied.report) + &check_text(&copied.check, &variant)
-                })
-            }
-            ProfileCommand::Template {
-                command:
-                    TemplateCommand::Texts {
-                        id,
-                        lang,
-                        apply: None,
-                        ..
-                    },
-            } => {
-                let texts = formwork_ops::template_texts(&store, &id, lang.as_deref())?;
-                let list = TextList {
-                    changed: None,
-                    texts,
-                };
-                report(json, plain(list), |list| texts_yaml(&list.texts))
-            }
-            ProfileCommand::Template {
-                command:
-                    TemplateCommand::Texts {
-                        id,
-                        lang,
-                        apply: Some(file),
-                        dry_run,
-                    },
-            } => {
-                let edits = text_edits(&file)?;
-                let edited = formwork_ops::edit_template_texts(
-                    &store,
-                    &id,
-                    lang.as_deref(),
-                    &edits,
-                    dry_run,
-                )?;
-                let list = TextList {
-                    changed: Some(edited.value.changed),
-                    texts: edited.value.texts,
-                };
-                let output = Output {
-                    value: list,
-                    warnings: edited.warnings,
-                };
-                report(json, output, |list| written_text(list, dry_run))
-            }
-            ProfileCommand::Template {
-                command: TemplateCommand::Mark { id, lang, dry_run },
-            } => {
-                let marked = formwork_ops::mark_template(&store, &id, lang.as_deref(), dry_run)?;
-                report(json, marked, |marked| mark_text(marked, dry_run))
-            }
-            ProfileCommand::Template {
-                command:
-                    TemplateCommand::Export {
-                        id,
-                        lang,
-                        original,
-                        output,
-                        force,
-                        ..
-                    },
-            } => {
-                let version = match original {
-                    true => formwork_ops::TemplateVersion::Original,
-                    false => formwork_ops::TemplateVersion::Marked,
-                };
-                let written = formwork_ops::export_template_as(
-                    &store,
-                    &id,
-                    lang.as_deref(),
-                    version,
-                    &output,
-                    force,
-                )?;
-                report(json, written, |()| format!("{}\n", output.display()))
-            }
-            ProfileCommand::Template {
-                command: TemplateCommand::Styles(variant),
-            } => {
-                let styles =
-                    formwork_ops::template_styles(&store, &variant.id, variant.lang.as_deref())?;
-                report(json, plain(styles), |styles| {
-                    styles.iter().map(style_row).collect()
-                })
-            }
-            ProfileCommand::Template {
-                command: TemplateCommand::Check(variant),
-            } => {
-                let check =
-                    formwork_ops::check_template(&store, &variant.id, variant.lang.as_deref())?;
-                report(json, plain(check), |check| check_text(check, &variant))
-            }
-            ProfileCommand::Template {
-                command: TemplateCommand::Accept(variant),
-            } => {
-                formwork_ops::accept_template(&store, &variant.id, variant.lang.as_deref())?;
-                report(json, plain(()), |_| "the new template is kept\n".into())
-            }
-            ProfileCommand::Template {
-                command: TemplateCommand::Restore(variant),
-            } => {
-                let restored =
-                    formwork_ops::restore_template(&store, &variant.id, variant.lang.as_deref())?;
-                report(json, restored, |_| "the previous template is back\n".into())
-            }
-            ProfileCommand::Template {
-                command: TemplateCommand::Bake(args),
-            } => bake::run(&store, args, json)?,
-            ProfileCommand::New {
-                from,
-                theme,
-                id,
-                name,
-                organization,
-                kind,
-                lang,
-                force,
-            } => {
-                let stem = match (&from, &theme) {
-                    (Some(from), _) => file_stem(from),
-                    (None, theme) => theme.as_ref().map(ToString::to_string).unwrap_or_default(),
-                };
-                let id = id.unwrap_or_else(|| formwork_ops::slug(&stem));
-                let name = formwork_ops::profile_name(&id, name, &stem);
-                let info = FamilyInfo {
-                    organization,
-                    kind,
-                    lang,
-                };
-                let created = match (from, theme) {
-                    (Some(from), _) => {
-                        formwork_ops::new_profile(&store, &from, &id, &name, &info, force)?
-                    }
-                    (None, Some(theme)) => {
-                        let langs: Vec<String> = (info.lang.iter())
-                            .flat_map(|langs| formwork_ops::split_langs(langs))
-                            .collect();
-                        let theme = formwork_ops::Theme::from_base(theme);
-                        formwork_ops::new_theme_profile(
-                            &store,
-                            &id,
-                            &name,
-                            theme.into(),
-                            &info,
-                            &langs,
-                            force,
-                        )?
-                    }
-                    (None, None) => unreachable!("clap requires --from or --theme"),
-                };
-                report(json, created, |p| format!("{}\n", p.id))
-            }
-            ProfileCommand::Theme { command } => run_profile_theme(&store, command, json)?,
-            ProfileCommand::Dir {
-                set,
-                reset,
-                copy,
-                move_profiles,
-                on_conflict,
-                conflicts,
-            } => {
-                let mode = match (copy, move_profiles) {
-                    (true, _) => FolderMode::Copy,
-                    (_, true) => FolderMode::Move,
-                    _ => FolderMode::UseAsIs,
-                };
-                let changing = set.is_some() || reset;
-                let choosing = on_conflict.is_some() || !conflicts.is_empty();
-                if (mode != FolderMode::UseAsIs || choosing) && !changing {
-                    return Err(Error::Profile(
-                        "--copy, --move and the conflict choices need --set or --reset".into(),
-                    ));
+            };
+            let saved = formwork_ops::set_profile_info(store, &id, &edit)?;
+            report(json, summary(saved), row)
+        }
+        ProfileCommand::Typography { command } => {
+            let (id, lang, unlink) = match command {
+                TypographyLinkCommand::Unlink { id, lang } => (id, lang, true),
+                TypographyLinkCommand::Link { id, lang } => (id, lang, false),
+            };
+            let saved = formwork_ops::set_typography_link(store, &id, lang.as_deref(), unlink)?;
+            report(json, summary(saved), row)
+        }
+        ProfileCommand::Variant { command } => run_variant(store, command, json)?,
+        ProfileCommand::Template { command } => run_template(store, command, json)?,
+        ProfileCommand::New(args) => new_profile(store, args, json)?,
+        ProfileCommand::Theme { command } => run_profile_theme(store, command, json)?,
+        ProfileCommand::Dir(args) => run_dir(store, args, json)?,
+        ProfileCommand::Remove { id, all, .. } => {
+            let removed = match id {
+                Some(id) if !all => {
+                    formwork_ops::remove_profile(store, &id)?;
+                    vec![id]
                 }
-                if choosing && mode == FolderMode::UseAsIs {
-                    return Err(Error::Profile(
-                        "the conflict choices need --copy or --move".into(),
-                    ));
-                }
-                if changing {
-                    let all = on_conflict.map_or(OnConflict::Ask, OnConflict::from);
-                    let choices = conflicts
-                        .into_iter()
-                        .map(|(id, choice)| (id, choice.into()))
-                        .collect();
-                    let changed = formwork_ops::change_profiles_dir(
-                        &formwork_ops::formwork_home(),
-                        &store,
-                        set.as_deref(),
-                        mode,
-                        &choices,
-                        all,
-                    )?;
-                    if let formwork_ops::FolderChange::Conflicts { ids } = changed.value {
-                        return Err(Error::Profile(format!(
-                            "both folders hold {}: nothing was changed; choose each with --conflict ID=replace (the current profile wins) or ID=keep (the new folder's stays), or all with --on-conflict",
-                            ids.join(", ")
-                        )));
-                    }
-                }
-                report(json, plain(store.dir()?), |dir| {
-                    format!("{}\n", dir.display())
-                })
-            }
-            ProfileCommand::Remove { id, all, .. } => {
-                let removed = match id {
-                    Some(id) if !all => {
-                        formwork_ops::remove_profile(&store, &id)?;
-                        vec![id]
-                    }
-                    _ => formwork_ops::remove_all_profiles(&store)?,
-                };
-                formwork_ops::prune_stale_previews(&store, &formwork_ops::formwork_home())?;
-                report(json, plain(removed), |ids| {
-                    ids.iter().map(|id| format!("{id}\n")).collect()
-                })
-            }
-            ProfileCommand::Import {
-                file,
-                force,
-                keep_both,
-                skip_existing,
-                dry_run: true,
-            } => {
-                let choice = import_choice(force, keep_both, skip_existing);
-                let planned = import_planned(&store, &file, choice)?;
-                report(json, planned, |planned| {
-                    planned.iter().map(planned_row).collect()
-                })
-            }
-            ProfileCommand::Import {
-                file,
-                force,
-                keep_both,
-                skip_existing,
-                dry_run: false,
-            } => {
-                let imported = import(&store, &file, force, keep_both, skip_existing)?;
-                // A custom theme can change what a document shows: say which profiles have one.
-                report(json, imported, |imported| {
-                    imported
-                        .iter()
-                        .filter_map(|i| Some((i.installed_as.as_ref()?, i.custom_theme)))
-                        .map(|(id, custom)| match custom {
-                            true => format!("{id}\tcustom-theme\n"),
-                            false => format!("{id}\n"),
-                        })
-                        .collect()
-                })
-            }
-            ProfileCommand::Preview {
-                id,
-                lang,
-                pdf_engine,
-                part,
-                output,
-                force,
-            } => {
-                if part == Some(PartArg::Theme) {
-                    let home = formwork_ops::formwork_home();
-                    let helper = diagrams::helper();
-                    let mut rendered = formwork_ops::render_theme_preview(
-                        &store,
-                        &home,
-                        &id,
-                        lang.as_deref(),
-                        helper.as_deref(),
-                    )?;
-                    if let Some(folder) = output {
-                        rendered.value.files = formwork_ops::export_theme_previews(
-                            &rendered.value,
-                            &id,
-                            &folder,
-                            force,
-                        )?;
-                    }
-                    return Ok(report(json, rendered, |preview| {
-                        preview
-                            .files
-                            .iter()
-                            .map(|file| format!("{}\n", file.display()))
-                            .collect()
-                    }));
-                }
-                // Nothing is rendered when the images cannot be written (SPEC §12).
-                if let Some(folder) = &output {
-                    formwork_ops::check_preview_outputs(
-                        &store,
-                        &id,
-                        lang.as_deref(),
-                        folder,
-                        force,
-                    )?;
-                }
-                let home = formwork_ops::formwork_home();
-                let engine = pdf_engine.map(PdfEngine::from);
-                let mut rendered =
-                    formwork_ops::render_preview(&store, &home, &id, lang.as_deref(), engine)?;
-                if let Some(folder) = output {
-                    rendered.value.files =
-                        formwork_ops::export_previews(&rendered.value, &id, &folder, force)?;
-                }
-                report(json, rendered, |preview| {
-                    preview
-                        .files
-                        .iter()
-                        .map(|file| format!("{}\n", file.display()))
-                        .collect()
-                })
-            }
-            ProfileCommand::Export {
-                ids,
-                all,
-                output,
-                force,
-            } => {
-                let out = output.unwrap_or_else(|| match ids.as_slice() {
-                    [id] if !all => PathBuf::from(format!("{id}.formwork-profile")),
-                    _ => PathBuf::from(format!("profiles.{BUNDLE_EXTENSION}")),
-                });
-                let chosen = (!all).then_some(ids.as_slice());
-                let exported = formwork_ops::export_profiles(&store, chosen, &out, force)?;
-                let written = Output {
-                    value: out,
-                    warnings: exported.warnings,
-                };
-                report(json, written, |out| format!("{}\n", out.display()))
-            }
-        },
+                _ => formwork_ops::remove_all_profiles(store)?,
+            };
+            formwork_ops::prune_stale_previews(store, &formwork_ops::formwork_home())?;
+            report(json, plain(removed), |ids| {
+                ids.iter().map(|id| format!("{id}\n")).collect()
+            })
+        }
+        ProfileCommand::Import(args) => run_import(store, args, json)?,
+        ProfileCommand::Preview(args) => run_preview(store, args, json)?,
+        ProfileCommand::Export(args) => export_profiles(store, args, json)?,
     };
     Ok(code)
+}
+
+/// Runs a `profile template` command.
+fn run_template(
+    store: &ProfileStore,
+    command: TemplateCommand,
+    json: bool,
+) -> Result<ExitCode, Error> {
+    let code = match command {
+        TemplateCommand::Replace {
+            id,
+            file,
+            lang,
+            dry_run,
+        } => {
+            let replaced =
+                formwork_ops::replace_template(store, &id, lang.as_deref(), &file, dry_run)?;
+            let variant = VariantArgs { id, lang };
+            report(json, replaced, |replaced| {
+                yaml(&replaced.report) + &check_text(&replaced.check, &variant)
+            })
+        }
+        TemplateCommand::Copy {
+            id,
+            from,
+            lang,
+            dry_run,
+        } => {
+            let copied = formwork_ops::copy_template(store, &id, &from, lang.as_deref(), dry_run)?;
+            let variant = VariantArgs { id, lang };
+            report(json, copied, |copied| {
+                yaml(&copied.report) + &check_text(&copied.check, &variant)
+            })
+        }
+        TemplateCommand::Texts(args) => run_texts(store, args, json)?,
+        TemplateCommand::Mark { id, lang, dry_run } => {
+            let marked = formwork_ops::mark_template(store, &id, lang.as_deref(), dry_run)?;
+            report(json, marked, |marked| mark_text(marked, dry_run))
+        }
+        TemplateCommand::Export(args) => export_template(store, args, json)?,
+        TemplateCommand::Styles(variant) => {
+            let styles =
+                formwork_ops::template_styles(store, &variant.id, variant.lang.as_deref())?;
+            report(json, plain(styles), |styles| {
+                styles.iter().map(style_row).collect()
+            })
+        }
+        TemplateCommand::Check(variant) => {
+            let check = formwork_ops::check_template(store, &variant.id, variant.lang.as_deref())?;
+            report(json, plain(check), |check| check_text(check, &variant))
+        }
+        TemplateCommand::Accept(variant) => {
+            formwork_ops::accept_template(store, &variant.id, variant.lang.as_deref())?;
+            report(json, plain(()), |_| "the new template is kept\n".into())
+        }
+        TemplateCommand::Restore(variant) => {
+            let restored =
+                formwork_ops::restore_template(store, &variant.id, variant.lang.as_deref())?;
+            report(json, restored, |_| "the previous template is back\n".into())
+        }
+        TemplateCommand::Bake(args) => bake::run(store, args, json)?,
+    };
+    Ok(code)
+}
+
+/// `profile template export`: writes the template and prints its path.
+fn export_template(
+    store: &ProfileStore,
+    args: TemplateExportArgs,
+    json: bool,
+) -> Result<ExitCode, Error> {
+    let TemplateExportArgs {
+        id,
+        lang,
+        original,
+        output,
+        force,
+        ..
+    } = args;
+    let version = match original {
+        true => formwork_ops::TemplateVersion::Original,
+        false => formwork_ops::TemplateVersion::Marked,
+    };
+    let written =
+        formwork_ops::export_template_as(store, &id, lang.as_deref(), version, &output, force)?;
+    Ok(report(json, written, |()| {
+        format!("{}\n", output.display())
+    }))
+}
+
+/// `profile template texts`: lists the texts, or writes those of `--apply`.
+fn run_texts(store: &ProfileStore, args: TextsArgs, json: bool) -> Result<ExitCode, Error> {
+    let TextsArgs {
+        id,
+        lang,
+        apply,
+        dry_run,
+    } = args;
+    let Some(file) = apply else {
+        let texts = formwork_ops::template_texts(store, &id, lang.as_deref())?;
+        let list = TextList {
+            changed: None,
+            texts,
+        };
+        return Ok(report(json, plain(list), |list| texts_yaml(&list.texts)));
+    };
+    let edits = text_edits(&file)?;
+    let edited = formwork_ops::edit_template_texts(store, &id, lang.as_deref(), &edits, dry_run)?;
+    let list = TextList {
+        changed: Some(edited.value.changed),
+        texts: edited.value.texts,
+    };
+    let output = Output {
+        value: list,
+        warnings: edited.warnings,
+    };
+    Ok(report(json, output, |list| written_text(list, dry_run)))
+}
+
+/// `profile new`: creates the profile from the template or the theme and prints its id.
+fn new_profile(store: &ProfileStore, args: NewProfileArgs, json: bool) -> Result<ExitCode, Error> {
+    let NewProfileArgs {
+        from,
+        theme,
+        id,
+        name,
+        organization,
+        kind,
+        lang,
+        force,
+    } = args;
+    let stem = match (&from, &theme) {
+        (Some(from), _) => file_stem(from),
+        (None, theme) => theme.as_ref().map(ToString::to_string).unwrap_or_default(),
+    };
+    let id = id.unwrap_or_else(|| formwork_ops::slug(&stem));
+    let name = formwork_ops::profile_name(&id, name, &stem);
+    let info = FamilyInfo {
+        organization,
+        kind,
+        lang,
+    };
+    let created = match (from, theme) {
+        (Some(from), _) => formwork_ops::new_profile(store, &from, &id, &name, &info, force)?,
+        (None, Some(theme)) => {
+            let langs: Vec<String> = (info.lang.iter())
+                .flat_map(|langs| formwork_ops::split_langs(langs))
+                .collect();
+            let theme = formwork_ops::Theme::from_base(theme);
+            formwork_ops::new_theme_profile(store, &id, &name, theme.into(), &info, &langs, force)?
+        }
+        (None, None) => unreachable!("clap requires --from or --theme"),
+    };
+    Ok(report(json, created, |p| format!("{}\n", p.id)))
+}
+
+/// `profile dir`: changes the profile folder when asked to, then prints the one in use.
+fn run_dir(store: &ProfileStore, args: DirArgs, json: bool) -> Result<ExitCode, Error> {
+    let DirArgs {
+        set,
+        reset,
+        copy,
+        move_profiles,
+        on_conflict,
+        conflicts,
+    } = args;
+    let mode = match (copy, move_profiles) {
+        (true, _) => FolderMode::Copy,
+        (_, true) => FolderMode::Move,
+        _ => FolderMode::UseAsIs,
+    };
+    let changing = set.is_some() || reset;
+    let choosing = on_conflict.is_some() || !conflicts.is_empty();
+    if (mode != FolderMode::UseAsIs || choosing) && !changing {
+        return Err(Error::Profile(
+            "--copy, --move and the conflict choices need --set or --reset".into(),
+        ));
+    }
+    if choosing && mode == FolderMode::UseAsIs {
+        return Err(Error::Profile(
+            "the conflict choices need --copy or --move".into(),
+        ));
+    }
+    if changing {
+        let all = on_conflict.map_or(OnConflict::Ask, OnConflict::from);
+        let choices = conflicts
+            .into_iter()
+            .map(|(id, choice)| (id, choice.into()))
+            .collect();
+        let changed = formwork_ops::change_profiles_dir(
+            &formwork_ops::formwork_home(),
+            store,
+            set.as_deref(),
+            mode,
+            &choices,
+            all,
+        )?;
+        if let formwork_ops::FolderChange::Conflicts { ids } = changed.value {
+            return Err(Error::Profile(format!(
+                "both folders hold {}: nothing was changed; choose each with --conflict ID=replace (the current profile wins) or ID=keep (the new folder's stays), or all with --on-conflict",
+                ids.join(", ")
+            )));
+        }
+    }
+    Ok(report(json, plain(store.dir()?), |dir| {
+        format!("{}\n", dir.display())
+    }))
+}
+
+/// `profile import`: prints what each profile of the file became, or would with `--dry-run`.
+fn run_import(store: &ProfileStore, args: ImportArgs, json: bool) -> Result<ExitCode, Error> {
+    let ImportArgs {
+        file,
+        force,
+        keep_both,
+        skip_existing,
+        dry_run,
+    } = args;
+    if dry_run {
+        let choice = import_choice(force, keep_both, skip_existing);
+        let planned = import_planned(store, &file, choice)?;
+        return Ok(report(json, planned, |planned| {
+            planned.iter().map(planned_row).collect()
+        }));
+    }
+    let imported = import(store, &file, force, keep_both, skip_existing)?;
+    // A custom theme can change what a document shows: say which profiles have one.
+    Ok(report(json, imported, |imported| {
+        imported
+            .iter()
+            .filter_map(|i| Some((i.installed_as.as_ref()?, i.custom_theme)))
+            .map(|(id, custom)| match custom {
+                true => format!("{id}\tcustom-theme\n"),
+                false => format!("{id}\n"),
+            })
+            .collect()
+    }))
+}
+
+/// `profile preview`: renders the images and prints their files.
+fn run_preview(store: &ProfileStore, args: PreviewArgs, json: bool) -> Result<ExitCode, Error> {
+    let PreviewArgs {
+        id,
+        lang,
+        pdf_engine,
+        part,
+        output,
+        force,
+    } = args;
+    if part == Some(PartArg::Theme) {
+        let home = formwork_ops::formwork_home();
+        let helper = diagrams::helper();
+        let mut rendered = formwork_ops::render_theme_preview(
+            store,
+            &home,
+            &id,
+            lang.as_deref(),
+            helper.as_deref(),
+        )?;
+        if let Some(folder) = output {
+            rendered.value.files =
+                formwork_ops::export_theme_previews(&rendered.value, &id, &folder, force)?;
+        }
+        return Ok(report(json, rendered, |preview| {
+            preview
+                .files
+                .iter()
+                .map(|file| format!("{}\n", file.display()))
+                .collect()
+        }));
+    }
+    // Nothing is rendered when the images cannot be written (SPEC §12).
+    if let Some(folder) = &output {
+        formwork_ops::check_preview_outputs(store, &id, lang.as_deref(), folder, force)?;
+    }
+    let home = formwork_ops::formwork_home();
+    let engine = pdf_engine.map(PdfEngine::from);
+    let mut rendered = formwork_ops::render_preview(store, &home, &id, lang.as_deref(), engine)?;
+    if let Some(folder) = output {
+        rendered.value.files = formwork_ops::export_previews(&rendered.value, &id, &folder, force)?;
+    }
+    Ok(report(json, rendered, |preview| {
+        preview
+            .files
+            .iter()
+            .map(|file| format!("{}\n", file.display()))
+            .collect()
+    }))
+}
+
+/// `profile export`: writes the package or the bundle and prints its path.
+fn export_profiles(store: &ProfileStore, args: ExportArgs, json: bool) -> Result<ExitCode, Error> {
+    let ExportArgs {
+        ids,
+        all,
+        output,
+        force,
+    } = args;
+    let out = output.unwrap_or_else(|| match ids.as_slice() {
+        [id] if !all => PathBuf::from(format!("{id}.formwork-profile")),
+        _ => PathBuf::from(format!("profiles.{BUNDLE_EXTENSION}")),
+    });
+    let chosen = (!all).then_some(ids.as_slice());
+    let exported = formwork_ops::export_profiles(store, chosen, &out, force)?;
+    let written = Output {
+        value: out,
+        warnings: exported.warnings,
+    };
+    Ok(report(json, written, |out| format!("{}\n", out.display())))
 }
 
 /// Runs a `profile variant` command and prints the saved profile as `profile list` does.

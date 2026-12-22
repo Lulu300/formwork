@@ -28,7 +28,7 @@ static WRITING: Mutex<()> = Mutex::new(());
 
 /// One conversion done in the app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Entry {
+pub(crate) struct Entry {
     /// The file converted.
     pub input: PathBuf,
     /// When, in milliseconds since the Unix epoch.
@@ -76,7 +76,7 @@ pub struct Entry {
 
 /// What tells whether a file changed: its size and modification time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FileState {
+pub(crate) struct FileState {
     /// Size in bytes.
     pub size: u64,
     /// Nanoseconds since the Unix epoch.
@@ -85,12 +85,12 @@ pub struct FileState {
 
 impl FileState {
     /// The state of the file at `path`; `None` when it cannot be read.
-    pub fn of(path: &Path) -> Option<Self> {
+    pub(crate) fn of(path: &Path) -> Option<Self> {
         Self::from_metadata(&fs::metadata(path).ok()?)
     }
 
     /// The state of a file read as `metadata`; `None` for anything else.
-    pub fn from_metadata(metadata: &fs::Metadata) -> Option<Self> {
+    pub(crate) fn from_metadata(metadata: &fs::Metadata) -> Option<Self> {
         if !metadata.is_file() {
             return None;
         }
@@ -105,7 +105,7 @@ impl FileState {
 /// Where a converted file stands against its last conversion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Status {
+pub(crate) enum Status {
     /// Unchanged since the conversion.
     UpToDate,
     /// Changed since the conversion.
@@ -116,13 +116,13 @@ pub enum Status {
 
 impl Entry {
     /// Where the input stands now against this conversion.
-    pub fn status(&self) -> Status {
+    pub(crate) fn status(&self) -> Status {
         self.status_of(FileState::of(&self.input))
     }
 
     /// [`Entry::status`] when the input is now in `state` (`None`: missing), e.g. read
     /// with the listing of its folder.
-    pub fn status_of(&self, state: Option<FileState>) -> Status {
+    pub(crate) fn status_of(&self, state: Option<FileState>) -> Status {
         match state {
             None => Status::Missing,
             Some(state) if state == self.state => Status::UpToDate,
@@ -153,7 +153,7 @@ impl Entry {
 
 /// The last conversion of a file as the window shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Recent {
+pub(crate) struct Recent {
     /// The conversion.
     #[serde(flatten)]
     pub entry: Entry,
@@ -180,7 +180,7 @@ impl From<Entry> for Recent {
 
 /// How many conversions used a profile, for the "most used" profiles.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ProfileUse {
+pub(crate) struct ProfileUse {
     /// The profile id.
     pub profile: String,
     /// How many conversions used it.
@@ -188,13 +188,13 @@ pub struct ProfileUse {
 }
 
 /// The history file of the Formwork folder `home`.
-pub fn path(home: &Path) -> PathBuf {
+pub(crate) fn path(home: &Path) -> PathBuf {
     home.join("history.json")
 }
 
 /// The conversions, oldest first. A missing or unreadable file is an empty history: it is
 /// a convenience, and the next conversion starts it again.
-pub fn read(home: &Path) -> Vec<Entry> {
+pub(crate) fn read(home: &Path) -> Vec<Entry> {
     json_file::read(&path(home)).unwrap_or_default()
 }
 
@@ -211,7 +211,11 @@ fn update(home: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> Result<(), Error
 /// Adds the conversion `request` asked for, with the files it wrote, the values of a theme
 /// PDF that failed and the state of its input now, after the write-back. A PDF that failed is recorded as asked
 /// for, with its error and the engine it was asked of.
-pub fn record(home: &Path, request: &ConvertRequest, converted: &Converted) -> Result<(), Error> {
+pub(crate) fn record(
+    home: &Path,
+    request: &ConvertRequest,
+    converted: &Converted,
+) -> Result<(), Error> {
     let input = request.input.clone();
     let theme_retry =
         converted.pdf_error.is_some() && converted.pdf_engine.as_deref() == Some("theme");
@@ -270,7 +274,7 @@ fn asked_formats(converted: &Converted) -> Vec<Format> {
 /// `engine` to the newest conversion whose document or input is `source` (see
 /// [`Entry::has_source`]); an earlier PDF failure of that conversion is over, and the
 /// values kept for its retry go.
-pub fn record_pdf(
+pub(crate) fn record_pdf(
     home: &Path,
     source: &Path,
     pdf: &Path,
@@ -289,7 +293,7 @@ pub fn record_pdf(
 /// Says that the PDF of `source` failed with the error `key`, exported apart (the second
 /// step of a conversion, or "Retry the PDF"): the newest conversion of `source` keeps it,
 /// so the home page offers "Retry the PDF" after a restart.
-pub fn record_pdf_failure(home: &Path, source: &Path, key: &str) -> Result<(), Error> {
+pub(crate) fn record_pdf_failure(home: &Path, source: &Path, key: &str) -> Result<(), Error> {
     update_pdf(home, source, |entry| entry.pdf_error = Some(key.to_owned()))
 }
 
@@ -312,7 +316,7 @@ fn update_pdf(home: &Path, source: &Path, change: impl FnOnce(&mut Entry)) -> Re
 
 /// Whether the newest conversion of `source` (its document or its input) has a PDF that
 /// failed: "Retry the PDF" may then export it, after a restart too.
-pub fn pdf_failed(entries: &[Entry], source: &Path) -> bool {
+pub(crate) fn pdf_failed(entries: &[Entry], source: &Path) -> bool {
     entries
         .iter()
         .rev()
@@ -322,7 +326,7 @@ pub fn pdf_failed(entries: &[Entry], source: &Path) -> bool {
 
 /// The last conversion of each file, newest first: one reverse scan of `entries`, which
 /// are in the order of the conversions.
-pub fn latest_by_input(entries: &[Entry]) -> Vec<&Entry> {
+pub(crate) fn latest_by_input(entries: &[Entry]) -> Vec<&Entry> {
     let mut seen = HashSet::new();
     entries
         .iter()
@@ -332,7 +336,7 @@ pub fn latest_by_input(entries: &[Entry]) -> Vec<&Entry> {
 }
 
 /// The first `limit` of `latest` ([`latest_by_input`]): the files converted last.
-pub fn recent(latest: &[&Entry], limit: usize) -> Vec<Entry> {
+pub(crate) fn recent(latest: &[&Entry], limit: usize) -> Vec<Entry> {
     latest
         .iter()
         .take(limit)
@@ -341,7 +345,7 @@ pub fn recent(latest: &[&Entry], limit: usize) -> Vec<Entry> {
 }
 
 /// How many conversions used each profile, most used first, then by id.
-pub fn profile_uses(entries: &[Entry]) -> Vec<ProfileUse> {
+pub(crate) fn profile_uses(entries: &[Entry]) -> Vec<ProfileUse> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for entry in entries {
         *counts.entry(&entry.profile).or_default() += 1;
@@ -365,7 +369,7 @@ fn allow_all(openable: &OpenablePaths, entries: &[Entry]) {
 /// The last conversion of the `limit` files converted last, newest first, with their
 /// status. Their files can then be opened.
 #[tauri::command]
-pub async fn recent_files(
+pub(crate) async fn recent_files(
     file: State<'_, SettingsFile>,
     openable: State<'_, OpenablePaths>,
     limit: usize,
@@ -380,7 +384,7 @@ pub async fn recent_files(
 
 /// [`recent_files`] of `entries` already read, whose last conversions are `latest`
 /// ([`latest_by_input`]): the files of the history become openable.
-pub fn shown_recents(
+pub(crate) fn shown_recents(
     openable: &OpenablePaths,
     entries: &[Entry],
     latest: &[&Entry],
@@ -396,7 +400,7 @@ pub fn shown_recents(
 /// How many conversions used each profile, most used first: the "most used" profiles of
 /// the picker.
 #[tauri::command]
-pub async fn most_used_profiles(
+pub(crate) async fn most_used_profiles(
     file: State<'_, SettingsFile>,
 ) -> Result<Vec<ProfileUse>, CommandError> {
     let file = file.inner().clone();
@@ -405,7 +409,7 @@ pub async fn most_used_profiles(
 
 /// Removes every conversion of `input` from the history ("Remove from list").
 #[tauri::command]
-pub async fn forget_file(
+pub(crate) async fn forget_file(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     input: PathBuf,
@@ -421,7 +425,7 @@ pub async fn forget_file(
 
 /// Says that `from` now lives at `to` ("Locate…"): its conversions follow it.
 #[tauri::command]
-pub async fn relocate_file(
+pub(crate) async fn relocate_file(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     from: PathBuf,
@@ -448,7 +452,7 @@ fn relocate(home: &Path, from: &Path, to: &Path) -> Result<(), Error> {
 /// Empties the history; its files can no longer be opened from it. The files stay on
 /// disk.
 #[tauri::command]
-pub async fn clear_history(
+pub(crate) async fn clear_history(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     openable: State<'_, OpenablePaths>,

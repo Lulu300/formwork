@@ -113,7 +113,7 @@ pub(crate) struct Typographer {
 impl Typographer {
     /// Checks the date format once: a format that cannot be written in `lang` turns the
     /// dates rule off, with its FMT-07 warning.
-    pub fn new(mut rules: TypographyRules, lang: &str) -> Output<Self> {
+    pub(crate) fn new(mut rules: TypographyRules, lang: &str) -> Output<Self> {
         let mut warnings = Vec::new();
         if let Dates::Format(format) = &rules.dates {
             warnings = format_date("2026-11-12", format, Some(lang)).warnings;
@@ -134,7 +134,7 @@ impl Typographer {
     /// Leaves as written the text of the `code`, `kbd`, `samp`, `var` and `pre` elements of
     /// `markdown`, wherever the body shows it: Formwork writes the text of HTML as text, and
     /// the model no longer knows which tag held it (TYP-01).
-    pub fn keep_code_tags(mut self, markdown: &str) -> Self {
+    pub(crate) fn keep_code_tags(mut self, markdown: &str) -> Self {
         let texts: Vec<String> = CODE_TAG
             .captures_iter(markdown)
             .filter(|tags| tags[1].eq_ignore_ascii_case(&tags[3]))
@@ -159,20 +159,20 @@ impl Typographer {
     }
 
     /// Whether Word's automatic hyphenation is on.
-    pub fn hyphenation(&self) -> bool {
+    pub(crate) fn hyphenation(&self) -> bool {
         self.rules.hyphenation
     }
 
     /// A field value with the rules applied. `dates_and_numbers` is off for a value that a
     /// field format already shaped, or a version (TYP-04).
-    pub fn text(&self, text: &str, dates_and_numbers: bool) -> String {
+    pub(crate) fn text(&self, text: &str, dates_and_numbers: bool) -> String {
         let mut inlines = vec![Inline::Text(text.to_owned())];
         self.paragraph(&mut inlines, dates_and_numbers);
         plain_text(&inlines)
     }
 
     /// Applies the rules to the text of `blocks`, in place (TYP-01).
-    pub fn apply(&self, blocks: &mut [Block]) {
+    pub(crate) fn apply(&self, blocks: &mut [Block]) {
         for block in blocks {
             match block {
                 Block::Heading { content, .. } | Block::Paragraph(content) => {

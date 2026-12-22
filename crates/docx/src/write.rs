@@ -42,7 +42,7 @@ use self::xml::{
     element, esc, first_attr, first_element, push_text_run, run, text_run,
 };
 use crate::diagram;
-use crate::html_table::{self, HtmlTable, alignment_name};
+use crate::html_table::{self, HtmlCell, HtmlTable, alignment_name};
 use crate::markdown::is_relative_md_link;
 use crate::math::{self, Display};
 use crate::model::{AlertKind, Block, Inline, List, ListKind};
@@ -108,7 +108,7 @@ pub(crate) const HEADINGS: [StyleRole; 6] = [
 
 /// The body XML written from the model, and what the embedded metadata needs to restore it.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct WrittenBody {
+pub(crate) struct WrittenBody {
     /// `w:p` and `w:tbl` elements, in order, ready to insert inside `w:body`.
     pub xml: String,
     /// Headings, in order, for tables of contents.
@@ -134,7 +134,7 @@ pub struct WrittenBody {
 
 /// One heading listed in a table of contents.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TocEntry {
+pub(crate) struct TocEntry {
     /// Heading level, 1 to 6.
     pub level: u8,
     /// Heading content, as displayed.
@@ -145,7 +145,7 @@ pub struct TocEntry {
 
 /// A piece of a TOC entry.
 #[derive(Debug, Clone, PartialEq)]
-pub enum TocPiece {
+pub(crate) enum TocPiece {
     /// Text.
     Text(String),
     /// The OMML of a formula, as in the heading (MTH-02).
@@ -161,7 +161,7 @@ pub enum TocPiece {
 /// `diagrams` draws the Mermaid diagrams, all in one call, and `lang`, the variant's
 /// language, says their default alt text (MER-01). The characters a Word document cannot
 /// hold become U+FFFD; the conversion lists them in one warning (TXT-12).
-pub fn write_body(
+pub(crate) fn write_body(
     blocks: &[Block],
     package: &mut Package,
     profile: &Profile,
@@ -193,7 +193,7 @@ pub fn write_body(
 ///
 /// Entries are pre-filled so the TOC reads right before Word refreshes page numbers.
 /// Used for the template TOC (TPL-10).
-pub fn toc_entries_xml(
+pub(crate) fn toc_entries_xml(
     package: &Package,
     profile: &Profile,
     entries: &[TocEntry],
@@ -1363,29 +1363,11 @@ impl<'a> Writer<'a> {
                 let cell = &table.rows[row][cell_index];
                 // A cell spanning rows starts a vertical merge that the rows below continue.
                 let starts = row == index;
-                let mut props = if fits {
-                    r#"<w:tcW w:w="0" w:type="auto"/>"#.to_owned()
-                } else {
-                    format!(
-                        r#"<w:tcW w:w="{}" w:type="dxa"/>"#,
-                        equal_width * cell.columns as u32
-                    )
-                };
-                if cell.columns > 1 {
-                    props += &format!(r#"<w:gridSpan w:val="{}"/>"#, cell.columns);
-                }
-                if cell.rows > 1 {
-                    props += if starts {
-                        r#"<w:vMerge w:val="restart"/>"#
-                    } else {
-                        "<w:vMerge/>"
-                    };
-                }
-                if let Some(border) = header_rule.as_ref().and_then(|rule| {
+                let border = header_rule.as_ref().and_then(|rule| {
                     header_cell_bottom(rule, index, row + cell.rows - 1, table.header_rows, starts)
-                }) {
-                    props += &format!("<w:tcBorders>{border}</w:tcBorders>");
-                }
+                });
+                let cell_width = (!fits).then(|| equal_width * cell.columns as u32);
+                let props = cell_properties(cell, cell_width, starts, border);
                 rows += &format!("<w:tc><w:tcPr>{props}</w:tcPr>");
                 let runs = if starts {
                     self.cell_picture = Some(0);
@@ -2227,6 +2209,34 @@ fn header_cell_bottom(
     } else {
         None
     }
+}
+
+/// The `w:tcPr` content of one slot of `cell`: its `width` in twips (automatic when unset),
+/// the merges (`starts` as in [`header_cell_bottom`]) and its bottom `border`.
+fn cell_properties(
+    cell: &HtmlCell,
+    width: Option<u32>,
+    starts: bool,
+    border: Option<&str>,
+) -> String {
+    let mut props = match width {
+        Some(width) => format!(r#"<w:tcW w:w="{width}" w:type="dxa"/>"#),
+        None => r#"<w:tcW w:w="0" w:type="auto"/>"#.to_owned(),
+    };
+    if cell.columns > 1 {
+        props += &format!(r#"<w:gridSpan w:val="{}"/>"#, cell.columns);
+    }
+    if cell.rows > 1 {
+        props += if starts {
+            r#"<w:vMerge w:val="restart"/>"#
+        } else {
+            "<w:vMerge/>"
+        };
+    }
+    if let Some(border) = border {
+        props += &format!("<w:tcBorders>{border}</w:tcBorders>");
+    }
+    props
 }
 
 /// The heading blocks, nested ones included, in document order, each with whether it

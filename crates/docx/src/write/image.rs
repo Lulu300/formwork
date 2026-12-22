@@ -502,7 +502,7 @@ pub(super) struct Drawing<'a> {
 
 impl Drawing<'_> {
     /// The `w:drawing` element of an inline picture; alt text and title go into `docPr` (IMG-05).
-    pub fn xml(&self) -> String {
+    pub(super) fn xml(&self) -> String {
         let (cx, cy) = self.extent;
         let id = self.id;
         let title = self

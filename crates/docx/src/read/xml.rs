@@ -7,7 +7,7 @@ use quick_xml::events::{BytesStart, Event};
 
 /// An XML element. Names and attributes keep their prefix, e.g. `w:val`.
 #[derive(Debug, Default, Clone)]
-pub struct Node {
+pub(crate) struct Node {
     /// Qualified element name, e.g. `w:p`.
     pub name: String,
     attrs: Vec<(String, String)>,
@@ -17,7 +17,7 @@ pub struct Node {
 
 /// A child of a [`Node`].
 #[derive(Debug, Clone)]
-pub enum Child {
+pub(crate) enum Child {
     /// A child element.
     Node(Node),
     /// Character data.
@@ -26,7 +26,7 @@ pub enum Child {
 
 impl Node {
     /// Value of the attribute with this qualified name.
-    pub fn attr(&self, key: &str) -> Option<&str> {
+    pub(crate) fn attr(&self, key: &str) -> Option<&str> {
         self.attrs
             .iter()
             .find(|(k, _)| k == key)
@@ -34,7 +34,7 @@ impl Node {
     }
 
     /// Child elements, in order.
-    pub fn elements(&self) -> impl Iterator<Item = &Node> {
+    pub(crate) fn elements(&self) -> impl Iterator<Item = &Node> {
         self.children.iter().filter_map(|c| match c {
             Child::Node(n) => Some(n),
             Child::Text(_) => None,
@@ -42,17 +42,17 @@ impl Node {
     }
 
     /// The first child element with this name.
-    pub fn child(&self, name: &str) -> Option<&Node> {
+    pub(crate) fn child(&self, name: &str) -> Option<&Node> {
         self.elements().find(|n| n.name == name)
     }
 
     /// The `w:val` attribute of the child element with this name.
-    pub fn child_val(&self, name: &str) -> Option<&str> {
+    pub(crate) fn child_val(&self, name: &str) -> Option<&str> {
         self.child(name).and_then(|n| n.attr("w:val"))
     }
 
     /// Direct character data of this element.
-    pub fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         self.children
             .iter()
             .filter_map(|c| match c {
@@ -64,12 +64,12 @@ impl Node {
 
     /// All descendant elements with this name, in document order, not entering
     /// elements named in `skip`.
-    pub fn descendants<'a>(&'a self, name: &str, skip: &[&str]) -> Vec<&'a Node> {
+    pub(crate) fn descendants<'a>(&'a self, name: &str, skip: &[&str]) -> Vec<&'a Node> {
         descendants_of(self.elements(), name, skip)
     }
 
     /// The same element with other children.
-    pub fn with_children(&self, children: Vec<Child>) -> Self {
+    pub(crate) fn with_children(&self, children: Vec<Child>) -> Self {
         Self {
             name: self.name.clone(),
             attrs: self.attrs.clone(),
@@ -78,7 +78,7 @@ impl Node {
     }
 
     /// The element as XML text, its prefixes kept and not declared.
-    pub fn to_xml(&self) -> String {
+    pub(crate) fn to_xml(&self) -> String {
         let mut out = String::new();
         self.write_xml(&mut out);
         out
@@ -103,7 +103,7 @@ impl Node {
 
 /// The elements named `name` among `nodes` and their descendants, in document order, not
 /// entering elements named in `skip`: a body range searched as one tree.
-pub fn descendants_of<'a>(
+pub(super) fn descendants_of<'a>(
     nodes: impl IntoIterator<Item = &'a Node>,
     name: &str,
     skip: &[&str],
@@ -146,7 +146,7 @@ fn element(e: &BytesStart<'_>) -> Result<Node, Error> {
 
 /// Parses XML text into its top-level elements. The text may hold several roots,
 /// as a body range does.
-pub fn parse(xml: &str) -> Result<Vec<Node>, Error> {
+pub(super) fn parse(xml: &str) -> Result<Vec<Node>, Error> {
     let mut reader = Reader::from_str(xml);
     let mut roots = Vec::new();
     let mut stack: Vec<Node> = Vec::new();

@@ -504,6 +504,10 @@ const TABLE_GRID: &str = r#"<w:style w:type="table" w:styleId="TableGrid"><w:nam
 const TABLE_MARKDOWN: &str = "# Prices\n\n| Item | Price |\n|---|---|\n| Pen | 1.20 |\n";
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scenario: each step starts from the state the one before left"
+)]
 fn lay_09_lay_15_lay_16_the_table_rules_go_into_the_table_style_and_the_rest_stays() {
     let profile = with_rules(
         serde_json::json!({

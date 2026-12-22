@@ -34,6 +34,10 @@ use tauri::ipc::Invoke;
 use tauri::{Manager, Runtime, WindowEvent, generate_handler};
 
 /// The handler of every command the window may invoke.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the list of every command, one per line"
+)]
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
     generate_handler![
         commands::locale,

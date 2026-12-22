@@ -779,26 +779,7 @@ impl Front {
             })
             .collect()
         } else {
-            input
-                .fields
-                .iter()
-                .filter(|field| field.key != "title" && field.key != "subtitle")
-                .map(|field| {
-                    let label = match (&field.label, field.key.as_str()) {
-                        (None, "author") if fm.author.len() > 1 => words.text(Word::Authors),
-                        _ => field.shown_label(words),
-                    };
-                    let value = match field.key.as_str() {
-                        "date" => long_date(&field.text, lang),
-                        _ => field.text.clone(),
-                    };
-                    InfoRow {
-                        key: Some(field.key.clone()),
-                        label,
-                        value,
-                    }
-                })
-                .collect()
+            field_rows(input, words)
         };
         let history = match reads("history") {
             true => fm
@@ -831,6 +812,32 @@ impl Front {
             history,
         }
     }
+}
+
+/// The rows of the title block for the fields of `input`, but the title and the subtitle.
+fn field_rows(input: &ThemeInput, words: &Words) -> Vec<InfoRow> {
+    input
+        .fields
+        .iter()
+        .filter(|field| field.key != "title" && field.key != "subtitle")
+        .map(|field| {
+            let label = match (&field.label, field.key.as_str()) {
+                (None, "author") if input.front_matter.author.len() > 1 => {
+                    words.text(Word::Authors)
+                }
+                _ => field.shown_label(words),
+            };
+            let value = match field.key.as_str() {
+                "date" => long_date(&field.text, words.lang()),
+                _ => field.text.clone(),
+            };
+            InfoRow {
+                key: Some(field.key.clone()),
+                label,
+                value,
+            }
+        })
+        .collect()
 }
 
 /// The texts of the custom front matter key `key`: its text, or one per item of its list,

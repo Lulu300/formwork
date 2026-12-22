@@ -23,7 +23,7 @@ pub(super) struct Numbering {
 impl Numbering {
     /// A new numbering instance for one list whose items use paragraph style
     /// `style_id`, starting at `start` on level `level` (LST-01, LST-02).
-    pub fn instance(
+    pub(super) fn instance(
         &mut self,
         package: &mut Package,
         style_id: &str,
