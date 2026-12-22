@@ -418,13 +418,21 @@ catalog! {
         en: "{path} cannot be written: it is read-only or you may not change it (ENC-06); allow writing and try again",
         fr: "{path} ne peut pas être écrit : il est en lecture seule ou vous n’avez pas le droit de le modifier (ENC-06) ; autorisez l’écriture puis réessayez",
     }
-    usage_save_set_aside(path, kept) "usage.save-set-aside" {
-        en: "another program saved {path} while Formwork replaced it (ENC-06), and that save could not be put back: it is in {kept}, and Formwork wrote its own version to {path}; keep the one you want",
-        fr: "Un autre programme a enregistré {path} pendant que Formwork le remplaçait (ENC-06), et cet enregistrement n’a pas pu être remis en place : il est dans {kept}, et Formwork a écrit sa version dans {path} ; gardez celle que vous voulez",
+    usage_save_set_aside(path, kept, reason) "usage.save-set-aside" {
+        en: "{path} holds Formwork's new version, but the version it replaced could not be checked and put back{reason} (ENC-06): it is in {kept} and may hold a save by another program; keep the one you want",
+        fr: "{path} contient la nouvelle version de Formwork, mais la version remplacée n’a pas pu être vérifiée et remise en place{reason} (ENC-06) : elle est dans {kept} et contient peut-être un enregistrement d’un autre programme ; gardez celle que vous voulez",
     }
-    usage_two_saves(path, kept) "usage.two-saves" {
-        en: "another program saved {path} twice while Formwork replaced it (ENC-06): the first save is in {path}, the later one in {kept}; keep the one you want",
-        fr: "Un autre programme a enregistré {path} deux fois pendant que Formwork le remplaçait (ENC-06) : le premier enregistrement est dans {path}, le suivant dans {kept} ; gardez celui que vous voulez",
+    usage_two_saves(path, kept, reason) "usage.two-saves" {
+        en: "{path} may have changed while Formwork replaced it{reason} (ENC-06): {path} and {kept} may hold two different versions; compare them and keep the one you want",
+        fr: "{path} a peut-être changé pendant que Formwork le remplaçait{reason} (ENC-06) : {path} et {kept} contiennent peut-être deux versions différentes ; comparez-les et gardez celle que vous voulez",
+    }
+    usage_only_copy(kept, reason) "usage.only-copy" {
+        en: "the Markdown file was removed while Formwork replaced it{reason} (ENC-06); a version of it is in {kept}: rename it to get the file back",
+        fr: "Le fichier Markdown a été supprimé pendant que Formwork le remplaçait{reason} (ENC-06) ; une version en est conservée dans {kept} : renommez-la pour retrouver le fichier",
+    }
+    usage_replaced_gone(path) "usage.replaced-gone" {
+        en: "another program removed a temporary file of Formwork while {path} was replaced (ENC-06), so a save made at that moment may be lost; check {path}",
+        fr: "Un autre programme a supprimé un fichier temporaire de Formwork pendant le remplacement de {path} (ENC-06) : un enregistrement fait à ce moment est peut-être perdu ; vérifiez {path}",
     }
     usage_config_unreadable(path, error) "usage.config-unreadable" {
         en: "cannot read the Formwork settings {path}: {error}",
@@ -577,6 +585,10 @@ catalog! {
     enc_06_source_overwritten(path) "ENC-06.source-overwritten" {
         en: "{path} was saved by another program while Formwork replaced it, and that save was overwritten; save it again from that program",
         fr: "{path} a été enregistré par un autre programme pendant que Formwork le remplaçait, et cet enregistrement a été écrasé ; enregistrez-le de nouveau depuis ce programme",
+    }
+    enc_06_replaced_left(path, kept) "ENC-06.replaced-left" {
+        en: "{path} was replaced, but the version before could not be removed and is still in {kept}; delete that file if you do not need it",
+        fr: "{path} a été remplacé, mais la version précédente n’a pas pu être supprimée et se trouve encore dans {kept} ; supprimez ce fichier si vous n’en avez pas besoin",
     }
     enc_06_attributes_lost(path, names) "ENC-06.attributes-lost" {
         en: "{path} was replaced, but these extended attributes could not be kept: {names}",

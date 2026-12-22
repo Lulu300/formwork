@@ -51,11 +51,19 @@
         },
         {
           "file": "crates/core/src/home.rs",
-          "name": "enc_06_without_a_swap_the_file_is_replaced_by_a_rename"
+          "name": "enc_06_only_a_file_system_without_a_swap_gets_the_plain_rename"
         },
         {
           "file": "crates/core/src/home.rs",
-          "name": "enc_06_a_save_that_cannot_be_put_back_is_kept_and_named"
+          "name": "enc_06_an_error_around_the_swap_keeps_and_names_the_files_that_are_there"
+        },
+        {
+          "file": "crates/core/src/home.rs",
+          "name": "enc_06_a_comparison_that_fails_after_the_swap_reports_its_own_error"
+        },
+        {
+          "file": "crates/core/src/home.rs",
+          "name": "enc_06_a_replaced_file_that_cannot_be_removed_is_named"
         },
         {
           "file": "crates/core/src/home.rs",

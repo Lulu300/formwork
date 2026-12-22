@@ -88,6 +88,7 @@ impl Source {
                 lost: written.lost,
                 overwritten,
                 weak_flush: !written.full_flush,
+                left: written.left,
             }))
         };
         match attempt() {
@@ -294,6 +295,7 @@ mod tests {
             lost: vec!["user.tag".into()],
             overwritten: true,
             weak_flush: true,
+            left: Some(".formwork-1.tmp".into()),
         };
         let keys: Vec<_> = replaced_warnings("doc.md", &kept)
             .iter()
@@ -304,6 +306,7 @@ mod tests {
             [
                 "ENC-06.source-overwritten",
                 "ENC-06.flush-weakened",
+                "ENC-06.replaced-left",
                 "ENC-06.attributes-lost"
             ]
         );
