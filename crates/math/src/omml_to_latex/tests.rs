@@ -138,7 +138,7 @@ fn nary_sum() {
 
 #[test]
 fn nary_without_chr_is_an_integral() {
-    // Word leaves out m:chr when it is the default ∫ (WP-48).
+    // Word leaves out m:chr when it is the default ∫.
     let xml = omath(
         "<m:nary><m:naryPr><m:limLoc m:val=\"subSup\"/></m:naryPr>\
          <m:sub><m:r><m:t>0</m:t></m:r></m:sub><m:sup><m:r><m:t>1</m:t></m:r></m:sup>\

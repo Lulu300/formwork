@@ -28,7 +28,7 @@ pub struct Profile {
     /// Display name.
     pub name: String,
     /// File name of the Word template inside the package (`.docx` or `.dotx`); `None` for
-    /// a language with a theme only (V4-D12). Format 1 always has one.
+    /// a language with a theme only. Format 1 always has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
     /// Output file name pattern, e.g. `{title}-FR-V{version}`.
@@ -224,7 +224,7 @@ pub struct Options {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toc_update_on_open: Option<bool>,
     /// Clean the names built from `output_name`: spaces become `_`, accents and other
-    /// characters than letters, digits, `-`, `_` and `.` go; `true` when unset (D16).
+    /// characters than letters, digits, `-`, `_` and `.` go; `true` when unset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clean_file_names: Option<bool>,
     /// Read `$…$`, `$$…$$` and ```` ```math ```` as formulas, written as Word equations;
@@ -265,8 +265,7 @@ pub enum ThematicBreak {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PdfEngine {
-    /// First available engine: Word, then LibreOffice, then ONLYOFFICE. Never the theme
-    /// (V4-D10).
+    /// First available engine: Word, then LibreOffice, then ONLYOFFICE. Never the theme.
     Auto,
     /// Microsoft Word.
     Word,
@@ -276,7 +275,7 @@ pub enum PdfEngine {
     /// the conversion, never a profile option or a front matter, where Formwork 4.9 cannot
     /// read it (PRF-09, FMT-12).
     Onlyoffice,
-    /// The theme of the profile, or a built-in theme, rendered through Typst (V4-D12): a
+    /// The theme of the profile, or a built-in theme, rendered through Typst: a
     /// choice of the conversion or of the document, never a profile option, since
     /// Formwork 4.0 refuses it there. `typst`, as 4.0 spelled it, reads as this.
     #[serde(alias = "typst")]

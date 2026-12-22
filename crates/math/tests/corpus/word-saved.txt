@@ -1,4 +1,4 @@
-# The corpus formulas as Word for Mac saved them (WP-49b): each accepted formula of
+# The corpus formulas as Word for Mac saved them: each accepted formula of
 # formulas.txt written by Formwork inline, in a heading and as a display block, opened
 # and saved in Word. The fingerprint of each equals that of Formwork's own OMML.
 

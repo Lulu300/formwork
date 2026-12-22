@@ -1,4 +1,4 @@
-//! Formwork's document model to Typst markup, for the PDF of a theme (V4-D10, SPEC §11).
+//! Formwork's document model to Typst markup, for the PDF of a theme (SPEC §11).
 //!
 //! [`write`] turns a Markdown document into a [`TypstJob`]: the main source, the built-in
 //! look ([`LOOK`]) and the pictures it reads. Every text the user wrote is escaped, so

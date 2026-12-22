@@ -41,13 +41,13 @@ pub struct Field {
     /// control; one per line when unset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub join: Option<Join>,
-    /// Value used when neither an explicit value nor the front matter gives one (D8).
+    /// Value used when neither an explicit value nor the front matter gives one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<FieldDefault>,
     /// The template place is left untouched.
     #[serde(skip_serializing_if = "is_false")]
     pub disabled: bool,
-    /// Name shown in the conversion form; the UI falls back to the key (D7).
+    /// Name shown in the conversion form; the UI falls back to the key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
 }
@@ -74,7 +74,7 @@ impl Join {
     }
 }
 
-/// The default value of a field (D8): a fixed text, or for a date field a date found at
+/// The default value of a field: a fixed text, or for a date field a date found at
 /// conversion. Written as a string, or as `{date: conversion}` / `{date: file}`. A number
 /// or boolean written without quotes is read as its text; YAML reads `1.10` as a number,
 /// so it comes back as `1.1`: quote it to keep it as written.

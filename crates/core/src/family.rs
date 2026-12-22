@@ -1,9 +1,9 @@
-//! Profile format 2: a profile is a family of language variants (SPEC §6.1, V3 D4, D5).
+//! Profile format 2: a profile is a family of language variants (SPEC §6.1).
 //!
 //! The family holds the id, name, organization, kind, output name pattern, default
 //! language and theme; each variant holds its own Word template and settings. The engines
 //! never see a family: they convert with one variant merged with the family data, a
-//! [`ProfilePackage`]. A language without a Word template has the theme only (V4-D12),
+//! [`ProfilePackage`]. A language without a Word template has the theme only,
 //! which makes the file format 3.
 
 use std::collections::BTreeMap;
@@ -45,7 +45,7 @@ pub use yaml::{
 /// Formwork 2.0.0: one template, no variants.
 pub const FORMAT_VERSION: u32 = 2;
 /// The format of a profile with a language without a Word template, which only the theme
-/// serves (V4-D12): only Formwork 4.1 or later reads it. The latest format this Formwork
+/// serves: only Formwork 4.1 or later reads it. The latest format this Formwork
 /// reads.
 pub const THEME_FORMAT_VERSION: u32 = 3;
 /// The body location of a language without a Word template: never used, as only a Word
@@ -79,7 +79,7 @@ const NEAR_LIMIT_BYTES: u64 = MAX_UNKNOWN_BYTES / 5 * 4;
 pub const MAX_THEME_FILES: usize = 256;
 /// Name of the preview record of a variant, next to its images.
 pub const PREVIEW_RECORD: &str = "previews.yaml";
-/// Most pages of a sample document kept as preview images (D11).
+/// Most pages of a sample document kept as preview images.
 pub const PREVIEW_PAGES: usize = 4;
 /// The first bytes of every PNG file.
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -91,10 +91,10 @@ pub struct ProfileFamily {
     pub id: String,
     /// Display name.
     pub name: String,
-    /// Organization the profile belongs to, e.g. `ACME` (D4).
+    /// Organization the profile belongs to, e.g. `ACME`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<String>,
-    /// Kind of document, e.g. `Report` (D4).
+    /// Kind of document, e.g. `Report`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// Output file name pattern, e.g. `{title}-V{version}`, shared by every variant.
@@ -106,7 +106,7 @@ pub struct ProfileFamily {
     /// [`crate::ProfileStore::save`]. Files saved before Formwork 3.0.0 have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<String>,
-    /// The theme part: one look for every language (V4-D12). `None` for a profile with
+    /// The theme part: one look for every language. `None` for a profile with
     /// Word templates only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,
@@ -127,7 +127,7 @@ pub struct Variant {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
     /// Path inside the package of the template as the user gave it, e.g.
-    /// `originals/fr.docx`, kept next to the marked copy in `template` (4.1, D2). A key
+    /// `originals/fr.docx`, kept next to the marked copy in `template` (4.1). A key
     /// of its own, which Formwork 4.0 keeps as an unknown key and its file as an unknown
     /// entry. `None` for a variant that was never marked.
     #[serde(default, skip_serializing_if = "Option::is_none")]

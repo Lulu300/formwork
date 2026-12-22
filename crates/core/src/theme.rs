@@ -1,4 +1,4 @@
-//! The theme part of a profile (SPEC §6.1, V4-D12): one look for every language of a
+//! The theme part of a profile (SPEC §6.1): one look for every language of a
 //! family, from which Formwork makes a PDF and a web page without Word or LibreOffice.
 //! This module holds the `theme` records as `profile.yaml` stores them, the built-in
 //! themes, and what a family or a variant can produce ([`Parts`]). The Typst and HTML
@@ -129,7 +129,7 @@ pub struct Theme {
 }
 
 /// The `theme` override of a variant: what differs in that language. Every other look
-/// setting is the family's (V4-D12: one look per profile).
+/// setting is the family's (one look per profile).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VariantTheme {
@@ -410,7 +410,7 @@ impl VariantTheme {
 impl Theme {
     /// This record as an edit leaves it over the `installed` one: the installed keys this
     /// Formwork does not know stay unless the edit gives them, so a front end that reads
-    /// the record as JSON, which drops them, never loses them (SMP-04, WP-60 S2).
+    /// the record as JSON, which drops them, never loses them (SMP-04).
     pub fn over(mut self, installed: Option<&Theme>) -> Theme {
         if let Some(installed) = installed {
             self.unknown = merge_unknown_keys(installed.unknown.clone(), self.unknown);
@@ -553,7 +553,7 @@ fn record_over<T: ThemeRecord>(edited: Option<T>, installed: Option<&T>) -> Opti
     Some(record)
 }
 
-/// What a family or a variant can produce (V4-D12): Word documents and their PDF from its
+/// What a family or a variant can produce: Word documents and their PDF from its
 /// Word templates, a PDF and a web page from its theme, or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Parts {

@@ -1,6 +1,6 @@
 //! The fonts shipped with Formwork for its theme outputs, built into the `formwork` CLI
 //! once: the Typst PDF engine loads them, and the web page's font helper embeds the faces
-//! a page shows (V4-D11). Only the CLI links this crate.
+//! a page shows. Only the CLI links this crate.
 //! They are the files of `assets/fonts`, under the SIL Open Font License
 //! (`assets/fonts/SOURCES.md`).
 

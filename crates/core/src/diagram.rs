@@ -1,4 +1,4 @@
-//! The contract between the writers and a diagram renderer (V4-D9): a batch of diagram
+//! The contract between the writers and a diagram renderer: a batch of diagram
 //! sources goes in, one SVG or one refusal per source comes out, in order.
 //!
 //! Only the CLI links the Mermaid renderer itself; the app reaches it through the CLI, so

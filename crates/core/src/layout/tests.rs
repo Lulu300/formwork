@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The YAML of the proposal (§4.1), every rule set.
+/// A `layout` record with every rule set.
 const FULL: &str = "tables:\n  width: content\n  split_rows: false\nheadings:\n  \
                         page_break_before:\n  - 1\n  page_break_after:\n  - 2\n  \
                         keep_with_next: true\nwidow_control: true\ntoc_levels: 3\n";

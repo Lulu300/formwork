@@ -102,7 +102,7 @@ fn tpl_40_linked_properties_is_a_variant_key_written_only_when_set() {
 }
 
 /// Formwork 3.0.x has no `layout` and reads a variant without `deny_unknown_fields`, so it
-/// reads a profile with `layout:` and converts without the rules (V4-D5).
+/// reads a profile with `layout:` and converts without the rules.
 #[test]
 fn a_profile_with_a_layout_reads_in_formwork_3_0() {
     /// `Variant` as Formwork 3.0.x declares it.

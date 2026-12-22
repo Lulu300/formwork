@@ -12,7 +12,7 @@ use crate::{Error, message};
 /// `--theme` stands for in the app's default choice.
 pub const DEFAULT_THEME: &str = "paper";
 
-/// A look that ships with Formwork (V4-D11). Built-in themes are not profiles: a profile
+/// A look that ships with Formwork. Built-in themes are not profiles: a profile
 /// starts its theme part from one (`base`), and `--theme` converts with one directly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BuiltInTheme {
@@ -28,7 +28,7 @@ pub struct BuiltInTheme {
     pub purpose_fr: &'static str,
 }
 
-/// The built-in themes, the default first (V4-D11).
+/// The built-in themes, the default first.
 pub const BUILT_IN_THEMES: &[BuiltInTheme] = &[
     BuiltInTheme {
         id: "paper",

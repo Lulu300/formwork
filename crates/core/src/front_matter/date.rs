@@ -52,13 +52,13 @@ pub(super) fn format_date_value(
 }
 
 /// The language month and day names follow: the document's `lang`, else the language of
-/// the profile variant when Formwork has names for it (D9). `None` means English.
+/// the profile variant when Formwork has names for it. `None` means English.
 pub fn date_lang<'a>(document: Option<&'a str>, variant: &'a str) -> Option<&'a str> {
     document.or_else(|| date_names(Some(variant)).map(|_| variant))
 }
 
 /// Formats a date with a format such as `dd/MM/yyyy` or `EEEE d MMMM yyyy`, month and day
-/// names following the language tag `lang` (FMT-07, TPL-05, D9). The date may be written
+/// names following the language tag `lang` (FMT-07, TPL-05). The date may be written
 /// in any form [`read_date`] accepts, ISO `YYYY-MM-DD` among them.
 ///
 /// A language without names falls back to English, and a date or format that cannot be

@@ -135,7 +135,7 @@ fn an_embeddable_font_file_keeps_plain_text_in_the_family_asked() {
     let text = drawn.find("<text").expect("real text");
     let element = &drawn[text..drawn[text..].find("</text>").unwrap() + text];
     assert!(element.contains(r#"font-family="Acme Sans""#), "{element}");
-    // Placed at its baseline, the same way in Word and LibreOffice (WP-50 §2).
+    // Placed at its baseline, the same way in Word and LibreOffice.
     for loose in [
         "dy=",
         "dominant-baseline",

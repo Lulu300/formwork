@@ -213,7 +213,7 @@ pub fn value_lines(text: &str) -> Vec<String> {
 /// Resolves every enabled profile field to its display text.
 ///
 /// Order: `explicit` value (`--set`, app form, MCP argument), then front matter,
-/// then profile default, then empty (SPEC §6.2): the document's value always wins (D8).
+/// then profile default, then empty (SPEC §6.2): the document's value always wins.
 /// A `multiple` field takes the lines of an explicit value or default and the items of a
 /// front matter list, each formatted, joined as its `join` says (TPL-41). Several values
 /// for a source that holds one fail with [`Error::Usage`].

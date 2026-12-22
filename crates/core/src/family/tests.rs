@@ -291,7 +291,7 @@ fn a_styles_part_past_the_cap_has_no_language() {
 
 #[test]
 fn template_language_of_the_normal_style_comes_before_the_defaults() {
-    // D1: English proofing in the defaults, French on Normal, as many company templates.
+    // English proofing in the defaults, French on Normal, as many company templates.
     let normal = |lang: &str| {
         format!(
             r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr>{lang}</w:rPr></w:style>"#
@@ -355,7 +355,7 @@ fn an_edited_mapping_is_a_family_or_the_settings_of_one_variant() {
         Mapping::from_yaml(&shown).unwrap(),
         Mapping::Family(family.clone())
     );
-    // The settings of one variant: format 1 keys, whose family keys are ignored (D2). The
+    // The settings of one variant: format 1 keys, whose family keys are ignored. The
     // installed variant keeps its template and the typography the file leaves out.
     let Mapping::Variant(settings) = Mapping::from_yaml(SPEC_YAML).unwrap() else {
         panic!("format 1 keys are one variant");
@@ -734,7 +734,7 @@ fn package_with(extra: Entries) -> FamilyPackage {
     FamilyPackage::from_bytes(&zip_of(&borrowed)).unwrap()
 }
 
-/// A profile of model B (WP-56 §1): a `theme` record for the family, a `theme` override
+/// A profile with both parts: a `theme` record for the family, a `theme` override
 /// in the `en` variant, every language with a Word template, so format 2. Acme is made up.
 const THEME_YAML: &str = r##"
 format_version: 2

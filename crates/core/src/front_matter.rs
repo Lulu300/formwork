@@ -51,11 +51,11 @@ pub struct FrontMatter {
     pub history: Vec<HistoryEntry>,
     /// Per-document tool options; they override the profile options.
     pub formwork: Options,
-    /// The built-in theme `formwork: theme` names, to convert without a profile (V4-D12),
+    /// The built-in theme `formwork: theme` names, to convert without a profile,
     /// as written: an id Formwork does not ship fails at conversion. A document option
     /// only, so it is not one of the profile [`Options`].
     pub theme: Option<String>,
-    /// The part that makes the PDF, `formwork: pdf: word | theme` (V4-D12): `theme` asks
+    /// The part that makes the PDF, `formwork: pdf: word | theme`: `theme` asks
     /// for the PDF of the theme, `word` for the one of the Word template. A document option
     /// only; Formwork 4.0 drops the key with FMT-05, where `pdf_engine: theme` would fail.
     pub pdf: Option<Part>,

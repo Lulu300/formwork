@@ -49,7 +49,7 @@ pub struct FamilyPackage {
     pub family: ProfileFamily,
     /// The bytes of each variant's template, by its path inside the package.
     pub templates: BTreeMap<String, Vec<u8>>,
-    /// The preview images of the variants that have some, by variant key (D11). Written
+    /// The preview images of the variants that have some, by variant key. Written
     /// only for the variants of the family.
     pub previews: BTreeMap<String, Previews>,
     /// The files of the theme part, by path inside the package (`theme/logo.svg`): the
@@ -210,8 +210,8 @@ impl FamilyPackage {
         })
     }
 
-    /// What a conversion with the built-in theme `theme` and no profile uses (`--theme`,
-    /// V4-D12): a family named after the theme, with that theme and one language `lang`
+    /// What a conversion with the built-in theme `theme` and no profile uses (`--theme`):
+    /// a family named after the theme, with that theme and one language `lang`
     /// without a Word template or fields, so that the values come from the front matter
     /// only.
     pub fn of_built_in_theme(theme: ThemeId, lang: &str) -> Self {

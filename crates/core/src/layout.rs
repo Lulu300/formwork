@@ -1,4 +1,4 @@
-//! Layout rules of a profile variant (SPEC §6.1, V4-D3): table width, rows split across
+//! Layout rules of a profile variant (SPEC §6.1): table width, rows split across
 //! pages, page breaks before and after headings, keep with next, widow control and TOC depth, and the page
 //! numbers in the footer (`page_numbers:`, next to `layout:`). Since 4.7 also the pictures
 //! (width, alignment, captions), the table cell padding and default borders, the body
@@ -29,7 +29,7 @@ pub const MAX_TOC_LEVELS: u8 = 9;
 
 /// The paragraph style the body paragraphs take when a `layout.body` rule is set, or when
 /// the template has it (a baked one), so that the rules never reach `Normal`, which the
-/// cover and the tables inherit (SPEC §7, LAY-17; applied by WP-119).
+/// cover and the tables inherit (SPEC §7, LAY-17).
 pub const BODY_STYLE: &str = "Formwork Body";
 
 /// The `layout` record of a variant, as in `profile.yaml`. A rule left unset leaves the
@@ -69,7 +69,7 @@ pub struct Layout {
 #[serde(default)]
 pub struct TableLayout {
     /// How wide a table is. Unset follows the profile's table style: [`TableWidth::Page`]
-    /// when it says 100 %, else [`TableWidth::Content`] (V4-D3, LAY-09).
+    /// when it says 100 %, else [`TableWidth::Content`] (LAY-09).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<TableWidth>,
     /// `false`: a row never splits across two pages.
@@ -281,7 +281,7 @@ pub enum Toggle {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayoutRules {
     /// How wide tables are; `None` follows the profile's table style: full width when it
-    /// says 100 %, else [`TableWidth::Content`] (V4-D3, LAY-09).
+    /// says 100 %, else [`TableWidth::Content`] (LAY-09).
     pub table_width: Option<TableWidth>,
     /// Whether table rows may split across pages; [`Toggle::Off`] keeps each row on one page.
     pub split_rows: Toggle,

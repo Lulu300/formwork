@@ -1,5 +1,5 @@
-# The formula corpus: one LaTeX formula per line, synthetic. Lines 1–33 are the WP-48
-# spike's test formulas; the rest cover the WP-49a fixes and more constructs. golden.txt
+# The formula corpus: one LaTeX formula per line, synthetic. Lines 1–33 are common
+# constructs; the rest cover fixed defects and rarer ones. golden.txt
 # holds the OMML of each (or "refused"); FORMWORK_REGENERATE=1 rewrites it.
 x^2 + y^2 = z^2
 a_i + x_i^2 + x_{n+1}

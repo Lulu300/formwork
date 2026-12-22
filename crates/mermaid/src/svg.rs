@@ -1,6 +1,6 @@
 //! Turns merman's SVG into one Word and LibreOffice draw the same way, and that is safe to
 //! embed: parsed and written again by `usvg`, with no CSS, no scripts, no external
-//! references, no images and no filters (WP-50 §2 and §5).
+//! references, no images and no filters.
 
 use formwork_core::edit::{Edit, splice};
 
@@ -95,7 +95,7 @@ fn without_filters_and_css(svg: &str) -> Result<String, String> {
 }
 
 /// The cuts that remove the filters of `document`, which make Word drop the group
-/// (WP-50 §2), and the `style` attributes `usvg` writes for blend modes, which Word
+/// and the `style` attributes `usvg` writes for blend modes, which Word
 /// ignores: no CSS is left. A `<text>` is left whole, as it is replaced whole.
 fn filters_and_css(document: &roxmltree::Document) -> Vec<Edit> {
     let mut cuts = Vec::new();

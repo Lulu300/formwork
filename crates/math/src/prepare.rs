@@ -1,4 +1,4 @@
-//! Formwork's own code, moved from Formwork's DOCX writer (WP-61); under the crate's
+//! Formwork's own code, moved from Formwork's DOCX writer; under the crate's
 //! Apache-2.0 licence. See CHANGES.md.
 //!
 //! The preparation every LaTeX writer applies before parsing (MTH-02), for formulas as

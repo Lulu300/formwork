@@ -1,7 +1,7 @@
-//! Real SVG text that Word and LibreOffice place the same way (V4-D9).
+//! Real SVG text that Word and LibreOffice place the same way.
 //!
 //! Mermaid places labels with per-character `dy` lists, `em` offsets and
-//! `dominant-baseline`, which LibreOffice and Word resolve differently (WP-50 §2). Here
+//! `dominant-baseline`, which LibreOffice and Word resolve differently. Here
 //! each label becomes plain `<text>` elements, one per line and style, each at its
 //! resolved alphabetic baseline and centred on the width `usvg` laid out with the same
 //! font: no `dy`, no `tspan`, no baseline keyword.

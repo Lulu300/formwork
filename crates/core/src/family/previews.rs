@@ -12,7 +12,7 @@ use crate::Error;
 use crate::warning::{Output, Warning};
 
 /// Images of the first pages of a variant's sample document, rendered once through Word
-/// or LibreOffice (V3 D11). In a package, the images are `previews/<lang>/<n>.png` and
+/// or LibreOffice. In a package, the images are `previews/<lang>/<n>.png` and
 /// the record is `previews/<lang>/previews.yaml`. None of it counts in the profile hash.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Previews {
