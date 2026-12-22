@@ -175,6 +175,14 @@
         },
         {
           "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_pictures_cropped_in_word_give_one_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_a_source_rectangle_that_crops_nothing_gives_no_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
           "name": "img_02_tbl_06_mer_01_what_formwork_wrote_gives_no_size_warning"
         },
         {

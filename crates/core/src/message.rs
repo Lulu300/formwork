@@ -710,6 +710,10 @@ catalog! {
         en: "Image `{src}` cannot be read; its alt text is kept: {error}",
         fr: "L’image `{src}` ne peut pas être lue ; son texte de remplacement est gardé : {error}",
     }
+    img_02_crop(count) "IMG-02.crop" {
+        en: "The crop of pictures in the document is lost, as Markdown has none: they come back whole, and the next conversion gives them their native size, capped to the text width; pictures concerned: {count}",
+        fr: "Le rognage des images dans le document est perdu, car le Markdown n’en a pas : elles reviennent entières, et la prochaine conversion leur donnera leur taille native, limitée à la largeur du texte ; images concernées : {count}",
+    }
     img_02_size(count) "IMG-02.size" {
         en: "The size pictures have in the document is dropped, as Markdown has none: the next conversion gives them their native size, capped to the text width; pictures concerned: {count}",
         fr: "La taille des images dans le document est perdue, car le Markdown n’en a pas : la prochaine conversion leur donnera leur taille native, limitée à la largeur du texte ; images concernées : {count}",

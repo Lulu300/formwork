@@ -478,6 +478,10 @@ fn english_texts_are_unchanged() {
             "Image `a.png` cannot be read; its alt text is kept: denied",
         ),
         (
+            img_02_crop(2),
+            "The crop of pictures in the document is lost, as Markdown has none: they come back whole, and the next conversion gives them their native size, capped to the text width; pictures concerned: 2",
+        ),
+        (
             img_02_size(2),
             "The size pictures have in the document is dropped, as Markdown has none: the next conversion gives them their native size, capped to the text width; pictures concerned: 2",
         ),

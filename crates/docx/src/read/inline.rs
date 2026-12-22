@@ -8,6 +8,7 @@ use formwork_core::message;
 use formwork_core::warning::Location;
 
 use super::math::{Equation, placeholder_of};
+use super::sizes::{Change, cropped_blips};
 use super::styles::Role;
 use super::xml::Node;
 use super::{Item, ListRef, Para, Reader, Scope};
@@ -1008,29 +1009,32 @@ impl Reader<'_> {
             .and_then(|p| p.attr("title"))
             .filter(|t| !t.is_empty());
         // Each picture's parts, best first: the SVG source before its PNG fallback,
-        // so the image matches its manifest entry (IMG-04).
-        let mut pictures: Vec<Vec<&str>> = node
+        // so the image matches its manifest entry (IMG-04). And whether it is cropped.
+        let crops = cropped_blips(node);
+        let mut pictures: Vec<(Vec<&str>, bool)> = node
             .descendants("a:blip", &[])
             .into_iter()
             .map(|blip| {
-                blip.descendants("asvg:svgBlip", &[])
+                let ids = blip
+                    .descendants("asvg:svgBlip", &[])
                     .into_iter()
                     .chain([blip])
                     .filter_map(|b| b.attr("r:embed"))
-                    .collect()
+                    .collect();
+                (ids, crops.contains(&std::ptr::from_ref(blip)))
             })
             .collect();
         pictures.extend(
             node.descendants("v:imagedata", &[])
                 .into_iter()
                 .filter_map(|d| d.attr("r:id").or(d.attr("o:relid")))
-                .map(|id| vec![id]),
+                .map(|id| (vec![id], false)),
         );
         let package = self.package;
         let mut found = false;
         // A size shared by several pictures, as in a group, is that of none of them.
         let alone = pictures.len() == 1;
-        for ids in pictures {
+        for (ids, cropped) in pictures {
             let Some((target, data)) = ids.into_iter().find_map(|id| {
                 let rel = self.rels.get(id).filter(|r| !r.external)?;
                 Some((rel.target.clone(), package.part(&rel.target)?))
@@ -1038,8 +1042,15 @@ impl Reader<'_> {
                 continue;
             };
             found = true;
-            let resized = alone && self.is_resized(node, &target, data);
-            if let Some(source) = self.matched_diagram(node, data, resized) {
+            // A crop changes the size too: one warning says that both are lost.
+            let change = if cropped {
+                Some(Change::Cropped)
+            } else if alone && self.is_resized(node, &target, data) {
+                Some(Change::Resized)
+            } else {
+                None
+            };
+            if let Some(source) = self.matched_diagram(data, change) {
                 let diagram = Diagram {
                     source,
                     part: target,
@@ -1050,8 +1061,8 @@ impl Reader<'_> {
                 self.push(out, Atom { fmt: 0, leaf });
                 continue;
             }
-            if resized {
-                self.count_resized_picture();
+            if let Some(change) = change {
+                self.count_changed_picture(change);
             }
             let src = self.images.place(&target, data);
             let image = Inline::Image {
@@ -1072,9 +1083,9 @@ impl Reader<'_> {
 
     /// The source of the diagram whose SVG part is `data`: the first entry of the
     /// metadata with its hash that no picture has matched yet, so that duplicates match in
-    /// order (MER-01). A cropped or `resized` picture still matches, with a warning that
-    /// the crop, which changes the size too, or the size is lost.
-    fn matched_diagram(&mut self, drawing: &Node, data: &[u8], resized: bool) -> Option<String> {
+    /// order (MER-01). A cropped or resized picture still matches, with a warning that the
+    /// `change` is lost.
+    fn matched_diagram(&mut self, data: &[u8], change: Option<Change>) -> Option<String> {
         let entries = &self.metadata?.mermaid;
         let hash = sha256_hex(data);
         let index = entries
@@ -1083,15 +1094,10 @@ impl Reader<'_> {
             .position(|(entry, matched)| !matched && entry.hash == hash)?;
         self.diagrams_matched[index] = true;
         let source = entries[index].source.clone();
-        let cropped = drawing.descendants("a:srcRect", &[]).iter().any(|rect| {
-            ["l", "t", "r", "b"]
-                .iter()
-                .any(|side| rect.attr(side).is_some_and(|v| v.parse::<i64>() != Ok(0)))
-        });
-        if cropped {
-            self.warn(crate::diagram::cropped(&source));
-        } else if resized {
-            self.warn(crate::diagram::resized(&source));
+        match change {
+            Some(Change::Cropped) => self.warn(crate::diagram::cropped(&source)),
+            Some(Change::Resized) => self.warn(crate::diagram::resized(&source)),
+            None => {}
         }
         Some(source)
     }

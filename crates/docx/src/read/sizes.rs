@@ -1,11 +1,11 @@
 //! Sizes a Word document holds and Markdown does not: column widths (TBL-06), and the size
-//! of pictures (IMG-02) and diagrams (MER-01).
+//! and the crop of pictures (IMG-02) and diagrams (MER-01).
 //!
 //! Only a size somebody set is worth a warning. One that Formwork writes, or that Word or
 //! LibreOffice may have worked out while saving, gives none: a false warning on a document
 //! nobody changed is worse than a missed one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use formwork_core::warning::Location;
 use formwork_core::{Error, Warning, message};
@@ -29,6 +29,18 @@ const SAME_SIDE: u64 = 3 * EMU_PER_TWIP;
 const LEAST_SIDE: u64 = 23 * EMU_PER_TWIP;
 /// The shares of the text width `images.max_width` may set, in percent (LAY-13).
 const SHARES: std::ops::RangeInclusive<u8> = 10..=100;
+
+/// A crop below this is none, in thousandths of a percent of the side: a thousandth of the
+/// picture, which nobody sees and a rounding may give.
+const LEAST_CROP: f64 = 100.0;
+
+/// What somebody did to a picture, that Markdown cannot hold.
+#[derive(Clone, Copy)]
+pub(super) enum Change {
+    /// Cropped, which changes its size too.
+    Cropped,
+    Resized,
+}
 
 /// Sizes of one kind that were dropped: how many, and where the first one is.
 #[derive(Default)]
@@ -59,7 +71,8 @@ pub(super) struct Sizes {
     /// The native size of each image part met, in pixels.
     native: HashMap<String, Option<(f64, f64)>>,
     tables: Dropped,
-    pictures: Dropped,
+    resized: Dropped,
+    cropped: Dropped,
 }
 
 impl Sizes {
@@ -71,7 +84,8 @@ impl Sizes {
             alert_indent: 0,
             native: HashMap::new(),
             tables: Dropped::default(),
-            pictures: Dropped::default(),
+            resized: Dropped::default(),
+            cropped: Dropped::default(),
         })
     }
 
@@ -138,10 +152,14 @@ impl Reader<'_> {
         !fills_page && !capped
     }
 
-    /// Counts a picture whose size is dropped (IMG-02).
-    pub(super) fn count_resized_picture(&mut self) {
+    /// Counts a picture whose crop or size is dropped (IMG-02).
+    pub(super) fn count_changed_picture(&mut self, change: Change) {
         if !self.in_toc() {
-            self.sizes.pictures.add(self.location.as_ref());
+            let dropped = match change {
+                Change::Cropped => &mut self.sizes.cropped,
+                Change::Resized => &mut self.sizes.resized,
+            };
+            dropped.add(self.location.as_ref());
         }
     }
 
@@ -156,10 +174,12 @@ impl Reader<'_> {
     /// Warns about the sizes dropped, once per document and kind.
     pub(super) fn warn_sizes(&mut self) {
         let tables = std::mem::take(&mut self.sizes.tables);
-        let pictures = std::mem::take(&mut self.sizes.pictures);
+        let resized = std::mem::take(&mut self.sizes.resized);
+        let cropped = std::mem::take(&mut self.sizes.cropped);
         for (dropped, text) in [
             (tables, message::tbl_06_widths as fn(usize) -> _),
-            (pictures, message::img_02_size),
+            (resized, message::img_02_size),
+            (cropped, message::img_02_crop),
         ] {
             if dropped.count > 0 {
                 let mut warning = Warning::new(text(dropped.count));
@@ -225,6 +245,31 @@ fn preferred_width(cell: &Node, available: u32) -> Option<u32> {
         Some("pct") => u32::try_from(u64::from(available) * u64::from(value) / 5000).ok(),
         _ => None,
     }
+}
+
+/// The `a:blip` of each picture in `drawing` that is cropped: its source rectangle leaves
+/// out a part of the image, or adds a margin to it.
+pub(super) fn cropped_blips(drawing: &Node) -> HashSet<*const Node> {
+    let is_cropped = |rect: &Node| {
+        ["l", "t", "r", "b"]
+            .iter()
+            .filter_map(|side| rect.attr(side))
+            .any(|share| {
+                // `10000`, or `10%` in a strict document.
+                let share = match share.strip_suffix('%') {
+                    Some(percent) => percent.parse().map(|p: f64| p * 1000.0),
+                    None => share.parse(),
+                };
+                share.is_ok_and(|share| share.abs() >= LEAST_CROP)
+            })
+    };
+    drawing
+        .descendants("pic:blipFill", &[])
+        .into_iter()
+        .filter(|fill| fill.child("a:srcRect").is_some_and(is_cropped))
+        .filter_map(|fill| fill.child("a:blip"))
+        .map(std::ptr::from_ref)
+        .collect()
 }
 
 /// The width and height of each picture in `node`, in EMUs.

@@ -170,6 +170,17 @@ fn img_02_tbl_06_mer_01_a_libreoffice_save_gives_no_size_warning() {
         });
         assert_eq!(keys(&size_warnings(&resized)), ["IMG-02.size"]);
     }
+    // LibreOffice writes the crop of a bitmap again, in its own terms, and adds none; it
+    // drops that of an SVG.
+    let banner = "![b](../../tests/fixtures/torture/wide-banner.png)";
+    let docx = convert(&[banner; 3].join("\n\n"), serde_json::json!({}));
+    let docx = cropped(&docx, [r#"l="10000" t="5000""#, "", r#"r="0""#]);
+    let file = dir.path().join("crops.docx");
+    std::fs::write(&file, &docx).unwrap();
+    let saved = soffice(&program, dir.path(), &file, "docx", &dir.path().join("out"));
+    let warnings = size_warnings(&std::fs::read(saved).unwrap());
+    assert_eq!(keys(&warnings), ["IMG-02.crop"]);
+    assert_eq!(warnings[0].text.arg("count"), Some("1"));
 }
 
 #[test]
@@ -244,6 +255,65 @@ fn img_02_pictures_resized_in_word_give_one_warning() {
     }
     let french = size_warnings(&resized)[0].text.render(Language::Fr);
     assert!(french.ends_with("images concernées : 2"), "{french}");
+}
+
+fn three_pictures() -> Vec<u8> {
+    let markdown = [picture(1601, 907), picture(200, 100), picture(203, 101)].join("\n\n") + "\n";
+    convert(&markdown, serde_json::json!({}))
+}
+
+/// `docx` with the source rectangle of its first pictures given these sides.
+fn cropped(docx: &[u8], sides: [&str; 3]) -> Vec<u8> {
+    let xml = common::part(docx, "word/document.xml");
+    let mut parts = xml.split("<a:stretch>");
+    let mut out = parts.next().unwrap().to_owned();
+    for (index, part) in parts.enumerate() {
+        if let Some(sides) = sides.get(index) {
+            out += &format!("<a:srcRect {sides}/>");
+        }
+        out += "<a:stretch>";
+        out += part;
+    }
+    assert!(out.matches("<a:srcRect").count() == 3);
+    edited(docx, |_| out.clone())
+}
+
+#[test]
+fn img_02_pictures_cropped_in_word_give_one_warning() {
+    let docx = three_pictures();
+    let sides = [r#"l="10000" r="5000""#, r#"b="25%""#, r#"l="0" t="0""#];
+    let changed = cropped(&docx, sides);
+    // A crop makes the picture smaller, and somebody may have resized it too.
+    let smaller = edited(&changed, |xml| {
+        xml.replace(r#"cx="1905000" cy="952500""#, r#"cx="1905000" cy="714375""#)
+    });
+    for docx in [&changed, &smaller, &plain(&smaller)] {
+        let warnings = size_warnings(docx);
+        assert_eq!(keys(&warnings), ["IMG-02.crop"]);
+        assert_eq!(warnings[0].text.arg("count"), Some("2"));
+        assert!(warnings[0].location.is_some());
+    }
+    let french = size_warnings(&changed)[0].text.render(Language::Fr);
+    assert!(french.ends_with("images concernées : 2"), "{french}");
+    // One picture cropped and another resized: one warning of each kind.
+    let both = edited(&changed, |xml| {
+        xml.replace(
+            r#"cx="1933575" cy="962025""#,
+            r#"cx="3867150" cy="1924050""#,
+        )
+    });
+    assert_eq!(keys(&size_warnings(&both)), ["IMG-02.size", "IMG-02.crop"]);
+}
+
+#[test]
+fn img_02_a_source_rectangle_that_crops_nothing_gives_no_warning() {
+    let docx = three_pictures();
+    for sides in [
+        ["", r#"l="0" t="0" r="0" b="0""#, r#"l="0%" b="0.0%""#],
+        [r#"l="-3" r="7""#, r#"l="""#, r#"t="none""#],
+    ] {
+        assert_eq!(size_warnings(&cropped(&docx, sides)), []);
+    }
 }
 
 #[test]

@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - Read-back warnings for sizes that Markdown cannot hold and that were dropped in silence: column widths set in Word (TBL-06) and pictures resized in Word (IMG-02), one warning per document with the number of tables or pictures, and each resized Mermaid diagram (MER-01). A size that Formwork writes gives none, also once Word or LibreOffice saved the document. Column widths in a table with a fixed layout, as LibreOffice gives every table, never warn: nothing tells who set them.
+- Read-back warning for ordinary pictures cropped in Word, which come back whole (IMG-02): one per document, with the number of pictures. Cropped Mermaid diagrams already warned.
 
 ## [4.14.0] - 2026-12-18
 
