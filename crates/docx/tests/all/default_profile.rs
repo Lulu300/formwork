@@ -644,7 +644,7 @@ fn the_shipped_previews_match_the_built_in_profile() {
         images,
         previews.images.len(),
         "{} holds {images} images, Formwork embeds {}: update DEFAULT_PREVIEW_IMAGES in \
-         crates/core/src/family.rs",
+         crates/core/src/family/package.rs",
         folder.display(),
         previews.images.len()
     );
