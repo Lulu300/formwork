@@ -2,6 +2,8 @@ use formwork_core::typography::{Dates, EmDash, Numbers, Quotes, SpaceBefore, Typ
 
 use super::*;
 use crate::parse_markdown;
+use crate::typography::line::{Ch, Edit};
+use std::cmp::Reverse;
 
 /// `~` stands for U+00A0 and `^` for U+202F, so expected texts stay readable.
 fn ws(text: &str) -> String {
