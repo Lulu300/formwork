@@ -780,7 +780,8 @@ impl Formwork {
                 };
                 values.into_iter().map(move |value| (key.clone(), value))
             });
-        crate::set_values(&profile_store(), &mut request, pairs.collect()).map_err(message)?;
+        crate::convert::set_values(&profile_store(), &mut request, pairs.collect())
+            .map_err(message)?;
         convert(Format::Md, cancel, request)
     }
 
@@ -877,7 +878,7 @@ impl Formwork {
     ) -> Result<CallToolResult, String> {
         let package = profile_store().load(&args.id).map_err(message)?;
         let suggestions = formwork_ops::package_suggestions(&package).map_err(message)?;
-        let layouts = crate::layout_reports(&package);
+        let layouts = crate::layout_report::layout_reports(&package);
         let profile = formwork_ops::profile_summaries(vec![package.family.clone()]);
         let mut value = serde_json::json!({
             "profile": profile[0],

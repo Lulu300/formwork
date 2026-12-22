@@ -10,7 +10,7 @@ use formwork_ops::{
     StyleProperty, TableWidth,
 };
 
-use crate::report;
+use crate::output::report;
 
 /// The arguments of `profile template bake`.
 #[derive(Args)]
