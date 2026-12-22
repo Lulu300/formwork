@@ -2,14 +2,15 @@
 //! integration tests (`tests/all/main.rs` includes this file).
 
 /// The fewest and the most measures of each size.
-const PAIRS: std::ops::RangeInclusive<usize> = 2..=8;
+const PAIRS: std::ops::RangeInclusive<usize> = 2..=16;
 
 /// Asserts that `run(2 n)` costs about twice as much as `run(n)`, not four times.
 ///
 /// The cost is the CPU time of the calling thread, so `run` must do its work on that
 /// thread. A busy machine takes the processor away without adding to it. It can still
-/// slow the work down (shared caches, slower cores), so the two sizes are measured in
-/// turn and the cheapest measure of each is compared, until they agree or [`PAIRS`] ends.
+/// slow the work down (shared caches, slower cores), and in a virtual machine it counts
+/// what the host takes, so the two sizes are measured in turn and the cheapest measure
+/// of each is compared, until they agree or [`PAIRS`] ends.
 pub(crate) fn assert_linear(n: usize, run: impl Fn(usize)) {
     let cost = |n: usize| {
         let start = thread_cpu();
