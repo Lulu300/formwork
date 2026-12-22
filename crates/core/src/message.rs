@@ -426,9 +426,9 @@ catalog! {
         en: "{path} may have changed while Formwork replaced it{reason} (ENC-06): {path} and {kept} may hold two different versions; compare them and keep the one you want",
         fr: "{path} a peut-être changé pendant que Formwork le remplaçait{reason} (ENC-06) : {path} et {kept} contiennent peut-être deux versions différentes ; comparez-les et gardez celle que vous voulez",
     }
-    usage_only_copy(kept, reason) "usage.only-copy" {
-        en: "the Markdown file was removed while Formwork replaced it{reason} (ENC-06); a version of it is in {kept}: rename it to get the file back",
-        fr: "Le fichier Markdown a été supprimé pendant que Formwork le remplaçait{reason} (ENC-06) ; une version en est conservée dans {kept} : renommez-la pour retrouver le fichier",
+    usage_only_copy(path, kept, reason) "usage.only-copy" {
+        en: "{path} was removed while Formwork replaced it{reason} (ENC-06); a version of it is in {kept}: rename that file to {path} to get it back",
+        fr: "{path} a été supprimé pendant que Formwork le remplaçait{reason} (ENC-06) ; une version en est conservée dans {kept} : renommez ce fichier en {path} pour la retrouver",
     }
     usage_replaced_gone(path) "usage.replaced-gone" {
         en: "another program removed a temporary file of Formwork while {path} was replaced (ENC-06), so a save made at that moment may be lost; check {path}",

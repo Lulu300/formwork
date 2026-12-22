@@ -389,8 +389,8 @@ fn english_texts_are_unchanged() {
             "doc.md may have changed while Formwork replaced it (ENC-06): doc.md and .formwork-1.tmp may hold two different versions; compare them and keep the one you want",
         ),
         (
-            usage_only_copy(".formwork-1.tmp", ""),
-            "the Markdown file was removed while Formwork replaced it (ENC-06); a version of it is in .formwork-1.tmp: rename it to get the file back",
+            usage_only_copy("doc.md", ".formwork-1.tmp", ""),
+            "doc.md was removed while Formwork replaced it (ENC-06); a version of it is in .formwork-1.tmp: rename that file to doc.md to get it back",
         ),
         (
             usage_replaced_gone("doc.md"),

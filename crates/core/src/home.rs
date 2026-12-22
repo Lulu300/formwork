@@ -204,7 +204,7 @@ fn cannot_swap(error: &io::Error) -> bool {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Holds {
-    /// The new bytes, complete.
+    /// The new file, as Formwork wrote it.
     New,
     /// Anything else: what was there before, or a save by another program.
     Other,
@@ -213,11 +213,24 @@ enum Holds {
     Unknown,
 }
 
+/// The new file: its [`stamp`] and its bytes. A save may hold the same bytes.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+type New = ((u64, u64, i64, i64), Vec<u8>);
+
+/// The identity and the modification time of a file.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn stamp(meta: &fs::Metadata) -> (u64, u64, i64, i64) {
+    use std::os::unix::fs::MetadataExt;
+    (meta.dev(), meta.ino(), meta.mtime(), meta.mtime_nsec())
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Holds {
-    fn of(name: &Path, new: &[u8]) -> Self {
+    fn of(name: &Path, (new, bytes): &New) -> Self {
         match fs::symlink_metadata(name) {
-            Ok(_) if fs::read(name).is_ok_and(|bytes| bytes == new) => Self::New,
+            Ok(meta) if stamp(&meta) == *new && fs::read(name).is_ok_and(|b| b == *bytes) => {
+                Self::New
+            }
             Ok(_) => Self::Other,
             Err(e) if e.kind() == ErrorKind::NotFound => Self::Nothing,
             Err(_) => Self::Unknown,
@@ -232,8 +245,8 @@ impl Holds {
 ///
 /// Both files are complete on disk at every step, so a crash loses neither: one of them is
 /// then left under the temporary name. After an error, what each name holds decides: the
-/// temporary file is removed only when it holds the new bytes and `path` is still there.
-/// Else it is kept, and the error names the files that are there.
+/// temporary file is removed only when it is the new file, untouched, and `path` is there or
+/// was removed before the swap (`None` too). Else it is kept, and the error names it.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn exchange(
     temp: tempfile::NamedTempFile,
@@ -242,7 +255,7 @@ fn exchange(
     swap: impl Fn(&Path, &Path) -> io::Result<()>,
     written: Written,
 ) -> Result<Option<Written>, Error> {
-    let new = fs::read(temp.path())?;
+    let new = (stamp(&temp.as_file().metadata()?), fs::read(temp.path())?);
     let error = match swap(temp.path(), path) {
         Ok(()) => match unchanged(temp.path()) {
             Ok(true) => {
@@ -257,13 +270,16 @@ fn exchange(
         Err(e) if cannot_swap(&e) && Holds::of(temp.path(), &new) == Holds::New => {
             return persist(temp, path).map(|()| Some(written));
         }
+        // Removed since the comparison: there is no version to keep.
+        Err(e) if e.kind() == ErrorKind::NotFound && Holds::of(temp.path(), &new) == Holds::New => {
+            return Ok(None);
+        }
         Err(e) => Some(e),
     };
     let (kept, reason) = (temp.path().display(), reason(error.as_ref()));
     let text = match (Holds::of(temp.path(), &new), Holds::of(path, &new)) {
-        // The file is as another program left it, or was the same as the new bytes. Not
-        // found: it was gone for a moment.
-        (Holds::New, Holds::New | Holds::Other) => {
+        // The file is as another program left it. Not found: it was gone for a moment.
+        (Holds::New, Holds::Other) => {
             return match error {
                 Some(e) if e.kind() != ErrorKind::NotFound => Err(Error::Io(e)),
                 _ => Ok(None),
@@ -271,7 +287,9 @@ fn exchange(
         }
         (Holds::Nothing, Holds::Nothing) => return Ok(None),
         (Holds::Nothing, _) => message::usage_replaced_gone(path.display()),
-        (_, Holds::Nothing) => message::usage_only_copy(kept, reason),
+        (Holds::New | Holds::Other, Holds::Nothing) => {
+            message::usage_only_copy(path.display(), kept, reason)
+        }
         (Holds::Other, Holds::New) => message::usage_save_set_aside(path.display(), kept, reason),
         _ => message::usage_two_saves(path.display(), kept, reason),
     };
@@ -765,6 +783,19 @@ mod tests {
         }
     }
 
+    /// A file removed just before the swap is left removed, as one removed earlier.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn enc_06_a_file_removed_just_before_the_swap_is_not_made_again() {
+        let doc = Exchange::new();
+        let done = doc.run(|a, b| {
+            fs::remove_file(b)?;
+            swap(a, b)
+        });
+        assert!(!done.unwrap());
+        assert_eq!(doc.contents(), [""; 0]);
+    }
+
     /// How a replacement goes wrong, and what is left.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     struct Mishap {
@@ -780,8 +811,8 @@ mod tests {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     impl Mishap {
-        /// Replaces a file and checks what is left. The error names each file that is there,
-        /// and no other; its text is returned.
+        /// Replaces a file and checks what is left. The error names the file, and the
+        /// temporary one only if it is there; its text is returned.
         fn check(&self) -> String {
             let doc = Exchange::new();
             let calls = RefCell::new(0);
@@ -798,11 +829,10 @@ mod tests {
                 _ => None,
             };
             assert_eq!(key, self.key, "{text}");
+            assert_eq!(text.contains("doc.md"), key.is_some(), "{text}");
             let there = names(doc.dir.path());
-            for name in ["doc.md", ".formwork-"] {
-                let is_there = there.iter().any(|there| there.starts_with(name));
-                assert_eq!(text.contains(name), is_there && key.is_some(), "{text}");
-            }
+            let kept = there.iter().any(|name| name.starts_with(".formwork-"));
+            assert_eq!(text.contains(".formwork-"), kept, "{text}");
             text
         }
     }
@@ -881,16 +911,29 @@ mod tests {
                 key: Some("usage.two-saves"),
                 left: &["old", "2nd"],
             },
-            // The file is removed before the swap, or between the two.
+            // That second save holds the very bytes of the new version.
             Mishap {
-                compare: |_, _| Ok(true),
-                swap: |_, _, a, b| {
-                    fs::remove_file(b)?;
-                    swap(a, b)
+                compare: |doc, _| {
+                    doc.save("new", true);
+                    Ok(false)
                 },
-                key: Some("usage.only-copy"),
-                left: &["new"],
+                swap: |_, _, a, b| swap(a, b),
+                key: Some("usage.two-saves"),
+                left: &["old", "new"],
             },
+            Mishap {
+                compare: |doc, _| {
+                    doc.save("new", false);
+                    // Later, whatever the clock of the file system.
+                    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
+                    let file = fs::OpenOptions::new().write(true).open(&doc.path)?;
+                    file.set_modified(later).map(|()| false)
+                },
+                swap: |_, _, a, b| swap(a, b),
+                key: Some("usage.two-saves"),
+                left: &["old", "new"],
+            },
+            // The file is removed between the two swaps.
             Mishap {
                 compare: |doc, _| fs::remove_file(&doc.path).map(|()| false),
                 swap: |_, _, a, b| swap(a, b),
