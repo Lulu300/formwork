@@ -4,6 +4,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Read-back warnings for sizes that Markdown cannot hold and that were dropped in silence: column widths set in Word (TBL-06) and pictures resized in Word (IMG-02), one warning per document with the number of tables or pictures, and each resized Mermaid diagram (MER-01). A size that Formwork writes gives none, also once Word or LibreOffice saved the document. Column widths in a table with a fixed layout, as LibreOffice gives every table, never warn: nothing tells who set them.
+
 ### Fixed
 
 - With `join: comma`, a value that holds a comma and a space ("Paris, France") comes back whole from Word when it is an option of the field, another name of an option or the default, not only when the document already held it, and also in a Word file without Formwork's data or when typography changed it (`Wait...` shown as `Wait…`). A list whose values are all known no longer warns. A new value typed in Word with a comma still reads as two. The warning now also comes when the list has no more values than before, if two new values follow each other; `Paris, Texas` typed where `Paris` is a known value still reads as two without it. The warning (WRD-11, WRD-09) says how to fix the Markdown (TPL-41).
