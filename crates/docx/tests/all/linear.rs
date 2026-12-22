@@ -17,11 +17,11 @@ fn text_only(inlines: &[Inline]) -> String {
         .collect()
 }
 
-/// MTH-01: amounts stay text in one pass in a paragraph with a colon and a link, in a
-/// long table cell and in many cells, however many there are.
+/// MTH-01: amounts stay text in one pass in a paragraph with a `$` before a space, a
+/// colon and a link, in a long table cell and in many cells, however many there are.
 #[test]
 fn mth_01_many_amounts_with_colons_links_and_cells_parse_in_linear_time() {
-    let paragraph = |n: usize| format!("Budget : {}[total](#t).\n", "5 M$, 3 M$, ".repeat(n));
+    let paragraph = |n: usize| format!("Budget en $ : {}[total](#t).\n", "5 M$, 3 M$, ".repeat(n));
     assert_linear(500, |n| {
         let blocks = parse_markdown(&paragraph(n)).value;
         let [Block::Paragraph(content)] = blocks.as_slice() else {
@@ -29,7 +29,7 @@ fn mth_01_many_amounts_with_colons_links_and_cells_parse_in_linear_time() {
         };
         assert_eq!(
             text_only(&content[..1]),
-            "Budget : ".to_owned() + &"5 M$, 3 M$, ".repeat(n)
+            "Budget en $ : ".to_owned() + &"5 M$, 3 M$, ".repeat(n)
         );
         assert!(matches!(content[1], Inline::Link { .. }));
     });

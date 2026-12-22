@@ -370,8 +370,9 @@ struct TextBlock {
 
 /// What a link that ends makes of the links around it: comrak reads no link inside a
 /// link, so a `]` after it closes none of the `[` before it, until a new `[`.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 enum LinkMade {
+    #[default]
     No,
     Yes,
     /// A `[…]` that a reference definition may make a link.
@@ -388,7 +389,7 @@ struct Bracket {
 
 /// Where the scan of [`block_text_openers`] is: the next special character, the open
 /// brackets, and whether a link was just made.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Scan {
     next: usize,
     brackets: Vec<Bracket>,
@@ -407,7 +408,7 @@ struct Scan {
 /// follows a space or comes before a digit; a `$` that opens nothing stays text. A formula
 /// takes in the brackets it spans, and an inline link its destination and title. Escaping
 /// a `$` lets the `$` before it, if it opened nothing, look further for its closer: the
-/// scan goes back to it.
+/// scan goes back to it, unless a space follows it.
 fn block_text_openers(text: &str, block: TextBlock) -> Option<Vec<usize>> {
     let TextBlock { range, cell } = block;
     if !holds_simple_text(text.get(range.clone())?, cell) {
@@ -428,13 +429,9 @@ fn block_text_openers(text: &str, block: TextBlock) -> Option<Vec<usize>> {
         .map(|&at| at > 0 && bytes[at - 1] == b'\\')
         .collect();
     let after = |at: usize| specials.partition_point(|&special| special < at);
-    let mut scan = Scan {
-        next: 0,
-        brackets: Vec::new(),
-        link_made: LinkMade::No,
-    };
-    // The `$` tried as openers that opened nothing since the last formula, each with the
-    // scan as it was there.
+    let mut scan = Scan::default();
+    // The `$` tried as openers that opened nothing but still may, each with the scan as it
+    // was there.
     let mut failed: Vec<Scan> = Vec::new();
     let mut openers = Vec::new();
     while let Some(&at) = specials.get(scan.next) {
@@ -459,7 +456,13 @@ fn block_text_openers(text: &str, block: TextBlock) -> Option<Vec<usize>> {
                         scan.next = after(close + 1);
                     }
                     None => {
-                        failed.push(scan.clone());
+                        if is_space_at(bytes, at + 1) {
+                            // It never opens a formula, whatever is escaped after it, so
+                            // the `$` before it have nothing new to find either.
+                            failed.clear();
+                        } else {
+                            failed.push(scan.clone());
+                        }
                         scan.next += 1;
                     }
                 }
@@ -537,15 +540,14 @@ fn closing_dollar(
     escaped: &[bool],
     index: usize,
 ) -> Option<usize> {
-    let is_space = |at: usize| matches!(bytes.get(at), Some(&b) if is_comrak_space(b));
-    if is_space(dollars[index] + 1) {
+    if is_space_at(bytes, dollars[index] + 1) {
         return None;
     }
     (index + 1..dollars.len())
         .find(|&next| !escaped[next])
         .map(|next| dollars[next])
         .filter(|&close| {
-            !is_space(close - 1) && !bytes.get(close + 1).is_some_and(u8::is_ascii_digit)
+            !is_space_at(bytes, close - 1) && !bytes.get(close + 1).is_some_and(u8::is_ascii_digit)
         })
 }
 
@@ -563,6 +565,11 @@ impl Scan {
             self.link_made = LinkMade::No;
         }
     }
+}
+
+/// Whether `bytes` hold comrak's white space at `at`.
+fn is_space_at(bytes: &[u8], at: usize) -> bool {
+    bytes.get(at).copied().is_some_and(is_comrak_space)
 }
 
 /// comrak's white space.
