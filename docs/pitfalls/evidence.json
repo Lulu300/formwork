@@ -94,27 +94,27 @@
           "name": "tpl_41_a_single_value_source_refuses_multiple_values_only_when_used"
         },
         {
-          "file": "crates/docx/tests/all/controls.rs",
+          "file": "crates/docx/tests/all/controls/several_values.rs",
           "name": "tpl_41_several_values_fill_and_read_back_as_a_list"
         },
         {
-          "file": "crates/docx/tests/all/controls.rs",
+          "file": "crates/docx/tests/all/controls/several_values.rs",
           "name": "tpl_41_a_checkbox_group_checks_and_reads_back_each_value"
         },
         {
-          "file": "crates/docx/tests/all/controls.rs",
+          "file": "crates/docx/tests/all/controls/several_values.rs",
           "name": "tpl_41_a_known_value_holding_a_comma_comes_back_whole"
         },
         {
-          "file": "crates/docx/src/template/read_back.rs",
+          "file": "crates/docx/src/template/read_back/tests.rs",
           "name": "tpl_41_the_longest_known_values_win_in_any_order"
         },
         {
-          "file": "crates/docx/tests/all/controls.rs",
+          "file": "crates/docx/tests/all/controls/several_values.rs",
           "name": "tpl_41_a_known_value_stays_whole_after_typography"
         },
         {
-          "file": "crates/docx/tests/all/controls.rs",
+          "file": "crates/docx/tests/all/controls/several_values.rs",
           "name": "tpl_41_a_value_outside_the_options_of_a_text_place_warns"
         },
         {
@@ -274,11 +274,11 @@
           "name": "tbl_09_a_span_that_meets_a_merged_cell_warns"
         },
         {
-          "file": "crates/docx/src/html_table.rs",
+          "file": "crates/docx/src/html_table/tests.rs",
           "name": "tbl_09_a_table_stays_about_as_large_as_its_content"
         },
         {
-          "file": "crates/docx/src/html_table.rs",
+          "file": "crates/docx/src/html_table/tests.rs",
           "name": "tbl_09_wide_and_merged_tables_are_kept"
         }
       ]
