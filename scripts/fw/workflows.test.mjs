@@ -84,6 +84,15 @@ test("only full runs of main fill the Rust cache, under the image of their job",
   }
 });
 
+test("the Windows job takes the kept target folder before it builds, and releases it only after its last check", () => {
+  const [checks, installer] = windows.split("\n  windows:\n")[1].split("\n  package:\n");
+  const step = action => "        if: github.event.inputs.jobs != 'lint'\n        run: ./scripts/windows-target.ps1 " + action + "\n";
+  assert.ok(checks.indexOf(step("take")) > 0);
+  assert.ok(checks.indexOf(step("take")) < checks.search(/run: cargo /));
+  assert.ok(checks.indexOf(step("release")) > checks.indexOf("'checked=true'"));
+  assert.doesNotMatch(installer, /windows-target/);
+});
+
 test("manual runs share the runner and retain separate lint, tests and packaging selections", () => {
   for (const file of [ci, linux, windows]) assert.match(file, /^  group: .*formwork-home-server/m);
   assert.match(ci, /options: \[linux, lint\]/);

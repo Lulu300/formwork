@@ -374,7 +374,7 @@ main() {
     echo "Building the $profile CLI..."
     cargo build --quiet --profile "$profile" -p formwork --manifest-path "$root/Cargo.toml"
     # The `dev` profile builds into target/debug.
-    formwork="$root/target/$([[ $profile == dev ]] && echo debug || echo "$profile")/formwork"
+    formwork="${CARGO_TARGET_DIR:-$root/target}/$([[ $profile == dev ]] && echo debug || echo "$profile")/formwork"
 
     for input in "${inputs[@]}"; do
         name=$(basename "$(dirname "$input")")
