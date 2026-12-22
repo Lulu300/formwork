@@ -33,11 +33,19 @@ fn formwork(home: &Home, args: &[&str]) -> Run {
         .env("FORMWORK_HOME", home.root())
         .output()
         .expect("run formwork");
-    Run {
+    let run = Run {
         code: output.status.code().expect("exit code"),
         stdout: String::from_utf8(output.stdout).expect("UTF-8 stdout"),
         stderr: String::from_utf8(output.stderr).expect("UTF-8 stderr"),
+    };
+    // With `--json` the warnings are on stdout, which the assertions on the exit code do
+    // not show. The test harness prints this only when the test fails.
+    if args.contains(&"--json")
+        && let Ok(json) = serde_json::from_str::<Value>(&run.stdout)
+    {
+        eprintln!("{args:?} warned: {}", json["warnings"]);
     }
+    run
 }
 
 const SPEC: &str = "---\ntitle: Spec\nversion: \"1.09\"\nauthor: Ann\nprofile: corp\n---\n\nBody\n";
