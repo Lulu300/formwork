@@ -13,13 +13,15 @@ use std::path::Path;
 use crate::body::Body;
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message;
-use formwork_core::theme::{PageSize, TocShow};
+use formwork_core::theme::{PageSize, Theme, TocShow};
 use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::PreparedMarkdown;
-use formwork_docx::model::Block;
+use formwork_docx::model::{Block, Inline};
 use formwork_docx::theme::look::{self, Front, Look, Role, ThemeTexts, Word};
 use formwork_docx::theme::words::Words;
-use formwork_docx::theme::{ThemeInput, has_toc, theme_assets, theme_input, theme_input_prepared};
+use formwork_docx::theme::{
+    ThemeAssets, ThemeInput, has_toc, theme_assets, theme_input, theme_input_prepared,
+};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -177,17 +179,7 @@ fn write_input(
     let assets = theme_assets(package);
     warnings.extend(assets.warnings);
     let assets = assets.value;
-    // The custom Typst is a source: it must be UTF-8 (a clear error, before anything).
-    let custom = match (
-        &assets.typst,
-        theme.custom.as_ref().and_then(|c| c.typst.as_ref()),
-    ) {
-        (Some(data), Some(file)) => Some(
-            String::from_utf8(data.clone())
-                .map_err(|_| Error::Usage(message::usage_theme_not_utf8(file.as_str())))?,
-        ),
-        _ => None,
-    };
+    let custom = custom_typst(&assets, &theme)?;
     match look.toc_show {
         TocShow::Auto => hoist_toc(&mut input.blocks),
         TocShow::Always if !has_toc(&input.blocks) => {
@@ -201,10 +193,6 @@ fn write_input(
     warnings.extend(body.warnings);
     let body = body.value;
     let (fonts, requests) = fonts(&look, &tag);
-    let theme_file = THEMES
-        .iter()
-        .find(|(id, _)| *id == look.manifest.id)
-        .map_or(THEMES[0].1, |(_, typst)| typst);
     let mut main = format!("#import {}: *\n", markup::string(THEME_FILE));
     if custom.is_some() {
         main += &format!("#import {}: *\n", markup::string(CUSTOM_FILE));
@@ -218,19 +206,9 @@ fn write_input(
     let texts = look.texts(&input, &package.profile, &lang);
     warnings.extend(texts.warnings);
     let texts = texts.value;
-    let mut slot = |paragraphs: &[Vec<_>]| {
-        let markup = body::slot(&input, paragraphs);
-        warnings.extend(markup.warnings);
-        markup.value
-    };
-    let slots = Slots {
-        notice: match texts.notice.is_empty() {
-            true => None,
-            false => slot(std::slice::from_ref(&texts.notice)),
-        },
-        cover_note: slot(&texts.cover_note),
-        closing: slot(&texts.closing),
-    };
+    let slots = Slots::of(&input, &texts);
+    warnings.extend(slots.warnings);
+    let slots = slots.value;
     let logo = assets.logo.as_ref().map(|logo| {
         let path = format!("{LOGO_NAME}.{}", logo.ext);
         let alt = input.organization.as_deref().unwrap_or("Logo");
@@ -258,18 +236,7 @@ fn write_input(
     if let Some(closing) = &slots.closing {
         main += &format!("#fw-closing[{closing}]\n");
     }
-    let mut files = vec![
-        (LOOK_FILE.to_owned(), LOOK.as_bytes().to_vec()),
-        (THEME_FILE.to_owned(), theme_file.as_bytes().to_vec()),
-    ];
-    if let Some(colours) = look.manifest.dark_code {
-        let code_theme = CODE_DARK
-            .1
-            .replace("{background}", colours.background)
-            .replace("{text}", colours.text)
-            .replace("{label}", colours.label);
-        files.push((CODE_DARK.0.to_owned(), code_theme.into_bytes()));
-    }
+    let mut files = theme_files(&look);
     files.extend(body.files);
     if let (Some(picture), Some((path, _))) = (&assets.logo, &logo) {
         files.push((path.clone(), picture.data.clone()));
@@ -294,6 +261,39 @@ fn write_input(
         },
         warnings,
     })
+}
+
+/// The custom Typst of `theme`, a source: one that is not UTF-8 is an error.
+fn custom_typst(assets: &ThemeAssets, theme: &Theme) -> Result<Option<String>, Error> {
+    let file = theme.custom.as_ref().and_then(|c| c.typst.as_ref());
+    match (&assets.typst, file) {
+        (Some(data), Some(file)) => String::from_utf8(data.clone())
+            .map(Some)
+            .map_err(|_| Error::Usage(message::usage_theme_not_utf8(file.as_str()))),
+        _ => Ok(None),
+    }
+}
+
+/// The built-in files of a job in the look `look`: the theme base, the theme and the code
+/// theme of a theme whose code blocks are dark.
+fn theme_files(look: &Look) -> Vec<(String, Vec<u8>)> {
+    let theme_file = THEMES
+        .iter()
+        .find(|(id, _)| *id == look.manifest.id)
+        .map_or(THEMES[0].1, |(_, typst)| typst);
+    let mut files = vec![
+        (LOOK_FILE.to_owned(), LOOK.as_bytes().to_vec()),
+        (THEME_FILE.to_owned(), theme_file.as_bytes().to_vec()),
+    ];
+    if let Some(colours) = look.manifest.dark_code {
+        let code_theme = CODE_DARK
+            .1
+            .replace("{background}", colours.background)
+            .replace("{text}", colours.text)
+            .replace("{label}", colours.label);
+        files.push((CODE_DARK.0.to_owned(), code_theme.into_bytes()));
+    }
+    files
 }
 
 /// The longest text of Typst that Formwork passes on in a warning or an error.
@@ -474,6 +474,30 @@ struct Slots {
     notice: Option<String>,
     cover_note: Option<String>,
     closing: Option<String>,
+}
+
+impl Slots {
+    /// The slots of the theme `texts` in the document `input`.
+    fn of(input: &ThemeInput, texts: &ThemeTexts) -> Output<Self> {
+        let mut warnings = Vec::new();
+        let mut slot = |paragraphs: &[Vec<Inline>]| {
+            let markup = body::slot(input, paragraphs);
+            warnings.extend(markup.warnings);
+            markup.value
+        };
+        let slots = Self {
+            notice: match texts.notice.is_empty() {
+                true => None,
+                false => slot(std::slice::from_ref(&texts.notice)),
+            },
+            cover_note: slot(&texts.cover_note),
+            closing: slot(&texts.closing),
+        };
+        Output {
+            value: slots,
+            warnings,
+        }
+    }
 }
 
 /// The entries of the `fw-document` dictionary that come from the document and the
