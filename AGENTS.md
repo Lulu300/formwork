@@ -16,7 +16,7 @@ Read this page, your role page and your issue, then open the code. Roles: [imple
 ## Code
 
 - Keep it simple and readable. Search before writing a function, share logic, remove dead code, prefer proven crates.
-- Drops and fallbacks warn with their pitfall ID, unless it says they are silent.
+- Drops and fallbacks warn with a pitfall ID, unless the spec or pitfall allows silence.
 - No network at run time, except the app's update check, which the user can disable.
 - Use synthetic fixtures. `samples/` is private: never commit it or repeat its contents or names.
 

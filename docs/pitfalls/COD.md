@@ -6,7 +6,7 @@
 | COD-02 | ⇄ | Word users press Enter inside code. | One paragraph per line, wrapped in a hidden `_FormworkCode<n>` bookmark (`n` = index in the metadata languages). ← a bookmark start begins a new block; consecutive `Code Block` paragraphs without one are merged. A block without a bookmark in a document that has them was added in Word: no language. |
 | COD-03 | ← | Content contains ` ``` `. | Use a longer fence or `~~~`. |
 | COD-04 | ⇄ | The language tag is invisible in Word. | Stored in embedded metadata. Without metadata: no language. |
-| COD-05 | ← | Syntax colors are direct formatting. | Ignore them silently inside code blocks: the template sets the colors. |
+| COD-05 | ← | Syntax colors are direct formatting. | Ignore them silently inside code blocks: the profile sets the colors. |
 | COD-06 | → | Unknown language. | Monospace without colors, no error. |
 | COD-07 | → | Long lines. | Wrap in Word. Never add breaks to the source. |
 | COD-08 | → | Indented code blocks (4 spaces). | Read them. Emit fenced. |
