@@ -14,8 +14,16 @@ const isolated = new Map([
   ["crates/pdf/tests/libreoffice.rs", "libreoffice"],
 ]);
 
+// Read by no product build or test. Any other path outside the packages selects both products.
+const buildsNothing = new RegExp([
+  /^(?:scripts\/)?fw(?:\/|\.mjs$|$)/, /^scripts\/board\.mjs$/, /^(?:AGENTS|CLAUDE)\.md$/, /^docs\/agents\//,
+  /^docs\/(?:checks|corpus-checks|machines)\.md$/, /^docs\/pitfalls\/evidence\.json$/,
+  /^\.forgejo\/(?:issue_template\/|pull_request_template\.md$)/,
+].map(pattern => pattern.source).join("|"));
+const linted = /^(?:scripts\/|ci\/|\.forgejo\/workflows\/|fw$)|\.(?:sh|bash|dash|ksh)$/;
+
 /** Check Cargo's actual test targets and follow local dependencies, including renamed ones. */
-export function requiredSuites(metadata, paths, integrated) {
+export function requiredSuites(metadata, paths) {
   const repoPath = path => relative(metadata.workspace_root ?? process.cwd(), path).split(sep).join("/");
   const members = metadata.workspace_members.map(id => metadata.packages.find(pkg => pkg.id === id));
   const pending = new Map(isolated);
@@ -36,15 +44,13 @@ export function requiredSuites(metadata, paths, integrated) {
   if (pending.size) throw new Error("Missing integration binary: " + [...pending.keys()].join(", "));
 
   const changed = new Set();
-  let both = integrated;
+  let both = false;
   for (const path of paths) {
     const dir = [...roots.keys()].find(dir => path.startsWith(repoPath(dir) + "/"));
     if (dir) changed.add(roots.get(dir));
     else if (path.startsWith("app/")) changed.add(members.find(pkg => pkg.name === app));
-    else if (!/^(docs\/work\/|scripts\/fw(?:\/|\.mjs$)|fw$|AGENTS\.md$|CLAUDE\.md$)/.test(path)) {
-      // Unknown inputs (including removed members, assets and lockfiles) can affect both products.
-      both = true;
-    }
+    // Unknown inputs include removed members, assets and lockfiles.
+    else if (!buildsNothing.test(path)) both = true;
   }
 
   function affected(name) {
@@ -61,12 +67,13 @@ export function requiredSuites(metadata, paths, integrated) {
   const buildApp = affected(app) || both;
   const buildCli = affected(cli) || both;
   const suites = ["rust", "tooling"];
+  if (paths.some(path => linted.test(path))) suites.push("scripts");
   if (buildApp) suites.push(...appSuites);
   else if (buildCli) suites.push("cli");
   return suites;
 }
 
-// A named CI job uses exactly the same commands as local verification.
+// CI jobs and local verification run exactly these commands, in this order.
 const commands = {
   rust: [
     ["cargo fmt --all -- --check"],
@@ -129,13 +136,7 @@ function execute(command, args, cwd, log, input) {
   log("$ " + [command, ...args].join(" ") + "\n" + output + "\n");
   const status = result.signal ? "cancelled" : result.error ? "unavailable" :
     result.status === 0 ? "ok" : "failed";
-  const record = { exit: result.status, signal: result.signal, durationMs, status };
-  return { record, output, stdout: result.stdout };
-}
-
-/** Probe the workspace at an explicit revision without resolving external dependencies. */
-export function cargoMetadata(cwd, log) {
-  return execute("cargo", ["metadata", "--locked", "--offline", "--format-version", "1", "--no-deps"], cwd, log);
+  return { record: { exit: result.status, durationMs, status }, output, stdout: result.stdout };
 }
 
 function cliPresent(target) {
@@ -144,89 +145,86 @@ function cliPresent(target) {
   return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
 }
 
-/** Run the plan at the caller's worktree root, retaining partial evidence on failure. */
-export function runChecks(result, paths, selection, log) {
-  if (selection !== undefined && !Object.hasOwn(commands, selection)) {
-    throw new Error("Unknown or empty suite: " + selection);
-  }
+/**
+ * Run one named suite, or the suites that the changed paths require, at the worktree root.
+ * Stop at the first command that does not succeed. `report` receives each finished check.
+ */
+export function runChecks({ paths, suite }, log, report = () => {}) {
+  if (suite !== undefined && !Object.hasOwn(commands, suite)) throw new Error("Unknown suite: " + suite);
+  const result = { ok: false, suites: [], versions: { node: process.version }, checks: [] };
   let target = process.env.CARGO_TARGET_DIR ?? "target";
-  if (!selection || selection === "rust" || selection === "app") {
-    const probe = cargoMetadata(".", log);
-    result.metadata = probe.record;
-    if (probe.record.status !== "ok") return;
+  if (!suite || suite === "rust" || suite === "app") {
+    let text;
+    const probe = execute("cargo", ["metadata", "--locked", "--offline", "--format-version", "1", "--no-deps"],
+      ".", output => { text = output; });
+    if (probe.record.status !== "ok") {
+      log(text);
+      result.error = "cargo metadata " + probe.record.status;
+      return result;
+    }
     const metadata = JSON.parse(probe.stdout);
     target = metadata.target_directory ?? target;
-    result.required = requiredSuites(metadata, paths, result.integrated);
-    result.metadata.isolated = Object.fromEntries(isolated);
+    result.suites = requiredSuites(metadata, paths ?? []);
   }
-  if (selection) result.required = selection === "app" ? appSuites : [selection];
-  const suites = result.required;
-  result.versions = { node: process.version };
-  const tools = ["git"];
-  if (selection === "scripts") tools.push(...Object.keys(scriptTools));
-  else if (selection !== "tooling") tools.push("cargo", "rustc");
-  if (suites.includes("app")) tools.push("npm");
-  for (const tool of tools) {
-    const version = launch(tool, ["--version"], log);
-    if (version.record.status !== "ok" || !version.stdout.trim()) {
-      result.error = "Version unavailable: " + tool;
-      result.probe = { ...version.record, status: version.record.signal ? "cancelled" : "unavailable" };
-      return;
-    }
-    if (Object.hasOwn(scriptTools, tool)) {
-      result.versions[tool] = scriptVersion(tool, version.stdout);
-      if (result.versions[tool] !== scriptTools[tool]) {
-        result.error = "Required " + tool + " " + scriptTools[tool] + ", found " + result.versions[tool];
-        result.probe = { ...version.record, status: "unavailable" };
-        return;
-      }
-    } else result.versions[tool] = version.stdout.trim().split("\n")[0];
-  }
-  if (selection === "scripts") {
-    return withScriptFiles((dir, scripts) => runPlan(result, target, log, dir, scripts));
-  }
-  runPlan(result, target, log);
+  if (suite) result.suites = suite === "app" ? appSuites : [suite];
+  result.error = toolVersions(result, log);
+  if (result.error) return result;
+  const run = (dir, scripts) => runPlan(result, { target, log, report, dir, scripts });
+  result.error = result.suites.includes("scripts") ? withScriptFiles(run) : run();
+  result.ok = !result.error && result.checks.every(check => check.status === "ok");
+  return result;
 }
 
-function runPlan(result, target, log, dir, scripts) {
-  for (const suite of result.required) {
+/** Record the tools of the selected suites. Return an error for a missing tool or a wrong pin. */
+function toolVersions({ suites, versions }, log) {
+  const tools = ["git"];
+  if (suites.some(suite => ["rust", ...appSuites].includes(suite))) tools.push("cargo", "rustc");
+  if (suites.includes("app")) tools.push("npm");
+  if (suites.includes("scripts")) tools.push(...Object.keys(scriptTools));
+  for (const tool of tools) {
+    const { record, stdout } = launch(tool, ["--version"], log);
+    if (record.status !== "ok" || !stdout.trim()) return "Version unavailable: " + tool;
+    const pin = scriptTools[tool];
+    versions[tool] = pin ? scriptVersion(tool, stdout) : stdout.trim().split("\n")[0];
+    if (pin && versions[tool] !== pin) return "Required " + tool + " " + pin + ", found " + versions[tool];
+  }
+}
+
+/** Return the reason when the plan stops without running a command. */
+function runPlan(result, { target, log, report, dir, scripts }) {
+  for (const suite of result.suites) {
     for (const [command, runner, group] of commands[suite]) {
       const [tool, ...args] = command.split(" ");
       const source = scripts?.[group];
       if (source && !source.input) args.push(...source.files);
       if (runner === "node") {
         const files = readdirSync("scripts/fw").filter(name => name.endsWith(".test.mjs"));
-        if (!files.length) throw new Error("Empty tooling selection");
+        if (!files.length) return "Empty tooling selection";
         args.push(...files.map(name => "scripts/fw/" + name));
       }
       const native = suite === "app" && runner === "cargo";
-      if (native && !cliPresent(target)) {
-        result.error = "Missing standalone formwork CLI before native app tests";
-        result.checks.push({ suite, command, status: "unavailable", exit: null, durationMs: 0 });
-        return;
-      }
+      if (native && !cliPresent(target)) return "Missing standalone formwork CLI before native app tests";
       const { record, output } = source ? execute(tool, args, dir, log, source.input) : launch(tool, args, log);
-      if (source) record.inputs = source.files;
-      if (native) {
-        record.cliPresent = cliPresent(target) && !output.includes(missingCli);
-        if (!record.cliPresent) {
-          result.error = "Standalone formwork CLI unavailable during native app tests";
-          if (record.status === "ok") record.status = "unavailable";
+      const check = { suite, command, ...record };
+      if (source) check.inputs = source.files;
+      result.checks.push(check);
+      if (native && (!cliPresent(target) || output.includes(missingCli))) {
+        // The counts would include tests that returned silently.
+        if (check.status === "ok") check.status = "unavailable";
+        report(check);
+        return "Standalone formwork CLI unavailable during native app tests";
+      }
+      if (runner) {
+        check.counts = counts(runner, output);
+        if (runner === "cargo") check.skips = [...new Set(output.match(skipped))];
+        if (check.status === "ok") {
+          if (check.counts.failed) check.status = "failed";
+          else if (runner === "node" && check.counts.unavailable) check.status = "cancelled";
+          else if (!check.counts.passed) check.status = "unavailable";
         }
       }
-      if (runner && record.cliPresent !== false) {
-        record.counts = counts(runner, output);
-        if (runner === "cargo" && record.counts.unavailable) {
-          record.skips = [...new Set(output.match(skipped))];
-        }
-        if (record.status === "ok") {
-          if (record.counts.failed) record.status = "failed";
-          else if (runner === "node" && record.counts.unavailable) record.status = "cancelled";
-          else if (!record.counts.passed) record.status = "unavailable";
-        }
-      }
-      result.checks.push({ suite, command, ...record });
-      if (record.status !== "ok") return;
+      report(check);
+      if (check.status !== "ok") return;
     }
   }
 }
@@ -236,20 +234,4 @@ function launch(tool, args, log) {
     return execute("cmd.exe", ["/d", "/c", "npm", ...args], "app", log);
   }
   return execute(tool === "node" ? process.execPath : tool, args, tool === "npm" ? "app" : ".", log);
-}
-
-/** Require every command in order, even when reading a previously saved result. */
-export function complete(result, suites) {
-  if (!suites?.length || suites.some(name => !Object.hasOwn(commands, name))) return false;
-  const expected = suites.flatMap(suite => commands[suite].map(([command, runner]) => ({ suite, command, runner })));
-  return result.checks.length === expected.length && expected.every(({ suite, command, runner }, i) => {
-    const check = result.checks[i];
-    if (suite === "app" && runner === "cargo" &&
-        (check.cliPresent !== true || check.skips?.includes(missingCli))) return false;
-    return check.suite === suite && check.command === command && check.status === "ok" &&
-      check.exit === 0 && !check.signal && Number.isFinite(check.durationMs) && check.durationMs >= 0 &&
-      (!runner || (check.counts?.passed > 0 && check.counts.failed === 0 &&
-        ["passed", "ignored", "unavailable"].every(key =>
-          Number.isSafeInteger(check.counts[key]) && check.counts[key] >= 0)));
-  });
 }

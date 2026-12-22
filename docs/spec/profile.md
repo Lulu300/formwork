@@ -2,6 +2,8 @@
 
 ### 6.1 Profile
 
+The [V4 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/V4.md) explains the decisions `V4-Dn` cited here and `D2` on originals, and the [V3 plan](https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/archive/V3.md) the decisions `V3 Dn` and `D11`.
+
 A profile is a family of language variants (V3). The family holds the id, name, organization, kind, output name pattern and default language. Since 4.14 the name, organization, kind and output name pattern of an installed profile are changed on their own by `profile set` and MCP `set_profile` (the rest of the profile is written back unchanged; a pattern with an unclosed or empty `{}` key is refused, PRF-02), and the styles of a variant's template that the `styles` mapping can name are listed by `profile template styles` and MCP `template_styles` (TPL-15). Each variant holds its own Word template and settings: fields, body start, version table, styles and options. Since 4.1 (V4-D12, model B) a profile holds **Word templates** ("Modèles Word", one per language), a **theme** ("Thème", one look for every language), or both: what it holds decides what it can produce (§12, "Outputs"). Shared as a single file:
 
 ```

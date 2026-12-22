@@ -13,7 +13,7 @@
 # Every document is accounted for (WP-164a): an archive that is not a ZIP or lacks
 # word/document.xml, a part that cannot be stripped and an empty corpus fail and are named
 # before any schema is read. The manifest (`manifest <document> <validated parts>`, sorted)
-# is printed, the comparison baseline of docs/work/CORPUS-CHECKS.md.
+# is printed, so that two runs can be compared (docs/corpus-checks.md).
 #
 # The schemas are the XML Schema files of ECMA-376 Part 4, 5th edition (2016). They are
 # downloaded once from a pinned Ecma URL, checked against a SHA-256 and kept in

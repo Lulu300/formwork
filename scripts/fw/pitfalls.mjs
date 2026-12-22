@@ -2,13 +2,13 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Links each pitfall ID of docs/pitfalls to evidence named in docs/work/pitfall-evidence.json.
+// Links each pitfall ID of docs/pitfalls to evidence named in docs/pitfalls/evidence.json.
 // A fixture folder name only proves a name match. Coverage needs a test that exists and runs,
 // or a dated manual check that has not expired.
 
 const idPattern = /^[A-Z]{3}-\d{2,3}[a-z]?$/;
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
-const evidenceFile = "docs/work/pitfall-evidence.json";
+const evidenceFile = "docs/pitfalls/evidence.json";
 
 /** Read every pitfall row: active, moved to another ID, or retired. */
 export function inventory(root) {

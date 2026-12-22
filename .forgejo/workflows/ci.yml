@@ -44,7 +44,10 @@ jobs:
     runs-on: ubuntu-latest
     container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
     steps:
+      # The private path check reads every commit since origin/main.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install pinned script checks for this job
         shell: bash
         run: |

@@ -1,4 +1,5 @@
-// Advisory comparison of committed source only. See docs/work/QUALITY.md for limits.
+// Advisory comparison of committed source only. Limits:
+// https://github.com/Lulu300/formwork/blob/v4.14.0/docs/work/QUALITY.md
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { extname } from "node:path/posix";

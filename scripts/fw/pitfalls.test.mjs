@@ -25,7 +25,7 @@ function repo(index, files = {}) {
   const root = mkdtempSync(join(tmpdir(), "formwork-pitfalls-"));
   const all = {
     "docs/pitfalls/AAA.md": "| ID | Dir | Pitfall | Rule |\n|---|---|---|---|\n" + rows + "\n",
-    "docs/work/pitfall-evidence.json": JSON.stringify(index),
+    "docs/pitfalls/evidence.json": JSON.stringify(index),
     "tests/fixtures/aaa/AAA-05-name/input.md": "x",
     "src/t.rs": rust,
     ...files,
