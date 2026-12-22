@@ -66,7 +66,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 
 /// How long the files must stay quiet before the changes are emitted.
-pub const QUIET: Duration = Duration::from_millis(300);
+pub(crate) const QUIET: Duration = Duration::from_millis(300);
 
 /// The longest a change waits while events keep coming, e.g. during a large copy.
 const MAX_WAIT: Duration = Duration::from_secs(2);
@@ -79,36 +79,36 @@ const GRACE: Duration = Duration::from_millis(500);
 const LET_GO: Duration = Duration::from_secs(1);
 
 /// The most folders a [`PinnedChanged`] lists; past that, `dirs` is empty.
-pub const MAX_DIRS: usize = 50;
+pub(crate) const MAX_DIRS: usize = 50;
 
 /// The name of the event with a [`ProfilesChanged`].
-pub const PROFILES_EVENT: &str = "watch:profiles";
+pub(crate) const PROFILES_EVENT: &str = "watch:profiles";
 /// The name of the event with a [`PreviewsChanged`].
-pub const PREVIEWS_EVENT: &str = "watch:previews";
+pub(crate) const PREVIEWS_EVENT: &str = "watch:previews";
 /// The name of the event with a [`PinnedChanged`].
-pub const PINNED_EVENT: &str = "watch:pinned";
+pub(crate) const PINNED_EVENT: &str = "watch:pinned";
 /// The name of the event with a [`FileChanged`].
-pub const FILE_EVENT: &str = "watch:file";
+pub(crate) const FILE_EVENT: &str = "watch:file";
 /// The name of the event that tells the watch started again after it stopped.
-pub const RESUMED_EVENT: &str = "watch:resumed";
+pub(crate) const RESUMED_EVENT: &str = "watch:resumed";
 
 /// The profiles whose package changed; empty for all of them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ProfilesChanged {
+pub(crate) struct ProfilesChanged {
     /// The profile ids, sorted.
     pub ids: Vec<String>,
 }
 
 /// The variants whose cached preview images changed; empty for all of them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PreviewsChanged {
+pub(crate) struct PreviewsChanged {
     /// The variants, sorted.
     pub previews: Vec<PreviewChange>,
 }
 
 /// A variant whose cached preview images changed.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-pub struct PreviewChange {
+pub(crate) struct PreviewChange {
     /// The profile id.
     pub id: String,
     /// The language; `None` for every language of the profile.
@@ -117,7 +117,7 @@ pub struct PreviewChange {
 
 /// What changed in the pinned folders.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PinnedChanged {
+pub(crate) struct PinnedChanged {
     /// The pinned folders where something changed.
     pub folders: Vec<PathBuf>,
     /// The folders whose listing changed, at most [`MAX_DIRS`]; empty for every level.
@@ -126,7 +126,7 @@ pub struct PinnedChanged {
 
 /// The open file changed on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct FileChanged {
+pub(crate) struct FileChanged {
     /// The file, as given to [`watch_open_file`].
     pub path: PathBuf,
     /// It is still there: it was written or replaced, not removed.
@@ -135,7 +135,7 @@ pub struct FileChanged {
 
 /// One debounced batch of changes, by kind.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Changes {
+pub(crate) struct Changes {
     /// The profile folder changed.
     pub profiles: Option<ProfilesChanged>,
     /// The preview cache changed.
@@ -179,7 +179,7 @@ enum Hit {
 
 /// What an own write writes, by name: the events of these names are the app's.
 #[derive(Debug, Clone, Default)]
-pub struct Writes {
+pub(crate) struct Writes {
     /// Every profile and preview, e.g. an import or a change of the profile folder.
     every_profile: bool,
     /// The profiles whose package is written, with their previews in every language.
@@ -192,7 +192,7 @@ pub struct Writes {
 
 impl Writes {
     /// The package of the profile `id`, and its previews.
-    pub fn profile(id: &str) -> Self {
+    pub(crate) fn profile(id: &str) -> Self {
         Self {
             profiles: vec![id.to_owned()],
             ..Self::default()
@@ -200,7 +200,7 @@ impl Writes {
     }
 
     /// Every profile and preview: the profile folder and the preview cache as a whole.
-    pub fn every_profile() -> Self {
+    pub(crate) fn every_profile() -> Self {
         Self {
             every_profile: true,
             ..Self::default()
@@ -208,7 +208,7 @@ impl Writes {
     }
 
     /// The cached previews of the variant `lang` of the profile `id`.
-    pub fn preview(id: &str, lang: &str) -> Self {
+    pub(crate) fn preview(id: &str, lang: &str) -> Self {
         Self {
             previews: vec![PreviewChange {
                 id: id.to_owned(),
@@ -220,7 +220,7 @@ impl Writes {
 
     /// The files `paths`, and what is under them. A file the write could not name ahead
     /// gives an event, as an outside write does.
-    pub fn files(paths: impl IntoIterator<Item = PathBuf>) -> Self {
+    pub(crate) fn files(paths: impl IntoIterator<Item = PathBuf>) -> Self {
         Self {
             files: paths
                 .into_iter()
@@ -280,10 +280,10 @@ fn own_writes() -> MutexGuard<'static, OwnWrites> {
 /// An own write in progress: the events of what it writes are the app's until it is
 /// dropped, and for [`GRACE`] after. Hold it for the whole command that writes.
 #[must_use = "the write counts as the app's only while the guard lives"]
-pub struct OwnWrite(u64);
+pub(crate) struct OwnWrite(u64);
 
 /// Says that the app writes `writes` until the returned guard is dropped.
-pub fn own_write(writes: Writes) -> OwnWrite {
+pub(crate) fn own_write(writes: Writes) -> OwnWrite {
     let mut own = own_writes();
     own.prune(Instant::now());
     let id = own.next;
@@ -326,7 +326,7 @@ fn is_own(hit: &Hit, now: Instant) -> bool {
 
 /// The folders and the files to watch.
 #[derive(Debug, Clone, Default)]
-pub struct Targets {
+pub(crate) struct Targets {
     /// The profile folder.
     pub profiles: Option<PathBuf>,
     /// The preview cache folder.
@@ -619,7 +619,7 @@ enum Msg {
 }
 
 /// The watch thread, which ends when this is dropped.
-pub struct Watcher {
+pub(crate) struct Watcher {
     tx: Sender<Msg>,
 }
 
@@ -627,7 +627,7 @@ impl Watcher {
     /// Starts watching what `targets` names (read again on each [`Watcher::retarget`]), and
     /// hands each batch of changes to `emit`; with `suspended`, stopped until
     /// [`Watcher::suspend`] with `false`.
-    pub fn start(
+    pub(crate) fn start(
         targets: impl Fn(&[PathBuf]) -> Targets + Send + 'static,
         emit: impl Fn(Changes) + Send + 'static,
         suspended: bool,
@@ -641,24 +641,24 @@ impl Watcher {
     }
 
     /// Reads the targets again and watches them.
-    pub fn retarget(&self) {
+    pub(crate) fn retarget(&self) {
         let _ = self.tx.send(Msg::Retarget);
     }
 
     /// Watches the open file `file` instead of the previous one; `None` for none.
-    pub fn watch_file(&self, file: Option<PathBuf>) {
+    pub(crate) fn watch_file(&self, file: Option<PathBuf>) {
         let _ = self.tx.send(Msg::File(file));
     }
 
     /// Watches what changed in the targets, e.g. a folder that answers again.
-    pub fn refresh(&self) {
+    pub(crate) fn refresh(&self) {
         let _ = self.tx.send(Msg::Refresh);
     }
 
     /// Stops watching, so that no folder is held open, e.g. before a folder moves; waits
     /// until the OS let go of the folders, at most two seconds. [`Watcher::retarget`]
     /// starts again.
-    pub fn pause(&self) {
+    pub(crate) fn pause(&self) {
         let (done, wait) = mpsc::channel();
         if self.tx.send(Msg::Pause(done)).is_ok() {
             let _ = wait.recv_timeout(LET_GO * 2);
@@ -672,7 +672,7 @@ impl Watcher {
         not(windows),
         allow(dead_code, reason = "only Windows stops the watch; tested on every OS")
     )]
-    pub fn suspend(&self, stopped: bool) {
+    pub(crate) fn suspend(&self, stopped: bool) {
         let _ = self.tx.send(Msg::Suspend(stopped));
     }
 }
@@ -919,7 +919,7 @@ fn window_hidden() -> MutexGuard<'static, bool> {
 /// Starts the app's watch of the Formwork folder `home` and its profile folder; each
 /// change goes to the window as a Tauri event (see the module docs). It starts stopped
 /// while the window is minimized or hidden.
-pub fn start<R: Runtime>(app: &AppHandle<R>, home: PathBuf, store: ProfileStore) {
+pub(crate) fn start<R: Runtime>(app: &AppHandle<R>, home: PathBuf, store: ProfileStore) {
     let hidden = window_hidden();
     let app = app.clone();
     let watcher = Watcher::start(
@@ -985,7 +985,7 @@ fn emit<R: Runtime>(app: &AppHandle<R>, changes: Changes) {
 
 /// Reads the app's targets again, e.g. after the pinned folders or the profile folder
 /// changed.
-pub fn retarget() {
+pub(crate) fn retarget() {
     if let Some(watcher) = APP.get() {
         watcher.retarget();
     }
@@ -993,7 +993,7 @@ pub fn retarget() {
 
 /// Watches what changed in the app's targets: called when the window gets the focus, so
 /// that a folder that answers again, e.g. on a drive plugged in again, is watched.
-pub fn refresh() {
+pub(crate) fn refresh() {
     if let Some(watcher) = APP.get() {
         watcher.refresh();
     }
@@ -1001,7 +1001,7 @@ pub fn refresh() {
 
 /// Stops the app's watch until [`retarget`], so that no folder is held open while one
 /// moves or its drive is ejected (Windows refuses both while a folder is watched).
-pub fn pause() {
+pub(crate) fn pause() {
     if let Some(watcher) = APP.get() {
         watcher.pause();
     }
@@ -1010,7 +1010,7 @@ pub fn pause() {
 /// Keeps the app's watch stopped while the window is minimized or hidden (`true`), and
 /// starts it again when it shows (`false`); before the watch starts, it starts that way.
 #[cfg(windows)]
-pub fn suspend(stopped: bool) {
+pub(crate) fn suspend(stopped: bool) {
     let mut hidden = window_hidden();
     if *hidden == stopped {
         return;
@@ -1024,7 +1024,7 @@ pub fn suspend(stopped: bool) {
 /// Watches the file open on the work screen, whose changes come as `watch:file`; `None`
 /// when none is open.
 #[tauri::command]
-pub fn watch_open_file(path: Option<PathBuf>) {
+pub(crate) fn watch_open_file(path: Option<PathBuf>) {
     if let Some(watcher) = APP.get() {
         watcher.watch_file(path);
     }

@@ -626,7 +626,7 @@ pub(crate) struct Prepared {
 
 impl Prepared {
     /// The main document without the body it replaces: what the output keeps of it.
-    pub fn kept(&self) -> String {
+    pub(crate) fn kept(&self) -> String {
         format!(
             "{}{}",
             &self.template[..self.body.start],

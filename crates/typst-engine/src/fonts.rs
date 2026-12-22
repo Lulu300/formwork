@@ -36,7 +36,7 @@ impl Fonts {
     /// The shipped fonts, plus the installed faces of each `wanted` family they lack and
     /// installed faces for the characters of `text` they do not cover, Chinese, Japanese
     /// and Korean ones first for the document's language tag `lang`.
-    pub fn load(wanted: &[&str], text: &str, lang: &str) -> Self {
+    pub(crate) fn load(wanted: &[&str], text: &str, lang: &str) -> Self {
         let mut loaded = Self::shipped();
         loaded.add(wanted, text, lang);
         loaded
@@ -76,7 +76,7 @@ impl Fonts {
     }
 
     /// The `wanted` families found in no loaded font.
-    pub fn missing(&self, wanted: &[&str]) -> Vec<String> {
+    pub(crate) fn missing(&self, wanted: &[&str]) -> Vec<String> {
         wanted
             .iter()
             .filter(|family| !self.book.contains_family(&family.to_lowercase()))

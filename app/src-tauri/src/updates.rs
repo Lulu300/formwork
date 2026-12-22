@@ -24,7 +24,7 @@ use crate::memory::blocking;
 const RELEASES: &str = "https://github.com/Lulu300/formwork/releases";
 
 /// Whether this app installs an update itself, else the banner links to the release page.
-pub fn installs() -> bool {
+pub(crate) fn installs() -> bool {
     installs_as(cfg!(target_os = "linux"), bundle_type())
 }
 
@@ -37,11 +37,11 @@ fn installs_as(linux: bool, bundle: Option<BundleType>) -> bool {
 
 /// The update found by the last check, kept for "Install and restart".
 #[derive(Default)]
-pub struct PendingUpdate(Mutex<Option<Update>>);
+pub(crate) struct PendingUpdate(Mutex<Option<Update>>);
 
 /// A newer version, as the banner shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct UpdateOffer {
+pub(crate) struct UpdateOffer {
     /// The new version, e.g. `4.6.1`.
     pub version: String,
     /// Its release page, which says what is new.
@@ -52,7 +52,7 @@ pub struct UpdateOffer {
 }
 
 /// The offer of `version`; `installs` is [`installs`] outside tests.
-pub fn offer(version: &str, installs: bool) -> UpdateOffer {
+pub(crate) fn offer(version: &str, installs: bool) -> UpdateOffer {
     UpdateOffer {
         version: version.to_owned(),
         notes_url: release_page(version),
@@ -67,13 +67,13 @@ fn release_page(version: &str) -> String {
 
 /// Whether `remote` is newer than `current`, by semantic versioning: `4.10.0` is newer
 /// than `4.9.0`, a release newer than its pre-releases. Never an older version.
-pub fn is_newer(current: &Version, remote: &Version) -> bool {
+pub(crate) fn is_newer(current: &Version, remote: &Version) -> bool {
     remote > current
 }
 
 /// Why an update failed, as the window receives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct UpdateFailure {
+pub(crate) struct UpdateFailure {
     /// `permission` when the app could not replace itself (on macOS, the administrator
     /// password was not given), else `other`.
     pub kind: &'static str,
@@ -95,7 +95,7 @@ impl From<tauri_plugin_updater::Error> for UpdateFailure {
 /// A step of "Install and restart", as the banner's progress bar shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "step", rename_all = "lowercase")]
-pub enum InstallStep {
+pub(crate) enum InstallStep {
     /// The update file is downloading: the bytes received, out of `total` when the server
     /// gives the size.
     Download { received: u64, total: Option<u64> },
@@ -107,7 +107,7 @@ pub enum InstallStep {
 /// bytes, then at each new whole percent, so the window gets about a hundred messages
 /// whatever the size. A download of unknown size only shows that it started.
 #[derive(Debug, Default)]
-pub struct DownloadProgress {
+pub(crate) struct DownloadProgress {
     received: u64,
     /// The percent last sent, once the first bytes are.
     sent: Option<Option<u64>>,
@@ -115,7 +115,7 @@ pub struct DownloadProgress {
 
 impl DownloadProgress {
     /// Adds a chunk of `chunk` bytes, out of `total`; the step to send, if the bar moves.
-    pub fn add(&mut self, chunk: usize, total: Option<u64>) -> Option<InstallStep> {
+    pub(crate) fn add(&mut self, chunk: usize, total: Option<u64>) -> Option<InstallStep> {
         self.received += chunk as u64;
         let percent = total
             .filter(|total| *total > 0)
@@ -138,7 +138,7 @@ impl DownloadProgress {
 /// offline or when the answer cannot be read. The window stays silent about errors at
 /// start and shows them after "Check".
 #[tauri::command]
-pub async fn check_update<R: Runtime>(
+pub(crate) async fn check_update<R: Runtime>(
     app: AppHandle<R>,
     pending: State<'_, PendingUpdate>,
 ) -> Result<Option<UpdateOffer>, UpdateFailure> {
@@ -171,7 +171,7 @@ pub async fn check_update<R: Runtime>(
 /// root) asks for the administrator password; refused, it fails as `permission`. The
 /// window follows the download and the install through `on_step`.
 #[tauri::command]
-pub async fn install_update<R: Runtime>(
+pub(crate) async fn install_update<R: Runtime>(
     app: AppHandle<R>,
     pending: State<'_, PendingUpdate>,
     on_step: Channel<InstallStep>,
@@ -222,7 +222,7 @@ fn open_bundle_to_all() {
 /// that does not install, the packages to download. Off the UI thread: opening a browser
 /// can wait on another process (up to a second on a Linux AppImage).
 #[tauri::command]
-pub async fn open_release_page(version: String) -> Result<(), UpdateFailure> {
+pub(crate) async fn open_release_page(version: String) -> Result<(), UpdateFailure> {
     let failure = |error: String| UpdateFailure {
         kind: "other",
         message: error,

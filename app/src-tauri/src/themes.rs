@@ -24,7 +24,7 @@ use crate::profiles::FormworkHome;
 /// A built-in theme as the gallery shows it: its name and purpose in the UI language, and
 /// the look each setting of a theme part takes when left unset.
 #[derive(Debug, Serialize)]
-pub struct CatalogTheme {
+pub(crate) struct CatalogTheme {
     id: &'static str,
     name: &'static str,
     purpose: &'static str,
@@ -40,7 +40,7 @@ pub struct CatalogTheme {
 
 /// The built-in themes, the default first, and the font families shipped with Formwork.
 #[derive(Debug, Serialize)]
-pub struct ThemeCatalog {
+pub(crate) struct ThemeCatalog {
     themes: Vec<CatalogTheme>,
     /// Sorted by name: those the built-in themes use.
     fonts: Vec<&'static str>,
@@ -48,7 +48,7 @@ pub struct ThemeCatalog {
 
 /// The built-in themes and the shipped font families, for the Appearance tab.
 #[tauri::command]
-pub fn theme_catalog(ui: State<'_, UiLanguage>) -> ThemeCatalog {
+pub(crate) fn theme_catalog(ui: State<'_, UiLanguage>) -> ThemeCatalog {
     let language = ui.get();
     let mut fonts = BTreeSet::new();
     let themes = BUILT_IN_THEMES
@@ -81,14 +81,14 @@ pub fn theme_catalog(ui: State<'_, UiLanguage>) -> ThemeCatalog {
 /// after the shipped ones, scanned once per session ([`crate::fonts`]) and read again
 /// once a font folder changes, or with `refresh`.
 #[tauri::command]
-pub async fn system_fonts(refresh: Option<bool>) -> Vec<String> {
+pub(crate) async fn system_fonts(refresh: Option<bool>) -> Vec<String> {
     blocking(move || crate::fonts::families(refresh.unwrap_or(false))).await
 }
 
 /// The family a new theme profile would have (`profile new --theme`), not installed: the
 /// editor of a new profile started from a theme edits it before its first save.
 #[tauri::command]
-pub async fn theme_profile_draft(
+pub(crate) async fn theme_profile_draft(
     ui: State<'_, UiLanguage>,
     base: ThemeId,
     langs: Vec<String>,
@@ -118,7 +118,7 @@ fn draft_family(base: ThemeId, langs: &[String]) -> Result<ProfileFamily, Error>
 /// its languages and their fields. An installed profile with the same id is replaced only
 /// with `force`. Returns the saved family with the warnings of the theme (SMP-04, SMP-16).
 #[tauri::command]
-pub async fn save_theme_profile(
+pub(crate) async fn save_theme_profile(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     family: serde_json::Value,
@@ -168,7 +168,7 @@ fn install_theme_profile(
 /// Adds a theme part that starts from the built-in theme `base` to an installed profile, or
 /// gives its theme part that base. Saved at once.
 #[tauri::command]
-pub async fn set_theme(
+pub(crate) async fn set_theme(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -185,7 +185,7 @@ pub async fn set_theme(
 /// Removes the theme part of an installed profile, refused while a language has no Word
 /// template. Saved at once.
 #[tauri::command]
-pub async fn remove_theme(
+pub(crate) async fn remove_theme(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -201,7 +201,7 @@ pub async fn remove_theme(
 /// Puts `file` into the theme part of an installed profile as its logo, custom Typst or
 /// custom CSS; `None` removes it. Saved at once.
 #[tauri::command]
-pub async fn set_theme_file(
+pub(crate) async fn set_theme_file(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -224,7 +224,7 @@ pub async fn set_theme_file(
 /// The built-in theme words of `lang`, each with its source: `built-in`, or `english` when the
 /// language has none (SMP-19). The profile's own words are the editor's draft, not read here.
 #[tauri::command]
-pub fn built_in_words(lang: String) -> Vec<WordRow> {
+pub(crate) fn built_in_words(lang: String) -> Vec<WordRow> {
     theme_words(None, Some(&lang))
 }
 
@@ -232,7 +232,7 @@ pub fn built_in_words(lang: String) -> Vec<WordRow> {
 /// dialog: its record, its files and the starter custom Typst and CSS (theme API 1). An
 /// existing file is not replaced. Returns the paths written.
 #[tauri::command]
-pub async fn export_theme(
+pub(crate) async fn export_theme(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -245,7 +245,7 @@ pub async fn export_theme(
 /// Adds the language `lang` without a Word template to an installed profile with a theme:
 /// a copy of the variant `copy_from` without its Word settings. Saved at once.
 #[tauri::command]
-pub async fn add_theme_variant(
+pub(crate) async fn add_theme_variant(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
@@ -270,7 +270,7 @@ pub async fn add_theme_variant(
 /// rendered from a copy, so the preview follows each edit before Save. A newer request for
 /// the same profile and language, with another edit, stops this one.
 #[tauri::command]
-pub async fn theme_preview(
+pub(crate) async fn theme_preview(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
@@ -366,7 +366,7 @@ fn render_draft(
 /// The folder of the theme files the app writes for the window, beside the preview cache
 /// (`cache/theme-files/`): the web pages and logos (`<id>/`), and the pages of the profiles
 /// not installed (`cache/previews/<id>/`). A read of the Word previews never clears it.
-pub fn theme_files(home: &Path) -> PathBuf {
+pub(crate) fn theme_files(home: &Path) -> PathBuf {
     home.join("cache").join("theme-files")
 }
 
@@ -375,7 +375,7 @@ pub fn theme_files(home: &Path) -> PathBuf {
 /// [`theme_files`] the web pages and logos of removed profiles and the pages of drafts.
 /// The gallery's pages stay. At the app's start and after a profile is removed; the
 /// caches are a convenience, so a failure leaves them as they are.
-pub fn prune_caches(store: &ProfileStore, home: &Path) {
+pub(crate) fn prune_caches(store: &ProfileStore, home: &Path) {
     let _ = formwork_ops::prune_stale_previews(store, home);
     let Ok(installed) = store.list_ids() else {
         return;
@@ -406,7 +406,7 @@ fn remove_folders(folder: &Path, stale: impl Fn(&str) -> bool) {
 /// is left out. The themes not yet in the cache render together in one helper run, and a
 /// newer gallery request stops the older one.
 #[tauri::command]
-pub async fn theme_gallery(
+pub(crate) async fn theme_gallery(
     home: State<'_, FormworkHome>,
     cli: State<'_, DiagramCli>,
     requests: State<'_, ThemeRequests>,
@@ -590,7 +590,7 @@ impl ThemeRequests {
 /// sandboxed frame. The page may load nothing: its fonts and pictures are inside it, and a
 /// policy at its top refuses scripts and any other request.
 #[tauri::command]
-pub async fn theme_page(
+pub(crate) async fn theme_page(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
@@ -684,7 +684,7 @@ fn write_web_page(
 /// `cache/theme-files/<id>/logo/` in the Formwork folder for the window to show; `None` when
 /// the theme has no logo.
 #[tauri::command]
-pub async fn theme_logo(
+pub(crate) async fn theme_logo(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,

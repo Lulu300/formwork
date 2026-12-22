@@ -25,7 +25,7 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The CLI installed with the app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct CommandLine {
+pub(crate) struct CommandLine {
     /// The CLI to name in commands and agent settings: on macOS the link of the installer
     /// when it leads to the app's CLI, in an AppImage the AppImage file, else the app's CLI
     /// itself. `None` when the OS cannot say where the app is.
@@ -44,7 +44,7 @@ pub struct CommandLine {
 
 /// The CLI installed with the app, whether it answers, and the OS, for the agent setups.
 #[tauri::command]
-pub async fn command_line(cli: State<'_, DiagramCli>) -> Result<CommandLine, CommandError> {
+pub(crate) async fn command_line(cli: State<'_, DiagramCli>) -> Result<CommandLine, CommandError> {
     let cli = cli.inner().clone();
     Ok(crate::memory::blocking(move || {
         let link = cfg!(target_os = "macos").then(|| Path::new(MACOS_LINK));
@@ -62,7 +62,7 @@ pub async fn command_line(cli: State<'_, DiagramCli>) -> Result<CommandLine, Com
 /// starts only the app, at a new mount path each time, so its own file, which an update
 /// replaces in place, is the CLI's stable path. Returns only when the app should start.
 #[cfg(target_os = "linux")]
-pub fn run_appimage_cli() {
+pub(crate) fn run_appimage_cli() {
     use std::os::unix::process::CommandExt;
 
     let has_args = std::env::args_os().len() > 1;

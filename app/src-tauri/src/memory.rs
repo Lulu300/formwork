@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-pub use formwork_ops::memory::{track_job, trim_heap};
+pub(crate) use formwork_ops::memory::{track_job, trim_heap};
 
 /// Bounds for the app's Tokio worker pool: enough concurrency for parallel preview and
 /// UI commands without keeping one idle worker thread per core on many-core machines.
@@ -24,7 +24,7 @@ fn worker_count(available: usize) -> usize {
 }
 
 /// Builds the bounded Tokio runtime installed as Tauri's global async runtime.
-pub fn build_runtime() -> tokio::runtime::Runtime {
+pub(crate) fn build_runtime() -> tokio::runtime::Runtime {
     let available = std::thread::available_parallelism().map_or(MIN_WORKERS, usize::from);
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(worker_count(available))
@@ -40,7 +40,7 @@ pub fn build_runtime() -> tokio::runtime::Runtime {
 /// answer, a preview render) never delays the short ones, the update check or the IPC
 /// replies, and the heavy transient allocations stay on threads that retire after
 /// [`BLOCKING_KEEP_ALIVE`]. A panic in `work` resumes in the caller, as it would inline.
-pub async fn blocking<T, F>(work: F) -> T
+pub(crate) async fn blocking<T, F>(work: F) -> T
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
@@ -57,7 +57,7 @@ where
 /// [`blocking`] for a command that reads or rewrites a whole profile package or template
 /// (ZIP inflate and deflate buffers, parsed XML): the OS heap is trimmed after `work`, on
 /// the same thread, so those buffers do not stay resident.
-pub async fn heavy<T, F>(work: F) -> T
+pub(crate) async fn heavy<T, F>(work: F) -> T
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,

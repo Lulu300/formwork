@@ -110,17 +110,17 @@ fn last(stack: &mut [Element]) -> Result<&mut Element, Error> {
 
 impl Element {
     /// The first child with this name.
-    pub fn child(&self, name: &str) -> Option<&Element> {
+    pub(crate) fn child(&self, name: &str) -> Option<&Element> {
         self.children.iter().find(|c| c.name == name)
     }
 
     /// The children with this name.
-    pub fn children_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Element> {
+    pub(crate) fn children_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Element> {
         self.children.iter().filter(move |c| c.name == name)
     }
 
     /// Every element below this one, in document order.
-    pub fn descendants(&self) -> Vec<&Element> {
+    pub(crate) fn descendants(&self) -> Vec<&Element> {
         let mut out = Vec::new();
         let mut stack: Vec<&Element> = self.children.iter().rev().collect();
         while let Some(element) = stack.pop() {
@@ -131,12 +131,12 @@ impl Element {
     }
 
     /// The first element below this one with this name.
-    pub fn find(&self, name: &str) -> Option<&Element> {
+    pub(crate) fn find(&self, name: &str) -> Option<&Element> {
         self.descendants().into_iter().find(|e| e.name == name)
     }
 
     /// The deepest element with this name that contains the byte `at`, this one included.
-    pub fn enclosing<'a>(&'a self, name: &str, at: usize) -> Option<&'a Element> {
+    pub(crate) fn enclosing<'a>(&'a self, name: &str, at: usize) -> Option<&'a Element> {
         let inner = self
             .children
             .iter()
@@ -146,7 +146,7 @@ impl Element {
     }
 
     /// Unescaped value of the attribute with this qualified name, e.g. `w:val`.
-    pub fn attr(&self, xml: &str, key: &str) -> Option<String> {
+    pub(crate) fn attr(&self, xml: &str, key: &str) -> Option<String> {
         self.attributes(xml)
             .flatten()
             .find(|a| a.key.as_ref() == key)
@@ -163,23 +163,23 @@ impl Element {
     }
 
     /// `w:val` of the child with this name, e.g. the tag of `w:sdtPr`.
-    pub fn child_val(&self, xml: &str, name: &str) -> Option<String> {
+    pub(crate) fn child_val(&self, xml: &str, name: &str) -> Option<String> {
         self.child(name)?.attr(xml, "w:val")
     }
 
     /// Unescaped text content, for leaf elements such as `w:t` or `w:instrText`.
-    pub fn text(&self, xml: &str) -> String {
+    pub(crate) fn text(&self, xml: &str) -> String {
         let raw = &xml[self.inner.clone()];
         unescape(raw).map_or_else(|_| raw.to_owned(), |t| t.into_owned())
     }
 
     /// The raw XML of the element.
-    pub fn raw<'a>(&self, xml: &'a str) -> &'a str {
+    pub(crate) fn raw<'a>(&self, xml: &'a str) -> &'a str {
         &xml[self.span.clone()]
     }
 
     /// The text of every `w:t` below this element, joined.
-    pub fn plain_text(&self, xml: &str) -> String {
+    pub(crate) fn plain_text(&self, xml: &str) -> String {
         self.descendants()
             .into_iter()
             .filter(|e| e.name == "w:t")
@@ -188,7 +188,7 @@ impl Element {
     }
 
     /// [`plain_text`](Self::plain_text) with each line break a `\n` (TPL-41).
-    pub fn text_with_breaks(&self, xml: &str) -> String {
+    pub(crate) fn text_with_breaks(&self, xml: &str) -> String {
         self.descendants()
             .into_iter()
             .filter_map(|e| match e.name.as_str() {
@@ -582,7 +582,7 @@ fn collect_text<'a>(
 impl<'a> Paragraph<'a> {
     /// The content control with a tag or title around byte `at` of [`Paragraph::text`]:
     /// the innermost one inside the paragraph, else the one around the paragraph.
-    pub fn control_at(&self, at: usize) -> Option<&'a Element> {
+    pub(crate) fn control_at(&self, at: usize) -> Option<&'a Element> {
         self.marks
             .iter()
             .rev()
@@ -593,7 +593,7 @@ impl<'a> Paragraph<'a> {
 
     /// The text at `range` of [`Paragraph::text`] with its line breaks as `\n`: what a
     /// field shows there, one value per line (TPL-41). A break at either end is left out.
-    pub fn text_with_breaks(&self, range: Range<usize>) -> String {
+    pub(crate) fn text_with_breaks(&self, range: Range<usize>) -> String {
         let mut out = String::new();
         let mut at = range.start;
         for &line_end in self
@@ -614,7 +614,7 @@ impl<'a> Paragraph<'a> {
     /// The new text goes into the run where its range starts, so that run's formatting
     /// carries it; later runs only lose the replaced characters (TPL-01, TPL-03). A line
     /// break in the new text is a `w:br` (TPL-41).
-    pub fn replace(&self, replacements: &[Replacement]) -> Vec<Edit> {
+    pub(crate) fn replace(&self, replacements: &[Replacement]) -> Vec<Edit> {
         let mut edits = Vec::new();
         for run in &self.runs {
             let text = &self.text[run.range.clone()];

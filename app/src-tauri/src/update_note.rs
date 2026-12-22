@@ -29,7 +29,7 @@ struct AppState {
 
 /// This start follows an update.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct UpdateNote {
+pub(crate) struct UpdateNote {
     /// The version now running.
     pub version: String,
     /// The version that ran before; `None` after 4.7.0, which did not record it.
@@ -48,7 +48,7 @@ const FILES_OF_4_7: [&str; 5] = [
 
 /// Whether the Formwork folder `home` holds what an earlier version left: an empty or
 /// foreign folder, or none, is a first start. Read before anything writes there.
-pub fn had_home(home: &Path) -> bool {
+pub(crate) fn had_home(home: &Path) -> bool {
     FILES_OF_4_7.iter().any(|name| home.join(name).exists())
 }
 
@@ -56,7 +56,11 @@ pub fn had_home(home: &Path) -> bool {
 /// ran last, or no version was recorded while the Formwork folder already held files of an
 /// earlier version (`had_home`), which is an update from 4.7.0. A first install, the same
 /// version and an older one have no note.
-pub fn note(last: Option<&Version>, current: &Version, had_home: bool) -> Option<UpdateNote> {
+pub(crate) fn note(
+    last: Option<&Version>,
+    current: &Version,
+    had_home: bool,
+) -> Option<UpdateNote> {
     let updated = match last {
         Some(last) => current > last,
         None => had_home,
@@ -69,14 +73,14 @@ pub fn note(last: Option<&Version>, current: &Version, had_home: bool) -> Option
 
 /// The note of this start, kept until the window asks for it.
 #[derive(Debug, Default)]
-pub struct PendingNote(Mutex<Option<UpdateNote>>);
+pub(crate) struct PendingNote(Mutex<Option<UpdateNote>>);
 
 impl PendingNote {
     /// Reads the version that ran last in the Formwork folder `home`, records `current` in
     /// its place and keeps the note of this start. `had_home` tells whether the folder
     /// held files of an earlier version before the app started. Best effort: a state that
     /// cannot be written only shows the note again at the next start.
-    pub fn at_start(home: &Path, current: &Version, had_home: bool) -> Self {
+    pub(crate) fn at_start(home: &Path, current: &Version, had_home: bool) -> Self {
         let path = state_file(home);
         let mut state: AppState = json_file::read(&path).unwrap_or_default();
         let last = state
@@ -100,7 +104,7 @@ fn state_file(home: &Path) -> PathBuf {
 /// app (macOS may refuse to switch) shows that Formwork asks for attention: the Dock icon
 /// bounces, the Windows taskbar button flashes.
 #[tauri::command]
-pub fn update_note<R: Runtime>(
+pub(crate) fn update_note<R: Runtime>(
     window: WebviewWindow<R>,
     pending: State<'_, PendingNote>,
 ) -> Option<UpdateNote> {

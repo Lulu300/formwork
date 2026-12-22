@@ -108,7 +108,7 @@ pub(crate) const HEADINGS: [StyleRole; 6] = [
 
 /// The body XML written from the model, and what the embedded metadata needs to restore it.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct WrittenBody {
+pub(crate) struct WrittenBody {
     /// `w:p` and `w:tbl` elements, in order, ready to insert inside `w:body`.
     pub xml: String,
     /// Headings, in order, for tables of contents.
@@ -134,7 +134,7 @@ pub struct WrittenBody {
 
 /// One heading listed in a table of contents.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TocEntry {
+pub(crate) struct TocEntry {
     /// Heading level, 1 to 6.
     pub level: u8,
     /// Heading content, as displayed.
@@ -145,7 +145,7 @@ pub struct TocEntry {
 
 /// A piece of a TOC entry.
 #[derive(Debug, Clone, PartialEq)]
-pub enum TocPiece {
+pub(crate) enum TocPiece {
     /// Text.
     Text(String),
     /// The OMML of a formula, as in the heading (MTH-02).
@@ -161,7 +161,7 @@ pub enum TocPiece {
 /// `diagrams` draws the Mermaid diagrams, all in one call, and `lang`, the variant's
 /// language, says their default alt text (MER-01). The characters a Word document cannot
 /// hold become U+FFFD; the conversion lists them in one warning (TXT-12).
-pub fn write_body(
+pub(crate) fn write_body(
     blocks: &[Block],
     package: &mut Package,
     profile: &Profile,
@@ -193,7 +193,7 @@ pub fn write_body(
 ///
 /// Entries are pre-filled so the TOC reads right before Word refreshes page numbers.
 /// Used for the template TOC (TPL-10).
-pub fn toc_entries_xml(
+pub(crate) fn toc_entries_xml(
     package: &Package,
     profile: &Profile,
     entries: &[TocEntry],

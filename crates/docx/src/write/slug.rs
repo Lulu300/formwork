@@ -16,7 +16,7 @@ pub(crate) struct Slugger {
 
 impl Slugger {
     /// The unique slug of a heading with this text.
-    pub fn slug(&mut self, text: &str) -> String {
+    pub(crate) fn slug(&mut self, text: &str) -> String {
         let original = github_slug(text);
         let mut slug = original.clone();
         while self.seen.contains_key(&slug) {

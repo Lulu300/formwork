@@ -49,7 +49,7 @@ pub(crate) struct Indent {
 
 impl Indent {
     /// The indent of a `w:ind` element; `w:start` stands for `w:left`.
-    pub fn read(ind: &Element, xml: &str) -> Self {
+    pub(crate) fn read(ind: &Element, xml: &str) -> Self {
         let number = |name: &str| ind.attr(xml, name)?.parse().ok();
         Self {
             left: number("w:left").or_else(|| number("w:start")).unwrap_or(0),

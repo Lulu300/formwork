@@ -24,7 +24,7 @@ const DOCUMENT_VIEWER: u32 = 0;
 /// Frees a picture's pixels as soon as no screen shows it: WebKit's default cache model
 /// keeps them decoded for a page it may show again, 70 MB after a visit of every screen
 /// (WP-100). A WebKit without the call is left as it is.
-pub fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
+pub(super) fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
     // SAFETY: RTLD_DEFAULT is the macOS lookup handle and the symbol is NUL-terminated.
     let set = unsafe { dlsym(RTLD_DEFAULT, c"WKContextSetCacheModel".as_ptr()) };
     if set.is_null() {
@@ -45,7 +45,7 @@ pub fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
 /// only local pages, which WebKit fetches through its own processes, so the cache Foundation
 /// keeps by default (512 KB in memory, 10 MB on disk) would only hold what the app process
 /// itself fetches through Foundation.
-pub fn cap_url_cache() {
+pub(super) fn cap_url_cache() {
     type SetCapacity = unsafe extern "C" fn(Id, Sel, usize);
     // SAFETY: the class name is NUL-terminated; `+[NSURLCache sharedURLCache]` takes no
     // argument and returns the shared cache, and both setters take one NSUInteger, which
@@ -68,7 +68,7 @@ pub fn cap_url_cache() {
 /// Lets the window draw while other windows cover it, as it would in front: a measuring
 /// tour runs in the background, where WebKit would stop drawing and decoding its pictures.
 /// A WebKit without the setting is left as it is.
-pub fn keep_drawing<R: Runtime>(window: &WebviewWindow<R>) {
+pub(crate) fn keep_drawing<R: Runtime>(window: &WebviewWindow<R>) {
     type SetBool = unsafe extern "C" fn(Id, Sel, bool);
     // SAFETY: Tauri lends a live WKWebView on its thread. The selector name is
     // NUL-terminated and we check the view implements the one-BOOL setter before use.

@@ -26,7 +26,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// A folder pinned to the home page, with its own profile and output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PinnedFolder {
+pub(crate) struct PinnedFolder {
     /// The folder.
     pub path: PathBuf,
     /// The profile its files take when they name none; `None` for the default profile.
@@ -39,7 +39,7 @@ pub struct PinnedFolder {
 
 /// The profile of a pinned folder, and the language of its variant; or a built-in theme.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FolderProfile {
+pub(crate) struct FolderProfile {
     /// The profile id, or with `theme` the id of a built-in theme.
     pub id: String,
     /// `None`: the document's language, else the profile's default.
@@ -53,7 +53,7 @@ pub struct FolderProfile {
 /// Where the files converted from a pinned folder go.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum FolderOutput {
+pub(crate) enum FolderOutput {
     /// Next to the original file.
     #[default]
     Beside,
@@ -69,7 +69,7 @@ pub enum FolderOutput {
 /// Whether a folder can be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Access {
+pub(crate) enum Access {
     /// It can be read.
     Available,
     /// Missing, or too slow to answer, e.g. an unplugged disk or a NAS that is not connected.
@@ -80,7 +80,7 @@ pub enum Access {
 
 /// A pinned folder as the folder column shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct FolderState {
+pub(crate) struct FolderState {
     /// The pinned folder.
     pub path: PathBuf,
     /// Whether it can be read.
@@ -93,7 +93,7 @@ pub struct FolderState {
 
 /// One level of a pinned folder: its subfolders, then its files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Listing {
+pub(crate) struct Listing {
     /// Whether the folder could be read; `items` is empty when not.
     pub access: Access,
     /// Its subfolders, then its files.
@@ -102,7 +102,7 @@ pub struct Listing {
 
 /// A subfolder or a `.md` or `.docx` file of a listing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Item {
+pub(crate) struct Item {
     /// The file or folder name.
     pub name: String,
     /// Its full path.
@@ -123,7 +123,7 @@ fn path(home: &Path) -> PathBuf {
 }
 
 /// The pinned folders, in the order of the column. A missing or unreadable file pins none.
-pub fn read(home: &Path) -> Vec<PinnedFolder> {
+pub(crate) fn read(home: &Path) -> Vec<PinnedFolder> {
     json_file::read(&path(home)).unwrap_or_default()
 }
 
@@ -156,7 +156,7 @@ fn is_listed(name: &str) -> bool {
 /// The folders of `dirs` that open within the timeout of the folder column, e.g. before
 /// watching them (`watch`). They open at the same time, so unreachable ones cost one
 /// timeout in all, and only open: no entry is read.
-pub fn reachable(dirs: &[PathBuf]) -> Vec<PathBuf> {
+pub(crate) fn reachable(dirs: &[PathBuf]) -> Vec<PathBuf> {
     let openings: Vec<_> = dirs.iter().map(|dir| begin(dir, open_only)).collect();
     let deadline = Instant::now() + READ_TIMEOUT;
     dirs.iter()
@@ -285,7 +285,7 @@ fn read_now(dir: &Path) -> io::Result<Vec<Entry>> {
 
 /// One level of `dir`: subfolders first, then files, each by name ignoring case, with the
 /// last conversion of each file from `entries` (the history).
-pub fn list(dir: &Path, entries: &[history::Entry], timeout: Duration) -> Listing {
+pub(crate) fn list(dir: &Path, entries: &[history::Entry], timeout: Duration) -> Listing {
     let found = match read_entries(dir, timeout) {
         Ok(found) => found,
         Err(access) => {
@@ -377,7 +377,7 @@ fn state(
 
 /// The pinned folders, in the order of the column.
 #[tauri::command]
-pub async fn pinned_folders(
+pub(crate) async fn pinned_folders(
     file: State<'_, SettingsFile>,
 ) -> Result<Vec<PinnedFolder>, CommandError> {
     let file = file.inner().clone();
@@ -386,7 +386,7 @@ pub async fn pinned_folders(
 
 /// Replaces the pinned folders, e.g. after pinning, editing or removing one.
 #[tauri::command]
-pub async fn save_pinned_folders(
+pub(crate) async fn save_pinned_folders(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     folders: Vec<PinnedFolder>,
@@ -403,7 +403,7 @@ pub async fn save_pinned_folders(
 /// The state of each pinned folder, for the badges of the folder column. The folders are
 /// read at the same time, so unreachable ones cost one timeout in all.
 #[tauri::command]
-pub async fn pinned_states(
+pub(crate) async fn pinned_states(
     file: State<'_, SettingsFile>,
 ) -> Result<Vec<FolderState>, CommandError> {
     let file = file.inner().clone();
@@ -442,7 +442,7 @@ fn states(
 
 /// What the home page shows, read at once when the window gets the focus.
 #[derive(Debug, Serialize)]
-pub struct HomeSnapshot {
+pub(crate) struct HomeSnapshot {
     /// [`history::recent_files`].
     recents: Vec<Recent>,
     /// [`history::most_used_profiles`].
@@ -456,7 +456,7 @@ pub struct HomeSnapshot {
 /// The recent files, the most used profiles, the pinned folders and their states, from one
 /// read of `history.json` and `pinned.json`: the same data as the four commands apart.
 #[tauri::command]
-pub async fn home_snapshot(
+pub(crate) async fn home_snapshot(
     file: State<'_, SettingsFile>,
     openable: State<'_, OpenablePaths>,
     limit: usize,
@@ -478,7 +478,7 @@ pub async fn home_snapshot(
 
 /// One level of a pinned folder or of a folder inside one. Its files can then be opened.
 #[tauri::command]
-pub async fn list_folder(
+pub(crate) async fn list_folder(
     ui: State<'_, UiLanguage>,
     file: State<'_, SettingsFile>,
     openable: State<'_, OpenablePaths>,
@@ -512,7 +512,7 @@ pub async fn list_folder(
 /// What a Markdown or Word file says about itself (title, author, date, profile,
 /// language), for the file detail of the home page.
 #[tauri::command]
-pub async fn document_summary(
+pub(crate) async fn document_summary(
     ui: State<'_, UiLanguage>,
     path: PathBuf,
 ) -> Result<DocumentSummary, CommandError> {
@@ -522,7 +522,7 @@ pub async fn document_summary(
 
 /// Whether `path` is a folder, e.g. one dropped on the home page to pin it.
 #[tauri::command]
-pub async fn is_folder(path: PathBuf) -> bool {
+pub(crate) async fn is_folder(path: PathBuf) -> bool {
     blocking(move || path.is_dir()).await
 }
 

@@ -15,12 +15,12 @@ use image::imageops::FilterType;
 use serde::Serialize;
 
 /// Target width in pixels for card and strip thumbnails (~440 KB RGBA decoded).
-pub const THUMB_WIDTH: u32 = 280;
+pub(crate) const THUMB_WIDTH: u32 = 280;
 
 /// A preview payload returned to the app window with sibling thumbnail paths alongside the
 /// full-resolution `files` (used by `PreviewWindow` and the active editor page).
 #[derive(Debug, Serialize)]
-pub struct AppPreview<T> {
+pub(crate) struct AppPreview<T> {
     /// The underlying `formwork-ops` preview record and full-resolution `files`.
     #[serde(flatten)]
     pub preview: T,
@@ -32,7 +32,7 @@ pub struct AppPreview<T> {
 
 impl<T> AppPreview<T> {
     /// Wraps `preview` with the cached thumbnail of the first of `files`.
-    pub fn from_files(preview: T, files: &[PathBuf]) -> Self {
+    pub(crate) fn from_files(preview: T, files: &[PathBuf]) -> Self {
         Self {
             preview,
             thumbs: thumbnails_for(&files[..files.len().min(1)]),
@@ -41,7 +41,7 @@ impl<T> AppPreview<T> {
 }
 
 /// Returns a cached thumbnail path for each preview image in `files`.
-pub fn thumbnails_for(files: &[PathBuf]) -> Vec<PathBuf> {
+pub(crate) fn thumbnails_for(files: &[PathBuf]) -> Vec<PathBuf> {
     files.iter().map(|path| thumbnail_for(path)).collect()
 }
 
@@ -49,7 +49,7 @@ pub fn thumbnails_for(files: &[PathBuf]) -> Vec<PathBuf> {
 /// 2 and later, which cards never show. Only images in the preview caches of the Formwork
 /// folder are read; any other path comes back as it is.
 #[tauri::command]
-pub async fn page_thumbnails(
+pub(crate) async fn page_thumbnails(
     home: tauri::State<'_, crate::profiles::FormworkHome>,
     files: Vec<PathBuf>,
 ) -> Result<Vec<PathBuf>, crate::commands::CommandError> {
@@ -73,7 +73,7 @@ pub async fn page_thumbnails(
 
 /// Returns the cached sibling `<stem>-thumb.png` for `source`, generating it once if missing
 /// or older than `source`. Falls back to `source` if the image is already small or unreadable.
-pub fn thumbnail_for(source: &Path) -> PathBuf {
+pub(crate) fn thumbnail_for(source: &Path) -> PathBuf {
     let Some(thumb) = thumb_path(source) else {
         return source.to_path_buf();
     };

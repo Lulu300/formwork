@@ -120,7 +120,7 @@ fn drives() -> MutexGuard<'static, Option<Drives>> {
 /// Subclasses the main window, so that the watch follows its visibility and the drives to
 /// eject. Called before the watch starts, which starts stopped if the window is still
 /// hidden or minimized.
-pub fn install<R: Runtime>(window: &WebviewWindow<R>) {
+pub(crate) fn install<R: Runtime>(window: &WebviewWindow<R>) {
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
@@ -139,7 +139,7 @@ pub fn install<R: Runtime>(window: &WebviewWindow<R>) {
 /// Registers the main window for the removal of each drive that holds one of `folders`,
 /// and ends the registrations of the others. A drive being ejected keeps its registration
 /// until the eject ends.
-pub fn holding<'a>(folders: impl Iterator<Item = &'a Path>) {
+pub(crate) fn holding<'a>(folders: impl Iterator<Item = &'a Path>) {
     let roots: BTreeSet<PathBuf> = folders.filter_map(drive_root).collect();
     let mut drives = drives();
     let Some(drives) = drives.as_mut() else {

@@ -67,13 +67,13 @@ pub(super) struct Styles {
 
 impl Styles {
     /// How many styles were added to the template so far.
-    pub fn added(&self) -> usize {
+    pub(super) fn added(&self) -> usize {
         self.added
     }
 
     /// The style id for `key`. A style missing from the template is added from
     /// the Formwork defaults, with a TPL-15 warning.
-    pub fn id(
+    pub(super) fn id(
         &mut self,
         package: &mut Package,
         profile: &Profile,

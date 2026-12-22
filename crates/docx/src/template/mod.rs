@@ -42,7 +42,7 @@ use props::text_part;
 use xml::Element;
 
 /// Hidden bookmark that spans the body Formwork wrote, so DOCX → MD finds it again.
-pub const BODY_BOOKMARK: &str = "_FormworkBody";
+pub(crate) const BODY_BOOKMARK: &str = "_FormworkBody";
 
 /// Tag of the content control that marks the body location (`body.start: marker`).
 const BODY_TAG: &str = "formwork:body";
@@ -54,7 +54,7 @@ const BODY_TEXT: &str = "{{body}}";
 /// The [`BODY_BOOKMARK`] range wins when present. Otherwise `start` decides
 /// (SPEC §6.1, TPL-09). `h1` holds the ids of the `Heading 1` styles, for `first-heading`.
 /// The range never includes the final `w:sectPr`.
-pub fn body_range(
+pub(crate) fn body_range(
     document_xml: &str,
     start: BodyStart,
     h1: &[String],

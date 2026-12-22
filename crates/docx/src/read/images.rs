@@ -11,7 +11,7 @@ use crate::package::sha256_hex;
 use crate::write::image::find_file;
 
 /// Decides the Markdown path of each image and which files must be written.
-pub struct ImagePlacer {
+pub(crate) struct ImagePlacer {
     folder: PathBuf,
     assets: PathBuf,
     manifest: Vec<ImageEntry>,
@@ -25,7 +25,7 @@ pub struct ImagePlacer {
 
 impl ImagePlacer {
     /// A placer for the Markdown file at `markdown_path`, with the image manifest of the DOCX.
-    pub fn new(markdown_path: &Path, manifest: Vec<ImageEntry>) -> Self {
+    pub(crate) fn new(markdown_path: &Path, manifest: Vec<ImageEntry>) -> Self {
         let name = markdown_path
             .file_stem()
             .map_or_else(|| "document".into(), |s| s.to_string_lossy());
@@ -47,7 +47,7 @@ impl ImagePlacer {
     }
 
     /// The path to write in the Markdown for an image part. The same part always gets the same path.
-    pub fn place(&mut self, part: &str, data: &[u8]) -> String {
+    pub(crate) fn place(&mut self, part: &str, data: &[u8]) -> String {
         if let Some(src) = self.placed.get(part) {
             return src.clone();
         }
@@ -65,7 +65,7 @@ impl ImagePlacer {
     }
 
     /// The images to write: those not already on disk.
-    pub fn into_files(self) -> Vec<ImageFile> {
+    pub(crate) fn into_files(self) -> Vec<ImageFile> {
         self.files
     }
 

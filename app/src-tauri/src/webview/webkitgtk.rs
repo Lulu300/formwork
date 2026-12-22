@@ -15,7 +15,7 @@ const MEMORY_POLL_SECONDS: f64 = 10.0;
 /// Frees a picture's pixels as soon as no screen shows it and disables the back/forward
 /// page cache: WebKitGTK's default cache model (`WEBKIT_CACHE_MODEL_WEB_BROWSER`) and wry's
 /// default page cache keep decoded content for pages the SPA never navigates back to.
-pub fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
+pub(super) fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window.with_webview(|platform| {
         let view = platform.inner();
         if let Some(context) = view.context() {
@@ -32,7 +32,7 @@ pub fn release_pictures<R: Runtime>(window: &WebviewWindow<R>) {
 /// main thread after GTK starts and before the window's web view: from a plugin's setup.
 /// The web process takes its own setting only from a web context made for it, which Tauri
 /// makes itself.
-pub fn memory_pressure() {
+pub(crate) fn memory_pressure() {
     let mut settings = MemoryPressureSettings::new();
     settings.set_memory_limit(NETWORK_MEMORY_LIMIT_MB);
     settings.set_conservative_threshold(0.33);
