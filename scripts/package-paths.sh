@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # The packaging rules the package and release scripts share: the names of the release
-# files (docs/RELEASE.md, "Build the package"), and the build machine's folders kept out of
+# files (docs/RELEASE.md, "Files of a release"), and the build machine's folders kept out of
 # the release binaries (FIX-24): the home folder, the checkout, and Cargo's and rustup's
 # folders, which hold the sources of the dependencies and of the standard library. Panic
 # locations and `file!()` show a short prefix instead, then the path inside, e.g.

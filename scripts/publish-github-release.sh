@@ -10,7 +10,7 @@
 #               .tar.gz), their .sha256 files, and the update files: the macOS .app.tar.gz,
 #               the .sig files and latest.json (scripts/write-latest-json.sh)
 #   <evidence>  the record of the tests and installs of the release source, outside the
-#               folder (docs/RELEASE.md, "Release evidence")
+#               folder (docs/release/evidence.md)
 #   --dry-run   runs every check and prints the release it would create, without gh
 set -euo pipefail
 
