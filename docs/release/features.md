@@ -1,6 +1,6 @@
 # Release §2: feature round trips
 
-Run them with the CLI on synthetic files, in a temporary `FORMWORK_HOME`.
+Run them with the CLI on synthetic files, in a temporary `FORMWORK_HOME`. Make the templates by script: the synthetic ones live in the crates' tests.
 
 ## Themes and marked fields
 
@@ -21,7 +21,7 @@ Run them with the CLI on synthetic files, in a temporary `FORMWORK_HOME`.
 ## Fields and version table
 
 - **Drop-down aliases (TPL-22):** `option_aliases: {status: {Brouillon: Draft}}` on a drop-down field, then `status: Brouillon` picks "Draft" with no TPL-25.
-- **Bound fields (TPL-38):** a template whose title control is bound to the core title, in the body (tagged) and in the header (untagged). Edit the body control's text in the DOCX: `convert x.docx --to md` returns the edited title with TPL-38 and WRD-11.
+- **Bound fields (TPL-38):** a template whose title control is bound to the core title, in the body (tagged) and in the header (untagged). Edit the body control's text in the DOCX: `convert x.docx --to md` returns the edited title with TPL-38 and WRD-11. A DOCX made from Markdown holds the value in the unnamed header copy too.
 - **SharePoint part (TPL-39):** a template with a custom XML part that has lost its `p:properties` root. `profile template check` lists it, each conversion repairs it with a warning, and `--pdf-engine libreoffice` opens the result.
 - **Header fields (FLD-04):** a header with a nested `IF` over a `TITLE` field gives one label in the LibreOffice PDF (`pdftotext`).
 - **Property fields (TPL-40):** a template with `Company` set gives a `company` field with that default. `linked_properties: [Title]` binds the tagged title control to the core title in the output. Open that DOCX in Word with alerts on ([§3](word.md)) and look for a repair prompt.

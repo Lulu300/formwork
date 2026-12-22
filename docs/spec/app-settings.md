@@ -32,7 +32,7 @@ The settings live in `settings.json` in the Formwork config folder (§12) and ap
   - Both settings live in `config.json`, which the CLI and the MCP server read at start. Every save writes both files, so an older app keeps its settings. The first start moves the values found in `settings.json` there, once. A `config.json` that lacks them gives the defaults.
   - The app gives them to the PDF engines when it loads or saves the settings. The settings export and import carry them.
 - **Formwork.** The version, "Check" and "Check for updates at start" (`check_updates`, on by default): see [updates](app-updates.md).
-  - **Export and import** of the settings, as a JSON file. A file that holds none of the settings (an empty object, another tool's file) is refused and nothing changes. An imported folder that does not exist on this computer is kept and marked (`missing_folders`).
+  - **Export and import** of the settings, as a JSON file. A file that holds none of the settings (an empty object, another tool's file) is refused and nothing changes. An imported folder that does not exist on this computer is kept and marked (`missing_folders`), and a default profile that is not installed falls back to `default`.
   - **Reset…** puts every setting back to its default. The profiles, the profile folder (`config.json`), the history, the pinned folders and the user's files stay.
 
 ## Command line and AI
@@ -44,6 +44,6 @@ What the CLI and the MCP server are for, the CLI installed with the app, the bas
 
 ## Profiles and fields
 
-Help on fields and marks: what a field is; what Formwork does by itself (`#auto`); how to mark a field in Word (`#mark-word`: Developer tab, content control, Tag `formwork:<key>` and Title, Show as None) or in LibreOffice (`#mark-libreoffice`: the text `{{formwork:<key>}}`, or a content control with its Tag); where the body starts; how keys are written; with the examples ready to copy.
+Help on fields and marks: what a field is; what Formwork does by itself (`#auto`: it reads marks first, then placeholders, marks its own copy of the template, keeps the user's file, keeps the marks in step with field edits and marks the new copy on replace); how to mark a field in Word (`#mark-word`: Developer tab, content control, Tag `formwork:<key>` and Title, Show as None) or in LibreOffice (`#mark-libreoffice`: the text `{{formwork:<key>}}`, or a content control with its Tag); where the body starts; how keys are written; with the examples ready to copy.
 
 The Fields section, the place picker and the check after a replace link to its anchors. A link inside an in-app window closes the window first. The section only shows and copies text, with no web link. From 1100 px up each card sets its text in two columns.

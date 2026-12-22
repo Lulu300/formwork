@@ -12,7 +12,7 @@ Cards show the cover (the first preview image of the default language), name, or
 
 - The search, the grouping, the filters, the folded groups and the scroll position stay for the session, across a visit to the editor and the other tabs.
 - On hover or keyboard focus: Preview (the pages in large, per language), Edit, Export…, Delete….
-- The delete window is the editor's: template count, languages, the pinned folders that use the profile, and a note for the built-in profile.
+- The delete window is the editor's: template count, languages, the pinned folders that use the profile, and a note for the built-in profile. After it, the list keeps its filters and its scroll position.
 - A profile file dropped on the tab is imported.
 
 ## Import
@@ -27,7 +27,7 @@ Package warnings (PRF-05) and the warnings of each action show in the window wit
 
 ## New profile
 
-A profile without a language opens General on one large drop zone, "Start here": drop or choose a Word template ("Choose a Word template…", the primary button), "Choose a theme…" (the gallery), or "Start from the blank template". The template's language is detected and can be changed. Save stays off until then. The rail shows only General, Fields and Typography until a part exists. The header says "Draft".
+A profile without a language opens General on one large drop zone, "Start here": drop or choose a Word template ("Choose a Word template…", the primary button), "Choose a theme…" (the gallery), or "Start from the blank template". The template's language is detected and can be changed. Save stays off until then. The rail shows only General, Fields and Typography until a part exists. Identity (four fields in a row, two below 1100 px) and Output files follow the drop zone. The header says "Draft".
 
 **From a theme.** The chosen theme starts the draft from the backend's theme profile (fields title, subtitle, author, date, version, status), in the interface language, with a card per language. The rail has no layout section. Save installs it (`save_theme_profile`) and asks before replacing an installed id.
 

@@ -43,7 +43,7 @@ For a manual run, use the Actions page or the Forgejo dispatch API:
 
 Measure on a quiet machine and record the load average. Measure again when the load is above the number of cores. [Quality](../spec/quality.md#targets) holds the targets and what moves the numbers.
 
-- **App memory.** `scripts/app-memory.sh --tour convert,profiles,settings`, three times, on the release app. Build it with `cd app && npm run tauri build -- --bundles app`, then copy `target/release/formwork` to `Contents/MacOS/formwork`, so that theme previews and gallery covers render. Set `FORMWORK_HOME` to an empty temporary folder, so that your own settings and profiles stay out of it. The app runs in the background and never takes the screen.
+- **App memory.** Targets: under 100 MB idle, about 100 MB after the tour, in physical footprint. Run `scripts/app-memory.sh --tour convert,profiles,settings` three times on the release app. Build it with `cd app && npm run tauri build -- --bundles app`, then copy `target/release/formwork` to `Contents/MacOS/formwork`, so that theme previews and gallery covers render. Set `FORMWORK_HOME` to an empty temporary folder, so that your own settings and profiles stay out of it. The app runs in the background and never takes the screen.
 - **Idle CPU.** After `FORMWORK_TOUR=profiles,profiles,profiles,profiles,profiles`, which opens and leaves a themed profile's Appearance section each time, the app and its helpers use 0 % CPU and no font process is left.
 - **Conversions.** `perf --full`, and `node scripts/mcp-measure.mjs` for the MCP server.
 - **Pictures.** `scripts/app-screenshots.sh` (macOS, background, no clicks) when a visual check is needed.
@@ -56,5 +56,5 @@ Compare with the previous release, measured on the same day and with the same fo
 | App process alone, app binary | 30 to 37 MB, 25.5 MB |
 | `perf --full`, MD to DOCX, DOCX to MD | about 0.1 s, 0.08 s |
 | `perf --full`, peak memory, footprint | 94 to 99 MiB, 57 to 58 MB |
-| MCP server idle, after a conversion, after a PDF export | 7 MB, 29 MB, 46 MB |
-| MCP `ping` during an export, engine stopped after a cancel | 0 ms, under 0.1 s |
+| MCP server idle, after a conversion, after a PDF export | 7 MB, 29 MB, 46 MB, which stays at idle on macOS |
+| MCP `ping` during an export, engine stopped after a cancel | 0 ms, under 0.1 s, and no PDF is written |

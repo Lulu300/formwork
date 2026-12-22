@@ -31,7 +31,7 @@ A window opened from a language card or from Appearance, on one language at a ti
 - Each row has a plain label in the interface language saying where the word shows (its key is only the tooltip), an input whose placeholder is the built-in word, and, once changed, a button back to it.
 - The built-in words come from the app's `built_in_words` command (`formwork theme words`). A language without built-in words (outside en, fr, de, es, it, nl, pt) shows a note, and English placeholders (SMP-19).
 - The footer counts the changed words and shows "Page 3 of 12" with the words as set.
-- "Apply" writes the draft of every language into the editor, only the words that differ from the built-in ones. It is kept until Save.
+- "Apply" writes the draft of every language into the editor, only the words that differ from the built-in ones. It is kept until Save, and the theme previews refresh.
 
 ## Theme preview
 

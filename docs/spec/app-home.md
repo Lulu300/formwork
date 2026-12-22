@@ -26,7 +26,7 @@ A dropped or chosen `.md` or `.docx` opens through `openFile(path, { folderProfi
 - **Names.** Lists say "Web page", "PDF (Word)" or "PDF (theme)".
 - **Most used.** `most_used_profiles` counts the conversions per profile for the picker's "Most used" group, hidden before the first conversion.
 
-**Convert again** opens the work screen with the same file, profile or built-in theme, language, formats, PDF source and output folder, and converts at once through the same steps as its Convert button (PDF engine and `on_existing` of the settings, after-conversion action). The output folder shows as chosen only when it is not where the outputs go by default. A built-in theme whose language was not known (`und`) takes the document's language as found now. The document's own choices are read again. An empty required field stops it on the work screen.
+**Convert again** opens the work screen with the same file, profile or built-in theme, language, formats, PDF source and output folder, and converts at once through the same steps as its Convert button (PDF engine and `on_existing` of the settings, after-conversion action). The output folder shows as chosen only when it is not where the outputs go by default, the pinned folder's output included. A built-in theme whose language was not known (`und`) takes the document's language as found now. The document's own choices are read again. An empty required field stops it on the work screen.
 
 **Retry the PDF** is offered by the recent files and the file detail, after a restart too.
 
