@@ -10,7 +10,7 @@ export const scriptTools = { shellcheck: "0.12.0", actionlint: "1.7.12" };
 
 /** Read each tool's version field, excluding distributor and compiler information. */
 export function scriptVersion(tool, output) {
-  return tool === "shellcheck" ? /^version: (.+)$/m.exec(output)?.[1] : output.split(/\r?\n/)[0];
+  return tool === "actionlint" ? output.split(/\r?\n/)[0] : /^version: (.+)$/im.exec(output)?.[1];
 }
 
 // A fenced example is not a launcher. Inspect only a short prefix of validated files.

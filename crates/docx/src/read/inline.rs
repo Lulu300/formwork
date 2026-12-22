@@ -15,6 +15,7 @@ use super::{Item, ListRef, Para, Reader, Scope};
 use crate::markdown::MAX_DEPTH;
 use crate::model::{Block, Inline, ListKind, push_inline};
 use crate::package::sha256_hex;
+use crate::write::xml::is_xml_char;
 use crate::write::{CODE_BOOKMARK, MATH_BOOKMARK, MAX_LEVEL};
 
 const ITALIC: u8 = 1;
@@ -1283,7 +1284,7 @@ pub(super) fn symbol(sym: &Node) -> Option<char> {
             .find(|(c, _)| *c == code - 0xF000)
             .map(|(_, ch)| *ch)
     } else {
-        char::from_u32(code)
+        char::from_u32(code).filter(|c| is_xml_char(*c))
     }
 }
 

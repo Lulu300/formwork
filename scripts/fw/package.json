@@ -1,0 +1,9 @@
+{
+  "name": "formwork-checks",
+  "description": "Tools of the checks in scripts/fw, apart from the app's own",
+  "private": true,
+  "license": "MIT OR Apache-2.0",
+  "devDependencies": {
+    "jscpd": "5.4.4"
+  }
+}

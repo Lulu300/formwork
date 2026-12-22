@@ -6,7 +6,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { runChecks } from "./checks.mjs";
+import { pins, runChecks } from "./checks.mjs";
 import { scriptInputs, scriptTools, scriptVersion, workflowFixtures } from "./script-checks.mjs";
 
 const { files, workflow } = workflowFixtures();
@@ -55,20 +55,20 @@ test("a missing or mismatched linter leaves the named suite unavailable", unix, 
   const tool = (name, version) => writeFileSync(join(dir, name), "#!/bin/sh\necho '" + version + "'\n",
     { mode: 0o700 });
   tool("git", "synthetic");
-  assert.match(check().error, /Version unavailable: shellcheck/);
+  assert.match(check().error, /Required shellcheck [\d.]+, found none: ci\/Dockerfile/);
   tool("shellcheck", "version: 0.1.0");
   assert.match(check().error, /Required shellcheck .*found 0.1.0/);
   tool("shellcheck", "version: " + scriptTools.shellcheck);
   const result = check();
-  assert.match(result.error, /Version unavailable: actionlint/);
+  assert.match(result.error, /Required actionlint .*found none/);
   assert.equal(result.ok, false);
 });
 
 test("the CI image pins what the checks require, and checks every download", () => {
   const read = path => readFileSync(join(import.meta.dirname, "../..", path), "utf8");
   const image = read("ci/Dockerfile");
-  for (const [name, version] of Object.entries(scriptTools)) {
-    assert.ok(image.includes("ARG " + name.toUpperCase() + "_VERSION=" + version + "\n"), name);
+  for (const [name, version] of Object.entries(pins)) {
+    assert.ok(image.includes("ARG " + name.toUpperCase().replace("-", "_") + "_VERSION=" + version + "\n"), name);
   }
   const [, url, sha256] = /^url=(\S+)\nsha256=([0-9a-f]{64})$/m.exec(read("scripts/schema-check.sh"));
   assert.ok(image.includes("ARG ECMA_376_URL=" + url + "\nARG ECMA_376_SHA256=" + sha256 + "\n"));

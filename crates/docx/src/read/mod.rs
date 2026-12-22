@@ -11,6 +11,7 @@ use formwork_core::metadata::Bookmark;
 use formwork_core::warning::Location;
 use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
 
+use crate::html_table::SPARE_CELLS;
 use crate::markdown::{FOOTNOTE_SLACK, MAX_DEPTH};
 use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
 use crate::package::{Package, Relationship};
@@ -248,6 +249,8 @@ struct Reader<'a> {
     /// give (FTN-01).
     note_sizes: HashMap<String, usize>,
     note_budget: usize,
+    /// The cells its tables may still add beyond what they hold (TBL-09).
+    spare_cells: usize,
     /// Relationships of the footnotes (`f`) and endnotes (`e`) parts, by id.
     note_rels: HashMap<String, HashMap<String, Relationship>>,
     /// Word bookmark name → heading slug, derived from the headings (LNK-01).
@@ -339,6 +342,7 @@ impl<'a> Reader<'a> {
             notes,
             note_sizes: HashMap::new(),
             note_budget: FOOTNOTE_SLACK,
+            spare_cells: SPARE_CELLS,
             note_rels,
             heading_targets: HashMap::new(),
             warnings: Vec::new(),

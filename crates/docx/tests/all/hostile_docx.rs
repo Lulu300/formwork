@@ -48,16 +48,17 @@ fn nested(open: &str, close: &str, depth: usize, inner: &str) -> String {
 /// TBL-09: the columns a cell spans or a row skips are bounded by those a table can have.
 #[test]
 fn tbl_09_huge_column_counts_give_a_table_of_a_normal_size() {
-    let huge = usize::MAX;
+    // Longer than any number Rust holds.
+    let huge = "9".repeat(30);
     let span = format!(r#"<w:gridSpan w:val="{huge}"/>"#);
-    let skip = format!(r#"<w:gridBefore w:val="{huge}"/>"#);
+    let skip = |columns: &str| format!(r#"<w:gridBefore w:val="{columns}"/>"#);
     let table = [
         row("", &[cell(&span, "wide"), cell("", "next")]),
-        row(&skip, &[cell("", "late")]),
+        row(&skip(&huge), &[cell("", "late")]),
         row("", &[cell("", "b"), cell("", "c"), cell("", "d")]),
     ];
     let (markdown, warnings) = read(&format!("<w:tbl>{}</w:tbl>", table.concat()));
-    assert_eq!(keys(&warnings), ["TBL-09.span"]);
+    assert_eq!(keys(&warnings), ["TBL-09.skipped", "TBL-09.span"]);
     // The span ends where the other rows do.
     assert_eq!(
         markdown,
@@ -69,13 +70,91 @@ fn tbl_09_huge_column_counts_give_a_table_of_a_normal_size() {
             "</table>\n"
         )
     );
+    // Rows that each skip as many columns as a table can have.
+    let table = row(&skip("1000"), &[cell("", "late")]).repeat(1_000);
+    let last = row("", &[cell("", "b"), cell("", "c")]);
+    let (markdown, warnings) = read(&format!("<w:tbl>{table}{last}</w:tbl>"));
+    assert_eq!(keys(&warnings), [""; 0]);
+    assert_eq!(markdown.matches(">late<").count(), 1_000);
+    assert!(markdown.matches("<td").count() < 110_000);
+    // A row that skips too many columns warns in a table with a cell in each column too.
+    let (_, warnings) = read(&format!(
+        "<w:tbl>{}</w:tbl>",
+        row(&skip("1001"), &[cell("", "late")]).repeat(2)
+    ));
+    assert!(keys(&warnings).contains(&"TBL-09.skipped"));
+}
+
+/// TBL-09: merges in a Word file are kept whatever their number, as each cell they cover is
+/// in the file, and so are spans over more columns than any row has cells.
+#[test]
+fn tbl_09_wide_and_long_merged_word_tables_are_kept() {
+    let spans = |span: usize, count: usize| {
+        let span = format!(r#"<w:gridSpan w:val="{span}"/>"#);
+        row("", &vec![cell(&span, "a"); count])
+    };
+    let html = |span: usize, count: usize| {
+        let cells = format!("<td colspan=\"{span}\">a</td>").repeat(count);
+        format!("<tr>{cells}</tr>\n")
+    };
+    let wide = format!("{}{}", spans(30, 4), spans(10, 12));
+
+    let line = |merge: &str, text: &str| {
+        let mut cells = vec![cell(merge, text); 62];
+        cells.push(cell("", "b"));
+        row("", &cells)
+    };
+    let group = line(r#"<w:vMerge w:val="restart"/>"#, "a") + &line("<w:vMerge/>", "").repeat(99);
+    let merged = "<td rowspan=\"100\">a</td>".repeat(62);
+    let lines = format!(
+        "<tr>{merged}<td>b</td></tr>\n{}",
+        "<tr><td>b</td></tr>\n".repeat(99)
+    );
+    for (table, expected) in [
+        (wide, html(30, 4) + &html(10, 12)),
+        (group.repeat(3), lines.repeat(3)),
+    ] {
+        let (markdown, warnings) = read(&format!("<w:tbl>{table}</w:tbl>"));
+        assert_eq!(keys(&warnings), [""; 0]);
+        assert_eq!(markdown, format!("<table>\n{expected}</table>\n"));
+    }
+}
+
+/// TBL-09: a span shortened on the way to Markdown warns, as it does from Markdown.
+#[test]
+fn tbl_09_a_span_that_meets_a_merged_cell_warns() {
+    let two = r#"<w:gridSpan w:val="2"/>"#;
+    let restart = r#"<w:vMerge w:val="restart"/>"#;
+    // The first cell is two columns wide where it starts, and one where it goes on.
+    let table = [
+        row(
+            "",
+            &[
+                cell(&format!("{two}{restart}"), "a"),
+                cell("", "b"),
+                cell(restart, "c"),
+            ],
+        ),
+        row(
+            "",
+            &[
+                cell("<w:vMerge/>", ""),
+                cell(two, "d"),
+                cell("<w:vMerge/>", ""),
+            ],
+        ),
+    ];
+    let (markdown, warnings) = read(&format!("<w:tbl>{}</w:tbl>", table.concat()));
+    assert_eq!(keys(&warnings), ["TBL-09.span"]);
+    assert!(markdown.contains("<td>d</td>"), "{markdown}");
 }
 
 /// TBL-09: a wide row does not make each of many short rows as wide, whether its cells are
 /// real, spanned or skipped.
 #[test]
 fn tbl_09_a_table_with_many_rows_stays_about_as_large_as_its_content() {
-    let rows = 2_000;
+    // Enough for the empty cells to pass what a document may add.
+    let rows = 3_000;
     let short = row("", &[cell("", "b")]).repeat(rows);
     let table = |first: String| format!("<w:tbl>{first}{short}</w:tbl>");
     let title = row("", &[cell(r#"<w:gridSpan w:val="63"/>"#, "a")]);

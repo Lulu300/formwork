@@ -261,12 +261,7 @@ impl Emitter {
         for inline in inlines {
             match inline {
                 Inline::Comment(text) => self.warn_comment_end(text),
-                Inline::Link { content, .. } => self.warn_comment_ends(content),
-                _ => {
-                    if let Some((_, children)) = format_of(inline) {
-                        self.warn_comment_ends(children);
-                    }
-                }
+                other => self.warn_comment_ends(other.children()),
             }
         }
     }

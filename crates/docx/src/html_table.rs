@@ -7,6 +7,7 @@
 //! width, and cell content in the form the DOCX reader gives back.
 
 use std::collections::HashMap;
+use std::num::IntErrorKind;
 use std::sync::LazyLock;
 
 use formwork_core::message::{self, Text};
@@ -17,12 +18,15 @@ use crate::markdown::{TagStack, attribute};
 use crate::model::{Alignment, Inline, Table, push_inline};
 use crate::read::canonical_inlines;
 
-/// Largest `colspan` and `rowspan` HTML allows.
+/// Largest `colspan` HTML allows. A larger one is no count: see [`HtmlTable::fit`].
 pub(crate) const MAX_COLSPAN: usize = 1000;
-const MAX_ROWSPAN: usize = 65534;
 
 /// The most columns Word gives a table.
 pub(crate) const MAX_COLUMNS: u8 = 63;
+
+/// The cells the tables of one document may add, in all, to those their content allows: see
+/// [`HtmlTable::fit`].
+pub(crate) const SPARE_CELLS: usize = 100_000;
 
 /// `rowspan="0"`: the cell spans the rows to the end of the table.
 const TO_LAST_ROW: usize = usize::MAX;
@@ -72,13 +76,13 @@ pub(crate) type Grid = Vec<Vec<(usize, usize)>>;
 /// A slot no cell covers yet.
 const FREE: (usize, usize) = (usize::MAX, usize::MAX);
 
-/// A table laid out: see [`HtmlTable::fit`].
-pub(crate) struct Fitted {
+/// The cells of a table placed on its grid.
+struct Placed {
     grid: Grid,
-    /// Spans no table can have were shortened (TBL-09).
-    pub shortened: bool,
-    /// Cells past column [`MAX_COLUMNS`] were dropped, with their content (TBL-09).
-    pub cut: bool,
+    /// The cells below those that span rows, which a Word table holds too.
+    below: usize,
+    /// Whether a span was shortened to its room.
+    shortened: bool,
 }
 
 impl From<&Table> for HtmlTable {
@@ -120,56 +124,70 @@ impl HtmlTable {
     /// each row is filled to the table width with empty cells. Returns the cell covering
     /// each slot.
     ///
-    /// The spans come from a file, so the slots and the cells they add are bounded by what
-    /// the table holds (see [`HtmlTable::fit`]). A table laid out keeps its layout.
+    /// The spans of a table read from a file go through [`HtmlTable::fit`] first.
     pub(crate) fn layout(&mut self) -> Grid {
-        self.fit().grid
+        let mut placed = self
+            .place(usize::MAX, usize::MAX)
+            .expect("no bound to pass");
+        self.fill(&mut placed.grid, usize::MAX);
+        placed.grid
     }
 
-    /// [`HtmlTable::layout`], with what the bounds took away. A span wider than any table
-    /// ends at the last column of the other rows. A table still far larger than its content
-    /// loses its spans, then its cells past column [`MAX_COLUMNS`].
-    pub(crate) fn fit(&mut self) -> Fitted {
-        let content = self.rows.len() + self.rows.iter().map(Vec::len).sum::<usize>();
-        let slots = 1_000_000 + usize::from(MAX_COLUMNS) * content;
-        // Cells a Word table needs besides those of the file.
-        let added = 2_000 + 4 * content;
-        let widest = self.rows.iter().map(Vec::len).max().unwrap_or(0);
-        let limit = widest.max(MAX_COLUMNS.into());
-        let mut shortened = self.shorten_spans(limit);
-        let mut cut = false;
-        let mut grid = self
-            .place(limit, slots, added)
+    /// Lays out a table read from a file, whose spans may ask for far more than it holds:
+    /// what they add is bounded by its content, the cells `merged` into those above
+    /// included, and by the `spare` cells of the document, which it takes from. Gives the
+    /// warnings about what is lost (TBL-09).
+    ///
+    /// A span over [`MAX_COLSPAN`] columns ends at the last column of the other rows. A
+    /// table still far larger than its content loses its spans, then its cells past column
+    /// [`MAX_COLUMNS`].
+    pub(crate) fn fit(&mut self, merged: usize, spare: &mut usize) -> Vec<Text> {
+        let cells = merged + self.rows.iter().map(Vec::len).sum::<usize>();
+        let slots = 1_000_000 + usize::from(MAX_COLUMNS) * (self.rows.len() + cells);
+        // Cells a Word table needs besides those of the file, empty or below a merged one.
+        let allowed = 8 * cells;
+        let added = spare.saturating_add(allowed);
+        let mut shortened = self.shorten_spans();
+        let mut warnings = Vec::new();
+        let mut placed = self
+            .place(slots, added)
             .or_else(|| {
-                shortened |= self.unmerge();
-                self.place(limit, slots, added)
+                if self.unmerge() {
+                    warnings.push(message::tbl_09_unmerged());
+                }
+                self.place(slots, added)
             })
             .or_else(|| {
-                cut = self.cut_columns();
-                self.place(MAX_COLUMNS.into(), usize::MAX, usize::MAX)
+                if self.cut_columns() {
+                    warnings.push(message::tbl_09_columns(MAX_COLUMNS));
+                }
+                self.place(usize::MAX, usize::MAX)
             })
             .expect("no bound to pass");
-        self.fill(&mut grid, added, limit);
-        Fitted {
-            grid,
-            shortened,
-            cut,
+        shortened |= placed.shortened;
+        if shortened {
+            warnings.insert(0, message::tbl_09_span());
         }
+        let used = placed.below + self.fill(&mut placed.grid, added - placed.below);
+        *spare -= used.saturating_sub(allowed);
+        warnings
     }
 
-    /// Shortens each span over `limit` columns to the width of the other cells. Whether there
-    /// was one.
-    fn shorten_spans(&mut self, limit: usize) -> bool {
-        let columns = |cell: &HtmlCell| match cell.columns {
-            columns if columns > limit => 1,
-            columns => columns,
+    /// Shortens each span over [`MAX_COLSPAN`] columns to the width of the other cells.
+    /// Whether there was one.
+    fn shorten_spans(&mut self) -> bool {
+        let too_wide = |cell: &HtmlCell| cell.columns > MAX_COLSPAN;
+        let width = |row: &Vec<HtmlCell>| {
+            let columns = row
+                .iter()
+                .map(|cell| if too_wide(cell) { 1 } else { cell.columns });
+            columns.sum::<usize>()
         };
-        let width = |row: &Vec<HtmlCell>| row.iter().map(columns).sum::<usize>();
-        let widest = self.rows.iter().map(width).max().unwrap_or(0).min(limit);
+        let widest = self.rows.iter().map(width).max().unwrap_or(0);
         let mut shortened = false;
         for row in &mut self.rows {
-            let mut room = widest.saturating_sub(width(row));
-            for cell in row.iter_mut().filter(|cell| cell.columns > limit) {
+            let mut room = widest.min(MAX_COLSPAN).saturating_sub(width(row));
+            for cell in row.iter_mut().filter(|cell| too_wide(cell)) {
                 cell.columns = 1 + std::mem::take(&mut room);
                 shortened = true;
             }
@@ -177,13 +195,13 @@ impl HtmlTable {
         shortened
     }
 
-    /// The slots the cells cover, [`FREE`] where a row ends early, each cell shortened to
-    /// its room and to the column `limit`. `None` when the table would take more than
-    /// `slots` slots, or its row spans more than `continued` cells of a Word table.
-    fn place(&mut self, limit: usize, slots: usize, continued: usize) -> Option<Grid> {
+    /// The slots the cells cover, [`FREE`] where a row ends early, each span shortened to
+    /// its room. `None` when the table would take more than `slots` slots, or its row spans
+    /// more than `continued` cells of a Word table.
+    fn place(&mut self, slots: usize, continued: usize) -> Option<Placed> {
         let height = self.rows.len();
         let mut grid: Grid = vec![Vec::new(); height];
-        let (mut taken, mut below) = (0, 0);
+        let (mut taken, mut below, mut shortened) = (0, 0, false);
         for row in 0..height {
             let mut column = 0;
             for (index, cell) in self.rows[row].iter_mut().enumerate() {
@@ -193,15 +211,20 @@ impl HtmlTable {
                 while !free(&grid, column) {
                     column += 1;
                 }
-                let end = column + cell.columns.clamp(1, limit.saturating_sub(column).max(1));
-                cell.columns = (column..end).take_while(|&c| free(&grid, c)).count();
-                let end = column + cell.columns;
-                cell.rows = cell.rows.clamp(1, height - row);
-                below += cell.rows - 1;
+                let columns = (column..column + cell.columns.max(1))
+                    .take_while(|&c| free(&grid, c))
+                    .count();
+                let rows = cell.rows.clamp(1, height - row);
+                // A row span to the last row is no shortening.
+                shortened |=
+                    columns < cell.columns || (rows < cell.rows && cell.rows != TO_LAST_ROW);
+                (cell.columns, cell.rows) = (columns, rows);
+                below += rows - 1;
                 if below > continued {
                     return None;
                 }
-                for covered in &mut grid[row..row + cell.rows] {
+                let end = column + columns;
+                for covered in &mut grid[row..row + rows] {
                     if covered.len() < end {
                         taken += end - covered.len();
                         if taken > slots {
@@ -215,7 +238,11 @@ impl HtmlTable {
             }
         }
         let width = grid.iter().map(Vec::len).max().unwrap_or(0);
-        (width.saturating_mul(height) <= slots).then_some(grid)
+        (width.saturating_mul(height) <= slots).then_some(Placed {
+            grid,
+            below,
+            shortened,
+        })
     }
 
     /// Takes the spans off. Whether there was one.
@@ -240,14 +267,15 @@ impl HtmlTable {
     }
 
     /// Fills the free slots of each row, up to the table width, with an empty cell each, or
-    /// with cells as wide as `limit` when that takes more than `added` cells.
-    fn fill(&mut self, grid: &mut Grid, added: usize, limit: usize) {
+    /// with one for all those side by side when that takes more than `added` cells. Gives
+    /// how many of the `added` cells it took.
+    fn fill(&mut self, grid: &mut Grid, added: usize) -> usize {
         let width = grid.iter().map(Vec::len).max().unwrap_or(0);
         let free = |slots: &Vec<_>| slots.iter().filter(|slot| **slot == FREE).count();
         let missing: usize = (grid.iter())
             .map(|slots| width - slots.len() + free(slots))
             .sum();
-        let widest = if missing > added { limit } else { 1 };
+        let widest = if missing > added { MAX_COLSPAN } else { 1 };
         for (row, slots) in grid.iter_mut().enumerate() {
             slots.resize(width, FREE);
             let mut column = 0;
@@ -266,6 +294,7 @@ impl HtmlTable {
                 column += columns.max(1);
             }
         }
+        if widest == 1 { missing } else { 0 }
     }
 
     /// Whether a cell holds a footnote, which HTML cannot (TBL-01).
@@ -307,6 +336,15 @@ impl HtmlTable {
     }
 }
 
+/// The count a file gives, `None` when `text` is none. One too large for a `usize` is the
+/// largest one, so that it is seen as too large.
+pub(crate) fn count(text: &str) -> Option<usize> {
+    match text.trim().parse::<usize>() {
+        Err(error) if *error.kind() == IntErrorKind::PosOverflow => Some(usize::MAX),
+        count => count.ok(),
+    }
+}
+
 /// The HTML `align` value of an alignment.
 pub(crate) fn alignment_name(align: Alignment) -> Option<&'static str> {
     match align {
@@ -319,17 +357,9 @@ pub(crate) fn alignment_name(align: Alignment) -> Option<&'static str> {
 
 /// Whether inlines hold a footnote, at any depth.
 fn has_footnote(inlines: &[Inline]) -> bool {
-    inlines.iter().any(|inline| match inline {
-        Inline::Footnote(_) => true,
-        Inline::Emphasis(content)
-        | Inline::Strong(content)
-        | Inline::Strikethrough(content)
-        | Inline::Underline(content)
-        | Inline::Subscript(content)
-        | Inline::Superscript(content)
-        | Inline::Link { content, .. } => has_footnote(content),
-        _ => false,
-    })
+    inlines
+        .iter()
+        .any(|inline| matches!(inline, Inline::Footnote(_)) || has_footnote(inline.children()))
 }
 
 /// Cell content as HTML shows it, in the reader's form: whitespace collapsed, then
@@ -463,8 +493,9 @@ pub(crate) struct Parsed<'h> {
 ///
 /// Header rows are the leading rows in `<thead>` or made of `<th>` cells. A nested table
 /// keeps its text in its cell; other tags and attributes a Word table cannot hold are
-/// dropped, their text kept. Each drop gives a warning (HTM-01).
-pub(crate) fn parse(html: &str) -> Option<Parsed<'_>> {
+/// dropped, their text kept. Each drop gives a warning (HTM-01). `spare`: see
+/// [`HtmlTable::fit`].
+pub(crate) fn parse<'h>(html: &'h str, spare: &mut usize) -> Option<Parsed<'h>> {
     let (
         Token::Start {
             name,
@@ -489,7 +520,7 @@ pub(crate) fn parse(html: &str) -> Option<Parsed<'_>> {
             break;
         }
     }
-    let (table, stray, warnings) = parser.finish()?;
+    let (table, stray, warnings) = parser.finish(spare)?;
     Some(Parsed {
         table,
         stray,
@@ -830,7 +861,7 @@ impl Parser {
     }
 
     /// The table, the stray content and the warnings. `None` without any cell.
-    fn finish(mut self) -> Option<(HtmlTable, Vec<Inline>, Vec<Text>)> {
+    fn finish(mut self, spare: &mut usize) -> Option<(HtmlTable, Vec<Inline>, Vec<Text>)> {
         self.close_row();
         if self.rows.iter().all(|row| row.cells.is_empty()) {
             return None;
@@ -844,24 +875,7 @@ impl Parser {
             rows: self.rows.into_iter().map(|row| row.cells).collect(),
             header_rows,
         };
-        let spans: Vec<Vec<_>> = table
-            .rows
-            .iter()
-            .map(|row| row.iter().map(|c| (c.rows, c.columns)).collect())
-            .collect();
-        let fitted = table.fit();
-        // A row span to the last row is no shortening.
-        let shortened = spans.iter().zip(&table.rows).any(|(spans, row)| {
-            spans.iter().zip(row).any(|(&(rows, columns), cell)| {
-                (rows != TO_LAST_ROW && rows != cell.rows) || columns != cell.columns
-            })
-        });
-        if shortened || fitted.shortened {
-            self.warnings.push(message::tbl_09_span());
-        }
-        if fitted.cut {
-            self.warnings.push(message::tbl_09_columns(MAX_COLUMNS));
-        }
+        self.warnings.extend(table.fit(0, spare));
         let mut stray = self.stray;
         collapse_spaces(&mut stray, &mut false);
         Some((table, canonical_inlines(&stray), self.warnings))
@@ -882,13 +896,13 @@ impl CellParser {
     fn new(tag: &str, attributes: &[(String, String)], warnings: &mut Vec<Text>) -> Self {
         let mut cell = HtmlCell::new(Vec::new());
         for (name, value) in attributes {
-            let count = value.trim().parse::<usize>().ok();
+            let count = count(value);
             match name.as_str() {
-                "colspan" => cell.columns = count.unwrap_or(1).clamp(1, MAX_COLSPAN),
+                "colspan" => cell.columns = count.unwrap_or(1).max(1),
                 "rowspan" => {
                     cell.rows = match count {
                         Some(0) => TO_LAST_ROW,
-                        Some(rows) => rows.min(MAX_ROWSPAN),
+                        Some(rows) => rows.min(TO_LAST_ROW - 1),
                         None => 1,
                     };
                 }
@@ -992,6 +1006,11 @@ mod tests {
         Inline::Text(s.to_owned())
     }
 
+    fn parse(html: &str) -> Option<Parsed<'_>> {
+        let mut spare = SPARE_CELLS;
+        super::parse(html, &mut spare)
+    }
+
     /// The canonical HTML of the table `html` starts with, and the warning keys.
     fn canonical(html: &str) -> (String, Vec<&'static str>) {
         let parsed = parse(html).expect("a table");
@@ -1060,40 +1079,50 @@ mod tests {
         let rows = 1_000;
         let table = |first: String, next: &str| format!("<table>{first}{}", next.repeat(rows));
         let cells = |cell: &str, count: usize| format!("<tr>{}", cell.repeat(count));
-        let (span, columns) = ("TBL-09.span", "TBL-09.columns");
+        let (span, unmerged) = ("TBL-09.span", "TBL-09.unmerged");
         for (html, texts, expected) in [
-            // One wide title, over short rows; as wide as HTML allows.
+            // One wide title, over short rows; wider than any table.
             (
-                table(cells("<td colspan=63>a", 1), "<tr><td>a"),
+                table(cells("<td colspan=1000>a", 1), "<tr><td>a"),
                 rows + 1,
                 vec![],
             ),
             (
-                table(cells("<td colspan=1000>a", 1), "<tr><td>a"),
+                table(cells("<td colspan=4294967295>a", 1), "<tr><td>a"),
                 rows + 1,
                 vec![span],
             ),
             (
                 table(cells("<td colspan=1000>a", 1_000), "<tr>"),
                 1_000,
-                vec![span],
+                vec![unmerged],
             ),
             // Cells to the last row: all of the first row, one more per row.
-            (table(cells("<td rowspan=0>a", 60), "<tr>"), 60, vec![span]),
+            (
+                table(cells("<td rowspan=0>a", 60), "<tr>"),
+                60,
+                vec![unmerged],
+            ),
             (
                 table(String::new(), "<tr><td rowspan=65534>a"),
                 rows,
-                vec![span],
+                vec![unmerged],
             ),
             // More real columns than Word has, over too many rows.
-            (table(cells("<td>a", 5_000), "<tr>"), 63, vec![columns]),
+            (
+                table(cells("<td>a", 5_000), "<tr>"),
+                63,
+                vec!["TBL-09.columns"],
+            ),
         ] {
-            let parsed = parse(&html).expect("a table");
+            let mut spare = 5_000;
+            let parsed = super::parse(&html, &mut spare).expect("a table");
             let keys: Vec<_> = parsed.warnings.iter().map(Text::key).collect();
             assert_eq!(keys, expected, "{html:.40}");
             let mut table = parsed.table;
             let count = table.rows.iter().map(Vec::len).sum::<usize>();
-            assert!(count <= 10 * rows, "{html:.40}: {count} cells");
+            let source = html.matches("<td").count();
+            assert!(count <= 5_000 + 9 * source, "{html:.40}: {count} cells");
             let slots = table.layout().iter().map(Vec::len).sum::<usize>();
             assert!(slots <= 1_500_000, "{html:.40}: {slots} slots");
             let canonical = table.clone().into_html();
@@ -1102,31 +1131,48 @@ mod tests {
             assert!(again.warnings.is_empty(), "{html:.40}");
             assert_eq!(again.table, table, "{html:.40}: a table laid out stays so");
         }
+        // Longer than any number Rust holds.
+        let huge = format!("<table><tr><td colspan={0} rowspan={0}>a", "9".repeat(30));
+        let keys: Vec<_> = parse(&huge).unwrap().warnings;
+        assert_eq!(keys.iter().map(Text::key).collect::<Vec<_>>(), [span]);
+
+        // The tables of a document share what they may add.
+        let html = table(cells("<td rowspan=0>a", 63), "<tr>");
+        let mut spare = SPARE_CELLS;
+        let mut warned = 0;
+        for _ in 0..20 {
+            let parsed = super::parse(&html, &mut spare).expect("a table");
+            warned += parsed.warnings.len();
+        }
+        assert_eq!(warned, 19);
     }
 
     #[test]
-    fn tbl_09_large_tables_that_hold_what_they_span_are_kept() {
-        // Wider than Word allows, but not larger than its content.
-        let wide = format!(
-            "<table><tr><td colspan=100>a</td></tr>{}</table>",
-            format!("<tr>{}</tr>", "<td>b</td>".repeat(100)).repeat(300)
-        );
-        // Four merged columns next to the lines they hold.
-        let lines = format!(
-            "<table><tr>{}<td>b</td></tr>{}</table>",
-            "<td rowspan=3001>a</td>".repeat(4),
-            "<tr><td>b</td></tr>".repeat(3_000)
-        );
-        for html in [wide, lines] {
+    fn tbl_09_wide_and_merged_tables_are_kept() {
+        let row = |cells: String| format!("<tr>{cells}</tr>\n");
+        let wide =
+            |span: usize, count: usize| row(format!("<td colspan=\"{span}\">a</td>").repeat(count));
+        // More columns than Word allows, and than any row has cells.
+        let quarters = wide(30, 4) + &wide(10, 12);
+        let halves = wide(52, 2) + &wide(2, 52);
+        // Merged columns next to the lines they hold, over many rows.
+        let groups = |merged: usize, lines: usize, groups: usize| {
+            let first = format!("<td rowspan=\"{lines}\">a</td>").repeat(merged);
+            let rest = row("<td>b</td>".to_owned()).repeat(lines - 1);
+            (row(first + "<td>b</td>") + &rest).repeat(groups)
+        };
+        for rows in [
+            quarters,
+            halves,
+            groups(12, 20, 125),
+            groups(15, 20, 125),
+            groups(10, 50, 50),
+            groups(30, 3_000, 1),
+        ] {
+            let html = format!("<table>\n{rows}</table>");
             let parsed = parse(&html).expect("a table");
-            assert!(parsed.warnings.is_empty(), "{html:.40}");
-            let canonical = parsed.table.into_html();
-            assert_eq!(
-                canonical.replace('\n', ""),
-                html.replace('=', "=\"")
-                    .replace("0>a", "0\">a")
-                    .replace("1>a", "1\">a")
-            );
+            assert!(parsed.warnings.is_empty(), "{html:.60}");
+            assert_eq!(parsed.table.into_html(), html);
         }
     }
 

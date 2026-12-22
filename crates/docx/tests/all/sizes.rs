@@ -170,8 +170,7 @@ fn img_02_tbl_06_mer_01_a_libreoffice_save_gives_no_size_warning() {
         });
         assert_eq!(keys(&size_warnings(&resized)), ["IMG-02.size"]);
     }
-    // LibreOffice writes the crop of a bitmap again, in its own terms, and adds none; it
-    // drops that of an SVG.
+    // LibreOffice writes the crop of a bitmap again, in its own terms, and adds none.
     let banner = "![b](../../tests/fixtures/torture/wide-banner.png)";
     let docx = convert(&[banner; 3].join("\n\n"), serde_json::json!({}));
     let docx = cropped(&docx, [r#"l="10000" t="5000""#, "", r#"r="0""#]);

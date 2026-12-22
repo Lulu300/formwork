@@ -2039,7 +2039,10 @@ fn is_callout(role: StyleRole) -> bool {
 
 /// The table `html` holds when it holds nothing else.
 pub(crate) fn html_only_table(html: &str) -> Option<html_table::Parsed<'_>> {
-    html_table::parse(html).filter(|table| table.stray.is_empty() && table.rest.trim().is_empty())
+    // The tables of a document were bounded when it was read.
+    let mut spare = usize::MAX;
+    html_table::parse(html, &mut spare)
+        .filter(|table| table.stray.is_empty() && table.rest.trim().is_empty())
 }
 
 /// Whether the first paragraph `block` writes shows text that can follow the number of
@@ -2288,14 +2291,7 @@ fn visit_inlines<'b>(inlines: &'b [Inline], f: &mut impl FnMut(&'b Block, bool))
     for inline in inlines {
         match inline {
             Inline::Footnote(content) => visit_placed(content, true, f),
-            Inline::Emphasis(content)
-            | Inline::Strong(content)
-            | Inline::Strikethrough(content)
-            | Inline::Underline(content)
-            | Inline::Subscript(content)
-            | Inline::Superscript(content)
-            | Inline::Link { content, .. } => visit_inlines(content, f),
-            _ => {}
+            other => visit_inlines(other.children(), f),
         }
     }
 }

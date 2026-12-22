@@ -6,7 +6,7 @@ use formwork_core::message;
 
 use super::Reader;
 use super::xml::Node;
-use crate::html_table::{HtmlCell, HtmlTable, MAX_COLSPAN, MAX_COLUMNS};
+use crate::html_table::{HtmlCell, HtmlTable, MAX_COLSPAN, MAX_COLUMNS, count};
 use crate::model::{Alignment, Block, Cell, Inline, Table};
 
 /// Alignments in the order `column_alignment` counts them.
@@ -30,6 +30,9 @@ impl Reader<'_> {
             .collect();
         let first = rows.first()?;
         self.table_widths(table, &rows);
+        if rows.iter().any(|row| grid_before(row) > MAX_COLSPAN) {
+            self.warn(message::tbl_09_skipped());
+        }
         let cells: Vec<Vec<&Node>> = rows
             .iter()
             .map(|row| row.elements().filter(|c| c.name == "w:tc").collect())
@@ -84,17 +87,14 @@ impl Reader<'_> {
         };
         // Grid column → the cell whose vertical merge reaches the row being read.
         let mut merges: HashMap<usize, (usize, usize)> = HashMap::new();
+        // The cells of the file that continue a merged one.
+        let mut merged = 0;
         for row in rows {
-            // Grid columns skipped before the first cell become empty cells. More than a
-            // table can have is no count.
-            let skipped: usize = row
-                .child("w:trPr")
-                .and_then(|p| p.child_val("w:gridBefore"))
-                .and_then(|n| n.parse().ok())
-                .filter(|columns| *columns <= MAX_COLUMNS.into())
-                .unwrap_or(0);
-            let mut cells: Vec<HtmlCell> =
-                (0..skipped).map(|_| HtmlCell::new(Vec::new())).collect();
+            // Grid columns skipped before the first cell become empty cells. More than any
+            // table has is no count.
+            let skipped = Some(grid_before(row)).filter(|n| *n <= MAX_COLSPAN);
+            let skipped = skipped.unwrap_or(0);
+            let mut cells = skipped_cells(skipped, &mut self.spare_cells);
             let mut column = skipped;
             let mut continued = HashMap::new();
             for tc in row.elements().filter(|c| c.name == "w:tc") {
@@ -108,6 +108,7 @@ impl Reader<'_> {
                     (Some("continue"), Some(&(start_row, index))) => {
                         let cell = &mut table.rows[start_row][index];
                         cell.rows += 1;
+                        merged += 1;
                         // Text left in a continued cell joins the merged cell.
                         if !content.is_empty() {
                             if !cell.content.is_empty() {
@@ -136,12 +137,8 @@ impl Reader<'_> {
         if table.has_footnote() {
             self.warn(message::tbl_01_footnote());
         }
-        let fitted = table.fit();
-        if fitted.shortened {
-            self.warn(message::tbl_09_span());
-        }
-        if fitted.cut {
-            self.warn(message::tbl_09_columns(MAX_COLUMNS));
+        for text in table.fit(merged, &mut self.spare_cells) {
+            self.warn(text);
         }
         table
     }
@@ -178,13 +175,38 @@ fn is_merged(cell: &Node) -> bool {
             .is_some_and(|p| p.child("w:vMerge").is_some())
 }
 
-/// The grid columns a cell spans, from 1 to [`MAX_COLSPAN`], more than a table can have.
+/// The grid columns a row skips before its first cell.
+fn grid_before(row: &Node) -> usize {
+    row.child("w:trPr")
+        .and_then(|p| p.child_val("w:gridBefore"))
+        .and_then(count)
+        .unwrap_or(0)
+}
+
+/// The empty cells of a row that skips `columns` columns: one for each, or a single one as
+/// wide when they are more than Word allows and more than `spare`, which they use up.
+fn skipped_cells(columns: usize, spare: &mut usize) -> Vec<HtmlCell> {
+    let empty = |columns| HtmlCell {
+        columns,
+        ..HtmlCell::new(Vec::new())
+    };
+    if columns > MAX_COLUMNS.into() {
+        let Some(left) = spare.checked_sub(columns) else {
+            return vec![empty(columns)];
+        };
+        *spare = left;
+    }
+    vec![empty(1); columns]
+}
+
+/// The grid columns a cell spans, at least 1. All those over [`MAX_COLSPAN`], which no
+/// table has, give the same number, so that sums of them do not overflow.
 pub(super) fn grid_span(cell: &Node) -> usize {
     cell.child("w:tcPr")
         .and_then(|p| p.child_val("w:gridSpan"))
-        .and_then(|v| v.parse().ok())
+        .and_then(count)
         .unwrap_or(1)
-        .clamp(1, MAX_COLSPAN)
+        .clamp(1, MAX_COLSPAN + 1)
 }
 
 /// The alignment of the first paragraph of a cell (TBL-05).

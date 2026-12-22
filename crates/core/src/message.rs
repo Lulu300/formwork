@@ -1190,9 +1190,17 @@ catalog! {
         en: "A table is far too large for its content: only its first {columns} columns are kept, the most Word allows, and the text of the others is dropped",
         fr: "Un tableau est bien trop grand pour son contenu : seules ses {columns} premières colonnes sont gardées, le maximum de Word, et le texte des autres est supprimé",
     }
+    tbl_09_skipped() "TBL-09.skipped" {
+        en: "A table row skips more columns than any table has; its cells now start at the first column",
+        fr: "Une ligne de tableau saute plus de colonnes qu’aucun tableau n’en a ; ses cellules commencent maintenant à la première colonne",
+    }
     tbl_09_span() "TBL-09.span" {
         en: "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
         fr: "Une fusion de cellules chevauche une autre cellule, dépasse la dernière ligne ou est plus grande qu’un tableau ne le permet ; elle est raccourcie",
+    }
+    tbl_09_unmerged() "TBL-09.unmerged" {
+        en: "The merged cells of a table cover far more cells than it holds; they are split, and the cells next to them may move to other columns",
+        fr: "Les cellules fusionnées d’un tableau couvrent bien plus de cellules qu’il n’en contient ; elles sont séparées, et leurs voisines peuvent changer de colonne",
     }
     tpl_01_not_found(target, key) "TPL-01.not-found" {
         en: "{target} not found in the template; field {key} not filled",
@@ -1489,8 +1497,8 @@ catalog! {
         fr: "Le champ {field} affiche des valeurs différentes à plusieurs endroits : {key} prend la première, {kept}, et non {other}",
     }
     wrd_09_split(field, key, text, count) "WRD-09.split" {
-        en: "field {field}: {text} was read as {count} values for {key}; if one value holds \", \", write one value per line",
-        fr: "Champ {field} : {text} a été lu comme {count} valeurs pour {key} ; si une valeur contient « , », écrivez une valeur par ligne",
+        en: "field {field}: {text} was read as {count} values for {key}; if one value holds \", \", write it as one value of {key} in the Markdown front matter",
+        fr: "Champ {field} : {text} a été lu comme {count} valeurs pour {key} ; si une valeur contient « , », écrivez-la comme une seule valeur de {key} dans l’en-tête du Markdown",
     }
     wrd_09_history_row(row) "WRD-09.history-row" {
         en: "the version table is not read: row {row} under its header has merged cells or does not fit its columns; history is left out",
@@ -1545,8 +1553,8 @@ catalog! {
         fr: "Le champ {field} a été modifié différemment dans Word à plusieurs endroits : {key} prend le premier, {kept}, et non {other}",
     }
     wrd_11_split(field, key, text, count) "WRD-11.split" {
-        en: "field {field}: {text} was read as {count} values for {key}; if one value holds \", \", write one value per line",
-        fr: "Champ {field} : {text} a été lu comme {count} valeurs pour {key} ; si une valeur contient « , », écrivez une valeur par ligne",
+        en: "field {field}: {text} was read as {count} values for {key}; if one value holds \", \", write it as one value of {key} in the Markdown front matter",
+        fr: "Champ {field} : {text} a été lu comme {count} valeurs pour {key} ; si une valeur contient « , », écrivez-la comme une seule valeur de {key} dans l’en-tête du Markdown",
     }
     wrd_11_toc_removed() "WRD-11.toc-removed" {
         en: "the table of contents was deleted in Word: toc is removed",

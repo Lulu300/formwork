@@ -999,6 +999,14 @@ fn english_texts_are_unchanged() {
             "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
         ),
         (
+            tbl_09_skipped(),
+            "A table row skips more columns than any table has; its cells now start at the first column",
+        ),
+        (
+            tbl_09_unmerged(),
+            "The merged cells of a table cover far more cells than it holds; they are split, and the cells next to them may move to other columns",
+        ),
+        (
             tbl_09_columns(63),
             "A table is far too large for its content: only its first 63 columns are kept, the most Word allows, and the text of the others is dropped",
         ),
@@ -1297,7 +1305,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             wrd_09_split("tags", "tags", r#""Paris, France""#, "2"),
-            r#"field tags: "Paris, France" was read as 2 values for tags; if one value holds ", ", write one value per line"#,
+            r#"field tags: "Paris, France" was read as 2 values for tags; if one value holds ", ", write it as one value of tags in the Markdown front matter"#,
         ),
         (
             wrd_09_history_row(2),
@@ -1381,7 +1389,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             wrd_11_split("tags", "tags", r#""Paris, France""#, "2"),
-            r#"field tags: "Paris, France" was read as 2 values for tags; if one value holds ", ", write one value per line"#,
+            r#"field tags: "Paris, France" was read as 2 values for tags; if one value holds ", ", write it as one value of tags in the Markdown front matter"#,
         ),
         (
             wrd_11_toc_removed(),
@@ -1519,7 +1527,7 @@ fn engine_and_io_texts_are_in_french() {
         ),
         (
             wrd_11_split("tags", "tags", r#""Paris, France""#, "2"),
-            r#"Champ tags : "Paris, France" a été lu comme 2 valeurs pour tags ; si une valeur contient « , », écrivez une valeur par ligne"#,
+            r#"Champ tags : "Paris, France" a été lu comme 2 valeurs pour tags ; si une valeur contient « , », écrivez-la comme une seule valeur de tags dans l’en-tête du Markdown"#,
         ),
         (
             wrd_11_toc_removed(),
