@@ -17,8 +17,9 @@
   import IconButton from "$lib/ui/IconButton.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import FileDetail from "./FileDetail.svelte";
+  import FileState from "./FileState.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { folderFormats, folderParts, formatName, profileLabel, shortWhen, statusText, statusTone } from "./home";
+  import { folderFormats, folderParts, formatName, profileLabel, shortWhen } from "./home";
   import { FolderTree, type TreeRow } from "./tree.svelte";
   import { homeView } from "./view.svelte";
 
@@ -88,11 +89,6 @@
           ? general
           : t("home.sameFolder");
     return `${formats} · ${where}`;
-  }
-
-  function status(item: api.FolderItem): string {
-    const text = statusText(item.conversion, uiLanguage(), item.source);
-    return t(text.key, text.params);
   }
 
   function choose(row: TreeRow) {
@@ -236,8 +232,7 @@
                 {/if}
               </span>
             {:else}
-              {@const stateText = status(item)}
-              <span class="status {statusTone(item.conversion)}" title={stateText}><span class="state">{stateText}</span></span>
+              <FileState conversion={item.conversion} source={item.source} />
             {/if}
           </div>
           {#if item.path === selected}
@@ -448,44 +443,6 @@
 
   .note {
     color: var(--warn);
-  }
-
-  .status {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--muted);
-    font-size: 12.5px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .state {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .status::before {
-    content: "";
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--line-in);
-  }
-
-  .status.ok::before {
-    background: var(--jade);
-  }
-
-  .status.changed {
-    color: var(--ink);
-  }
-
-  .status.changed::before {
-    background: var(--warn);
   }
 
   /* T0: no Modified column, as in the design at 900 px; the state column and the indent
