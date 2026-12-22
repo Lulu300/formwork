@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use comrak::arena_tree::NodeEdge;
-use comrak::nodes::{AstNode, LineColumn, NodeValue, Sourcepos, TableAlignment};
+use comrak::nodes::{AstNode, NodeValue, Sourcepos, TableAlignment};
 use comrak::{Arena, Options, parse_document};
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message::Text;
@@ -21,6 +21,11 @@ use crate::model::{
 use crate::PreparedMarkdown;
 use crate::html_table;
 use crate::math::Display;
+
+mod text_dollars;
+
+pub(crate) use text_dollars::reads_as_text;
+use text_dollars::{block_text_openers, text_formulas};
 
 /// Parses a Markdown body, without front matter, into the document model, math on
 /// (MTH-01).
@@ -81,9 +86,12 @@ fn convert<'a>(
         open_footnotes: Vec::new(),
         referenced_footnotes: HashSet::new(),
         footnote_budget: root.descendants().count() + FOOTNOTE_SLACK,
+        table_room: html_table::Room::DOCUMENT,
         footnotes_cut: false,
         quote_depth: 0,
         quotes_flattened: false,
+        list_depth: 0,
+        lists_flattened: false,
         line_offset: 0,
     };
     let line_starts: Vec<usize> = std::iter::once(0)
@@ -117,7 +125,7 @@ const MAX_FOOTNOTE_DEPTH: usize = 16;
 
 /// The footnote nodes a document may expand beyond its own node count, for the footnotes
 /// it references more than once: further references are cut (FTN-01).
-const FOOTNOTE_SLACK: usize = 10_000;
+pub(crate) const FOOTNOTE_SLACK: usize = 10_000;
 
 /// The footnote definitions of `root` by label. A label defined again replaces its
 /// earlier definition, which is dropped with a warning (FTN-02).
@@ -249,7 +257,7 @@ pub(crate) fn to_file_lines(warnings: &mut [Warning], markdown: &str, body: &str
 /// The opening `$` of the first such formula of each block is escaped and the text parsed
 /// again, until none is left: the text between keeps its other inline Markdown, and a
 /// later `$` may still open a formula. Escapes add no line, so lines stay right. When a
-/// block or a table cell holds plain text, emphasis and links, the `$` that later rounds
+/// block or a table cell holds only common inline Markdown, the `$` that later rounds
 /// would escape in it are found without parsing again ([`block_text_openers`]), so that a
 /// block of many amounts takes one more round, not one per amount.
 fn parse_tree<'a>(arena: &'a Arena<'a>, text: &str, math: bool) -> &'a AstNode<'a> {
@@ -286,382 +294,6 @@ fn escape_at(text: &str, at: &[usize]) -> String {
     }
     escaped.push_str(&text[last..]);
     escaped
-}
-
-/// The byte offsets in `text` of the opening `$` of the first inline formula of each block
-/// or table cell of `root` that [`parse_tree`] reads as text, each with its block. Only
-/// the first: escaping it can pair the other `$` of its block differently (`x$^2$ and
-/// ($x$)`). A formula whose position comrak gives wrong is left as it is.
-fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<(usize, TextBlock)> {
-    let line_starts: Vec<usize> = std::iter::once(0)
-        .chain(text.match_indices('\n').map(|(at, _)| at + 1))
-        .collect();
-    let offset = |at: LineColumn| {
-        let start = line_starts.get(at.line.checked_sub(1)?)?;
-        (start + at.column).checked_sub(1)
-    };
-    let mut blocks = HashSet::new();
-    root.descendants()
-        .filter_map(|node| {
-            let data = node.data.borrow();
-            let NodeValue::Math(math) = &data.value else {
-                return None;
-            };
-            if !math.dollar_math || math.display_math {
-                return None;
-            }
-            // comrak places the inlines of a table cell as if its `\|` were `|`.
-            let cell = match node
-                .ancestors()
-                .find(|n| matches!(n.data.borrow().value, NodeValue::TableCell))
-            {
-                Some(cell) => Some(offset(cell.data.borrow().sourcepos.start)?),
-                None => None,
-            };
-            let at = |position: LineColumn| {
-                let at = offset(position)?;
-                Some(cell.map_or(at, |cell| with_escaped_pipes(text, cell, at)))
-            };
-            let (open, close) = (at(data.sourcepos.start)?, at(data.sourcepos.end)?);
-            // Never escape anything but an unescaped `$`, so that each round has fewer.
-            if !is_dollar(text, open)
-                || !is_dollar(text, close)
-                || !reads_as_text(text, open, close)
-            {
-                return None;
-            }
-            let block = node.ancestors().find(|n| n.data.borrow().value.block())?;
-            let position = block.data.borrow().sourcepos;
-            let range = offset(position.start)?..offset(position.end)? + 1;
-            let block_of = TextBlock {
-                range,
-                cell: cell.is_some(),
-            };
-            Some((block, open, block_of))
-        })
-        .filter(|(block, _, _)| blocks.insert(std::ptr::from_ref(*block)))
-        .map(|(_, open, block)| (open, block))
-        .collect()
-}
-
-/// Whether the inline formula from the `$` at `open` to the one at `close` of `text` is
-/// text, by the rules of [`parse_tree`] (MTH-01).
-pub(crate) fn reads_as_text(text: &str, open: usize, close: usize) -> bool {
-    let before = text[..open].chars().next_back();
-    let after = text[close + 1..].chars().next();
-    let first = text[open + 1..].chars().next();
-    let last = text[..close].chars().next_back();
-    let is_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-    let is_space = |c: Option<char>| c.is_some_and(char::is_whitespace);
-    // No formula starts with closing punctuation or a slash, which follow an amount
-    // (`7 $),`, `5 $/mois`). `]` may start one: `$]0,1[$`.
-    let follows_amount = first.is_some_and(|c| ".,;:!?)»/".contains(c));
-    let amount = is_word(before) || follows_amount || is_word(after);
-    amount || is_space(first) || is_space(last)
-}
-
-/// A block or a table cell holding inline formulas: its byte range in the text parsed.
-struct TextBlock {
-    range: Range<usize>,
-    /// A table cell, where `\|` reads as `|`.
-    cell: bool,
-}
-
-/// What a link that ends makes of the links around it: comrak reads no link inside a
-/// link, so a `]` after it closes none of the `[` before it, until a new `[`.
-#[derive(Clone, Copy, PartialEq)]
-enum LinkMade {
-    No,
-    Yes,
-    /// A `[…]` that a reference definition may make a link.
-    Maybe,
-}
-
-/// An open `[` or `![`, as comrak keeps it.
-#[derive(Clone)]
-struct Bracket {
-    image: bool,
-    /// Another bracket opened after it.
-    bracket_after: bool,
-}
-
-/// Where the scan of [`block_text_openers`] is: the next special character, the open
-/// brackets, and whether a link was just made.
-#[derive(Clone)]
-struct Scan {
-    next: usize,
-    brackets: Vec<Bracket>,
-    link_made: LinkMade,
-}
-
-/// The `$` the rounds of [`parse_tree`] escape in `block` of `text`, in the order they
-/// escape them. `None` when the block holds anything but text, emphasis, links, images
-/// and `\$` (and `\|` in a cell), which could take a `$` out of the pairing (a code span,
-/// a tag, an autolink, `$$`, a reference definition or a full reference, a footnote, a
-/// quote's `>`), or when a reference definition could change which brackets make a link:
-/// the rounds parse it.
-///
-/// Reads the block as comrak does, from left to right. An opener is not followed by a
-/// space, and its closer is the next `$` that no backslash escapes, unless that one
-/// follows a space or comes before a digit; a `$` that opens nothing stays text. A formula
-/// takes in the brackets it spans, and an inline link its destination and title. Escaping
-/// a `$` lets the `$` before it, if it opened nothing, look further for its closer: the
-/// scan goes back to it.
-fn block_text_openers(text: &str, block: TextBlock) -> Option<Vec<usize>> {
-    let TextBlock { range, cell } = block;
-    if !holds_simple_text(text.get(range.clone())?, cell) {
-        return None;
-    }
-    let bytes = text.as_bytes();
-    let specials: Vec<usize> = range
-        .clone()
-        .filter(|&at| matches!(bytes[at], b'$' | b'[' | b']' | b'!'))
-        .collect();
-    let dollars: Vec<usize> = specials
-        .iter()
-        .copied()
-        .filter(|&at| bytes[at] == b'$')
-        .collect();
-    let mut escaped: Vec<bool> = dollars
-        .iter()
-        .map(|&at| at > 0 && bytes[at - 1] == b'\\')
-        .collect();
-    let after = |at: usize| specials.partition_point(|&special| special < at);
-    let mut scan = Scan {
-        next: 0,
-        brackets: Vec::new(),
-        link_made: LinkMade::No,
-    };
-    // The `$` tried as openers that opened nothing since the last formula, each with the
-    // scan as it was there.
-    let mut failed: Vec<Scan> = Vec::new();
-    let mut openers = Vec::new();
-    while let Some(&at) = specials.get(scan.next) {
-        match bytes[at] {
-            b'$' => {
-                let index = dollars.partition_point(|&dollar| dollar < at);
-                if escaped[index] {
-                    scan.next += 1;
-                    continue;
-                }
-                match closing_dollar(bytes, &dollars, &escaped, index) {
-                    Some(close) if reads_as_text(text, at, close) => {
-                        escaped[index] = true;
-                        openers.push(at);
-                        match failed.pop() {
-                            Some(back) => scan = back,
-                            None => scan.next += 1,
-                        }
-                    }
-                    Some(close) => {
-                        failed.clear();
-                        scan.next = after(close + 1);
-                    }
-                    None => {
-                        failed.push(scan.clone());
-                        scan.next += 1;
-                    }
-                }
-            }
-            b'[' => {
-                scan.open_bracket(false);
-                scan.next += 1;
-            }
-            b'!' => {
-                scan.next += 1;
-                if bytes.get(at + 1) == Some(&b'[') {
-                    scan.open_bracket(true);
-                    scan.next += 1;
-                }
-            }
-            _ => {
-                scan.next += 1;
-                let Some(last) = scan.brackets.last().cloned() else {
-                    continue;
-                };
-                if !last.image && scan.link_made != LinkMade::No {
-                    if scan.link_made == LinkMade::Maybe {
-                        return None;
-                    }
-                    scan.brackets.pop();
-                    continue;
-                }
-                scan.brackets.pop();
-                if let Some(end) = inline_link_end(bytes, at + 1, range.end) {
-                    // comrak places what follows a destination or title on several lines
-                    // wrong, which the rounds leave as it is.
-                    if bytes[at + 1..end].iter().any(|&b| b == b'\n' || b == b'\r') {
-                        return None;
-                    }
-                    if !last.image {
-                        scan.link_made = LinkMade::Yes;
-                    }
-                    // A `$` in the destination or the title was the closer the `$` before
-                    // it tried: no later escape changes what they opened.
-                    let taken = dollars.partition_point(|&dollar| dollar < at)
-                        ..dollars.partition_point(|&dollar| dollar < end);
-                    if escaped[taken].contains(&false) {
-                        failed.clear();
-                    }
-                    scan.next = after(end);
-                } else if !last.image && !last.bracket_after {
-                    // A shortcut reference, `[text]`, is a link if it is defined.
-                    scan.link_made = LinkMade::Maybe;
-                }
-            }
-        }
-    }
-    Some(openers)
-}
-
-/// Whether `content`, a block or a table `cell`, holds only what [`block_text_openers`]
-/// reads by itself.
-fn holds_simple_text(content: &str, cell: bool) -> bool {
-    let escapes_only = content.match_indices('\\').all(|(at, _)| {
-        let escaped = content[at + 1..].chars().next();
-        escaped == Some('$') || (cell && escaped == Some('|'))
-    });
-    escapes_only
-        && !content.contains(['`', '<', '>'])
-        && !["www.", "://", "$$", "[^", "][", "]:"]
-            .iter()
-            .any(|syntax| content.contains(syntax))
-}
-
-/// Where the formula that `dollars[index]` opens in `bytes` closes, if it opens one:
-/// `escaped` says which of the `dollars` a backslash escapes.
-fn closing_dollar(
-    bytes: &[u8],
-    dollars: &[usize],
-    escaped: &[bool],
-    index: usize,
-) -> Option<usize> {
-    let is_space = |at: usize| matches!(bytes.get(at), Some(&b) if is_comrak_space(b));
-    if is_space(dollars[index] + 1) {
-        return None;
-    }
-    (index + 1..dollars.len())
-        .find(|&next| !escaped[next])
-        .map(|next| dollars[next])
-        .filter(|&close| {
-            !is_space(close - 1) && !bytes.get(close + 1).is_some_and(u8::is_ascii_digit)
-        })
-}
-
-impl Scan {
-    /// Opens a `[`, or a `![` when `image` is set.
-    fn open_bracket(&mut self, image: bool) {
-        if let Some(last) = self.brackets.last_mut() {
-            last.bracket_after = true;
-        }
-        self.brackets.push(Bracket {
-            image,
-            bracket_after: false,
-        });
-        if !image {
-            self.link_made = LinkMade::No;
-        }
-    }
-}
-
-/// comrak's white space.
-fn is_comrak_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-}
-
-/// Where the inline link destination and title that `bytes` hold at `at`, after a `]`,
-/// end, as comrak reads them in a block that ends at `end`: past the `)`. `None` when no
-/// `(…)` follows. Angle brackets and backslashes before anything but `$` or `|` are left
-/// to the rounds.
-fn inline_link_end(bytes: &[u8], at: usize, end: usize) -> Option<usize> {
-    if at >= end || bytes[at] != b'(' {
-        return None;
-    }
-    let spaces = |from: usize| {
-        from + bytes[from..end]
-            .iter()
-            .take_while(|&&b| is_comrak_space(b))
-            .count()
-    };
-    let url = spaces(at + 1);
-    if url >= end {
-        return None;
-    }
-    // The destination: up to a space, a control character or an unbalanced `)`.
-    let mut url_end = url;
-    let mut depth = 0;
-    while url_end < end {
-        match bytes[url_end] {
-            b'\\' if url_end + 1 < end && bytes[url_end + 1].is_ascii_punctuation() => {
-                url_end += 2;
-                continue;
-            }
-            b'(' => {
-                depth += 1;
-                if depth > 32 {
-                    return None;
-                }
-            }
-            b')' if depth == 0 => break,
-            b')' => depth -= 1,
-            b if is_comrak_space(b) || (b.is_ascii_control() && b != 0) => {
-                if url_end == url {
-                    return None;
-                }
-                break;
-            }
-            _ => {}
-        }
-        url_end += 1;
-    }
-    if depth != 0 {
-        return None;
-    }
-    let title = spaces(url_end);
-    let title_end = match (title > url_end, bytes.get(title)) {
-        // The title runs to its closing mark: no backslash can escape one here.
-        (true, Some(&open @ (b'"' | b'\'' | b'('))) => {
-            let close = if open == b'(' { b')' } else { open };
-            match bytes[title + 1..end]
-                .iter()
-                .position(|&b| b == close || (open == b'(' && b == b'('))
-            {
-                Some(length) if bytes[title + 1 + length] == close => title + length + 2,
-                _ => title,
-            }
-        }
-        _ => title,
-    };
-    let last = spaces(title_end);
-    (last < end && bytes[last] == b')').then_some(last + 1)
-}
-
-/// The offset in `text` of the byte that comes `at - cell` bytes after the start of a
-/// table cell at `cell` once each `\|` of the cell is read as `|`.
-fn with_escaped_pipes(text: &str, cell: usize, at: usize) -> usize {
-    let bytes = text.as_bytes();
-    let mut source = cell;
-    for _ in cell..at {
-        source += if bytes.get(source..source + 2) == Some(b"\\|") {
-            2
-        } else {
-            1
-        };
-    }
-    source
-}
-
-/// Whether the byte at `at` of `text` is a `$` that no backslash escapes.
-fn is_dollar(text: &str, at: usize) -> bool {
-    let bytes = text.as_bytes();
-    bytes.get(at) == Some(&b'$')
-        && bytes[..at]
-            .iter()
-            .rev()
-            .take_while(|&&b| b == b'\\')
-            .count()
-            % 2
-            == 0
 }
 
 /// The comrak options for Formwork: GFM extensions, math when `math` is set (`$…$`,
@@ -822,10 +454,10 @@ fn is_link_list<'a>(node: &'a AstNode<'a>) -> bool {
 const PAIRED_TAGS: [&str; 7] = ["strong", "em", "del", "u", "sub", "sup", "kbd"];
 
 /// The deepest nesting of formatting, links and paired tags one inline container keeps,
-/// as for formulas in `crates/math`, and of quotes. Deeper ones are flattened, their text
-/// kept (HTM-01, QUO-01), so that no recursive walk of the model, nor its drop, overflows
-/// the stack.
-const MAX_DEPTH: usize = 64;
+/// as for formulas in `crates/math`, of quotes and of lists. Deeper ones are flattened,
+/// their text kept (HTM-01, QUO-01, LST-03), so that no recursive walk of the model, nor
+/// its drop, overflows the stack.
+pub(crate) const MAX_DEPTH: usize = 64;
 
 /// Inline HTML tags paired into formatting, code or links: the open tags of one inline
 /// container, shared by Markdown paragraphs and HTML table cells (HTM-01, INL-09). `L` is
@@ -965,6 +597,10 @@ impl<L: Clone> TagStack<L> {
     /// Ends the open tag at `index`. A tag of the other kind, Markdown or HTML, opened
     /// inside it crosses its end: it ends there too, and starts again after it. An HTML
     /// tag opened inside an HTML tag has no end tag: its content is kept.
+    ///
+    /// Each end costs the number of tags it crosses, those past `MAX_DEPTH` included: `<u>`
+    /// n times, `*a ` n times, then `</u>` n times take n² steps. Accepted: only crafted
+    /// text crosses that many tags (seconds at n = 8,000 in a debug build).
     fn end(&mut self, index: usize) {
         let markdown = self.open[index].markdown;
         let mut crossing = Vec::new();
@@ -1137,12 +773,18 @@ struct Converter<'a> {
     /// The footnote nodes the document may still expand, so that footnotes referenced
     /// over and over inside footnotes cannot exhaust memory (FTN-01).
     footnote_budget: usize,
+    /// What its HTML tables may still add to what they hold (TBL-09).
+    table_room: html_table::Room,
     /// Whether a reference was cut for the depth or the budget, which warns once.
     footnotes_cut: bool,
     /// The quotes and alerts being converted around the current block.
     quote_depth: usize,
     /// Whether quotes past `MAX_DEPTH` were flattened, which warns once (QUO-01).
     quotes_flattened: bool,
+    /// The lists being converted around the current block.
+    list_depth: usize,
+    /// Whether lists past `MAX_DEPTH` were flattened, which warns once (LST-03).
+    lists_flattened: bool,
     /// Added to the lines of the inline nodes: the cells comrak drops are parsed on their
     /// own (TBL-08), and their warnings give their line in the document.
     line_offset: usize,
@@ -1192,6 +834,7 @@ impl<'a> Converter<'a> {
                     code: text,
                 });
             }
+            NodeValue::List(_) if self.is_too_deep(node) => self.flatten(node, out),
             NodeValue::List(list) => out.push(Block::List(List {
                 kind: match list.list_type {
                     comrak::nodes::ListType::Bullet => ListKind::Bullet,
@@ -1199,16 +842,7 @@ impl<'a> Converter<'a> {
                         start: u32::try_from(list.start).unwrap_or(1),
                     },
                 },
-                items: node
-                    .children()
-                    .map(|item| ListItem {
-                        task: match &item.data.borrow().value {
-                            NodeValue::TaskItem(task) => Some(task.symbol.is_some()),
-                            _ => None,
-                        },
-                        content: self.blocks(item),
-                    })
-                    .collect(),
+                items: self.items(node),
             })),
             NodeValue::BlockQuote => out.push(Block::Quote(self.quoted(node))),
             NodeValue::Callout(callout) => {
@@ -1236,32 +870,76 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Converts the items of a list.
+    fn items(&mut self, list: &'a AstNode<'a>) -> Vec<ListItem> {
+        self.list_depth += 1;
+        let items = list
+            .children()
+            .map(|item| ListItem {
+                task: match &item.data.borrow().value {
+                    NodeValue::TaskItem(task) => Some(task.symbol.is_some()),
+                    _ => None,
+                },
+                content: self.blocks(item),
+            })
+            .collect();
+        self.list_depth -= 1;
+        items
+    }
+
     /// Converts the children of a quote or an alert. Past `MAX_DEPTH` nested quotes, the
-    /// quotes and alerts inside are flattened into it without recursion, with a warning
-    /// (QUO-01): comrak nests quotes without limit.
+    /// quotes and alerts inside are flattened into it (QUO-01).
     fn quoted(&mut self, node: &'a AstNode<'a>) -> Vec<Block> {
-        if self.quote_depth < MAX_DEPTH {
-            self.quote_depth += 1;
-            let blocks = self.blocks(node);
-            self.quote_depth -= 1;
-            return blocks;
+        if self.is_too_deep(node) {
+            let mut out = Vec::new();
+            self.flatten(node, &mut out);
+            return out;
         }
-        if !self.quotes_flattened {
-            self.quotes_flattened = true;
-            self.warnings
-                .push(Warning::new(message::quo_01_nested()).at(line_of(node)));
+        self.quote_depth += 1;
+        let blocks = self.blocks(node);
+        self.quote_depth -= 1;
+        blocks
+    }
+
+    /// Whether `node` is a quote, an alert or a list inside `MAX_DEPTH` others, which
+    /// [`Self::flatten`] then converts, or an item of such a list. Warns the first time
+    /// for quotes and for lists (QUO-01, LST-03).
+    fn is_too_deep(&mut self, node: &'a AstNode<'a>) -> bool {
+        let (depth, flattened, text) = match node.data.borrow().value {
+            NodeValue::BlockQuote | NodeValue::Callout(_) => (
+                self.quote_depth,
+                &mut self.quotes_flattened,
+                message::quo_01_nested(),
+            ),
+            NodeValue::List(_) => (
+                self.list_depth,
+                &mut self.lists_flattened,
+                message::lst_03_flattened(MAX_DEPTH),
+            ),
+            NodeValue::Item(_) | NodeValue::TaskItem(_) => return self.list_depth >= MAX_DEPTH,
+            _ => return false,
+        };
+        if depth < MAX_DEPTH {
+            return false;
         }
-        let mut out = Vec::new();
+        if !*flattened {
+            *flattened = true;
+            self.warnings.push(Warning::new(text).at(line_of(node)));
+        }
+        true
+    }
+
+    /// Converts the blocks inside `node`, those of the quotes and lists in it that are too
+    /// deep included, without recursion: comrak nests quotes and lists without limit.
+    fn flatten(&mut self, node: &'a AstNode<'a>, out: &mut Vec<Block>) {
         let mut pending: Vec<_> = node.reverse_children().collect();
         while let Some(child) = pending.pop() {
-            match child.data.borrow().value {
-                NodeValue::BlockQuote | NodeValue::Callout(_) => {
-                    pending.extend(child.reverse_children());
-                }
-                _ => self.block(child, &mut out),
+            if self.is_too_deep(child) {
+                pending.extend(child.reverse_children());
+            } else {
+                self.block(child, out);
             }
         }
-        out
     }
 
     /// Converts a table. A row longer than the header keeps its extra cells, and every
@@ -1347,30 +1025,22 @@ impl<'a> Converter<'a> {
         cells
     }
 
-    /// Maps an HTML block: leading comments become markers, a table becomes its canonical
-    /// HTML (TBL-09), other HTML keeps its text (HTM-01).
+    /// Maps an HTML block: comments before a table or a text become markers, a table
+    /// becomes its canonical HTML (TBL-09), other HTML keeps its text (HTM-01).
     fn html_block(&mut self, literal: &str, line: Location, out: &mut Vec<Block>) {
         let mut rest = literal.trim();
-        while let Some(comment) = rest.strip_prefix("<!--").and_then(|r| r.split_once("-->")) {
-            let (comment, after) = comment;
-            let comment = comment.trim();
-            rest = after.trim_start();
-            // An empty comment only keeps adjacent lists apart (LST-10).
-            if comment.is_empty() {
+        while !rest.is_empty() {
+            if let Some((comment, after)) = rest
+                .strip_prefix("<!--")
+                .and_then(|rest| rest.split_once("-->"))
+            {
+                out.extend(comment_block(comment.trim()));
+                rest = after.trim_start();
                 continue;
             }
-            out.push(if comment.eq_ignore_ascii_case("pagebreak") {
-                Block::PageBreak
-            } else if comment.eq_ignore_ascii_case("toc") {
-                Block::Toc
-            } else {
-                Block::Comment(comment.to_string())
-            });
-        }
-        if rest.is_empty() {
-            return;
-        }
-        if let Some(table) = html_table::parse(rest) {
+            let Some(table) = html_table::parse(rest, &mut self.table_room) else {
+                break;
+            };
             for text in table.warnings {
                 self.warnings.push(Warning::new(text).at(line.clone()));
             }
@@ -1380,7 +1050,10 @@ impl<'a> Converter<'a> {
                     .push(Warning::new(message::htm_01_html()).at(line.clone()));
                 out.push(Block::Paragraph(table.stray));
             }
-            return self.html_block(table.rest, line, out);
+            rest = table.rest.trim_start();
+        }
+        if rest.is_empty() {
+            return;
         }
         self.warnings
             .push(Warning::new(message::htm_01_html()).at(line));
@@ -1765,6 +1438,20 @@ fn display_math<'a>(paragraph: &'a AstNode<'a>) -> Option<String> {
 /// Whether a paragraph is only `\newpage` (BRK-02).
 fn is_newpage(content: &[Inline]) -> bool {
     matches!(content, [Inline::Text(text)] if text.trim() == "\\newpage")
+}
+
+/// The block an HTML comment gives. `None` for an empty one, which only keeps adjacent
+/// lists apart (LST-10).
+fn comment_block(comment: &str) -> Option<Block> {
+    if comment.is_empty() {
+        None
+    } else if comment.eq_ignore_ascii_case("pagebreak") {
+        Some(Block::PageBreak)
+    } else if comment.eq_ignore_ascii_case("toc") {
+        Some(Block::Toc)
+    } else {
+        Some(Block::Comment(comment.to_string()))
+    }
 }
 
 /// The text of an HTML comment, trimmed, when `html` is exactly one comment.
@@ -2687,6 +2374,7 @@ mod tests {
             ":",
             "|",
             "\\|",
+            "\\\\|",
             "[",
             "]",
             "](",
@@ -2702,6 +2390,8 @@ mod tests {
             "*",
             "[[",
             "![a](u$ 't$')",
+            "\u{b}",
+            "\u{c}",
         ];
         let before = ["", "", "| a | b |\n|---|---|\n| ", "- ", "# ", "1. x\n   "];
         let after = ["", "", "\n\n[a]: /u\n"];
@@ -2709,14 +2399,156 @@ mod tests {
     }
 
     #[test]
+    fn mth_01_code_spans_escapes_and_tags_need_no_rounds_either() {
+        let pieces = [
+            "x",
+            "$",
+            "$",
+            " ",
+            "2",
+            "M$",
+            "$ ",
+            "`",
+            "``",
+            "`x$`",
+            "$`",
+            "`$",
+            "$`x`$",
+            "\\",
+            "\\$",
+            "\\*",
+            "\\`",
+            "\\]",
+            "\\\n",
+            "\\|",
+            "\\\\|",
+            "<br>",
+            "</u>",
+            "<",
+            "[",
+            "](u)",
+            "](u \"\\\"$\")",
+            "\u{b}",
+            "\u{c}",
+            "*",
+            ".",
+            "\n",
+        ];
+        let before = ["", "", "| a | b |\n|---|---|\n| ", "> ", "- "];
+        let after = ["", "`", "\n\n[a]: /u\n"];
+        assert_one_pass_reads_as_rounds(&pieces, &before, &after, 3000);
+        // comrak takes a vertical tab or a form feed for no space beside a `$`.
+        let pieces = ["$", "a", "5", "\u{b}", "\u{c}", " ", "`c` "];
+        assert_one_pass_reads_as_rounds(&pieces, &["", "`c` "], &[""], 1000);
+        // After `\\`, a `$` opens a formula but closes none.
+        assert_one_pass_reads_as_rounds(&["$\\\\$. ", "$.", "$", "a "], &[""], &[""], 1000);
+    }
+
+    #[test]
+    fn mth_01_amounts_beside_code_escapes_and_tags_take_one_round() {
+        for src in [
+            "`a$b` 5 M$, 3 M$, 2 M$, $x$",
+            r"\* 5 M$, 3 M$, 2 M$ \_ $x$",
+            r"5 M$, 3 M$, 2 M$, [\]a$](u) `c` 3 M$, $x$",
+            "5 M$<br>3 M$<br/>2 M$</u> 4 M$",
+            "| a |\n|---|\n| 5 M$, 3 M$<br>4 M$, `a\\|b$` 2 M$ |\n",
+            "| a |\n|---|\n| 5 M$ \\\\| 3 M$ \\| 4 M$, 2 M$ |\n",
+        ] {
+            let text_dollars = |text: &str| {
+                let arena = Arena::new();
+                let root = parse_document(&arena, text, &options(true));
+                let blocks = text_formulas(root, text).into_iter();
+                blocks
+                    .flat_map(|(_, block)| block_text_openers(text, block).expect(src))
+                    .collect::<Vec<usize>>()
+            };
+            let openers = text_dollars(src);
+            assert!(!openers.is_empty(), "{src}");
+            let escaped = escape_at(src, &openers);
+            assert_eq!(text_dollars(&escaped), [0; 0], "{src}");
+        }
+    }
+
+    #[test]
+    fn mth_01_escaped_pipes_before_a_dollar_leave_it_in_its_place() {
+        // Each cell with its formulas and its text.
+        let cases: &[(&str, &[&str], &str)] = &[
+            (
+                r"\| 5 M$, $x$ \| 3 M$, $y$",
+                &["x", "y"],
+                "| 5 M$, $x$ | 3 M$, $y$",
+            ),
+            (r"\|\|$x$\|\|a$b$ \| $z$", &["x", "z"], "||$x$||a$b$ | $z$"),
+            (
+                r"$a\|b$ \| 5$ \| $c\|d$",
+                &["a|b", "c|d"],
+                "$a|b$ | 5$ | $c|d$",
+            ),
+            (
+                "é\\|€ 5\u{a0}M$ \\| 漢$x$ \\| $y$",
+                &["y"],
+                "é|€ 5\u{a0}M$ | 漢$x$ | $y$",
+            ),
+            (
+                r"`a\|$b$` 5 M$ \| 3 M$ $x$",
+                &["x"],
+                "a|$b$ 5 M$ | 3 M$ $x$",
+            ),
+            (r"\$5 \| 5 M$ \| \$ $x$", &["x"], "$5 | 5 M$ | $ $x$"),
+            (
+                r"&amp;\|5 M$ &#36; \| 3 M$, $x$",
+                &["x"],
+                "&|5 M$ $ | 3 M$, $x$",
+            ),
+            (r"$$x$$ \| 5 M$ \| 3 M$", &["x"], "$$x$$ | 5 M$ | 3 M$"),
+            (r"$x \| 5 $ \| 3 M$, $", &[], "$x | 5 $ | 3 M$, $"),
+            // Backslashes pair from the left: `\\|` is a backslash, then a pipe.
+            (r"q \\| 5 M$, 3 M$", &[], r"q \| 5 M$, 3 M$"),
+            (
+                r"\\| 5 M$, 3 M$, $x$ \\\| 2 M$, 1 M$",
+                &["x"],
+                r"\| 5 M$, 3 M$, $x$ \| 2 M$, 1 M$",
+            ),
+            (
+                r"\\\\| 5 M$, 3 M$ \| 2 M$, $y$",
+                &["y"],
+                r"\\| 5 M$, 3 M$ | 2 M$, $y$",
+            ),
+            (
+                r"`a\\|$b$` 5 M$, 3 M$ \\| $x$",
+                &["x"],
+                r"a\\|$b$ 5 M$, 3 M$ \| $x$",
+            ),
+        ];
+        for (cell, math, plain) in cases {
+            // Twice in the row: the second cell is read from its own start.
+            let table = format!("| a | b |\n|---|---|\n| {cell} | {cell} |\n");
+            assert_eq!(formulas(&table), [*math, *math].concat(), "{cell}");
+            let arena = Arena::new();
+            let cells: Vec<String> = parse_tree(&arena, &table, true)
+                .descendants()
+                .filter(|node| matches!(node.data.borrow().value, NodeValue::TableCell))
+                .skip(2)
+                .map(plain_text)
+                .collect();
+            assert_eq!(cells, [*plain, *plain], "{cell}");
+        }
+    }
+
+    #[test]
     fn mth_01_many_amounts_in_one_block_parse_in_linear_time() {
         // One round per amount took 15 s in a release build for the first one.
-        for text in ["x$y$".repeat(3000), "a$b".repeat(2000)] {
-            let start = std::time::Instant::now();
-            let blocks = parse(&text).value;
-            let elapsed = start.elapsed();
-            assert!(elapsed.as_secs_f64() < 1.0, "{elapsed:?}");
-            assert!(!format!("{blocks:?}").contains("Math("));
+        for (amounts, last, count) in [
+            ("x$y$", "", 3000),
+            ("a$b", "", 2000),
+            (r"5 M$, 3 M$, `a` \* <br>", "", 300),
+            // Each `$5` waits for the last amount to know what it opens.
+            ("US$5, ", "a$b", 8000),
+        ] {
+            crate::linear_time::assert_linear(count, |n| {
+                let blocks = parse(&(amounts.repeat(n) + last)).value;
+                assert!(!format!("{blocks:?}").contains("Math("));
+            });
         }
     }
 

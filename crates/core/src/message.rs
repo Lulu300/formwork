@@ -730,6 +730,10 @@ catalog! {
         en: "Image `{src}` cannot be read; its alt text is kept: {error}",
         fr: "L’image `{src}` ne peut pas être lue ; son texte de remplacement est gardé : {error}",
     }
+    img_02_crop(count) "IMG-02.crop" {
+        en: "The crop of pictures in the document is lost, as Markdown has none: they come back whole, and the next conversion gives them their native size, capped to the text width; pictures concerned: {count}",
+        fr: "Le rognage des images dans le document est perdu, car le Markdown n’en a pas : elles reviennent entières, et la prochaine conversion leur donnera leur taille native, limitée à la largeur du texte ; images concernées : {count}",
+    }
     img_02_size(count) "IMG-02.size" {
         en: "The size pictures have in the document is dropped, as Markdown has none: the next conversion gives them their native size, capped to the text width; pictures concerned: {count}",
         fr: "La taille des images dans le document est perdue, car le Markdown n’en a pas : la prochaine conversion leur donnera leur taille native, limitée à la largeur du texte ; images concernées : {count}",
@@ -853,6 +857,10 @@ catalog! {
     lnk_10_script_link(scheme) "LNK-10.script-link" {
         en: "A `{scheme}:` link could run code; its text is kept without the link",
         fr: "Un lien `{scheme}:` pourrait exécuter du code ; son texte est gardé sans le lien",
+    }
+    lst_03_flattened(depth) "LST-03.flattened" {
+        en: "Lists nested more than {depth} levels deep are flattened; their text is kept",
+        fr: "Les listes imbriquées sur plus de {depth} niveaux sont aplaties ; leur texte est gardé",
     }
     lst_03_too_deep() "LST-03.too-deep" {
         en: "Lists nested deeper than 9 levels are shown at level 9",
@@ -1198,9 +1206,21 @@ catalog! {
         en: "A row has more cells than the header; the table gets {columns} columns",
         fr: "Une ligne a plus de cellules que l’en-tête ; le tableau aura {columns} colonnes",
     }
+    tbl_09_columns(columns) "TBL-09.columns" {
+        en: "A table is far too large for its content: only its first {columns} columns are kept, the most Word allows, and the text of the others is dropped",
+        fr: "Un tableau est bien trop grand pour son contenu : seules ses {columns} premières colonnes sont gardées, le maximum de Word, et le texte des autres est supprimé",
+    }
+    tbl_09_skipped() "TBL-09.skipped" {
+        en: "A table row skips more columns than any table has; its cells now start at the first column",
+        fr: "Une ligne de tableau saute plus de colonnes qu’aucun tableau n’en a ; ses cellules commencent maintenant à la première colonne",
+    }
     tbl_09_span() "TBL-09.span" {
-        en: "A cell span overlaps another cell or passes the last row; it is shortened",
-        fr: "Une fusion de cellules chevauche une autre cellule ou dépasse la dernière ligne ; elle est raccourcie",
+        en: "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
+        fr: "Une fusion de cellules chevauche une autre cellule, dépasse la dernière ligne ou est plus grande qu’un tableau ne le permet ; elle est raccourcie",
+    }
+    tbl_09_unmerged() "TBL-09.unmerged" {
+        en: "The merged cells of a table cover far more cells than it holds; they are split, and the cells next to them may move to other columns",
+        fr: "Les cellules fusionnées d’un tableau couvrent bien plus de cellules qu’il n’en contient ; elles sont séparées, et leurs voisines peuvent changer de colonne",
     }
     tpl_01_not_found(target, key) "TPL-01.not-found" {
         en: "{target} not found in the template; field {key} not filled",

@@ -389,7 +389,8 @@ fn has_any(element: &Node, attributes: &[&str]) -> bool {
 fn first_line_start(ind: &Node) -> i64 {
     let number = |name: &str| ind.attr(name).and_then(|v| v.parse::<i64>().ok());
     let left = number("w:left").or_else(|| number("w:start")).unwrap_or(0);
-    left - number("w:hanging").unwrap_or(0) + number("w:firstLine").unwrap_or(0)
+    left.saturating_sub(number("w:hanging").unwrap_or(0))
+        .saturating_add(number("w:firstLine").unwrap_or(0))
 }
 
 #[derive(Debug)]

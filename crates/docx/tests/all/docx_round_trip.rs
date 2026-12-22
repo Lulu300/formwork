@@ -106,7 +106,16 @@ fn read_back(
     let markdown = |bytes: &[u8]| {
         let output = docx_to_markdown(bytes, &package.profile, &fixture.dir.join("back.md"))
             .map_err(|e| format!("DOCX → MD failed: {e}"))?;
-        let size = |key: &str| matches!(key, "TBL-06.widths" | "IMG-02.size" | "MER-01.resized");
+        let size = |key: &str| {
+            matches!(
+                key,
+                "TBL-06.widths"
+                    | "IMG-02.size"
+                    | "IMG-02.crop"
+                    | "MER-01.resized"
+                    | "MER-01.cropped"
+            )
+        };
         match output.warnings.iter().find(|w| size(w.text.key())) {
             Some(warning) => Err(format!("a size Formwork wrote warns: {warning:?}")),
             None => Ok(output.value.markdown),

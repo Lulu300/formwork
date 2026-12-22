@@ -8,6 +8,7 @@ mod default_profile;
 mod docx_round_trip;
 mod field_read_back;
 mod fixtures;
+mod hostile_docx;
 mod linear;
 #[path = "../../src/linear_time.rs"]
 mod linear_time;

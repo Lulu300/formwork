@@ -132,6 +132,11 @@ fn lay_05_lay_17_a_rule_the_body_style_gives_writes_nothing_but_the_style_is_add
     );
     let body = style_xml(&styles, "FormworkBody");
     assert!(body.contains(r#"<w:ind w:firstLine="567"/>"#) && !body.contains("w:hanging"));
+    // The largest number a file can hold has no opposite.
+    let layout = serde_json::json!({ "body": { "first_line_indent": "0" } });
+    let hanging = normal_with(r#"<w:ind w:hanging="-9223372036854775808"/>"#);
+    let (_, styles) = output(hanging, layout, MARKDOWN);
+    assert!(style_xml(&styles, "FormworkBody").contains(r#"<w:ind w:firstLine="0"/>"#));
     // The other way round: no indent to remove.
     let layout = serde_json::json!({ "body": { "first_line_indent": "0cm" } });
     let (_, styles) = output(|s| s, layout, MARKDOWN);

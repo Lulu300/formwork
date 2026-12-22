@@ -1,5 +1,6 @@
 //! Nested and hostile Markdown: no stack overflow, no memory blow-up, and no text lost
-//! without a warning (HTM-01, FTN-01, FTN-02, INL-09, QUO-01, QUO-03, MTH-01).
+//! without a warning (HTM-01, FTN-01, FTN-02, INL-09, LST-03, QUO-01, QUO-03,
+//! MTH-01, TBL-09).
 
 use std::time::{Duration, Instant};
 
@@ -70,6 +71,65 @@ fn htm_01_deep_nesting_is_flattened_with_one_warning() {
     let quotes = parse_markdown(&format!("{}x", "> ".repeat(5000)));
     assert_eq!(keys(&quotes.warnings), ["QUO-01.nested"]);
     assert!(emit_markdown(&quotes.value).value.contains('x'));
+}
+
+/// LST-03: lists nested past 64 levels, alone or between quotes, are flattened with one
+/// warning, their text kept in order, and the model is shallow enough to write back.
+#[test]
+fn lst_03_deep_lists_are_flattened_with_one_warning() {
+    let lists = |prefix: &str| -> String {
+        (0..1500)
+            .map(|level| format!("{}{prefix}w{level}\n", "  ".repeat(level)))
+            .collect()
+    };
+    let quotes_and_lists: String = (0..700)
+        .map(|level| format!("{}> - w{level}\n", ">   ".repeat(level)))
+        .collect();
+    let words = |markdown: &str| -> Vec<String> {
+        markdown
+            .split_whitespace()
+            .filter(|word| word.starts_with('w'))
+            .map(str::to_owned)
+            .collect()
+    };
+    for (markdown, expected) in [
+        (lists("- "), vec!["LST-03.flattened"]),
+        (lists("- [x] "), vec!["LST-03.flattened"]),
+        (quotes_and_lists, vec!["LST-03.flattened", "QUO-01.nested"]),
+    ] {
+        let parsed = parse_markdown(&markdown);
+        let mut warned = keys(&parsed.warnings);
+        warned.sort_unstable();
+        assert_eq!(warned, expected, "{markdown:.20}");
+        let back = emit_markdown(&parsed.value).value;
+        assert_eq!(words(&back), words(&markdown), "{markdown:.20}");
+    }
+    // 64 levels stay lists.
+    let markdown: String = lists("- ")
+        .lines()
+        .take(64)
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let parsed = parse_markdown(&markdown);
+    assert!(parsed.warnings.is_empty());
+    assert_eq!(emit_markdown(&parsed.value).value, markdown);
+}
+
+/// TBL-09: HTML tables and comments side by side in one block are read one after the
+/// other, however many there are.
+#[test]
+fn tbl_09_thousands_of_tables_in_one_block_are_all_kept() {
+    let table = "<table><tr><td>a</td></tr></table>";
+    let count = 5000;
+    let markdown = format!("{}<!-- c -->{table} b", table.repeat(count));
+    let parsed = parse_markdown(&markdown);
+    assert_eq!(keys(&parsed.warnings), ["HTM-01.html"]);
+    let tables = |blocks: &[Block]| blocks.iter().all(|b| matches!(b, Block::Html(_)));
+    assert_eq!(parsed.value.len(), count + 3);
+    assert!(tables(&parsed.value[..count]));
+    assert_eq!(parsed.value[count], Block::Comment("c".to_owned()));
+    assert!(tables(&parsed.value[count + 1..=count + 1]));
+    assert_eq!(paragraph(&parsed.value[count + 2..]), [text("b")]);
 }
 
 /// FTN-01: footnotes that reference the next one twice, 25 times over, would expand to

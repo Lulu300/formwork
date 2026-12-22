@@ -379,6 +379,12 @@ fn txt_08_tab_becomes_a_space_but_stays_in_code() {
 #[test]
 fn txt_09_special_characters() {
     let run = r#"<w:r><w:t>a</w:t><w:softHyphen/><w:noBreakHyphen/><w:t>b</w:t><w:sym w:font="Symbol" w:char="F0B7"/><w:sym w:font="X" w:char="F0FF"/></w:r>"#;
+    // No character XML allows: the equation placeholders hold one.
+    let none = read(&p(r#"<w:r><w:t>a</w:t><w:sym w:char="0"/></w:r>"#));
+    assert_eq!(
+        none.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
+        ["TXT-09"]
+    );
     let out = read(&p(run));
     assert_eq!(
         out.value,
