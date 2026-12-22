@@ -5,7 +5,7 @@ import FieldsSection from "$lib/components/FieldsSection.svelte";
 import type { FormField } from "$lib/api/documents";
 import type { ProfileField } from "$lib/api/profile";
 import type { ProfilePlace } from "$lib/api/templates";
-import { toRows } from "$lib/profiles";
+import { toRows } from "$lib/profiles/rows";
 import FieldEditor from "./FieldEditor.svelte";
 import PlacePicker from "./PlacePicker.svelte";
 

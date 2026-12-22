@@ -14,7 +14,7 @@
   import ProfileFilters from "$lib/components/ProfileFilters.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { groupProfiles, languageCounts, languageName } from "$lib/profiles";
+  import { groupProfiles, languageCounts, languageName } from "$lib/profiles/list";
   import { shownProfiles } from "$lib/organization.svelte";
   import { outputsFilter } from "$lib/parts.svelte";
   import { importProfileFile, importProfiles, profileList } from "$lib/profiles.svelte";

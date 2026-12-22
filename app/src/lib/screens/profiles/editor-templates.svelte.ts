@@ -17,7 +17,7 @@ import type { ThemeSlot } from "$lib/api/themes";
 import * as profilesApi from "$lib/api/profiles";
 import * as templatesApi from "$lib/api/templates";
 import * as themesApi from "$lib/api/themes";
-import { copyRow, type FieldRow, toRows } from "$lib/profiles";
+import { copyRow, type FieldRow, toRows } from "$lib/profiles/rows";
 import { findProfile, reloadProfiles, renderInBackground } from "$lib/profiles.svelte";
 import { fieldLabel, t } from "$lib/i18n/current.svelte";
 import { showToast } from "$lib/ui/toasts.svelte";

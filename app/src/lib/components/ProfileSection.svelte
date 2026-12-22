@@ -10,7 +10,7 @@
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { type Parts, familyParts } from "$lib/parts";
-  import { knownLanguage, LANGUAGES, languageName, profileDetails, profileTitle } from "$lib/profiles";
+  import { knownLanguage, LANGUAGES, languageName, profileDetails, profileTitle } from "../profiles/list";
   import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";

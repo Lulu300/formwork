@@ -7,7 +7,7 @@
   import PartsChip from "$lib/components/PartsChip.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { familyParts } from "$lib/parts";
-  import { profileDetails, profileTitle } from "$lib/profiles";
+  import { profileDetails, profileTitle } from "$lib/profiles/list";
   import { languageInText } from "$lib/profiles.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";

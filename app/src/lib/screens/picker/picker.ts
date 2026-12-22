@@ -4,7 +4,7 @@
 import type { BuiltInTheme } from "$lib/api/convert";
 import type { ProfileFamily } from "$lib/api/profile";
 import { type PartsFilter, filterByParts } from "$lib/parts";
-import { filterProfiles, folded, type GroupBy, groupProfiles } from "$lib/profiles";
+import { filterProfiles, folded, type GroupBy, groupProfiles } from "$lib/profiles/list";
 
 /** Why a profile is preselected: the file names it, the pinned folder sets it, or the Settings default. */
 export type PreselectReason = "file" | "folder" | "default";

@@ -17,22 +17,17 @@
   import * as templatesApi from "$lib/api/templates";
   import type { MessageKey } from "$lib/i18n";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
+  import { VERSION_FORMATS, fromLdml } from "$lib/profiles/formats";
   import {
     type FieldRow,
     type FieldState,
-    VERSION_FORMATS,
     aliasKey,
-    fromLdml,
-    linkSwitch,
-    listedProperties,
     newRow,
-    propertyRow,
     splitPlaces,
-    targetKind,
-    targetName,
     toField,
     uniqueKey,
-  } from "$lib/profiles";
+  } from "$lib/profiles/rows";
+  import { linkSwitch, listedProperties, propertyRow, targetKind, targetName } from "$lib/profiles/targets";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import Badge from "$lib/ui/Badge.svelte";
   import Button from "$lib/ui/Button.svelte";

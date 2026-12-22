@@ -13,27 +13,29 @@
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import {
     DATE_FORMATS,
-    type DefaultKind,
     FREE_TEXT,
-    type FieldRow,
-    type FieldState,
     VERSION_FORMATS,
     type ValueKind,
-    aliasError,
     choosesKind,
-    fieldAliases,
-    fieldSource,
     formatKind,
     fromLdml,
     kindChange,
+    valueKind,
+  } from "$lib/profiles/formats";
+  import {
+    type DefaultKind,
+    type FieldRow,
+    type FieldState,
+    aliasError,
+    fieldAliases,
+    fieldSource,
     multipleSwitch,
     sourceChoices,
     sourceCycle,
-    standardProperty,
     uniqueKey,
-    valueKind,
     yamlExample,
-  } from "$lib/profiles";
+  } from "$lib/profiles/rows";
+  import { standardProperty } from "$lib/profiles/targets";
   import { debounced } from "$lib/ui/debounce";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";

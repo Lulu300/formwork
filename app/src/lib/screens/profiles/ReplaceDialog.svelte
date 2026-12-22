@@ -10,7 +10,7 @@
   import type { TemplateReport } from "$lib/api/templates";
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
-  import { targetName } from "$lib/profiles";
+  import { targetName } from "$lib/profiles/targets";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Modal from "$lib/ui/Modal.svelte";

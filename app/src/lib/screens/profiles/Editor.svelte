@@ -13,7 +13,9 @@
   import type { MessageKey } from "$lib/i18n";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { type RenderFailure, fieldCounts, profileDetails } from "$lib/profiles";
+  import type { RenderFailure } from "$lib/profiles/files";
+  import { profileDetails } from "$lib/profiles/list";
+  import { fieldCounts } from "$lib/profiles/rows";
   import { type Parts } from "$lib/parts";
   import { findProfile, onProfilesChangedOutside, renderOf, renders } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";

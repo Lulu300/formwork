@@ -6,7 +6,7 @@
   import { t } from "$lib/i18n/current.svelte";
   import PartsChip from "$lib/components/PartsChip.svelte";
   import { familyParts } from "$lib/parts";
-  import { profileDetails } from "$lib/profiles";
+  import { profileDetails } from "$lib/profiles/list";
   import { renderOf } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";

@@ -8,7 +8,7 @@
 
   import { type DocumentFormat, type Outputs, type PdfSource, fileName, folderOf } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
-  import { fileStem } from "$lib/profiles";
+  import { fileStem } from "../profiles/files";
   import Button from "$lib/ui/Button.svelte";
   import PathField from "$lib/ui/PathField.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";

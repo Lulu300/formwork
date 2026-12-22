@@ -19,7 +19,7 @@
   import { t } from "$lib/i18n/current.svelte";
   import { shownProfiles } from "$lib/organization.svelte";
   import { builtInThemes, findTheme, outputsFilter } from "$lib/parts.svelte";
-  import type { GroupBy } from "$lib/profiles";
+  import type { GroupBy } from "$lib/profiles/list";
   import { findProfile, languageInText } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";

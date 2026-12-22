@@ -8,7 +8,7 @@ import type { Warning } from "$lib/api/results";
 import type { ProfilePlace } from "$lib/api/templates";
 import * as templatesApi from "$lib/api/templates";
 import { t } from "$lib/i18n/current.svelte";
-import { TEMPLATE_EXTENSIONS } from "$lib/profiles";
+import { TEMPLATE_EXTENSIONS } from "$lib/profiles/files";
 
 /** What inspecting a template file found: the profile `inspect` proposes, and its places. */
 export interface Inspection {

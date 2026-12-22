@@ -87,7 +87,7 @@
   import { pdfEngines } from "$lib/probes";
   import { exportPdfOf } from "$lib/pdf-export";
   import { closePdfFailure, showPdfFailure, updatePdfFailure } from "$lib/pdf-failure.svelte";
-  import { patternKeys } from "$lib/profiles";
+  import { patternKeys } from "../profiles/files";
   import { findProfile, languageInText } from "$lib/profiles.svelte";
   import { newMarkdownDocument } from "$lib/screens/profiles/actions";
   import { appSettings, changeSettings } from "$lib/settings.svelte";

@@ -10,7 +10,8 @@
   import { fileName } from "$lib/convert";
   import type { MessageKey } from "$lib/i18n";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import { languageName, targetKind, targetName } from "$lib/profiles";
+  import { languageName } from "$lib/profiles/list";
+  import { targetKind, targetName } from "$lib/profiles/targets";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";

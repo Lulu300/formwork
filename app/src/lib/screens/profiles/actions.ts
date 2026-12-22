@@ -12,7 +12,7 @@ import * as resultsApi from "$lib/api/results";
 import * as templatesApi from "$lib/api/templates";
 import { fileName } from "$lib/convert";
 import { fieldLabel, t } from "$lib/i18n/current.svelte";
-import { PROFILE_EXTENSIONS } from "$lib/profiles";
+import { PROFILE_EXTENSIONS } from "$lib/profiles/files";
 import { noteWarnings, reloadProfiles } from "$lib/profiles.svelte";
 import { showToast } from "$lib/ui/toasts.svelte";
 import type { ProfileEditor } from "./profile-editor.svelte";

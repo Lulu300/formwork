@@ -7,7 +7,7 @@
   import type { Preview } from "$lib/api/profiles";
   import * as themesApi from "$lib/api/themes";
   import { t } from "$lib/i18n/current.svelte";
-  import { profileDetails, profileTitle } from "$lib/profiles";
+  import { profileDetails, profileTitle } from "$lib/profiles/list";
   import {
     imageUrl,
     loadPageThumbs,

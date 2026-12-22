@@ -10,7 +10,7 @@
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import PartsChip from "$lib/components/PartsChip.svelte";
-  import { importChoices, importCount } from "$lib/profiles";
+  import { importChoices, importCount } from "$lib/profiles/files";
   import { noteWarnings, reloadProfiles, renderMissingPreviews } from "$lib/profiles.svelte";
   import Badge from "$lib/ui/Badge.svelte";
   import Banner from "$lib/ui/Banner.svelte";

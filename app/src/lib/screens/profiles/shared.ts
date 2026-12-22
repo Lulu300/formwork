@@ -5,7 +5,8 @@ import * as api from "$lib/api/profiles";
 import type { MessageKey } from "$lib/i18n";
 import { t, uiLanguage } from "$lib/i18n/current.svelte";
 import { pluralRules } from "$lib/intl";
-import { FREE_TEXT, type TargetKind } from "$lib/profiles";
+import { FREE_TEXT } from "$lib/profiles/formats";
+import type { TargetKind } from "$lib/profiles/targets";
 import type { IconName } from "$lib/ui/Icon.svelte";
 
 /** The icon and name of each kind of template place. */

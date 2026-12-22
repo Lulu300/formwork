@@ -17,7 +17,8 @@
   import type { MessageKey } from "$lib/i18n";
   import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
   import { type Parts, languageCards } from "$lib/parts";
-  import { LANGUAGES, TEMPLATE_EXTENSIONS, languageName, patternKeys, usedValues } from "$lib/profiles";
+  import { TEMPLATE_EXTENSIONS, patternKeys } from "$lib/profiles/files";
+  import { LANGUAGES, languageName, usedValues } from "$lib/profiles/list";
   import { languageInText, noteWarnings, profileList } from "$lib/profiles.svelte";
   import { confirm } from "$lib/ui/alerts.svelte";
   import Button from "$lib/ui/Button.svelte";

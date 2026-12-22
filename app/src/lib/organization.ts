@@ -2,7 +2,7 @@
 // organization keeps, and the organizations its menu offers.
 
 import type * as api from "./api/profile";
-import { folded } from "./profiles";
+import { folded } from "./profiles/list";
 
 /** The filter value for the profiles without an organization; `null` stands for all. */
 export const NO_ORGANIZATION = "";

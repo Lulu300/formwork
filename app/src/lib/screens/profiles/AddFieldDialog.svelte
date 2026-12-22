@@ -6,7 +6,9 @@
   import type { ProfilePlace } from "$lib/api/templates";
   import * as profilesApi from "$lib/api/profiles";
   import { t } from "$lib/i18n/current.svelte";
-  import { choosesKind, kindFormat, targetError, uniqueKey, type ValueKind } from "$lib/profiles";
+  import { choosesKind, kindFormat, type ValueKind } from "$lib/profiles/formats";
+  import { uniqueKey } from "$lib/profiles/rows";
+  import { targetError } from "$lib/profiles/targets";
   import Button from "$lib/ui/Button.svelte";
   import { debounced } from "$lib/ui/debounce";
   import Modal from "$lib/ui/Modal.svelte";

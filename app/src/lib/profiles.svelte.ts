@@ -16,7 +16,8 @@ import * as profilesApi from "./api/profiles";
 import * as resultsApi from "./api/results";
 import * as themesApi from "./api/themes";
 import { t } from "./i18n/current.svelte";
-import { languageName, PROFILE_EXTENSIONS, type RenderFailure, renderFailure } from "./profiles";
+import { PROFILE_EXTENSIONS, type RenderFailure, renderFailure } from "./profiles/files";
+import { languageName } from "./profiles/list";
 import { clearCovers, forgetStaleCovers } from "./screens/profiles/theme-catalog.svelte";
 import { appSettings, reloadDefaultProfile } from "./settings.svelte";
 

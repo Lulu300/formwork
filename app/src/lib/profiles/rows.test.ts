@@ -1,129 +1,31 @@
 import { describe, expect, it } from "vitest";
 
-import type { ProfileFamily, ProfileField, Variant } from "./api/profile";
-import type { BundleEntry } from "./api/profiles";
-import type { LinkBlock, ProfilePlace, PropertyLink } from "./api/templates";
+import type { ProfileField } from "../api/profile";
+import type { ProfilePlace } from "../api/templates";
+import { changes } from "./changes";
+import { patternKeys } from "./files";
+import { choosesKind, formatKind, FREE_TEXT, kindChange, valueKind } from "./formats";
 import {
   aliasError,
   aliasOptions,
   associateRow,
-  choosesKind,
-  FREE_TEXT,
-  changes,
   fieldAliases,
-  filterProfiles,
-  formatKind,
-  fromLdml,
-  groupProfiles,
-  importChoices,
-  importCount,
   isDropDown,
-  kindChange,
-  isOn,
-  keptLinks,
-  linkSwitch,
-  listedProperties,
-  languageCounts,
-  languageName,
   multipleSwitch,
   newRow,
-  patternKeys,
-  propertyRow,
-  profileDetails,
-  profileTitle,
   rekeyedAliases,
-  remarkedLanguages,
   renamedAliases,
-  renderFailure,
-  setOn,
   sourceChoices,
   sourceCycle,
   splitPlaces,
   splitRow,
-  targetError,
-  targetName,
   toField,
   toFields,
-  toLdml,
   toRows,
   uniqueKey,
-  usedValues,
-  valueKind,
   yamlExample,
-} from "./profiles";
-
-const variant = (fields: Record<string, ProfileField> = {}): Variant => ({
-  template: "templates/fr.docx",
-  body: { start: "marker" },
-  fields,
-  options: {},
-});
-
-const family = (
-  id: string,
-  name: string,
-  more: Partial<ProfileFamily> = {},
-  langs = ["fr"],
-): ProfileFamily => ({
-  id,
-  name,
-  default_lang: langs[0],
-  variants: Object.fromEntries(langs.map((lang) => [lang, variant()])),
-  ...more,
-});
-
-const PROFILES = [
-  family("audit", "Rapport d'audit", { organization: "Acme", kind: "Rapport" }),
-  family("annual", "Annual report", { organization: "acme", kind: "Rapport" }, ["en"]),
-  family("note", "Note interne", { organization: "Interne", kind: "Note" }, ["fr", "en"]),
-  family("default", "Default", {}, ["en"]),
-  family("proc", "Procédure", { organization: "Acme", kind: "Procédure" }, ["fr", "en", "de"]),
-];
-
-describe("the profile list", () => {
-  it("groups by organization, alphabetically, the profiles without one last", () => {
-    const groups = groupProfiles(PROFILES, "organization");
-    expect(groups.map((group) => group.name)).toEqual(["Acme", "Interne", null]);
-    // `Acme` and `acme` are one group; profiles by name.
-    expect(groups[0].profiles.map((p) => p.id)).toEqual(["annual", "proc", "audit"]);
-    expect(groups[2].profiles.map((p) => p.id)).toEqual(["default"]);
-  });
-
-  it("groups by kind", () => {
-    const groups = groupProfiles(PROFILES, "kind");
-    expect(groups.map((group) => group.name)).toEqual(["Note", "Procédure", "Rapport", null]);
-  });
-
-  it("searches the name, organization and kind, ignoring case and accents", () => {
-    const ids = (search: string, lang = "") =>
-      filterProfiles(PROFILES, { search, lang }).map((p) => p.id);
-    expect(ids("procedure")).toEqual(["proc"]);
-    expect(ids("ACME rapport")).toEqual(["audit", "annual"]);
-    expect(ids("interne")).toEqual(["note"]);
-    expect(ids("")).toHaveLength(5);
-    expect(ids("", "de")).toEqual(["proc"]);
-    expect(ids("note", "de")).toEqual([]);
-  });
-
-  it("counts the profiles of each language, most used first", () => {
-    expect(languageCounts(PROFILES)).toEqual([
-      { lang: "en", count: 4 },
-      { lang: "fr", count: 3 },
-      { lang: "de", count: 1 },
-    ]);
-  });
-
-  it("names languages in themselves for lists, and in the UI language for sentences", () => {
-    expect(languageName("de")).toBe("Deutsch");
-    expect(languageName("de", "fr")).toBe("allemand");
-    expect(languageName("und")).toBe("UND");
-  });
-
-  it("suggests the organizations and kinds already used, once each", () => {
-    expect(usedValues(PROFILES, "organization")).toEqual(["Acme", "Interne"]);
-    expect(usedValues(PROFILES, "kind")).toEqual(["Note", "Procédure", "Rapport"]);
-  });
-});
+} from "./rows";
+import { propertyRow, targetError, targetName } from "./targets";
 
 describe("field rows", () => {
   const FIELDS: Record<string, ProfileField> = {
@@ -359,25 +261,6 @@ describe("fields across languages", () => {
   });
 });
 
-describe("free-text dates", () => {
-  it("keep a free-text field a date row and store an empty format", () => {
-    const [row] = toRows({ applicable: { target: "text:JJ/MM/AAAA", format: "" } });
-    expect(row.format).toBe(FREE_TEXT);
-    expect(formatKind(row)).toBe("date");
-    expect(toFields([row])).toEqual({ fields: { applicable: { target: "text:JJ/MM/AAAA", format: "" } } });
-    // Switching back to a date format, or to none, is an ordinary format.
-    expect(toFields([{ ...row, format: "dd/MM/yyyy" }])).toEqual({
-      fields: { applicable: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" } },
-    });
-    expect(toFields([{ ...row, format: "" }])).toEqual({ fields: { applicable: { target: "text:JJ/MM/AAAA" } } });
-  });
-
-  it("have no date default: free text is not a date", () => {
-    const [row] = toRows({ due: { target: "text:[DUE]", format: "", default: { date: "conversion" } } });
-    expect(toFields([row])).toEqual({ fields: { due: { target: "text:[DUE]", format: "" } } });
-  });
-});
-
 describe("keys from labels", () => {
   it("take the next free number when the key is taken", () => {
     expect(uniqueKey("date", ["title"])).toBe("date");
@@ -387,146 +270,6 @@ describe("keys from labels", () => {
   it("list the keys of a file name pattern", () => {
     expect(patternKeys("{title}-V{version}")).toEqual(["title", "version"]);
     expect(patternKeys("report")).toEqual([]);
-  });
-});
-
-describe("date format letters", () => {
-  it("turn French letters into LDML and back", () => {
-    const pairs = [
-      ["JJ/MM/AAAA", "dd/MM/yyyy"],
-      ["JJJJ J MMMM AAAA", "EEEE d MMMM yyyy"],
-      ["J MMM AA", "d MMM yy"],
-      ["AAAA-MM-JJ", "yyyy-MM-dd"],
-      ["MM/AA", "MM/yy"],
-    ];
-    for (const [french, ldml] of pairs) {
-      expect(toLdml(french)).toBe(ldml);
-      expect(fromLdml(ldml)).toBe(french);
-    }
-  });
-
-  it("copy other characters", () => {
-    expect(toLdml("le J/MM, AAAA !")).toBe("le d/MM, yyyy !");
-  });
-});
-
-describe("unsaved changes", () => {
-  const saved = family("acme", "Rapport", { output_name: "{title}" }, ["fr", "en"]);
-  saved.variants.fr.fields = {
-    date: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" },
-    client: { label: "Client", target: "cc:Client" },
-  };
-
-  it("are none for the same profile", () => {
-    expect(changes(saved, structuredClone(saved))).toEqual([]);
-  });
-
-  it("name the family data, each field and its parts, and the typography", () => {
-    const edited = structuredClone(saved);
-    edited.name = "Rapport technique";
-    edited.organization = "Acme";
-    edited.variants.en.options.clean_file_names = false;
-    const fr = edited.variants.fr;
-    fr.fields.date = { ...fr.fields.date, format: "d MMMM yyyy", default: { date: "file" } };
-    delete fr.fields.client;
-    fr.fields.ref = { target: "cc:Ref" };
-    edited.variants.en.typography = { quotes: "german" };
-    expect(changes(saved, edited)).toEqual([
-      { kind: "name" },
-      { kind: "organization" },
-      { kind: "outputName" },
-      { kind: "field", name: "date", lang: "fr", parts: ["format", "default"] },
-      { kind: "fieldAdded", name: "ref", lang: "fr" },
-      { kind: "fieldRemoved", name: "Client", lang: "fr" },
-      { kind: "typography", lang: "en" },
-    ]);
-  });
-
-  it.each(["math", "mermaid"] as const)("name the %s switch of a variant, which is on by default", (option) => {
-    const edited = structuredClone(saved);
-    expect(isOn(edited.variants.fr.options, option)).toBe(true);
-    setOn(edited.variants.fr, option, false);
-    expect(edited.variants.fr.options).toEqual({ [option]: false });
-    expect(changes(saved, edited)).toEqual([{ kind: option, lang: "fr" }]);
-    // Back on, the option goes: the profile is as saved.
-    setOn(edited.variants.fr, option, true);
-    expect(edited.variants.fr.options).toEqual({});
-    expect(changes(saved, edited)).toEqual([]);
-  });
-
-  it("name the one proofing language of a variant, off when absent (TPL-14)", () => {
-    const edited = structuredClone(saved);
-    edited.variants.en.align_proofing = true;
-    expect(changes(saved, edited)).toEqual([{ kind: "proofing", lang: "en" }]);
-  });
-
-  it("tpl_29 tell the languages whose marked template a save marks again", () => {
-    const marked = structuredClone(saved);
-    marked.variants.fr.template = "templates/fr.docx";
-    marked.variants.fr.fields.client.target = "cc:formwork:client";
-    marked.variants.en.template = "templates/en.docx";
-    const edited = structuredClone(marked);
-    expect(remarkedLanguages(marked, edited)).toEqual([]);
-    edited.variants.fr.fields.client.label = "Customer";
-    // English is not marked: its save changes no template.
-    edited.variants.en.fields = { ref: { target: "text:REF" } };
-    expect(remarkedLanguages(marked, edited)).toEqual(["fr"]);
-    // A variant that keeps its original is marked, whatever its fields target.
-    marked.variants.en.original = "originals/en.docx";
-    edited.variants.en.original = "originals/en.docx";
-    expect(remarkedLanguages(marked, edited)).toEqual(["fr", "en"]);
-  });
-
-  it("do not name the variant of a profile with one language", () => {
-    const one = family("memo", "Memo");
-    one.variants.fr.fields = { title: { target: "cc:Title" } };
-    const edited = structuredClone(one);
-    edited.variants.fr.fields.title.required = true;
-    edited.default_lang = "fr";
-    expect(changes(one, edited)).toEqual([{ kind: "field", name: "title", lang: null, parts: ["state"] }]);
-  });
-});
-
-describe("import choices", () => {
-  const entry = (id: string, status: BundleEntry["status"]): BundleEntry => ({
-    id,
-    name: id,
-    languages: ["fr"],
-    parts: "word",
-    status,
-  });
-  const entries = [entry("rapport", "installed"), entry("note", "new"), entry("memo", "installed")];
-
-  it("keep both by default for an installed profile, and nothing for a new one", () => {
-    const choices = importChoices(entries, { memo: "replace" });
-    expect(choices).toEqual({ rapport: "keep_both", memo: "replace" });
-    expect(importCount(entries, choices)).toBe(3);
-  });
-
-  it("count the profiles that are not skipped", () => {
-    const choices = importChoices(entries, { rapport: "skip" });
-    expect(importCount(entries, choices)).toBe(2);
-  });
-});
-
-describe("profile labels", () => {
-  it("name a profile with its organization, and list its organization and kind", () => {
-    const acme = { name: "Rapport technique", organization: "Acme", kind: "Rapport" };
-    expect(profileTitle(acme)).toBe("Acme — Rapport technique");
-    expect(profileTitle({ name: "Mémo" })).toBe("Mémo");
-    expect(profileDetails(acme)).toBe("Acme · Rapport");
-    expect(profileDetails({ kind: "Note" }, null, "memo")).toBe("Note · memo");
-    expect(profileDetails({})).toBe("");
-  });
-});
-
-describe("render failure", () => {
-  it("says a retry failed again only when the error is the same", () => {
-    const first = renderFailure("No table of contents", "after-toc");
-    expect(first.again).toBe(false);
-    expect(renderFailure("No table of contents", "after-toc", first).again).toBe(true);
-    expect(renderFailure("No table of contents", "other detail", first).again).toBe(false);
-    expect(renderFailure("LibreOffice timed out", undefined, first).again).toBe(false);
   });
 });
 
@@ -585,108 +328,6 @@ describe("splitting a field over its places (TPL-29)", () => {
     ]);
     expect(rows.map((r) => [r.state, r.format])).toEqual(Array(3).fill(["required", "dd/MM/yyyy"]));
     expect(new Set(rows.map((r) => r.uid)).size).toBe(3);
-  });
-});
-
-describe("linking a property field (TPL-40)", () => {
-  const rows = (fields: Record<string, ProfileField>) => toRows(fields);
-  const FIELDS: Record<string, ProfileField> = {
-    title: { target: "cc:formwork:title" },
-    "title-2": { source: "title", target: "prop:Title" },
-    company: { target: "prop:Company" },
-    mood: { target: "prop:Mood" },
-    keywords: { target: "prop:Keywords", disabled: true },
-  };
-  const all = rows(FIELDS);
-
-  const state = (property: string, blocked: LinkBlock | null = null): PropertyLink => ({
-    property,
-    linked: false,
-    blocked,
-  });
-  const reasonOf = (name: string, blocked: LinkBlock, rows = all) =>
-    linkSwitch(name, state(name, blocked), ["Title"], rows).reason;
-
-  it("lists the properties every conversion writes, those a field writes and those linked", () => {
-    expect(listedProperties(all, [])).toEqual(["Title", "Subject", "Author", "Keywords", "Company"]);
-    // A profile made before 4.10 has no property field: the author is listed all the same.
-    expect(listedProperties(rows({ owner: { target: "cc:formwork:owner" } }), ["creator", "Mood"])).toEqual([
-      "Title",
-      "Subject",
-      "Author",
-      "Mood",
-    ]);
-  });
-
-  it("shows a property on only when it is linked and the engine can make the link", () => {
-    expect(linkSwitch("Title", state("Title"), ["title"], all)).toEqual({ checked: true, disabled: false, reason: null });
-    expect(linkSwitch("Title", state("Title"), [], all)).toEqual({ checked: false, disabled: false, reason: null });
-    // Saved as linked, but the link cannot be made: off and disabled, never on.
-    const blocked = linkSwitch("Company", state("Company", { reason: "no_control", key: "company" }), ["Company"], all);
-    expect(blocked).toMatchObject({ checked: false, disabled: true });
-    // A control the rows alone cannot judge (a date picker): the engine's answer decides.
-    const control = linkSwitch("Title", state("Title", { reason: "control", control: "Date" }), ["Title"], all);
-    expect(control).toMatchObject({ checked: false, disabled: true });
-    // Until the engine answers, the switch stays off.
-    expect(linkSwitch("Title", undefined, ["Title"], all)).toEqual({ checked: false, disabled: true, reason: null });
-  });
-
-  it("says in plain words why each TPL-40 case cannot be linked, and what to do", () => {
-    expect(reasonOf("Mood", { reason: "custom" })).toEqual({ key: "fields.linkCustom", params: { name: "Mood" }, add: false });
-    expect(reasonOf("Author", { reason: "no_field" })).toEqual({
-      key: "fields.linkNoField",
-      params: { name: "Author" },
-      add: true,
-    });
-    expect(reasonOf("Keywords", { reason: "no_field" })).toEqual({
-      key: "fields.linkDisabled",
-      params: { name: "Keywords" },
-      add: false,
-    });
-    expect(reasonOf("Company", { reason: "no_control", key: "company" })).toEqual({
-      key: "fields.linkNoControl",
-      params: { name: "Company", key: "company" },
-      add: false,
-    });
-    expect(reasonOf("Title", { reason: "control", control: "Date" })).toEqual({
-      key: "fields.linkControl",
-      params: { name: "Title", control: "Date" },
-      add: false,
-    });
-  });
-
-  it("adds the field of a property as a new profile gets it", () => {
-    const fields = (key: string, taken: string[]) => {
-      const row = propertyRow(key, taken, (usual) => `Label of ${usual}`);
-      return [row.key, toField(row)];
-    };
-    // Under another key the field shows the property's name, and reads its key.
-    expect(fields("Title", ["title"])).toEqual([
-      "title-2",
-      { source: "title", label: "Label of title", target: "prop:Title" },
-    ]);
-    expect(fields("Subject", [])).toEqual([
-      "subject",
-      { source: "subtitle", label: "Label of subject", target: "prop:Subject" },
-    ]);
-    expect(fields("Author", [])).toEqual(["author", { target: "prop:Author" }]);
-  });
-
-  it("keeps only the links of enabled standard property fields", () => {
-    expect(keptLinks(["title", "Company", "Keywords", "Mood"], all)).toEqual([
-      "title",
-      "Company",
-    ]);
-    expect(keptLinks(["creator"], rows({ author: { target: "prop:Author" } }))).toEqual(["creator"]);
-  });
-
-  it("lists a changed link as an unsaved change", () => {
-    const saved = {
-      variants: { fr: { fields: {}, options: {} } },
-    } as unknown as ProfileFamily;
-    const edited = structuredClone(saved);
-    edited.variants.fr.linked_properties = ["Title"];
-    expect(changes(saved, edited)).toEqual([{ kind: "links", lang: "fr" }]);
   });
 });
 

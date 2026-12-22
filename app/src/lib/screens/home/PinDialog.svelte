@@ -14,7 +14,7 @@
   import { builtInThemes, findTheme, outputsFilter } from "$lib/parts.svelte";
   import { defaultProfileId, folderName, pinFolder, unpinFolder } from "$lib/pinned.svelte";
   import { findProfile, profileList } from "$lib/profiles.svelte";
-  import { languageName, profileDetails } from "$lib/profiles";
+  import { languageName, profileDetails } from "$lib/profiles/list";
   import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import LinkButton from "$lib/ui/LinkButton.svelte";

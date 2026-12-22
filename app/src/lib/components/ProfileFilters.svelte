@@ -3,7 +3,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
   import { outputsFilter } from "$lib/parts.svelte";
-  import type { GroupBy } from "$lib/profiles";
+  import type { GroupBy } from "../profiles/list";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
 
   interface Props {

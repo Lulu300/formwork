@@ -12,7 +12,7 @@
   import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
   import { defaultProfileId, openFromHome, reconvertFromHome, themeLabel } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
-  import { languageName } from "$lib/profiles";
+  import { languageName } from "$lib/profiles/list";
   import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";

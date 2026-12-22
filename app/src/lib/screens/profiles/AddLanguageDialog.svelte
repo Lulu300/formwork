@@ -9,7 +9,8 @@
 
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
-  import { LANGUAGES, languageName, TEMPLATE_EXTENSIONS } from "$lib/profiles";
+  import { TEMPLATE_EXTENSIONS } from "$lib/profiles/files";
+  import { LANGUAGES, languageName } from "$lib/profiles/list";
   import { languageInText } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";

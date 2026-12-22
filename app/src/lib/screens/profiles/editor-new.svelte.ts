@@ -7,7 +7,8 @@ import * as profilesApi from "$lib/api/profiles";
 import * as templatesApi from "$lib/api/templates";
 import * as themesApi from "$lib/api/themes";
 import { installOrAsk } from "$lib/dialogs";
-import { copyRow, fileStem, toRows } from "$lib/profiles";
+import { fileStem } from "$lib/profiles/files";
+import { copyRow, toRows } from "$lib/profiles/rows";
 import { findProfile } from "$lib/profiles.svelte";
 import { clone, ProfileDraft } from "./editor-draft.svelte";
 

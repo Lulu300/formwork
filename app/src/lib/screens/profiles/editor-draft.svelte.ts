@@ -5,21 +5,20 @@ import type { BakeRequest } from "$lib/api/layout";
 import type { ProfileFamily, ProfileField, Variant } from "$lib/api/profile";
 import type { Warning } from "$lib/api/results";
 import type { ProfilePlace } from "$lib/api/templates";
+import { changes } from "$lib/profiles/changes";
 import {
   aliasKey,
   aliasOptions,
   associateRow,
-  changes,
   type FieldRow,
-  keptLinks,
   type OptionsMapping,
   rekeyedAliases,
   renamedAliases,
-  sameProperty,
   splitRow,
   toField,
   toRows,
-} from "$lib/profiles";
+} from "$lib/profiles/rows";
+import { keptLinks, sameProperty } from "$lib/profiles/targets";
 import { findProfile, profileList } from "$lib/profiles.svelte";
 import { t } from "$lib/i18n/current.svelte";
 import { moveTag } from "$lib/ui/tags";

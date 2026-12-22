@@ -14,7 +14,7 @@
     targetError,
     targetKind,
     targetName,
-  } from "$lib/profiles";
+  } from "$lib/profiles/targets";
   import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import { PLACE_KINDS } from "./shared";

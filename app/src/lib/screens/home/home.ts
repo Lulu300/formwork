@@ -24,7 +24,7 @@ import {
 } from "$lib/convert";
 import { type Language, type MessageKey, pickLanguage } from "$lib/i18n/format";
 import { type Parts, languageParts } from "$lib/parts";
-import { knownLanguage, profileTitle } from "$lib/profiles";
+import { knownLanguage, profileTitle } from "$lib/profiles/list";
 
 /** A UI string by key, with its values, so it follows the UI language. */
 export interface Text {

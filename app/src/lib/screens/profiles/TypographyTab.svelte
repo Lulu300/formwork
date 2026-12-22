@@ -15,7 +15,7 @@
   import * as profilesApi from "$lib/api/profiles";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
-  import { DATE_FORMATS, fromLdml, isOn, setOn } from "$lib/profiles";
+  import { DATE_FORMATS, fromLdml, isOn, setOn } from "$lib/profiles/formats";
   import { languageInText } from "$lib/profiles.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";

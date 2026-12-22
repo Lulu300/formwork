@@ -3,7 +3,7 @@
      variant's language; stored in LDML letters. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
-  import { DATE_LETTERS, fromLdml, toLdml } from "$lib/profiles";
+  import { DATE_LETTERS, fromLdml, toLdml } from "$lib/profiles/formats";
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";
   import { dateExamples } from "./shared";

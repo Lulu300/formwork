@@ -19,7 +19,7 @@ import type {
 import type { ProfileFamily, Variant, VariantOptions } from "$lib/api/profile";
 import type { Language, MessageKey } from "$lib/i18n";
 import { formatNumber, rounded } from "$lib/ui/number";
-import type { Change } from "$lib/profiles";
+import type { Change } from "$lib/profiles/changes";
 import type { AdvancedChange } from "./advanced";
 import type { ThemeChange } from "./theme";
 

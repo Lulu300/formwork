@@ -6,7 +6,7 @@
 import type * as api from "$lib/api/profile";
 import { filterByParts } from "$lib/parts";
 import { outputsFilter } from "$lib/parts.svelte";
-import { type GroupBy, type ProfileGroup, filterProfiles, groupProfiles, languageCounts } from "$lib/profiles";
+import { type GroupBy, type ProfileGroup, filterProfiles, groupProfiles, languageCounts } from "$lib/profiles/list";
 
 /** The state of the profile list, kept while the list is not on screen. */
 export class ListView {
