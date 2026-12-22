@@ -409,21 +409,10 @@ struct Scan {
 /// scan goes back to it.
 fn block_text_openers(text: &str, block: TextBlock) -> Option<Vec<usize>> {
     let TextBlock { range, cell } = block;
-    let content = text.get(range.clone())?;
-    let escapes_only = content.match_indices('\\').all(|(at, _)| {
-        let escaped = content[at + 1..].chars().next();
-        escaped == Some('$') || (cell && escaped == Some('|'))
-    });
-    let plain = escapes_only
-        && !content.contains(['`', '<', '>'])
-        && !["www.", "://", "$$", "[^", "][", "]:"]
-            .iter()
-            .any(|syntax| content.contains(syntax));
-    if !plain {
+    if !holds_simple_text(text.get(range.clone())?, cell) {
         return None;
     }
     let bytes = text.as_bytes();
-    let is_space = |at: usize| matches!(bytes.get(at), Some(&b) if is_comrak_space(b));
     let specials: Vec<usize> = range
         .clone()
         .filter(|&at| matches!(bytes[at], b'$' | b'[' | b']' | b'!'))
@@ -455,17 +444,7 @@ fn block_text_openers(text: &str, block: TextBlock) -> Option<Vec<usize>> {
                     scan.next += 1;
                     continue;
                 }
-                let close = match is_space(at + 1) {
-                    true => None,
-                    false => (index + 1..dollars.len())
-                        .find(|&next| !escaped[next])
-                        .map(|next| dollars[next])
-                        .filter(|&close| {
-                            !is_space(close - 1)
-                                && !bytes.get(close + 1).is_some_and(u8::is_ascii_digit)
-                        }),
-                };
-                match close {
+                match closing_dollar(bytes, &dollars, &escaped, index) {
                     Some(close) if reads_as_text(text, at, close) => {
                         escaped[index] = true;
                         openers.push(at);
@@ -533,6 +512,40 @@ fn block_text_openers(text: &str, block: TextBlock) -> Option<Vec<usize>> {
         }
     }
     Some(openers)
+}
+
+/// Whether `content`, a block or a table `cell`, holds only what [`block_text_openers`]
+/// reads by itself.
+fn holds_simple_text(content: &str, cell: bool) -> bool {
+    let escapes_only = content.match_indices('\\').all(|(at, _)| {
+        let escaped = content[at + 1..].chars().next();
+        escaped == Some('$') || (cell && escaped == Some('|'))
+    });
+    escapes_only
+        && !content.contains(['`', '<', '>'])
+        && !["www.", "://", "$$", "[^", "][", "]:"]
+            .iter()
+            .any(|syntax| content.contains(syntax))
+}
+
+/// Where the formula that `dollars[index]` opens in `bytes` closes, if it opens one:
+/// `escaped` says which of the `dollars` a backslash escapes.
+fn closing_dollar(
+    bytes: &[u8],
+    dollars: &[usize],
+    escaped: &[bool],
+    index: usize,
+) -> Option<usize> {
+    let is_space = |at: usize| matches!(bytes.get(at), Some(&b) if is_comrak_space(b));
+    if is_space(dollars[index] + 1) {
+        return None;
+    }
+    (index + 1..dollars.len())
+        .find(|&next| !escaped[next])
+        .map(|next| dollars[next])
+        .filter(|&close| {
+            !is_space(close - 1) && !bytes.get(close + 1).is_some_and(u8::is_ascii_digit)
+        })
 }
 
 impl Scan {

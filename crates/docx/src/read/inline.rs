@@ -333,15 +333,7 @@ impl Reader<'_> {
     ) {
         let atoms = self.resolve_hidden(atoms);
         if role == Role::CodeBlock {
-            let line = atoms.iter().fold(String::new(), |mut line, atom| {
-                match &atom.leaf {
-                    Leaf::Text(t) | Leaf::Code(t) | Leaf::DisplayMath(t) | Leaf::DisplayText(t) => {
-                        line.push_str(t);
-                    }
-                    _ => {}
-                }
-                line
-            });
+            let line = code_line(&atoms);
             out.push(Item::Para(Para {
                 role,
                 content: if line.is_empty() {
@@ -358,21 +350,7 @@ impl Reader<'_> {
         let display: Vec<Block> = if matches!(role, Role::Heading(_)) || !is_display(&atoms) {
             Vec::new()
         } else {
-            atoms
-                .iter()
-                .filter_map(|atom| match &atom.leaf {
-                    Leaf::DisplayMath(latex) => Some(Block::Math(latex.clone())),
-                    Leaf::DisplayText(code) => Some(Block::CodeBlock {
-                        language: Some("math".to_owned()),
-                        code: code.clone(),
-                    }),
-                    Leaf::Diagram(diagram) => Some(Block::CodeBlock {
-                        language: Some(crate::diagram::LANGUAGE.to_owned()),
-                        code: diagram.source.clone(),
-                    }),
-                    _ => None,
-                })
-                .collect()
+            display_blocks(&atoms)
         };
         let atoms = if display.is_empty() {
             self.place_diagrams(atoms)
@@ -891,20 +869,7 @@ impl Reader<'_> {
                 }
                 "w:footnoteReference" | "w:endnoteReference" => {
                     flush(self, &mut text);
-                    let prefix = if child.name == "w:footnoteReference" {
-                        "f"
-                    } else {
-                        "e"
-                    };
-                    if let Some(blocks) = child.attr("w:id").and_then(|id| self.note(prefix, id)) {
-                        self.push(
-                            out,
-                            Atom {
-                                fmt: 0,
-                                leaf: Leaf::Inline(Inline::Footnote(blocks)),
-                            },
-                        );
-                    }
+                    self.note_reference(child, out);
                 }
                 "w:drawing" | "w:pict" | "w:object" | "mc:AlternateContent" => {
                     flush(self, &mut text);
@@ -919,6 +884,24 @@ impl Reader<'_> {
                 Atom {
                     fmt,
                     leaf: leaf(text),
+                },
+            );
+        }
+    }
+
+    /// A reference to a footnote or an endnote, as the note it holds (FTN).
+    fn note_reference(&mut self, reference: &Node, out: &mut Vec<Atom>) {
+        let prefix = if reference.name == "w:footnoteReference" {
+            "f"
+        } else {
+            "e"
+        };
+        if let Some(blocks) = reference.attr("w:id").and_then(|id| self.note(prefix, id)) {
+            self.push(
+                out,
+                Atom {
+                    fmt: 0,
+                    leaf: Leaf::Inline(Inline::Footnote(blocks)),
                 },
             );
         }
@@ -1249,6 +1232,38 @@ fn list_id(out: &Vec<Atom>) -> usize {
 /// The display equations kept as text so far, as one leaf, emptied.
 fn display_text(lines: &mut Vec<String>) -> Option<Leaf> {
     (!lines.is_empty()).then(|| Leaf::DisplayText(std::mem::take(lines).join("\n")))
+}
+
+/// The text of a code paragraph.
+fn code_line(atoms: &[Atom]) -> String {
+    atoms.iter().fold(String::new(), |mut line, atom| {
+        match &atom.leaf {
+            Leaf::Text(t) | Leaf::Code(t) | Leaf::DisplayMath(t) | Leaf::DisplayText(t) => {
+                line.push_str(t);
+            }
+            _ => {}
+        }
+        line
+    })
+}
+
+/// The blocks of the display equations and diagrams among `atoms`.
+fn display_blocks(atoms: &[Atom]) -> Vec<Block> {
+    atoms
+        .iter()
+        .filter_map(|atom| match &atom.leaf {
+            Leaf::DisplayMath(latex) => Some(Block::Math(latex.clone())),
+            Leaf::DisplayText(code) => Some(Block::CodeBlock {
+                language: Some("math".to_owned()),
+                code: code.clone(),
+            }),
+            Leaf::Diagram(diagram) => Some(Block::CodeBlock {
+                language: Some(crate::diagram::LANGUAGE.to_owned()),
+                code: diagram.source.clone(),
+            }),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Whether atoms hold display equations or diagrams and nothing else but spaces: a
