@@ -4,10 +4,10 @@
 # checkout.
 #
 # The folder serves one job at a time. `take` writes the job's checkout into its `owner`
-# file, and only `release`, after a job that passed, empties that file. So:
-# - Empty: the last job ended well. This one builds on what it left.
+# file, and only `release`, after a job that passed, writes `released` there. So:
+# - `released`: the last job ended well. This one builds on what it left.
 # - It names a running job: this one builds in the `target` of its checkout, as it would alone.
-# - It names a job that failed or was cancelled: what it left is deleted, unread.
+# - Anything else, or no file: the last job failed or was stopped. What it left is deleted, unread.
 # `release` first removes everything built from this repository: the next job always
 # compiles our crates from its own checkout.
 #
@@ -30,7 +30,8 @@ function Lock-Folder {
     try {
         $last = [IO.StreamReader]::new($file).ReadToEnd()
         $age = (Get-Date) - (Get-Item $owner).LastWriteTime
-        if ($last -and (Test-Path $last) -and $age.TotalHours -lt $maxHours) {
+        # `Exists` is false, without an error, for a text that is no path (a power cut can leave one).
+        if ([IO.Directory]::Exists($last) -and $age.TotalHours -lt $maxHours) {
             throw "in use by the job in $last"
         }
         $file.SetLength(0)
@@ -39,7 +40,7 @@ function Lock-Folder {
     } finally {
         $file.Dispose()
     }
-    -not $last
+    $last -eq 'released'
 }
 
 try {
@@ -56,6 +57,7 @@ try {
         Add-Content $env:GITHUB_ENV "CARGO_TARGET_DIR=$target"
         "Building in $target, $($found ? 'with the dependencies of the last run' : 'from nothing')."
     } elseif ($env:CARGO_TARGET_DIR -eq $target) {
+        if ([IO.File]::ReadAllText($owner) -ne $checkout) { throw 'another job took the folder' }
         cargo clean --workspace
         if ($LASTEXITCODE -ne 0) { throw 'cargo clean failed' }
         $files = Get-ChildItem -Recurse -Force $target
@@ -63,7 +65,7 @@ try {
         if ($ours) { throw "cargo clean left $($ours[0])" }
         $size = ($files | Measure-Object Length -Sum).Sum
         if ($size -gt $maxSize) { Remove-Item -Recurse -Force $target }
-        [IO.File]::WriteAllText($owner, '')
+        [IO.File]::WriteAllText($owner, 'released')
         '{0}: {1:N1} GB, {2}.' -f $target, ($size / 1GB), ($size -gt $maxSize ? 'too large, deleted' : 'kept')
     }
 } catch {
