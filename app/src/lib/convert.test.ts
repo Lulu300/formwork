@@ -283,7 +283,7 @@ describe("output type", () => {
   });
 });
 
-describe("fields of theme outputs (WP-56 §1)", () => {
+describe("fields of theme outputs", () => {
   const fields = [field("title", { word: false, required: true }), field("client")];
 
   it("are used only when the conversion makes a theme output", () => {
@@ -319,7 +319,7 @@ describe("convert again", () => {
   });
 });
 
-describe("options of one conversion (WP-187a)", () => {
+describe("options of one conversion", () => {
   const all = { ...freshChoices(), layoutOff: true, typographyOff: true, math: "off", mermaid: "on", output: " out/report.docx " } as const;
 
   it("sends nothing for options left at the default", () => {

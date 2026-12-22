@@ -28,7 +28,7 @@ function variant(): Variant {
 
 const family = (v: Variant): ProfileFamily => ({ id: "acme", name: "Acme", default_lang: "fr", variants: { fr: v } });
 
-describe("options of the Advanced tab (WP-188 item 1)", () => {
+describe("options of the Advanced tab", () => {
   it("writes a value and removes the key when it is unset, so nothing stays written", () => {
     const v = variant();
     setOption(v, "first_h1", "keep");
@@ -40,7 +40,7 @@ describe("options of the Advanced tab (WP-188 item 1)", () => {
     expect(v.options).toEqual({});
   });
 
-  it("writes a separator of spaces, since a single space is a value (WP-188 note)", () => {
+  it("writes a separator of spaces, since a single space is a value", () => {
     const v = variant();
     setOption(v, "author_separator", " ");
     expect(v.options).toEqual({ author_separator: " " });
@@ -61,7 +61,7 @@ describe("options of the Advanced tab (WP-188 item 1)", () => {
   });
 });
 
-describe("version table (WP-188 item 3)", () => {
+describe("version table", () => {
   it("trades two columns when a key is already shown, since each key has one column", () => {
     const v = variant();
     setColumn(v, 0, "changes");
@@ -86,7 +86,7 @@ describe("version table (WP-188 item 3)", () => {
   });
 });
 
-describe("styles (WP-188 item 4)", () => {
+describe("styles", () => {
   it("names a role and removes it, then `styles` itself once empty", () => {
     const v = variant();
     setStyle(v, "code_block", " Code Block 2 ");
@@ -130,7 +130,7 @@ describe("changes of a variant", () => {
   });
 });
 
-describe("theme PDF default (WP-188 item 2)", () => {
+describe("theme PDF default", () => {
   it("sets `pdf: default` next to the other theme texts and removes it with no trace", () => {
     const edited = family(variant());
     setThemePdf(edited, "fr", true);
@@ -145,7 +145,7 @@ describe("theme PDF default (WP-188 item 2)", () => {
   });
 });
 
-describe("typography switch (WP-188 item 5)", () => {
+describe("typography switch", () => {
   it("turns every rule off without touching them, and back on by removing the key", () => {
     const rules: Typography = { quotes: "english", hyphenation: true };
     const off = withTypographyEnabled(rules, false);

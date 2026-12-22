@@ -21,7 +21,7 @@ const page = (props: Record<string, unknown> = {}) =>
     },
   }).body;
 
-describe("options of one conversion (WP-187a)", () => {
+describe("options of one conversion", () => {
   it("is closed by default, so that a user who never opens it sees one line", () => {
     const body = page();
     expect(body).toContain("Options for this conversion");

@@ -693,7 +693,7 @@ describe("field order and option aliases", () => {
   });
 });
 
-describe("an untouched profile (WP-188)", () => {
+describe("an untouched profile", () => {
   it("saves byte for byte as installed, with every setting of the Advanced tab set", () => {
     installed = {
       id: "acme",
