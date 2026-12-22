@@ -16,8 +16,8 @@ export interface Output<T> {
   warnings: Warning[];
 }
 
-/** What failed: the window asks before retrying an existing output or profile (`ErrorKind`); a `cancelled` request was superseded by a newer one. */
-type ErrorKind = "output_exists" | "profile_exists" | "cancelled" | "other";
+/** What failed: the window asks before retrying an existing output or profile (`FailureKind`); a `cancelled` request was superseded by a newer one. */
+type FailureKind = "output_exists" | "profile_exists" | "cancelled" | "other";
 
 /** A failed command (`CommandError`). */
 export interface CommandError {
@@ -27,7 +27,7 @@ export interface CommandError {
   summary?: string;
   /** What a library, the OS or an engine reported, kept as it is; only with a detail. */
   detail?: string;
-  kind: ErrorKind;
+  kind: FailureKind;
   /** The existing output file (`output_exists`) or profile id (`profile_exists`). */
   subject: string | null;
 }

@@ -19,9 +19,10 @@ mod web_page;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::{io, thread};
 
 use clap::{Parser, Subcommand};
-use formwork_ops::{BumpRequest, Error, Output, ProfileStore, profile_store};
+use formwork_ops::{BumpRequest, Cancel, Error, Output, ProfileStore, profile_store};
 
 use crate::convert::ConvertArgs;
 use crate::layout_report::layout_text;
@@ -158,6 +159,22 @@ fn main() -> ExitCode {
     run(cli.command, cli.json).unwrap_or_else(|e| fail(&e, cli.json, on_existing))
 }
 
+/// The stack of a helper that reads documents: nested ones recurse deeply, Typst's compiler
+/// first, which overflows the 1 MiB main-thread stack on Windows and kills the helper before
+/// it can report an error (SMP-10).
+const STACK_SIZE: usize = 64 * 1024 * 1024;
+
+/// Runs `work`, a helper's job, on a thread with a [`STACK_SIZE`] stack.
+fn on_large_stack(work: impl FnOnce() -> io::Result<()> + Send) -> io::Result<()> {
+    thread::scope(|scope| {
+        thread::Builder::new()
+            .stack_size(STACK_SIZE)
+            .spawn_scoped(scope, work)?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 /// Runs one command and prints its result.
 fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
     let store = profile_store();
@@ -180,7 +197,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             ExitCode::SUCCESS
         }
         Command::RunJob => {
-            formwork_ops::job::serve(&store, mcp::helper::serve_call)?;
+            on_large_stack(|| formwork_ops::job::serve(&store, mcp::helper::serve_call))?;
             ExitCode::SUCCESS
         }
         Command::Convert(args) => {
@@ -216,7 +233,9 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             summary_text,
         ),
         Command::Check { file } => {
-            let warnings = formwork_ops::check_file(&store, &file, diagrams::helper().as_deref())?;
+            let cli = diagrams::helper();
+            let warnings =
+                formwork_ops::check_file(&store, &file, cli.as_deref(), &Cancel::default())?;
             report(
                 json,
                 Output {

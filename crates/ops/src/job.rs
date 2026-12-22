@@ -136,8 +136,9 @@ impl Failure {
     }
 }
 
-/// Why no helper took the job: the CLI is missing, cannot start or has another version,
-/// e.g. since an update replaced it, or the request cannot be written. Nothing ran.
+/// Why no helper took the job: the CLI is missing, cannot start, does not know the command
+/// or has another version, e.g. since an update replaced it, or the request cannot be
+/// written. Nothing ran.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoHelper(pub String);
 
@@ -192,7 +193,8 @@ enum Answer<T> {
 
 /// Runs `job` in a helper process of the `formwork` CLI `cli`, on the Formwork folder
 /// `home`, and waits for it as long as the job takes, unless `cancel` stops it. `T` is the
-/// value the [`Job`] names. What the helper wrote on stderr goes to this process's.
+/// value the [`Job`] names. What a helper that took the job wrote on stderr goes to this
+/// process's.
 ///
 /// # Errors
 ///
@@ -215,16 +217,16 @@ pub fn run<T: DeserializeOwned>(
     input.push(b'\n');
     let ended = exchange(cli, home, &input, cancel)
         .map_err(|e| NoHelper(format!("cannot run {}: {e}", cli.display())))?;
-    let _ = io::stderr().write_all(&ended.stderr);
 
     let mut lines = ended.stdout.split(|byte| *byte == b'\n');
     let header = lines.next().unwrap_or_default();
     if header.is_empty() {
-        return Ok(Err(ended.without_answer(cli)));
+        // A helper sends its header before it starts the job.
+        return Err(NoHelper(ended.without_answer(cli)));
     }
-    let unreadable = || Failure::of_helper(format!("{} gave an unreadable answer", cli.display()));
+    let unreadable = || format!("{} gave an unreadable answer", cli.display());
     let Ok(header) = serde_json::from_slice::<Header>(header) else {
-        return Ok(Err(unreadable()));
+        return Ok(Err(Failure::of_helper(unreadable())));
     };
     if !header.is_ours() {
         return Err(NoHelper(format!(
@@ -234,46 +236,59 @@ pub fn run<T: DeserializeOwned>(
             header.protocol
         )));
     }
+    let _ = io::stderr().write_all(&ended.stderr);
     if let Some(error) = header.error {
         let detail = format!("{} refused the request: {error}", cli.display());
         return Ok(Err(Failure::of_helper(detail)));
     }
-    let answer = lines.next().unwrap_or_default();
-    if answer.is_empty() || !ended.status.success() {
+    if !ended.succeeded() {
         clean_after(header.temp.as_deref());
-        return Ok(Err(ended.without_answer(cli)));
     }
-    Ok(read_answer(answer).unwrap_or_else(|_| Err(unreadable())))
+    // A whole answer counts, however the helper ended: the job is done.
+    let answer = lines.next().unwrap_or_default();
+    Ok(read_answer(answer).unwrap_or_else(|_| {
+        let stopped = answer.is_empty() || !ended.succeeded();
+        Err(Failure::of_helper(if stopped {
+            ended.without_answer(cli)
+        } else {
+            unreadable()
+        }))
+    }))
 }
 
 /// How a helper process ended.
 struct Ended {
-    status: ExitStatus,
+    /// An error when the system cannot tell, e.g. for a caller that ignores `SIGCHLD`.
+    status: io::Result<ExitStatus>,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
 }
 
 impl Ended {
-    /// The failure of the helper of `cli` that stopped without an answer. What it said on
-    /// stderr, e.g. a panic, tells why.
-    fn without_answer(&self, cli: &Path) -> Failure {
-        let mut detail = format!(
-            "{} stopped without an answer ({})",
-            cli.display(),
-            self.status
-        );
+    fn succeeded(&self) -> bool {
+        self.status.as_ref().is_ok_and(ExitStatus::success)
+    }
+
+    /// Says that the helper of `cli` stopped without an answer. What it said on stderr,
+    /// e.g. a panic, tells why.
+    fn without_answer(&self, cli: &Path) -> String {
+        let status = match &self.status {
+            Ok(status) => status.to_string(),
+            Err(e) => e.to_string(),
+        };
+        let mut detail = format!("{} stopped without an answer ({status})", cli.display());
         let said = String::from_utf8_lossy(&self.stderr);
         if !said.trim().is_empty() {
             detail.push_str(": ");
             detail.push_str(said.trim());
         }
-        Failure::of_helper(detail)
+        detail
     }
 }
 
 /// Starts the helper of `cli`, writes `input` on its stdin, closed once `cancel` is
 /// cancelled, and waits for its end. The processes that a helper which failed leaves behind
-/// are killed.
+/// are killed. Only a helper that cannot start is an error.
 fn exchange(cli: &Path, home: &Path, input: &[u8], cancel: &Cancel) -> io::Result<Ended> {
     let mut command = cli_command(cli);
     command
@@ -301,14 +316,15 @@ fn exchange(cli: &Path, home: &Path, input: &[u8], cancel: &Cancel) -> io::Resul
         });
         let status = child.wait();
         drop(end);
-        // Before the pipes are read to their end: on Windows, the engines hold them too.
-        if !status.as_ref().is_ok_and(ExitStatus::success) {
+        // Before the pipes are read to their end: on Windows, every process the helper
+        // started holds them too, even after a success.
+        if cfg!(windows) || !status.as_ref().is_ok_and(ExitStatus::success) {
             tree.kill();
         }
         Ok(Ended {
             stdout: stdout.join().expect("a pipe is read"),
             stderr: stderr.join().expect("a pipe is read"),
-            status: status?,
+            status,
         })
     })
 }
@@ -419,7 +435,7 @@ fn answer(
             line(crate::convert(store, &request))
         }
         Job::CheckFile { input, diagram_cli } => {
-            let checked = crate::check_file(store, &input, diagram_cli.as_deref());
+            let checked = crate::check_file(store, &input, diagram_cli.as_deref(), &cancel);
             line(checked.map(|warnings| Output {
                 value: (),
                 warnings,

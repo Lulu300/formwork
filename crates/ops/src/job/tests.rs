@@ -93,6 +93,17 @@ fn a_killed_helper_leaves_no_process_and_no_file() {
     }
 }
 
+/// The job is done: what ends the helper after its answer changes nothing.
+#[test]
+fn a_whole_answer_counts_even_from_a_killed_helper() {
+    let folder = tempfile::tempdir().unwrap();
+    let done = r#"{"done":{"value":null,"warnings":[]}}"#;
+    let cli = fake_cli(&folder, &format!("echo '{done}'\nkill -9 $$"));
+    let ran = check(&cli, &Cancel::default()).expect("a helper");
+    assert_eq!(ran.expect("the answer").warnings, []);
+    assert!(!folder.path().join("formwork-job-x").exists());
+}
+
 #[test]
 fn an_unreadable_answer_is_a_failure() {
     let folder = tempfile::tempdir().unwrap();
@@ -117,6 +128,13 @@ fn a_cli_that_cannot_take_the_job_is_no_helper() {
     fs::write(&other, script.replace(VERSION, "0.1.0")).unwrap();
     let other = reason(&other);
     assert!(other.contains("is Formwork 0.1.0 (protocol 2)"), "{other}");
+
+    // No header: an executable that does not know the command.
+    let cli = folder.path().join("formwork");
+    fs::write(&cli, "#!/bin/sh\nread -r request\necho usage >&2\nexit 2\n").unwrap();
+    let unknown = reason(&cli);
+    assert!(unknown.contains("stopped without an answer"), "{unknown}");
+    assert!(unknown.ends_with(": usage"), "{unknown}");
 
     let job = Job::CheckFile {
         input: OsStr::from_bytes(b"/w/\xff.md").into(),

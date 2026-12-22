@@ -142,9 +142,9 @@ fn a_missing_helper_refuses_every_diagram() {
 }
 
 /// The results of a stand-in for the CLI, a shell script running `body`, within
-/// `per_diagram`.
+/// `per_diagram` and until `cancel`.
 #[cfg(unix)]
-fn render_with(body: &str, per_diagram: Duration) -> Vec<DiagramResult> {
+fn render_until(body: &str, per_diagram: Duration, cancel: Cancel) -> Vec<DiagramResult> {
     use std::os::unix::fs::PermissionsExt;
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("formwork");
@@ -152,9 +152,15 @@ fn render_with(body: &str, per_diagram: Duration) -> Vec<DiagramResult> {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     let renderer = CliRenderer {
         time_per_diagram: per_diagram,
-        ..CliRenderer::new(path)
+        ..CliRenderer::new(path).with_cancel(cancel)
     };
     renderer.render(&requests())
+}
+
+/// [`render_until`], never cancelled.
+#[cfg(unix)]
+fn render_with(body: &str, per_diagram: Duration) -> Vec<DiagramResult> {
+    render_until(body, per_diagram, Cancel::default())
 }
 
 /// The helper's lines for a header of `version` and one drawn diagram.
@@ -224,4 +230,33 @@ fn a_slow_helper_keeps_the_diagrams_already_drawn() {
     assert!(matches!(results[0], DiagramResult::Svg { .. }));
     assert_refused_from(&results, 1, "took too long");
     assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+/// A cancel kills the helper, which would draw for two minutes.
+#[cfg(unix)]
+#[test]
+fn a_cancelled_helper_is_killed() {
+    let folder = tempfile::tempdir().unwrap();
+    let id = folder.path().join("id");
+    let body = format!(
+        "{}\necho $$ > '{}'\nexec sleep 120",
+        header_and_one_result(VERSION),
+        id.display()
+    );
+    let cancel = Cancel::default();
+    let results = std::thread::scope(|scope| {
+        let results = scope.spawn(|| render_until(&body, TIME_PER_DIAGRAM, cancel.clone()));
+        // Until the line is whole.
+        while !std::fs::read_to_string(&id).is_ok_and(|id| id.ends_with('\n')) {
+            assert!(!results.is_finished(), "the helper did not run");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        cancel.cancel();
+        results.join().unwrap()
+    });
+    assert_refused_from(&results, 1, "was cancelled");
+    // Waited for, so its process id is gone.
+    let id = std::fs::read_to_string(id).unwrap();
+    let running = Command::new("kill").args(["-0", id.trim()]).output();
+    assert!(!running.unwrap().status.success(), "the helper still runs");
 }

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::files::{Source, format_of, read_text, replaced_warnings};
-use crate::{Format, chosen_profile, chosen_variant};
+use crate::{Cancel, Format, chosen_profile, chosen_variant};
 
 /// What the app's metadata form shows for a Markdown file (SPEC §6.2, §14).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -198,13 +198,15 @@ fn form_value(
 /// cannot be loaded leaves the choice to the front matter, and the conversion's own
 /// warnings out: the conversion reports it. The diagrams are drawn by the `formwork` CLI
 /// at `diagram_cli`, as in [`ConvertRequest::diagram_cli`](crate::ConvertRequest::diagram_cli),
-/// and each one it refuses is reported (MER-02); nothing is written.
+/// and each one it refuses is reported (MER-02); nothing is written. `cancel` stops the
+/// drawing: the check then fails with the error [`Cancel::caused`] tells apart.
 pub fn check_file(
     store: &ProfileStore,
     path: &Path,
     diagram_cli: Option<&Path>,
+    cancel: &Cancel,
 ) -> Result<Vec<Warning>, Error> {
-    crate::convert::check(store, &read_text(path)?, Some(path), diagram_cli)
+    crate::convert::check(store, &read_text(path)?, Some(path), diagram_cli, cancel)
 }
 
 /// Lints Markdown text, front matter included, against the pitfalls (MCP
@@ -215,9 +217,10 @@ pub fn check_markdown(
     store: &ProfileStore,
     markdown: &str,
     diagram_cli: Option<&Path>,
+    cancel: &Cancel,
 ) -> Result<Vec<Warning>, Error> {
     let markdown = front_matter::lone_cr_as_lf(markdown.to_owned());
-    crate::convert::check(store, &markdown, None, diagram_cli)
+    crate::convert::check(store, &markdown, None, diagram_cli, cancel)
 }
 
 /// Bumps the version of a Markdown file and returns the new version (SPEC §10).

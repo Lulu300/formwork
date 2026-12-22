@@ -103,9 +103,9 @@ pub struct ConvertRequest {
     /// it, as its own field of the [`Job`](crate::job::Job). Markdown input only.
     #[serde(skip)]
     pub diagram_cli: Option<PathBuf>,
-    /// Gives up the helper runs of the theme PDF and the web page, and a Word, LibreOffice
-    /// or ONLYOFFICE PDF export, when cancelled, e.g. a preview that a newer edit
-    /// supersedes or a cancelled MCP call: the conversion then ends with the failure
+    /// Gives up the helper runs of the diagrams, the theme PDF and the web page, and a Word,
+    /// LibreOffice or ONLYOFFICE PDF export, when cancelled, e.g. a preview that a newer
+    /// edit supersedes or a cancelled MCP call: the conversion then ends with the failure
     /// [`Cancel::caused`](crate::Cancel::caused) tells apart. Never read from JSON.
     #[serde(skip)]
     pub cancel: crate::Cancel,

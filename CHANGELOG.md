@@ -12,7 +12,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Changed
 
 - The MCP server runs each tool call that reads a document, a template or a whole profile in a helper process, so its memory no longer grows. On the Mac, after 100 conversions of a document with 10 pictures of 700 KB: 7 MB instead of 482 MB. A call takes 5 to 10 ms more. A helper that crashes fails its own call only, and a server that is killed leaves no PDF engine running.
-- A cancelled MCP call also stops the render of a Word preview.
+- A cancelled MCP call also stops the render of a Word preview and the drawing of Mermaid diagrams. A document whose diagrams were not drawn is not written.
 - The app's "Check" runs in the CLI installed with it, as its conversions do.
 
 ### Fixed
@@ -32,7 +32,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Library API
 
-- `formwork-ops`: the `job` module (`Job`, `Failure`, `FailureKind`, `NoHelper`, `run`, `serve`, `HELPER_COMMAND`, `PROTOCOL`) replaces `app_job`; `render_preview` takes a `Cancel`.
+- `formwork-ops`: the `job` module (`Job`, `Failure`, `FailureKind`, `NoHelper`, `run`, `serve`, `HELPER_COMMAND`, `PROTOCOL`) replaces `app_job`; `render_preview`, `check_file` and `check_markdown` take a `Cancel`; `CliRenderer::with_cancel`.
 - `formwork-pdf`: `remove_killed_exports`.
 
 ## [4.14.0] - 2026-12-18

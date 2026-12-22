@@ -1,5 +1,5 @@
-//! The processes a helper started, to stop the ones that outlive a helper that crashed or
-//! was killed: its process group on macOS and Linux, a job object on Windows.
+//! The processes a helper started, to stop the ones that outlive it, e.g. when it crashed
+//! or was killed: its process group on macOS and Linux, a job object on Windows.
 
 use std::process::{Child, Command};
 

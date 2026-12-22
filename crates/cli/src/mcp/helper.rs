@@ -2,6 +2,9 @@
 //! template or a profile takes goes with the helper. The server would keep it, since the
 //! macOS allocator gives no large block back (SPEC §15).
 
+use std::io::{Write, stderr};
+use std::sync::Once;
+
 use formwork_ops::job::{Job, NoHelper, run};
 use formwork_ops::{Cancel, Language, Output, formwork_home};
 use rmcp::ErrorData;
@@ -29,7 +32,7 @@ enum WireReply {
 /// Calls the tool of `request` in a helper process of this executable, until `cancel` stops
 /// it. A helper that crashes is an error of the tool. `None` when the server is to call the
 /// tool itself: a light one, or any when no helper can take it, e.g. since an update
-/// replaced the executable while the server runs.
+/// replaced the executable while the server runs. The first time, stderr says why.
 pub(super) fn call(
     request: &CallToolRequestParams,
     cancel: &Cancel,
@@ -41,8 +44,11 @@ pub(super) fn call(
         name: request.name.to_string(),
         arguments: request.arguments.clone().unwrap_or_default(),
     };
-    let cli = crate::diagrams::helper()?;
-    match run(&cli, &formwork_home(), &job, cancel) {
+    let ran = match crate::diagrams::helper() {
+        Some(cli) => run(&cli, &formwork_home(), &job, cancel),
+        None => Err(NoHelper("the system does not name the executable".into())),
+    };
+    match ran {
         Ok(Ok(Output { value, .. })) => Some(match value {
             WireReply::Result(result) => Ok(result.into()),
             WireReply::Error(error) => Err(error),
@@ -51,7 +57,17 @@ pub(super) fn call(
             let message = ContentBlock::text(failure.text.render(Language::En));
             Some(Ok(CallToolResult::error(vec![message]).into()))
         }
-        Err(NoHelper(_)) => None,
+        Err(NoHelper(reason)) => {
+            static SAID: Once = Once::new();
+            SAID.call_once(|| {
+                // A closed stderr is no reason to fail the call.
+                let _ = writeln!(
+                    stderr(),
+                    "formwork mcp: no helper process, the calls run in the server: {reason}"
+                );
+            });
+            None
+        }
     }
 }
 

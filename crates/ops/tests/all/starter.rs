@@ -10,7 +10,9 @@ use formwork_core::profile::{
     BodyStart, DateDefault, Field, FieldDefault, HistoryColumn, HistoryOrder, Target, VersionTable,
 };
 use formwork_core::{FamilyPackage, Profile};
-use formwork_ops::{ConvertRequest, Error, check_file, convert, document_starter, new_document};
+use formwork_ops::{
+    Cancel, ConvertRequest, Error, check_file, convert, document_starter, new_document,
+};
 
 const ACME: &str = "acme-note";
 
@@ -304,7 +306,7 @@ fn the_starter_converts_and_checks_without_a_warning_and_comes_back_the_same() {
         let input = home.work().join(format!("starter-{lang}.md"));
         let written = new_document(&home.store(), &input, ACME, Some(lang), false).unwrap();
         assert_eq!(written.value, input);
-        let check = check_file(&home.store(), &input, None).unwrap();
+        let check = check_file(&home.store(), &input, None, &Cancel::default()).unwrap();
         assert_eq!(check, [], "check {lang}");
 
         let request = ConvertRequest {
@@ -500,7 +502,11 @@ fn a_language_without_a_word_template_starts_with_title_date_and_version() {
     for (id, lang) in [("orbis", "fr"), (ACME, "de")] {
         let input = home.work().join(format!("starter-{id}.md"));
         new_document(&store, &input, id, Some(lang), false).unwrap();
-        assert_eq!(check_file(&store, &input, None).unwrap(), [], "check {id}");
+        assert_eq!(
+            check_file(&store, &input, None, &Cancel::default()).unwrap(),
+            [],
+            "check {id}"
+        );
         let request = ConvertRequest {
             input,
             to: vec![formwork_ops::Format::Html],
@@ -578,7 +584,10 @@ fn tpl_41_a_multiple_field_is_a_list_with_a_comment_and_converts_without_a_warni
 
     let input = home.work().join("lists.md");
     new_document(&home.store(), &input, ACME, Some("fr"), false).unwrap();
-    assert_eq!(check_file(&home.store(), &input, None).unwrap(), []);
+    assert_eq!(
+        check_file(&home.store(), &input, None, &Cancel::default()).unwrap(),
+        []
+    );
     let request = ConvertRequest {
         input,
         ..ConvertRequest::default()
@@ -641,7 +650,10 @@ fn the_starter_of_the_built_in_profile_converts_without_a_warning() {
     let home = Home::new();
     let input = home.work().join("default.md");
     new_document(&home.store(), &input, "default", None, false).unwrap();
-    assert_eq!(check_file(&home.store(), &input, None).unwrap(), []);
+    assert_eq!(
+        check_file(&home.store(), &input, None, &Cancel::default()).unwrap(),
+        []
+    );
     let request = ConvertRequest {
         input,
         ..ConvertRequest::default()

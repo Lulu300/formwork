@@ -53,7 +53,7 @@ pub(super) fn from_markdown(
     let paths = job.plan.paths(request, &job.output)?;
     let candidates = paths.preflight(request)?;
 
-    let helper = crate::diagram::renderer(request.diagram_cli.as_deref());
+    let helper = crate::diagram::renderer(request.diagram_cli.as_deref(), &request.cancel);
     // The DOCX, the theme PDF and the web page share the diagrams: each is drawn once
     // (MER-01).
     let renderer = crate::diagram::Shared::new(helper.as_ref());
@@ -89,6 +89,7 @@ pub(super) fn from_markdown(
         });
         let written = (|| {
             let made = make_outputs(request, &job, &prepared, &renderer, &paths)?;
+            renderer.finished(&request.cancel)?;
             let docx = made.docx.as_deref();
             let mut warnings = made.warnings;
             warnings.extend(job.warnings);
