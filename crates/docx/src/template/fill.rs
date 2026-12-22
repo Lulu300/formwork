@@ -845,13 +845,7 @@ fn fill_choice(
     for group in checkbox::find(checkbox::groups(&paragraphs, xml), key, label) {
         let mut chosen = Vec::new();
         for (i, value) in values.iter().enumerate() {
-            let at = group
-                .options
-                .iter()
-                .position(|o| same_text(&o.label, value))
-                .or_else(|| options.iter().position(|o| same_text(o, value)))
-                .filter(|&at| at < group.options.len());
-            match at {
+            match checkbox::position(&group, value, options) {
                 Some(at) => chosen.push(at),
                 None if !unknown.contains(&i) => unknown.push(i),
                 None => {}

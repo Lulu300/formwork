@@ -4,7 +4,7 @@ use std::env;
 use std::fmt::Display;
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use formwork_core::front_matter::lone_cr_as_lf;
 use formwork_core::{Error, Warning, message};
@@ -124,10 +124,12 @@ pub(crate) struct Kept {
     pub(crate) overwritten: bool,
     /// The file system refused a full flush as unsupported, and a plain one was used.
     pub(crate) weak_flush: bool,
+    /// The replaced file, under a temporary name, when it could not be removed.
+    pub(crate) left: Option<PathBuf>,
 }
 
-/// The ENC-06 warnings of a replaced file `path`: the extended attributes it lost and a
-/// save by another program that it overwrote; none when all was kept.
+/// The ENC-06 warnings of a replaced file `path`: the extended attributes it lost, a save by
+/// another program that it overwrote, a replaced file left behind; none when all was kept.
 pub(crate) fn replaced_warnings(path: impl Display, kept: &Kept) -> Vec<Warning> {
     let path = path.to_string();
     let mut warnings = Vec::new();
@@ -136,6 +138,10 @@ pub(crate) fn replaced_warnings(path: impl Display, kept: &Kept) -> Vec<Warning>
     }
     if kept.weak_flush {
         warnings.push(Warning::new(message::enc_06_flush_weakened(&path)));
+    }
+    if let Some(left) = &kept.left {
+        let text = message::enc_06_replaced_left(&path, left.display());
+        warnings.push(Warning::new(text));
     }
     if !kept.lost.is_empty() {
         let names = kept.lost.join(", ");

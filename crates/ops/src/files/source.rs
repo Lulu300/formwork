@@ -50,10 +50,11 @@ impl Source {
     /// Formwork writers take turns. The file is compared with what was read, then again
     /// once the new bytes are ready beside it, just before they replace it: bytes, size,
     /// modification time and, on macOS and Linux, identity. A save by another program in
-    /// between leaves the file alone. On macOS and Linux the compared file stays open, so
-    /// a save written into it after that last comparison is still seen once it is
-    /// replaced, and reported as overwritten. A file with other hard links is written in
-    /// place (see [`write_keeping_flushed`]).
+    /// between leaves the file alone; where the file system can swap two files, so does one
+    /// in the instant before the replacement. On macOS and Linux the compared file stays
+    /// open, so a save written into it later is still seen once it is replaced, and reported
+    /// as overwritten. A file with other hard links is written in place (see
+    /// [`write_keeping_flushed`]).
     pub(crate) fn write_back(&self, data: impl Read) -> Result<Replaced, Error> {
         let _turn = writers_turn()?;
         // The file a link points to is rewritten, and the link stays.
@@ -78,9 +79,8 @@ impl Source {
             OpenOptions::new().write(true).open(&target)?;
             // Windows cannot rename over a file that is open.
             let compared = cfg!(unix).then_some(compared);
-            let Some(written) =
-                write_keeping_flushed(&target, data, || self.holds(&target, &stamp))?
-            else {
+            let unchanged = |file: &Path| self.holds(file, &stamp);
+            let Some(written) = write_keeping_flushed(&target, data, Some(&unchanged))? else {
                 return Ok(Replaced::Changed);
             };
             let overwritten = compared.is_some_and(|file| saved_since(&file, &target, &stamp));
@@ -88,6 +88,7 @@ impl Source {
                 lost: written.lost,
                 overwritten,
                 weak_flush: !written.full_flush,
+                left: written.left,
             }))
         };
         match attempt() {
@@ -97,10 +98,11 @@ impl Source {
         }
     }
 
-    /// Whether `target` still holds what was read, untouched since `stamp` was taken.
-    fn holds(&self, target: &Path, stamp: &Stamp) -> io::Result<bool> {
-        match fs::metadata(target) {
-            Ok(meta) if Stamp::of(&meta) == *stamp => Ok(fs::read(target)? == self.bytes),
+    /// Whether `file`, the source or the source renamed, still holds what was read,
+    /// untouched since `stamp` was taken.
+    fn holds(&self, file: &Path, stamp: &Stamp) -> io::Result<bool> {
+        match fs::metadata(file) {
+            Ok(meta) if Stamp::of(&meta) == *stamp => Ok(fs::read(file)? == self.bytes),
             Ok(_) => Ok(false),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
             Err(e) => Err(e),
@@ -293,6 +295,7 @@ mod tests {
             lost: vec!["user.tag".into()],
             overwritten: true,
             weak_flush: true,
+            left: Some(".formwork-1.tmp".into()),
         };
         let keys: Vec<_> = replaced_warnings("doc.md", &kept)
             .iter()
@@ -303,6 +306,7 @@ mod tests {
             [
                 "ENC-06.source-overwritten",
                 "ENC-06.flush-weakened",
+                "ENC-06.replaced-left",
                 "ENC-06.attributes-lost"
             ]
         );
