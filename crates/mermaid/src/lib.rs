@@ -19,8 +19,9 @@ use merman::{
 
 use crate::fonts::LoadedFont;
 
-/// How long one diagram may take to lay out and draw.
-const DEADLINE: Duration = Duration::from_secs(2);
+/// How long one diagram may take to lay out and draw. An unoptimised build on a loaded
+/// machine is far slower, hence the wide margin there.
+const DEADLINE: Duration = Duration::from_secs(if cfg!(debug_assertions) { 30 } else { 2 });
 
 /// Draws Mermaid diagrams in process, following Mermaid 12.3.0.
 #[derive(Debug, Default, Clone, Copy)]

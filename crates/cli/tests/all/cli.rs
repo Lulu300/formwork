@@ -14,6 +14,7 @@ use serde_json::Value;
 
 /// The outcome of one run of the binary.
 struct Run {
+    args: String,
     code: i32,
     stdout: String,
     stderr: String,
@@ -22,6 +23,20 @@ struct Run {
 impl Run {
     fn json(&self) -> Value {
         serde_json::from_str(&self.stdout).expect("JSON on stdout")
+    }
+}
+
+/// With `--json` the warnings are on stdout, which the assertions on the exit code do not
+/// show: a failing test prints them after its panic message.
+impl Drop for Run {
+    fn drop(&mut self) {
+        if std::thread::panicking()
+            && let Ok(json) = serde_json::from_str::<Value>(&self.stdout)
+            && let Some(warnings) = json["warnings"].as_array()
+            && !warnings.is_empty()
+        {
+            eprintln!("{} warned: {}", self.args, json["warnings"]);
+        }
     }
 }
 
@@ -34,6 +49,7 @@ fn formwork(home: &Home, args: &[&str]) -> Run {
         .output()
         .expect("run formwork");
     Run {
+        args: format!("{args:?}"),
         code: output.status.code().expect("exit code"),
         stdout: String::from_utf8(output.stdout).expect("UTF-8 stdout"),
         stderr: String::from_utf8(output.stderr).expect("UTF-8 stderr"),
@@ -854,7 +870,7 @@ fn profile_list_filters_by_organization_kind_and_language() {
     let list = |filter: &[&str]| -> String {
         let run = formwork(&home, &[&["profile", "list"], filter].concat());
         assert_eq!(run.code, 0, "{}", run.stderr);
-        run.stdout
+        run.stdout.clone()
     };
     assert_eq!(
         list(&["--organization", "acme"]),
@@ -1539,7 +1555,7 @@ fn profile_template_mark_and_export_keep_the_original() {
 #[test]
 fn profile_save_writes_an_edited_mapping_over_the_profile() {
     let home = Home::new();
-    let shown = formwork(&home, &["profile", "show", "corp"]).stdout;
+    let shown = formwork(&home, &["profile", "show", "corp"]).stdout.clone();
     home.write(
         "corp.yaml",
         shown.replace("name: Corporate", "name: Edited corporate"),
@@ -1648,7 +1664,7 @@ fn profile_export_and_import_bundles_with_a_choice_for_installed_ids() {
         (removed.code, removed.stdout.as_str()),
         (0, "corp\ncorp-2\ndefault\ndefault-2\n")
     );
-    let listed = formwork(&home, &["profile", "list"]).stdout;
+    let listed = formwork(&home, &["profile", "list"]).stdout.clone();
     assert!(listed.starts_with("default\tDefault\t"), "{listed}");
     assert_eq!(listed.lines().count(), 1);
 
@@ -2785,7 +2801,7 @@ fn theme_texts_are_edited_in_files_and_the_typography_is_linked_and_unlinked() {
     assert!(owns(&set));
     // The profile as shown, without its `modified` stamp: a save stamps it to the second.
     let show = || {
-        let shown = run(&["profile", "show", "acme"]).stdout;
+        let shown = run(&["profile", "show", "acme"]).stdout.clone();
         let lines = shown.lines().filter(|line| !line.starts_with("modified:"));
         lines.collect::<Vec<_>>().join("\n")
     };
@@ -2956,7 +2972,7 @@ fn profile_set_changes_the_four_values_and_keeps_the_rest() {
         "{}",
         cleared.stderr
     );
-    let shown = formwork(&home, &["profile", "show", "corp"]).stdout;
+    let shown = formwork(&home, &["profile", "show", "corp"]).stdout.clone();
     assert!(!shown.contains("output_name"), "{shown}");
 
     // PRF-02: a pattern that cannot name a file is refused, nothing is saved.
@@ -3031,7 +3047,7 @@ fn profile_import_dry_run_lists_the_outcomes_and_writes_nothing() {
             extra,
         ]
         .concat();
-        formwork(&home, &args).stdout
+        formwork(&home, &args).stdout.clone()
     };
     // No flag: the installed profile is a conflict, the new one would be added.
     assert_eq!(
@@ -3083,7 +3099,9 @@ fn theme_list_and_new_theme_profiles_in_several_languages() {
         ],
     );
     assert_eq!(created.code, 0, "{}", created.stderr);
-    let listed = formwork(&home, &["profile", "list", "--lang", "fr"]).stdout;
+    let listed = formwork(&home, &["profile", "list", "--lang", "fr"])
+        .stdout
+        .clone();
     assert!(listed.contains("look\t"), "{listed}");
     assert!(listed.contains("fr,en"), "{listed}");
 }
@@ -3162,7 +3180,7 @@ fn profile_dir_copies_or_moves_the_profiles_with_a_conflict_choice() {
 #[test]
 fn prf_02_a_malformed_output_name_warns_on_save_and_is_refused_by_set() {
     let home = Home::new();
-    let shown = formwork(&home, &["profile", "show", "corp"]).stdout;
+    let shown = formwork(&home, &["profile", "show", "corp"]).stdout.clone();
     let edited: Vec<String> = shown
         .lines()
         .filter(|line| !line.starts_with("output_name:"))

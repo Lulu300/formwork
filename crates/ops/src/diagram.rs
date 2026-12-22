@@ -40,9 +40,11 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long the helper may take to start and send its header.
 const TIME_TO_START: Duration = Duration::from_secs(5);
 
-/// How long the helper may take per diagram, well above the renderer's own 2 s limit per
-/// diagram, so that slow diagrams do not use up the time of the others.
-const TIME_PER_DIAGRAM: Duration = Duration::from_secs(5);
+/// How long the helper may take per diagram, well above the renderer's own limit per
+/// diagram (2 s, 30 s in an unoptimised build), so that slow diagrams do not use up the
+/// time of the others. It shares one deadline with [`TIME_TO_START`], so the wide margin
+/// of an unoptimised build on a loaded machine covers a slow start too.
+const TIME_PER_DIAGRAM: Duration = Duration::from_secs(if cfg!(debug_assertions) { 60 } else { 5 });
 
 /// What the client writes on the helper's stdin.
 #[derive(Serialize, Deserialize)]
