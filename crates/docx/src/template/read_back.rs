@@ -213,13 +213,14 @@ pub(crate) fn read_back(
     let assumed = match (&metadata.history_table, &profile.version_table) {
         (None, Some(table)) => {
             let body = &document.body;
-            version_table::assumed_record(
+            version_table::record(
                 main,
                 body,
                 profile,
                 table,
                 front_matter,
                 lang.as_deref(),
+                version_table::RecordedRows::Assumed,
             )?
         }
         _ => None,

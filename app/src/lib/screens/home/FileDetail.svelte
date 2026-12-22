@@ -84,7 +84,7 @@
   }
 
   async function again() {
-    if (conversion) reconvertFromHome(conversion);
+    if (conversion) await reconvertFromHome(conversion);
     else await openFromHome(item.path);
   }
 

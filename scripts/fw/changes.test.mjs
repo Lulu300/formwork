@@ -13,13 +13,16 @@ const script = join(import.meta.dirname, "changes.mjs");
 
 test("changed paths select the jobs, and anything unknown selects them all", () => {
   for (const [expected, ...paths] of [
-    ["tooling", "docs/checks.md", "docs/spec/cli.md", "README.md", "scripts/fw/docs.test.mjs", "scripts/board.mjs"],
+    ["tooling", "docs/checks.md", "docs/ci.md", "docs/release/word.md", "docs/spec/cli.md", "docs/spec/template-fill.md",
+      "docs/spec/cli-files.md", "README.md", "scripts/fw/docs.test.mjs", "scripts/board.mjs"],
     ["tooling app windows", "app/src/lib/api.ts", "docs/checks.md"],
     ["tooling app dependencies msrv windows", "app/package-lock.json"],
     ["tooling linux app windows", "crates/core/src/lib.rs"],
     ["tooling linux app windows", "docs/GUIDE.md"],
     ["tooling linux app windows", "docs/spec/mcp.md"],
+    ["tooling linux app windows", "docs/spec/mcp-profiles.md"],
     ["tooling linux app windows", "docs/pitfalls/TPL.md"],
+    ["tooling linux app windows", "docs/pitfalls/TPL-24.md"],
     ["tooling linux app windows", "tests/fixtures/hdg/input.md"],
     ["tooling linux windows", "crates/render/src/lib.rs"],
     [full, "crates/core/Cargo.toml"],

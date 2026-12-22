@@ -71,7 +71,7 @@ export function joined(parts: Segment[]): string {
 }
 
 /** The tokens of `text`, in order; `null` when a brace is not closed. */
-export function tokensOf(text: string): string[] | null {
+function tokensOf(text: string): string[] | null {
   const parts = segments(text);
   return parts && parts.flatMap((part) => (part.kind === "token" ? [part.token] : []));
 }

@@ -48,7 +48,7 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     timeout-minutes: 5
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
@@ -67,7 +67,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'tooling')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     steps:
       # The private path check reads every commit since origin/main.
       - uses: actions/checkout@v4
@@ -80,7 +80,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'linux')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     env:
       # The checks below reuse the debug build of the tests instead of a release build.
       FORMWORK_CARGO_PROFILE: dev
@@ -96,11 +96,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      # The compiled dependencies, without our own crates (docs/RELEASE.md, "Rust cache"). Only a
+      # The compiled dependencies, without our own crates (docs/ci.md, "Rust cache"). Only a
       # full run of `main` writes them. `prefix-key` names the image of the job.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          prefix-key: formwork-1.100.1-3-24.04
+          prefix-key: formwork-1.100.1-4-24.04
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' && github.event.inputs.jobs != 'lint' }}
       - if: github.event_name == 'workflow_dispatch' && github.event.inputs.jobs == 'lint'
@@ -148,13 +148,13 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'app')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-22.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          prefix-key: formwork-1.100.1-3-22.04
+          prefix-key: formwork-1.100.1-4-22.04
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' && github.event.inputs.jobs != 'lint' }}
       - if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
@@ -172,7 +172,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'dependencies')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -188,7 +188,7 @@ jobs:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'msrv')
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     steps:
       - uses: actions/checkout@v4
       # Keep in step with `rust-version` in Cargo.toml: the image holds that Rust
@@ -210,7 +210,7 @@ jobs:
     needs: [changes, tooling, linux, app, dependencies, msrv, windows]
     if: always()
     runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-3-24.04
+    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-4-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4

@@ -16,7 +16,7 @@ export const DEFAULT_THEME = "paper";
 const BUILT_IN = "default";
 
 /** The parts of something with a Word template (`word`), a theme (`theme`), or both. */
-export function partsOf(word: boolean, theme: boolean): Parts {
+function partsOf(word: boolean, theme: boolean): Parts {
   if (word && theme) return "word+theme";
   return theme ? "theme" : "word";
 }

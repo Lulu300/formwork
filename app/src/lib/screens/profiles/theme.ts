@@ -11,7 +11,7 @@ import type { SelectOption } from "$lib/ui/Select.svelte";
 import { plural } from "./shared";
 
 /** The accent swatches offered besides the base theme's own colour. */
-export const ACCENTS = ["#5E3A8C", "#1E5B4A", "#7A1F3D", "#B5541C", "#4F3F9A", "#2A353D"];
+const ACCENTS = ["#5E3A8C", "#1E5B4A", "#7A1F3D", "#B5541C", "#4F3F9A", "#2A353D"];
 
 /** The deepest heading level a theme TOC lists. */
 export const MAX_TOC_DEPTH = 6;
@@ -227,7 +227,7 @@ export const changedWords = (words: Record<string, string>, builtIn: Record<stri
   Object.entries(words).filter(([key, text]) => text !== "" && text !== builtIn[key]).length;
 
 /** How many of the five texts the language `lang` sets itself, and how many it takes from the default language. */
-export function textCounts(family: api.ProfileFamily, lang: string): { own: number; inherited: number } {
+function textCounts(family: api.ProfileFamily, lang: string): { own: number; inherited: number } {
   const inherited = THEME_TEXTS.filter((which) => inherits(family, lang, which)).length;
   const own = THEME_TEXTS.filter((which) =>
     lang === family.default_lang
@@ -287,7 +287,7 @@ export function withTypographyEnabled(rules: api.Typography, on: boolean): api.T
 }
 
 /** The typography rules the Typographie section edits, in its order. */
-export const TYPOGRAPHY_RULES = [
+const TYPOGRAPHY_RULES = [
   "space_before",
   "quotes",
   "apostrophe",

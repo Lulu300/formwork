@@ -14,7 +14,7 @@ import type { Parts } from "./parts";
  * text, or for a date field the day of the conversion or the day the input file was last
  * modified.
  */
-export type FieldDefault = string | { date: "conversion" | "file" };
+type FieldDefault = string | { date: "conversion" | "file" };
 
 /** How the values of a field with several values show in Word: one per line, or on one line separated by commas. */
 export type Join = "line" | "comma";
@@ -220,7 +220,7 @@ export interface OutsideBody {
 }
 
 /** What a template gives a rule that takes a value, and where (`formwork_core::layout::ValueReport`, 4.7). */
-export interface ValueReport<T> {
+interface ValueReport<T> {
   /** `null` when the template does not say. */
   value: T | null;
   sources: RuleSource[];
@@ -320,7 +320,7 @@ export type BakeChange =
   | { kind: "language"; style: string; from: string; to: string };
 
 /** A style whose proofing language differs from the variant's (`formwork_docx::StyleLanguage`, V4-D4). */
-export interface StyleLanguage {
+interface StyleLanguage {
   style: string;
   /** Its language, e.g. `en-US`. */
   lang: string;
@@ -438,13 +438,13 @@ export type StyleRole =
 export type TocShow = "auto" | "always" | "never";
 
 /** The paper size of a theme PDF. */
-export type PageSize = "a4" | "letter";
+type PageSize = "a4" | "letter";
 
 /** The colours of a theme web page; `auto` follows the reader's system. */
-export type ColorScheme = "auto" | "light" | "dark";
+type ColorScheme = "auto" | "light" | "dark";
 
 /** Where the fonts of a theme web page come from: inside the file, or the reader's own. */
-export type HtmlFonts = "embed" | "system";
+type HtmlFonts = "embed" | "system";
 
 /**
  * The theme part of a profile (`formwork_core::theme::Theme`, V4-D12): one look for every
@@ -877,7 +877,7 @@ export interface LoadedSettings {
 }
 
 /** A PDF engine found on this computer (`commands::FoundEngine`). */
-export interface FoundEngine {
+interface FoundEngine {
   engine: PdfEngine;
   /** e.g. `16.89`, when the engine's files tell it. */
   version: string | null;
@@ -916,7 +916,7 @@ export type FolderChange =
   | { status: "conflicts"; ids: string[] };
 
 /** What failed: the window asks before retrying an existing output or profile (`ErrorKind`); a `cancelled` request was superseded by a newer one. */
-export type ErrorKind = "output_exists" | "profile_exists" | "cancelled" | "other";
+type ErrorKind = "output_exists" | "profile_exists" | "cancelled" | "other";
 
 /** A failed command (`CommandError`). */
 export interface CommandError {
@@ -1520,7 +1520,7 @@ export const removeAllProfiles = () => invoke<string[]>("remove_all_profiles");
 // The home page: the conversion history and the pinned folders (history.rs, pinned.rs).
 
 /** Where a converted file stands against its last conversion (`history::Status`). */
-export type FileStatus = "up_to_date" | "modified" | "missing";
+type FileStatus = "up_to_date" | "modified" | "missing";
 
 /** The last conversion of a file (`history::Recent`). */
 export interface Conversion {
@@ -1581,7 +1581,7 @@ export interface PinnedFolder {
 }
 
 /** Whether a folder can be read (`pinned::Access`). */
-export type FolderAccess = "available" | "unreachable" | "denied";
+type FolderAccess = "available" | "unreachable" | "denied";
 
 /** A pinned folder as the folder column shows it (`pinned::FolderState`). */
 export interface FolderState {
@@ -1678,7 +1678,7 @@ export interface ProfilesChanged {
 }
 
 /** A variant whose cached preview images changed; `lang` is `null` for every language. */
-export interface PreviewChange {
+interface PreviewChange {
   id: string;
   lang: string | null;
 }

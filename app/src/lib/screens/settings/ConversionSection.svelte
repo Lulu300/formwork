@@ -64,36 +64,32 @@
 
   <Card title={t("settings.outputHeading")}>
     <SettingRow label={t("settings.formats")} hint={t("settings.formatsHint")}>
-      {#snippet children()}
-        {#each DEFAULT_FORMAT_CHOICES as format (format)}
-          {@const checked = settings.default_formats.includes(format)}
-          <ChoiceChip
-            {checked}
-            disabled={checked && settings.default_formats.length === 1}
-            onchange={(on) => save({ default_formats: withFormat(settings.default_formats, format, on) })}
-          >
-            {t(FORMAT_LABELS[format])}
-          </ChoiceChip>
-        {/each}
-      {/snippet}
+      {#each DEFAULT_FORMAT_CHOICES as format (format)}
+        {@const checked = settings.default_formats.includes(format)}
+        <ChoiceChip
+          {checked}
+          disabled={checked && settings.default_formats.length === 1}
+          onchange={(on) => save({ default_formats: withFormat(settings.default_formats, format, on) })}
+        >
+          {t(FORMAT_LABELS[format])}
+        </ChoiceChip>
+      {/each}
     </SettingRow>
 
     <SettingRow>
-      {#snippet children()}
-        <Switch checked={nextToInput} onchange={setNextToInput} hint={t("settings.folderHint")}>
-          {t("settings.folderSwitch")}
-        </Switch>
-        {#if !nextToInput && folder}
-          <div class="folder">
-            <PathField kind="folder" name={fileName(folder)} path={folder}>
-              {#if appSettings.missing_folders.includes(folder)}
-                <Badge tone="warn">{t("settings.folderMissing")}</Badge>
-              {/if}
-              <Button size="small" onclick={pickFolder}>{t("settings.folderChoose")}</Button>
-            </PathField>
-          </div>
-        {/if}
-      {/snippet}
+      <Switch checked={nextToInput} onchange={setNextToInput} hint={t("settings.folderHint")}>
+        {t("settings.folderSwitch")}
+      </Switch>
+      {#if !nextToInput && folder}
+        <div class="folder">
+          <PathField kind="folder" name={fileName(folder)} path={folder}>
+            {#if appSettings.missing_folders.includes(folder)}
+              <Badge tone="warn">{t("settings.folderMissing")}</Badge>
+            {/if}
+            <Button size="small" onclick={pickFolder}>{t("settings.folderChoose")}</Button>
+          </PathField>
+        </div>
+      {/if}
     </SettingRow>
 
     <SettingRow label={t("settings.existing")}>

@@ -150,9 +150,9 @@
       </div>
       <div class="days" role="grid" aria-label={title}>
         <div class="row names" role="row">
-          {#each weekdays as name}<span role="columnheader">{name}</span>{/each}
+          {#each weekdays as name (name)}<span role="columnheader">{name}</span>{/each}
         </div>
-        {#each weeks as week}
+        {#each weeks as week (week[0])}
           <div class="row" role="row">
             {#each week as day (day)}
               <button
