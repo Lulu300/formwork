@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { buildsNothing, metadataArgs, requiredSuites } from "./checks.mjs";
 import { changedPaths } from "./verify.mjs";
 
@@ -83,7 +84,8 @@ export function gateProblems({ changes, ...jobs }) {
   });
 }
 
-if (import.meta.main) {
+// Not `import.meta.main`: a Node without it would leave the gate open.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === "plan") {
     const jobs = (await plan(process.env)).join(" ");
     console.log("Jobs: " + jobs);
