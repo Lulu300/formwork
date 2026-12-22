@@ -109,8 +109,11 @@ export function rowsWithoutVersion(rows: HistoryRow[]): number[] {
   return rows.flatMap((row, index) => (row.version.trim() ? [] : [index]));
 }
 
+/** A window over the work screen that reads or edits the document (WP-187b). */
+export type DocumentTool = "version" | "history" | "check" | "info";
+
 /** The value of the table of contents switch: the front matter `toc`, or none set. */
-export type TocChoice = "" | "true" | "false";
+type TocChoice = "" | "true" | "false";
 
 /** The front matter keys outside the profile fields, as the form shows them. */
 export interface DocumentKeys {

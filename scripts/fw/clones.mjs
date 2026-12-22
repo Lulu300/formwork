@@ -14,9 +14,9 @@ function git(args, input) {
   return execFileSync("git", args, { input, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 }
 
-/** Keep what a move leaves unchanged: neither names, comments nor the layout that a formatter decides. */
-function shape(text) {
-  return text.replace(/\/\/.*/g, "").replace(/\w+/g, "_").replace(/[\s,{}]/g, "");
+/** Keep what a formatter leaves unchanged: no line comment, line break, indentation, comma or brace. */
+function bare(text) {
+  return text.replace(/(^|\s)(?:\/\/|#\s).*/gm, "").replace(/[\s,{}]/g, "");
 }
 
 function occurrences(text, part) {
@@ -25,20 +25,27 @@ function occurrences(text, part) {
   return count;
 }
 
+/** Whether HEAD added most of these lines since `base`, apart from their indentation. */
+function mostlyAdded(base, path, start, end) {
+  // `blame` follows a renamed file and starts the lines that `base` already had with "^".
+  const lines = git(["blame", "-s", "-w", "-L", start + "," + end, base + "..HEAD", "--", path]).trimEnd().split("\n");
+  return lines.filter(line => !line.startsWith("^")).length * 2 > lines.length;
+}
+
 /**
- * Keep the clones of a jscpd report whose shape occurs more often in the source text `head` than in `base`.
- * Moving, renaming or reformatting a copy adds none. jscpd's own baseline compares the exact text of the
- * match, so it also fails when the code around an old clone, a name in it or its line breaks change.
+ * Keep the clones of a jscpd report that the commits since `base` made: one of the two places is mostly added
+ * lines, and its text occurs more often than before, so that it did not just move. jscpd's own baseline also
+ * fails when an old clone, or the code around it, is edited.
  */
-export function newClones(clones, base, head) {
-  const [before, after] = [shape(base), shape(head)];
-  return clones.filter(({ format, fragment }) => {
-    // Svelte scopes the styles of each component, which repeats a shared look by design.
-    if (format === "css") return false;
+export function newClones(clones, base) {
+  const [before, after] = [bare(sources(base)), bare(sources("HEAD"))];
+  const isNew = ({ name, start, end }) => {
     // The first and last lines may hold code from outside the clone.
-    const part = shape(fragment.split("\n").slice(1, -1).join("\n"));
-    return occurrences(after, part) > occurrences(before, part);
-  });
+    const text = bare(readFileSync(name, "utf8").split("\n").slice(start, end - 1).join("\n"));
+    return occurrences(after, text) > occurrences(before, text) && mostlyAdded(base, name, start + 1, end - 1);
+  };
+  // Svelte scopes the styles of each component, which repeats a shared look by design.
+  return clones.filter(({ format, firstFile, secondFile }) => format !== "css" && [firstFile, secondFile].some(isNew));
 }
 
 /** The text of every source file of a commit. The headers of `cat-file` keep the files apart. */
@@ -63,9 +70,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   requireHistory();
   const base = git(["merge-base", "origin/main", "HEAD"]).trim();
   const clones = findClones();
-  const added = newClones(clones, sources(base), sources("HEAD"));
+  const added = newClones(clones, base);
   const place = ({ name, start, end }) => name + ":" + start + "-" + end;
   for (const { firstFile, secondFile } of added) console.log("New clone: " + place(firstFile) + " and " + place(secondFile));
   console.log(added.length + " new of " + clones.length + " clones since " + base);
-  if (added.length) process.exitCode = 1;
+  if (added.length) {
+    console.log("Share the code, or put a justified copy between `jscpd:ignore-start: <reason>` and `jscpd:ignore-end` comments.");
+    process.exitCode = 1;
+  }
 }

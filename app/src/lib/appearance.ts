@@ -14,7 +14,7 @@ export type ResolvedTheme = "light" | "dark" | "oled";
 export const UI_SCALES = [90, 100, 110, 120] as const;
 
 /** The size `⌘0` / `Ctrl+0` comes back to. */
-export const NORMAL_SCALE = 100;
+const NORMAL_SCALE = 100;
 
 /** What an interface size shortcut asks for. */
 export type ZoomCommand = "in" | "out" | "reset";

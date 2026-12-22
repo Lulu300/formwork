@@ -1696,7 +1696,16 @@ fn the_registry_check_names_a_missing_renamed_or_repeated_row() {
 #[tokio::test]
 async fn the_tools_match_spec_13_the_user_guide_and_the_embedded_guide() {
     let docs = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/");
-    let spec = std::fs::read_to_string(format!("{docs}spec/mcp.md")).expect("docs/spec/mcp.md");
+    // SPEC §13 is `docs/spec/mcp.md` and the `mcp-*.md` pages beside it.
+    let spec: String = std::fs::read_dir(format!("{docs}spec"))
+        .expect("docs/spec")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            name == "mcp.md" || (name.starts_with("mcp-") && name.ends_with(".md"))
+        })
+        .map(|path| std::fs::read_to_string(path).unwrap())
+        .collect();
     let user_guide = std::fs::read_to_string(format!("{docs}GUIDE.md")).expect("docs/GUIDE.md");
     // The tool table of the user guide is the only one in its "### mcp" section.
     let section = user_guide

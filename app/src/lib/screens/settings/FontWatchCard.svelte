@@ -12,7 +12,7 @@
   import Card from "$lib/ui/Card.svelte";
   import PathField from "$lib/ui/PathField.svelte";
   import Switch from "$lib/ui/Switch.svelte";
-  import { drawn, save } from "./save.svelte";
+  import { drawn, save, showFailure } from "./save.svelte";
   import SettingRow from "./SettingRow.svelte";
 
   interface Props {
@@ -30,7 +30,14 @@
     if (active && !read) {
       untrack(() => {
         read = true;
-        defaultFontFolders().then((folders) => (defaults = folders));
+        defaultFontFolders().then(
+          (folders) => (defaults = folders),
+          (failure: unknown) => {
+            // Asked again the next time the section is shown.
+            read = false;
+            showFailure(failure);
+          },
+        );
       });
     }
   });
@@ -46,38 +53,32 @@
 {#key drawn.revision}
   <Card title={t("settings.fontsHeading")} note={t("settings.fontsNote")}>
     <SettingRow>
-      {#snippet children()}
-        <Switch checked={settings.watch_fonts} onchange={(watch_fonts) => save({ watch_fonts })}>
-          {t("settings.fontsWatch")}
-        </Switch>
-      {/snippet}
+      <Switch checked={settings.watch_fonts} onchange={(watch_fonts) => save({ watch_fonts })}>
+        {t("settings.fontsWatch")}
+      </Switch>
     </SettingRow>
     {#if settings.watch_fonts}
       <SettingRow label={t("settings.fontsDefault")}>
-        {#snippet children()}
-          <div class="folders">
-            {#each defaults as folder (folder)}
-              <span class="path" title={folder}>{folder}</span>
-            {/each}
-          </div>
-        {/snippet}
+        <div class="folders">
+          {#each defaults as folder (folder)}
+            <span class="path" title={folder}>{folder}</span>
+          {/each}
+        </div>
       </SettingRow>
       <SettingRow label={t("settings.fontsAdded")}>
-        {#snippet children()}
-          <div class="folders">
-            {#each settings.font_folders as folder (folder)}
-              <PathField kind="folder" name={fileName(folder)} path={folder}>
-                <Button
-                  size="small"
-                  onclick={() => save({ font_folders: settings.font_folders.filter((other) => other !== folder) })}
-                >
-                  {t("settings.fontsRemove")}
-                </Button>
-              </PathField>
-            {/each}
-            <Button size="small" onclick={add}>{t("settings.fontsAdd")}</Button>
-          </div>
-        {/snippet}
+        <div class="folders">
+          {#each settings.font_folders as folder (folder)}
+            <PathField kind="folder" name={fileName(folder)} path={folder}>
+              <Button
+                size="small"
+                onclick={() => save({ font_folders: settings.font_folders.filter((other) => other !== folder) })}
+              >
+                {t("settings.fontsRemove")}
+              </Button>
+            </PathField>
+          {/each}
+          <Button size="small" onclick={add}>{t("settings.fontsAdd")}</Button>
+        </div>
       </SettingRow>
     {/if}
   </Card>
@@ -92,7 +93,7 @@
   }
 
   .path {
-    font-family: var(--mono, monospace);
+    font-family: var(--font-mono);
     font-size: 11.5px;
     color: var(--muted);
     overflow-wrap: anywhere;

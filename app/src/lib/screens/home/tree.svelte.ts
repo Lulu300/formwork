@@ -70,8 +70,7 @@ export class FolderTree {
   readonly refresh = oneAtATime(() => this.#readAll());
 
   async #readAll(): Promise<void> {
-    const shown = new Set([this.root, ...this.expanded]);
-    for (const dir of [...this.listings.keys()]) if (!shown.has(dir)) this.listings.delete(dir);
+    for (const dir of [...this.listings.keys()]) if (dir !== this.root && !this.expanded.has(dir)) this.listings.delete(dir);
     await this.#read(this.root);
     // Read level by level, so a folder that went away is closed before its children.
     let level = [this.root];
@@ -84,8 +83,8 @@ export class FolderTree {
       await Promise.all(next.map((dir) => this.#read(dir)));
       level = next;
     }
-    const reachable = new Set(this.rows.map((row) => row.item.path));
-    for (const dir of [...this.expanded]) if (!reachable.has(dir)) this.expanded.delete(dir);
+    const reachable = this.rows.map((row) => row.item.path);
+    for (const dir of [...this.expanded]) if (!reachable.includes(dir)) this.expanded.delete(dir);
   }
 
   /** Reads one level; a failure shows as an unreachable folder. */

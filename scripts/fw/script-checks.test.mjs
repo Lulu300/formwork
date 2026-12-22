@@ -55,12 +55,12 @@ test("a missing or mismatched linter leaves the named suite unavailable", unix, 
   const tool = (name, version) => writeFileSync(join(dir, name), "#!/bin/sh\necho '" + version + "'\n",
     { mode: 0o700 });
   tool("git", "synthetic");
-  assert.match(check().error, /Version unavailable: shellcheck/);
+  assert.match(check().error, /Required shellcheck [\d.]+, found none: ci\/Dockerfile/);
   tool("shellcheck", "version: 0.1.0");
   assert.match(check().error, /Required shellcheck .*found 0.1.0/);
   tool("shellcheck", "version: " + scriptTools.shellcheck);
   const result = check();
-  assert.match(result.error, /Version unavailable: actionlint/);
+  assert.match(result.error, /Required actionlint .*found none/);
   assert.equal(result.ok, false);
 });
 

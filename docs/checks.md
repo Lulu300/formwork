@@ -2,27 +2,29 @@
 
 `./fw verify` checks the committed tree of a clean worktree. It compares `HEAD` with `origin/main`, runs the suites that the changed paths need and prints the test counts. A failure also prints the end of `target/fw.log`.
 
-`./fw ci <suite>` runs one suite whatever changed. The CI jobs use it too. On Windows, replace `./fw` with `node scripts/fw.mjs`. The exact commands are only in `scripts/fw/checks.mjs`.
+`./fw ci <suite>` runs one suite whatever changed. On Windows, replace `./fw` with `node scripts/fw.mjs`. The exact commands are only in `scripts/fw/checks.mjs`.
 
 ## Suites
 
 | Suite | Covers | Runs in `verify` |
 |---|---|---|
-| `rust` | Format, Clippy, unused dependencies and tests of every crate except the app | When a crate or an unknown path changed |
-| `tooling` | Tests in `scripts/fw`: the checks, workflows, release scripts, pitfall evidence, page sizes, Markdown links. Then new clones | Always |
+| `rust` | Format, Clippy, tests (except the app), unused dependencies | When a crate or an unknown path changed |
+| `tooling` | Tests in `scripts/fw`: checks, workflows, release scripts, pitfall evidence, pages. Then new clones | Always |
 | `scripts` | ShellCheck and actionlint on scripts and workflows | When one changed |
 | `cli` | Build of the standalone CLI | When the CLI can change |
-| `app` | The CLI build, the front end's checks, tests and build, then the `rust` checks on the native app | When the app can change |
+| `app` | The CLI build, all checks of the front end, then the `rust` checks on the native app | When the app can change |
 
-Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. When splitting a long function would make it harder to follow, use `#[expect(…, reason = "…")]`.
+`npm run check` runs svelte-check, ESLint and knip (unused code); a warning fails. Each exception has its reason beside it.
 
-A clone is new when its code has more copies than where the branch left `origin/main`, whatever their place, names, comments and layout. Tests count: helpers can share their setup. Svelte styles do not: each component owns its own.
+Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. Where splitting a function hurts, use `#[expect(…, reason = "…")]`.
+
+A clone is new when the branch added one of its places, not when it moved or edited them. A copy with other names is not found. Share the code, or put a justified copy between `jscpd:ignore-start: <reason>` and `jscpd:ignore-end` comments. Tests count: helpers can share setup. Svelte styles do not: each component owns them.
 
 `verify` and `tooling` reject a shallow checkout, and a private `samples` path in any commit since `origin/main`, even one removed later.
 
-Unknown paths select every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp.md` and the pitfall pages, which tests read. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
+Unknown paths select every suite except `scripts`. So do `docs/GUIDE.md`, the `docs/spec/mcp*.md` pages and the pitfall pages, which tests read. The app tests fail without the CLI beside them. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
 
-A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. Install cargo-shear, ShellCheck and actionlint in the versions of `ci/Dockerfile`. PowerShell is not linted.
+A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. PowerShell is not linted.
 
 To run a single test, call `cargo test -p <crate> <name>`, `npx vitest run <file>` in `app/`, or `node --test scripts/fw/<file>`.
 
@@ -45,7 +47,7 @@ In `ci.yml`, the `changes` job selects the jobs with the rules above (`scripts/f
 | Manifest or lockfile | `dependencies` and `msrv` too |
 | Unknown path, workflow, `ci/`, `fw` | All |
 
-A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all. A new job must be in `allJobs` and in the `needs` of `gate`. [RELEASE.md](RELEASE.md#ci-runs) explains manual runs and queues.
+A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all. A new job must be in `allJobs` and in the `needs` of `gate`. [CI](ci.md#ci-runs) explains manual runs and queues.
 
 ## Pitfall evidence
 

@@ -20,6 +20,7 @@
     [K in Section]: Awaited<ReturnType<(typeof SECTION_LOADERS)[K]>>["default"];
   };
 
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- never shown
   const pending = new Map<Section, Promise<void>>();
   let cached = $state.raw<Partial<SectionModules>>({});
 
@@ -59,7 +60,7 @@
   });
 
   $effect(() => {
-    if (active) untrack(() => loadSettings().catch(showFailure));
+    if (active) untrack(() => void loadSettings().catch(showFailure));
   });
 
   // A link asked for a place of the help: show its section, wait for its module and mount,

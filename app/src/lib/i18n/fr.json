@@ -694,7 +694,6 @@
   "menu.zoomReset": "Taille normale de l’interface",
   "tags.remove": "Retirer « {value} »",
   "tree.loading": "Chargement…",
-  "tree.failed": "Lecture impossible.",
   "settings.unreadable": "Le fichier de réglages {path} est illisible : les réglages par défaut sont utilisés. Il sera remplacé à votre prochaine modification.",
   "settings.title": "Réglages",
   "settings.subtitle": "Les changements s’appliquent tout de suite.",

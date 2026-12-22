@@ -53,10 +53,14 @@
   const format = $derived(kindChosen ? kindFormat(kind) : "");
 
   // The key follows the label once typing pauses: the engine writes the slug.
-  const suggestKey = debounced(async () => {
+  const suggestKey = debounced(() => {
     const typed = label;
-    const slug = uniqueKey(await api.slug(typed), taken);
-    if (!keyTyped && label === typed) key = slug;
+    api.slug(typed).then(
+      (slug) => {
+        if (!keyTyped && label === typed) key = uniqueKey(slug, taken);
+      },
+      () => undefined, // The user types the key.
+    );
   }, SLUG_DELAY);
   onDestroy(suggestKey.cancel);
 

@@ -1,61 +1,91 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { newClones } from "./clones.mjs";
 
-const body = [
-  "    let mut total = 0;", "    for item in items {", "        // Hidden items count for nothing.",
-  "        total += item.width(scale, 2);", "    }", "    total",
-];
-const copy = name => ["fn " + name + "(items: &[Item]) -> usize {", ...body, "}"].join("\n") + "\n";
+const copy = name => [
+  "fn " + name + "(items: &[Item]) -> usize {", "    let mut total = 0;", "    for item in items {",
+  "        // Hidden items count for nothing.", "        total += item.width(scale, 2);", "    }",
+  "    if total > LIMIT {", "        total = LIMIT;", "    }", "    total", "}",
+].join("\n") + "\n";
 const other = "fn other() {}\n";
-/** Whether the clone whose first place reads `fragment` is new. */
-const isNew = (base, head, fragment = copy("first"), format = "rust") =>
-  newClones([{ format, fragment }], base, head).length === 1;
+const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 
-test("a further copy is a new clone, whether the text was duplicated before or not", () => {
-  const [one, two] = [copy("first"), copy("first") + other + copy("second")];
-  assert.ok(isNew(one, two));
-  assert.ok(isNew(other, two));
-  assert.ok(isNew(two, two + copy("third")));
-  assert.ok(!isNew(two, two));
-  assert.ok(!isNew(two + copy("third"), two));
+/** Write a tree, `null` for a removed file, and commit it. */
+function commit(files) {
+  for (const [name, text] of Object.entries(files)) {
+    if (text === null) rmSync(name);
+    else writeFileSync(name, text);
+  }
+  git("add", "-A");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "--no-gpg-sign", "-qm", "test");
+  return git("rev-parse", "HEAD");
+}
+
+/** The place of the function `name` in `path`, as jscpd reports it. */
+function at(path, name) {
+  const lines = readFileSync(path, "utf8").split("\n");
+  const start = lines.findIndex(line => line.includes("fn " + name + "(")) + 1;
+  return { name: path, start, end: start + lines.slice(start).findIndex(line => line.trim() === "}" && !line.startsWith("        ")) + 1 };
+}
+
+/** Run in a new repository that holds `files`, whose commit is the base. */
+function repository(t, files) {
+  const cwd = process.cwd();
+  const dir = mkdtempSync(join(tmpdir(), "formwork-clones-"));
+  t.after(() => {
+    process.chdir(cwd);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  git("init", "-q", "-b", "main");
+  const base = commit(files);
+  return (firstFile, secondFile, format = "rust") => newClones([{ format, firstFile, secondFile }], base).length === 1;
+}
+const pair = { "a.rs": copy("first"), "b.rs": copy("second") + other };
+
+test("a copy of single code, a further copy of an old clone and two added copies are new", t => {
+  const isNew = repository(t, pair);
+  assert.ok(!isNew(at("a.rs", "first"), at("b.rs", "second")));
+  commit({ "c.rs": copy("third") });
+  assert.ok(isNew(at("a.rs", "first"), at("c.rs", "third")));
+  assert.ok(!isNew(at("a.rs", "first"), at("b.rs", "second")));
+  const long = name => copy(name).replaceAll("LIMIT", "BOUND");
+  commit({ "d.rs": long("fourth"), "e.rs": long("fifth") });
+  assert.ok(isNew(at("d.rs", "fourth"), at("e.rs", "fifth")));
+  assert.ok(!isNew(at("d.rs", "fourth"), at("e.rs", "fifth"), "css"));
 });
 
-test("moving, indenting, reformatting, renaming or commenting the copies adds none", () => {
-  const base = copy("first") + other + copy("second");
-  const indented = "mod tests {\n" + copy("second").replace(/^(?=.)/gm, "    ") + "}\n";
-  assert.ok(!isNew(base, indented + copy("first")));
-  assert.ok(!isNew(indented + copy("first"), base));
+test("a moved file and a test module moved out, reindented and reformatted, are not new", t => {
+  const module = "mod tests {\n" + copy("second").replace(/^(?=.)/gm, "    ") + "}\n";
+  const isNew = repository(t, { "a.rs": copy("first"), "b.rs": other + module });
   const wrapped = copy("second").replace("(scale, 2)", "(\n            scale,\n            2,\n        )");
-  assert.ok(!isNew(base, copy("first") + wrapped));
-  assert.ok(!isNew(base, base.replaceAll("total", "sum"), copy("first").replaceAll("total", "sum")));
-  assert.ok(!isNew(base, base.replace("Hidden items", "They"), copy("first").replace("Hidden items", "They")));
+  commit({ "a.rs": null, "moved.rs": copy("first"), "b.rs": other + "mod tests;\n", "tests.rs": wrapped });
+  assert.ok(!isNew(at("moved.rs", "first"), at("tests.rs", "second")));
 });
 
-test("the styles of Svelte components do not count", () => {
-  const style = ".a {\n  color: red;\n  margin: 0;\n}\n";
-  assert.ok(isNew(style, style + style, style));
-  assert.ok(!isNew(style, style + style, style, "css"));
+test("editing both places of an old clone in the same way is not a new clone", t => {
+  const isNew = repository(t, pair);
+  const edit = text => text.replace("    total\n", "    log(total);\n    total\n");
+  commit({ "a.rs": edit(pair["a.rs"]), "b.rs": edit(pair["b.rs"]) });
+  assert.ok(!isNew(at("a.rs", "first"), at("b.rs", "second")));
+});
+
+test("added code that resembles an old clone does not make that clone new", t => {
+  const isNew = repository(t, pair);
+  commit({ "c.rs": copy("third").replace(/\b(?:item|items|total|scale|LIMIT)\b/g, name => name + "_x") });
+  assert.ok(!isNew(at("a.rs", "first"), at("b.rs", "second")));
 });
 
 test("a shallow checkout and a missing base fail before the comparison", t => {
-  const parent = mkdtempSync(join(tmpdir(), "formwork-clones-"));
-  t.after(() => rmSync(parent, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", args, { cwd: parent });
-  const run = dir => spawnSync(process.execPath, [join(import.meta.dirname, "clones.mjs")],
-    { cwd: join(parent, dir), encoding: "utf8" });
-  git("init", "-q", "-b", "main", "full");
-  for (const message of ["first", "second"]) {
-    git("-C", "full", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-      "commit", "--allow-empty", "--no-gpg-sign", "-qm", message);
-  }
-  git("clone", "--quiet", "--depth=1", "--no-local", "full", "shallow");
-  for (const [dir, message] of [["full", /origin\/main/], ["shallow", /shallow checkout/]]) {
-    const { status, stderr } = run(dir);
+  repository(t, pair);
+  commit({ "c.rs": other });
+  git("clone", "--quiet", "--depth=1", "--no-local", ".", "shallow");
+  for (const [cwd, message] of [[".", /origin\/main/], ["shallow", /shallow checkout/]]) {
+    const { status, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, "clones.mjs")], { cwd, encoding: "utf8" });
     assert.equal(status, 1);
     assert.match(stderr, message);
   }

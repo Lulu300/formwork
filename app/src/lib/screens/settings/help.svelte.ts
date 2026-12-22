@@ -12,7 +12,7 @@ import type { Section } from "./sections";
 export type FieldsAnchor = "auto" | "mark-word" | "mark-libreoffice";
 
 /** A place of Settings a link asked for: a section, and an anchor in it. */
-export interface HelpPlace {
+interface HelpPlace {
   section: Section;
   anchor: string | null;
 }

@@ -38,7 +38,7 @@
   const installed = $derived(profileList.profiles.length - (profileList.builtInDefault ? 1 : 0));
 
   $effect(() => {
-    if (active) untrack(refresh);
+    if (active) untrack(() => void refresh());
   });
 
   async function refresh() {

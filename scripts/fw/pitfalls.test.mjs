@@ -47,11 +47,12 @@ function run(index, files) {
 }
 
 test("inventory separates active, moved and retired rows", () => {
-  const root = repo({});
+  const root = repo({}, { "docs/pitfalls/AAA-06.md": "| AAA-06 | → | On the next page. | Done. |\n" });
   try {
     const found = inventory(root);
-    assert.deepEqual([...found.values()].map(r => r.status), ["active", "active", "moved", "retired", "active"]);
+    assert.deepEqual([...found.values()].map(r => r.status), ["active", "active", "active", "moved", "retired", "active"]);
     assert.equal(found.get("AAA-03").movedTo, "AAA-01");
+    assert.equal(found.get("AAA-06").file, "docs/pitfalls/AAA-06.md");
   } finally {
     rmSync(root, { recursive: true });
   }

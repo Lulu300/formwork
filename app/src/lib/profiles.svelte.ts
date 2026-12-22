@@ -82,6 +82,7 @@ export async function reloadProfiles(): Promise<void> {
   forgetFailedRenders(() => true);
 }
 
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- never shown
 const outsideListeners = new Set<(changed: Set<string>) => void>();
 
 /**
@@ -102,9 +103,11 @@ export function onProfilesChangedOutside(listener: (changed: Set<string>) => voi
  * it was removed, and comes back with it.
  */
 export async function refreshProfiles(ids: string[] = []): Promise<void> {
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to this call
   const before = new Map(profileList.profiles.map((profile) => [profile.id, JSON.stringify(profile)]));
   const list = await fetchList();
   const after = list.profiles;
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to this call
   const changed = new Set(ids);
   for (const profile of after) {
     if (before.get(profile.id) !== JSON.stringify(profile)) changed.add(profile.id);
@@ -227,6 +230,7 @@ export function loadPreview(id: string, lang: string): Promise<void> {
 }
 
 /** The previews being read, by `id/lang`, so a variant is read once at a time. */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- never shown
 const loading = new Map<string, Promise<void>>();
 
 /** The URL the window shows a preview image file from (asset protocol). */
@@ -275,6 +279,7 @@ export function renderOf(id: string, lang: string): RenderState | undefined {
 /** Renders queue one after the other: Word and LibreOffice export one file at a time. */
 let queue: Promise<void> = Promise.resolve();
 /** Variants saved while their render ran: the render fails, so it runs again. */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- never shown
 const savedDuring = new Set<string>();
 
 /**
