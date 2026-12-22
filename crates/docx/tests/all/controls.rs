@@ -867,6 +867,55 @@ fn wrd_09_an_edit_close_to_the_default_is_written() {
     }
 }
 
+/// Two boxes that differ only by case are two options, by their text or by the `options`
+/// of the profile: the exact one is checked, else the first in another case.
+#[test]
+fn tpl_06_boxes_that_differ_only_by_case_are_two_options() {
+    let template = |labels: [&str; 2]| {
+        edit_parts(&controls_template(), |name, xml| match name {
+            "word/document.xml" => xml
+                .replace("> Open <", &format!("> {} <", labels[0]))
+                .replace("> Restricted<", &format!("> {}<", labels[1])),
+            _ => xml,
+        })
+    };
+    let named = ["Open", "OPEN"];
+    // The boxes, the options of the profile, the value written, and the box checked.
+    for (labels, options, value, checked) in [
+        (named, named, "Open", "Open"),
+        (named, named, "OPEN", "OPEN"),
+        (named, named, "open", "Open"),
+        (["Libre", "Ouvert"], named, "Open", "Libre"),
+        (["Libre", "Ouvert"], named, "OPEN", "Ouvert"),
+    ] {
+        let mut profile = inspect(&template(labels)).unwrap().value;
+        let field = &mut profile.fields["access"];
+        // `inspect` takes the box the template checks as the default.
+        (field.options, field.default) = (options.map(str::to_owned).to_vec(), None);
+        let markdown = format!("---\ntitle: Plan\naccess: {value}\n---\n\nText.\n");
+        let (docx, warnings) = convert(profile.clone(), template(labels), &markdown);
+        assert!(!ids(&warnings).contains(&"TPL-06"), "{warnings:?}");
+        let read = |docx: &[u8], profile: &Profile| {
+            let front_matter = parse(&back(docx, profile).0).unwrap().value.0;
+            front_matter.items("access").join("|")
+        };
+        // Plain mode reads the box checked, and writes nothing when the default checks it.
+        assert_eq!(read(&plain(&docx), &profile), checked, "{value}");
+        for default in options {
+            profile.fields["access"].default = Some(default.into());
+            let same = (default == options[0]) == (checked == labels[0]);
+            let written = if same { "" } else { checked };
+            let value = read(&plain(&docx), &profile);
+            assert_eq!(value, written, "{checked} checked, default {default}");
+        }
+        // The box read with Formwork's data is checked again by the next conversion.
+        profile.fields["access"].default = None;
+        let markdown = format!("---\ntitle: Plan\naccess: {checked}\n---\n\nText.\n");
+        let (again, _) = convert(profile.clone(), template(labels), &markdown);
+        assert_eq!(read(&plain(&again), &profile), checked);
+    }
+}
+
 /// What the split warning advises works for a list field without `multiple` too.
 #[test]
 fn fmt_06_an_author_written_as_one_value_stays_whole() {

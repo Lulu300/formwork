@@ -21,7 +21,6 @@ use formwork_core::profile::{Field, Target};
 use formwork_core::version::{highest_in_history, is_higher, shown_version};
 use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 
-use super::checkbox::same_text;
 use super::convert::typeset_fields;
 use super::fill::{holds_no_text, text_parts};
 use super::inspect::{cell_above, label};
@@ -507,11 +506,10 @@ fn shown_default(
 /// The item of a drop-down list that `text` names: the one with this very text, else the
 /// only one that differs by its case.
 fn item_named<'i>(items: &'i [String], text: &str) -> Option<&'i String> {
-    let exact = items.iter().find(|item| item.trim() == text.trim());
-    exact.or_else(|| {
-        let mut close = items.iter().filter(|item| same_text(item, text));
-        close.next().filter(|_| close.next().is_none())
-    })
+    match checkbox::named(items.iter().map(String::as_str), text)[..] {
+        [one] => items.get(one),
+        _ => None,
+    }
 }
 
 /// The record of `field` before what the document shows is known: its key, source and

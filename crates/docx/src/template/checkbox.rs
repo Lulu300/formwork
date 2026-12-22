@@ -109,14 +109,25 @@ pub(crate) fn find<'a>(groups: Vec<Group<'a>>, key: &str, label: &str) -> Vec<Gr
 }
 
 /// The index of the box of `group` that `value` checks (TPL-06): the one with this text,
-/// else the one at the position of the value in the `options` of the field.
+/// else the one at the position of the value in the `options` of the field. Of several
+/// that differ only by case, it is the exact one, else the first.
 pub(crate) fn position(group: &Group, value: &str, options: &[String]) -> Option<usize> {
-    let boxes = &group.options;
-    boxes
-        .iter()
-        .position(|o| same_text(&o.label, value))
-        .or_else(|| options.iter().position(|o| same_text(o, value)))
-        .filter(|&at| at < boxes.len())
+    let boxes = named(group.options.iter().map(|o| o.label.as_str()), value);
+    let options = named(options.iter().map(String::as_str), value);
+    let at = boxes.first().or(options.first()).copied();
+    at.filter(|&at| at < group.options.len())
+}
+
+/// The positions of the `items` that `text` names: only the first with this very text, else
+/// all those in another case.
+pub(crate) fn named<'i>(items: impl Iterator<Item = &'i str> + Clone, text: &str) -> Vec<usize> {
+    match items.clone().position(|item| item.trim() == text.trim()) {
+        Some(exact) => vec![exact],
+        None => (items.enumerate())
+            .filter(|(_, item)| same_text(item, text))
+            .map(|(at, _)| at)
+            .collect(),
+    }
 }
 
 /// Equal once trimmed, ignoring case.
