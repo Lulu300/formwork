@@ -147,7 +147,7 @@ let following = false;
 
 /**
  * Follows the profile folder and the preview cache while the app runs: their changes come
- * as events (`watch.rs`), and getting the focus back reads the list again. Once.
+ * as events (`src-tauri/src/watch/`), and getting the focus back reads the list again. Once.
  */
 function followOutsideChanges(): void {
   if (following) return;

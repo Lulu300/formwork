@@ -84,7 +84,7 @@ export interface ConvertRequest {
 /** What a conversion does when an output file exists (`formwork_ops::OnExisting`): `fail` makes the app ask. */
 export type OnExisting = "fail" | "replace" | "keep_both";
 
-/** An output file a conversion would write over (`commands::ExistingOutput`). */
+/** An output file a conversion would write over (`commands::convert::ExistingOutput`). */
 export interface ExistingOutput {
   path: string;
   /** Last modified, in milliseconds since 1970, when the OS tells. */
@@ -117,7 +117,7 @@ export const convert = (request: ConvertRequest) =>
 export const exportThemePdf = (request: ConvertRequest) =>
   invoke<Output<Converted>>("export_theme_pdf", { request });
 
-/** A built-in theme (`commands::BuiltInThemeInfo`): a look to convert with instead of a profile. */
+/** A built-in theme (`commands::convert::BuiltInThemeInfo`): a look to convert with instead of a profile. */
 export interface BuiltInTheme {
   id: string;
   /** In the language asked for. */

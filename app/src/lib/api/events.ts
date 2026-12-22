@@ -1,4 +1,4 @@
-// Live changes (src-tauri/src/watch/): what the CLI, the MCP server or another window
+// Live changes (src-tauri/src/watch/mod.rs): what the CLI, the MCP server or another window
 // wrote while the app runs.
 
 import { invoke } from "@tauri-apps/api/core";

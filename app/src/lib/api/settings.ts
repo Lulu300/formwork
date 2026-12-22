@@ -65,7 +65,7 @@ export interface LoadedSettings {
   missing_folders: string[];
 }
 
-/** A PDF engine found on this computer (`commands::FoundEngine`). */
+/** A PDF engine found on this computer (`commands::app_settings::FoundEngine`). */
 interface FoundEngine {
   engine: PdfEngine;
   /** e.g. `16.89`, when the engine's files tell it. */
@@ -74,7 +74,7 @@ interface FoundEngine {
   warning: string | null;
 }
 
-/** The PDF engines found on this computer (`commands::PdfEngines`). */
+/** The PDF engines found on this computer (`commands::app_settings::PdfEngines`). */
 export interface PdfEngines {
   /** In the order `auto` tries them. */
   found: FoundEngine[];
@@ -82,7 +82,7 @@ export interface PdfEngines {
   install_help: string | null;
 }
 
-/** The profile folder, as Settings shows it (`commands::ProfilesFolder`). */
+/** The profile folder, as Settings shows it (`commands::profiles_folder::ProfilesFolder`). */
 export interface ProfilesFolder {
   /** The folder in use, or the one `config.json` names when it cannot be reached. */
   dir: string;
