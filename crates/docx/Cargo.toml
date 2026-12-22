@@ -33,3 +33,11 @@ zip.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# The CPU time of a thread, for the linear-time tests (`src/linear_time.rs`); both are
+# already in the tree.
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_WindowsProgramming"] }

@@ -498,6 +498,10 @@ fn english_texts_are_unchanged() {
             "Image `a.png` cannot be read; its alt text is kept: denied",
         ),
         (
+            img_02_crop(2),
+            "The crop of pictures in the document is lost, as Markdown has none: they come back whole, and the next conversion gives them their native size, capped to the text width; pictures concerned: 2",
+        ),
+        (
             img_02_size(2),
             "The size pictures have in the document is dropped, as Markdown has none: the next conversion gives them their native size, capped to the text width; pictures concerned: 2",
         ),
@@ -572,6 +576,10 @@ fn english_texts_are_unchanged() {
         (
             lnk_10_script_link("javascript"),
             "A `javascript:` link could run code; its text is kept without the link",
+        ),
+        (
+            lst_03_flattened(64),
+            "Lists nested more than 64 levels deep are flattened; their text is kept",
         ),
         (
             lst_03_too_deep(),
@@ -1008,7 +1016,19 @@ fn english_texts_are_unchanged() {
         ),
         (
             tbl_09_span(),
-            "A cell span overlaps another cell or passes the last row; it is shortened",
+            "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
+        ),
+        (
+            tbl_09_skipped(),
+            "A table row skips more columns than any table has; its cells now start at the first column",
+        ),
+        (
+            tbl_09_unmerged(),
+            "The merged cells of a table cover far more cells than it holds; they are split, and the cells next to them may move to other columns",
+        ),
+        (
+            tbl_09_columns(63),
+            "A table is far too large for its content: only its first 63 columns are kept, the most Word allows, and the text of the others is dropped",
         ),
         (
             tpl_01_not_found("placeholder:[Title]", "title"),

@@ -18,7 +18,7 @@ Convert:
 - The table of contents, fields, images, and the no-break spaces and quotes of the French text.
 - Tables that fit their content, equations that Word can edit, diagrams drawn in the template's font.
 - With `page_break_after: [1]`: no blank page, and no break in the table of contents entries.
-- **Edit and convert back.** An edited equation comes back as LaTeX. A resized or a cropped diagram picture comes back as its Mermaid block, unchanged, with one MER-01 warning that the size or the crop is lost. A resized ordinary picture gives one IMG-02 warning and a column widened in Word one TBL-06; a file saved without these changes gives none. A picture put in its place comes back as an image with an MER-01 warning.
+- **Edit and convert back.** An edited equation comes back as LaTeX. A resized or a cropped diagram picture comes back as its Mermaid block, unchanged, with one MER-01 warning that the size or the crop is lost. A resized ordinary picture gives one IMG-02 warning, a cropped one another, and a column widened in Word one TBL-06; a file saved without these changes gives none. A picture put in its place comes back as an image with an MER-01 warning.
 - **PDF.** `formwork convert report.md --to pdf --pdf-engine word`, and on Windows an app conversion with the PDF engine set to Word. Compare the PDFs with the Word page layout.
 
 ## Layout settings on Windows

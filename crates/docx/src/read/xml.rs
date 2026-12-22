@@ -5,6 +5,21 @@ use quick_xml::Reader;
 use quick_xml::escape::{escape, unescape};
 use quick_xml::events::{BytesStart, Event};
 
+/// The most levels of elements a part may nest. The trees read from it are walked, and
+/// dropped, by recursion: without a bound, a crafted file overflows the stack. Word nests
+/// far less, and Formwork's deepest formulas stay under it.
+pub(crate) const MAX_DEPTH: usize = 512;
+
+/// The error for a part nested past [`MAX_DEPTH`], for a parser with `open` elements open.
+pub(crate) fn check_depth(open: usize) -> Result<(), Error> {
+    if open <= MAX_DEPTH {
+        return Ok(());
+    }
+    Err(xml_err(format!(
+        "elements are nested more than {MAX_DEPTH} levels deep"
+    )))
+}
+
 /// An XML element. Names and attributes keep their prefix, e.g. `w:val`.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Node {
@@ -66,6 +81,11 @@ impl Node {
     /// elements named in `skip`.
     pub(crate) fn descendants<'a>(&'a self, name: &str, skip: &[&str]) -> Vec<&'a Node> {
         descendants_of(self.elements(), name, skip)
+    }
+
+    /// How many elements this one is made of, itself included.
+    pub(crate) fn size(&self) -> usize {
+        1 + self.elements().map(Node::size).sum::<usize>()
     }
 
     /// The same element with other children.
@@ -154,6 +174,7 @@ pub(super) fn parse(xml: &str) -> Result<Vec<Node>, Error> {
         let finished = match reader.read_event().map_err(xml_err)? {
             Event::Start(e) => {
                 stack.push(element(&e)?);
+                check_depth(stack.len())?;
                 None
             }
             Event::Empty(e) => Some(element(&e)?),
@@ -191,24 +212,28 @@ fn add_text(stack: &mut [Node], text: String) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
-    use super::parse;
+    use super::{MAX_DEPTH, parse};
 
     #[test]
-    fn a_tag_with_many_attributes_parses_fast() {
+    fn elements_nested_too_deep_are_refused() {
+        let nested = |depth: usize| "<w:sdt>".repeat(depth) + &"</w:sdt>".repeat(depth);
+        assert!(parse(&nested(MAX_DEPTH)).is_ok());
+        let error = parse(&nested(100_000)).unwrap_err().to_string();
+        assert!(
+            error.contains("nested more than 512 levels deep"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_tag_with_many_attributes_parses_in_linear_time() {
         // quick-xml before 0.41 checked duplicate attributes in quadratic time: a crafted
         // part with 60,000 attributes on one tag took seconds (RUSTSEC-2026-0194).
-        let attributes: String = (0..60_000).map(|i| format!(" a{i}=\"\"")).collect();
-        let xml = format!("<w:p{attributes}/>");
-        let start = Instant::now();
-        let nodes = parse(&xml).unwrap();
-        assert!(
-            start.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            start.elapsed()
-        );
-        assert_eq!(nodes[0].attrs.len(), 60_000);
+        crate::linear_time::assert_linear(30_000, |count| {
+            let attributes: String = (0..count).map(|i| format!(" a{i}=\"\"")).collect();
+            let nodes = parse(&format!("<w:p{attributes}/>")).unwrap();
+            assert_eq!(nodes[0].attrs.len(), count);
+        });
         let twice = parse(r#"<w:p a="1" a="2"/>"#);
         assert!(twice.is_err(), "a repeated attribute is refused");
     }

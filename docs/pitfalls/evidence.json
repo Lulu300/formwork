@@ -215,6 +215,14 @@
         },
         {
           "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_pictures_cropped_in_word_give_one_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_a_source_rectangle_that_crops_nothing_gives_no_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
           "name": "img_02_tbl_06_mer_01_what_formwork_wrote_gives_no_size_warning"
         },
         {
@@ -240,6 +248,54 @@
         {
           "file": "crates/docx/tests/all/sizes.rs",
           "name": "img_02_tbl_06_mer_01_a_libreoffice_save_gives_no_size_warning"
+        }
+      ]
+    },
+    "TBL-09": {
+      "tests": [
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "tbl_09_huge_column_counts_give_a_table_of_a_normal_size"
+        },
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "tbl_09_a_table_with_many_rows_stays_about_as_large_as_its_content"
+        },
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "tbl_09_skipped_columns_do_not_make_a_table_larger"
+        },
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "tbl_09_wide_and_long_merged_word_tables_are_kept"
+        },
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "tbl_09_a_span_that_meets_a_merged_cell_warns"
+        },
+        {
+          "file": "crates/docx/src/html_table.rs",
+          "name": "tbl_09_a_table_stays_about_as_large_as_its_content"
+        },
+        {
+          "file": "crates/docx/src/html_table.rs",
+          "name": "tbl_09_wide_and_merged_tables_are_kept"
+        }
+      ]
+    },
+    "FTN-01": {
+      "tests": [
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "ftn_01_a_repeated_reference_is_cut_with_one_warning"
+        }
+      ]
+    },
+    "HTM-01": {
+      "tests": [
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "htm_01_deep_fields_and_ranges_are_flattened_with_one_warning"
         }
       ]
     }
