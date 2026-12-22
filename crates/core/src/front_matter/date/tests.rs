@@ -359,7 +359,7 @@ const DATED: [(&str, &str, &str); 7] = [
 ];
 
 #[test]
-fn d9_new_tokens_in_every_language_format_and_read_back() {
+fn new_tokens_in_every_language_format_and_read_back() {
     for (lang, long, short) in DATED {
         let out = format_date("2026-11-12", "EEEE d MMMM yyyy", Some(lang));
         assert_eq!(out.value, long, "{lang}");
@@ -477,7 +477,7 @@ fn wrd_11_a_weekday_is_checked_against_the_date() {
 }
 
 #[test]
-fn d9_names_follow_the_document_else_the_variant_language() {
+fn names_follow_the_document_else_the_variant_language() {
     assert_eq!(date_lang(Some("fr-FR"), "en"), Some("fr-FR"));
     assert_eq!(date_lang(None, "de"), Some("de"));
     assert_eq!(date_lang(None, "und"), None);

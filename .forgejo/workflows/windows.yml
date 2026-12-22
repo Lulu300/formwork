@@ -105,6 +105,10 @@ jobs:
           exit 0
       - name: Use sccache
         run: Invoke-Expression $env:USE_SCCACHE
+      # The dependencies that the last run compiled, without our own crates (docs/ci.md).
+      - name: Take the kept target folder
+        if: github.event.inputs.jobs != 'lint'
+        run: ./scripts/windows-target.ps1 take
       # Lints first: a lint failure shows up in minutes, not after the tests. Formatting and
       # the front end's types do not depend on the system: ci.yml checks them on Linux, so
       # only a manual `lint` run repeats them.
@@ -146,6 +150,10 @@ jobs:
       - id: checked
         if: github.event.inputs.jobs != 'lint'
         run: Add-Content $env:GITHUB_OUTPUT 'checked=true'
+      # After a success only: the next run deletes what a failed or cancelled one left.
+      - name: Release the kept target folder
+        if: github.event.inputs.jobs != 'lint'
+        run: ./scripts/windows-target.ps1 release
       - name: sccache statistics
         if: always()
         run: Invoke-Expression $env:SCCACHE_STATS
