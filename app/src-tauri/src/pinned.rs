@@ -14,7 +14,8 @@ use formwork_ops::{DocumentSummary, Error, message};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::commands::{CommandError, OpenablePaths, UiLanguage};
+use crate::commands::open::OpenablePaths;
+use crate::commands::{CommandError, UiLanguage};
 use crate::history::{self, FileState, Recent, Status};
 use crate::json_file;
 use crate::memory::blocking;

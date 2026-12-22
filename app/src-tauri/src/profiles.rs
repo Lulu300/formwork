@@ -19,7 +19,9 @@ use formwork_ops::{
 use indexmap::IndexMap;
 use tauri::State;
 
-use crate::commands::{CommandError, Job, JobCli, OpenablePaths, UiLanguage, run_job};
+use crate::commands::job::{Job, JobCli, run_job};
+use crate::commands::open::OpenablePaths;
+use crate::commands::{CommandError, UiLanguage};
 use crate::memory::{blocking, heavy};
 
 /// The Formwork folder: previews and template copies live in its `cache/` folder.
@@ -767,7 +769,7 @@ pub(crate) async fn profile_previews(
 /// Renders the preview images of a variant through Word or LibreOffice (`engine`, else the
 /// variant's, else auto), stores them in the profile and returns them as files. It takes
 /// seconds; a failure keeps the template and the earlier images. The render runs in the
-/// app's CLI ([`crate::commands::run_job`]), so the app process never loads the engines.
+/// app's CLI ([`crate::commands::job::run_job`]), so the app process never loads the engines.
 #[tauri::command]
 pub(crate) async fn render_preview(
     ui: State<'_, UiLanguage>,

@@ -17,7 +17,8 @@ use formwork_ops::{
 use serde::Serialize;
 use tauri::State;
 
-use crate::commands::{CommandError, DiagramCli, UiLanguage};
+use crate::commands::job::DiagramCli;
+use crate::commands::{CommandError, UiLanguage};
 use crate::memory::{blocking, heavy};
 use crate::profiles::FormworkHome;
 

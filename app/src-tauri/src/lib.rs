@@ -24,7 +24,9 @@ mod watch;
 mod watch_windows;
 mod webview;
 
-pub use commands::{DiagramCli, JobCli, OpenablePaths, UiLanguage};
+pub use commands::UiLanguage;
+pub use commands::job::{DiagramCli, JobCli};
+pub use commands::open::OpenablePaths;
 pub use profiles::{FormworkHome, ProfileListCache};
 pub use settings::{LoadedSettings, Settings, SettingsFile};
 pub use themes::ThemeRequests;
@@ -43,7 +45,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         commands::locale,
         commands::set_language,
         commands::tour,
-        commands::template_styles,
+        commands::document::template_styles,
         profiles::list_profiles,
         profiles::is_installed,
         profiles::slug,
@@ -98,36 +100,36 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         thumbnails::page_thumbnails,
         themes::theme_page,
         themes::theme_logo,
-        commands::form,
-        commands::check_file,
-        commands::bump_version,
-        commands::edit_document,
-        commands::document_choice,
-        commands::detect_language,
-        commands::output_paths,
-        commands::existing_outputs,
-        commands::convert,
-        commands::export_pdf,
-        commands::export_theme_pdf,
-        commands::built_in_themes,
-        commands::open_path,
-        commands::reveal_path,
-        commands::new_document,
-        commands::settings,
-        commands::save_settings,
-        commands::detect_pdf_engines,
-        commands::default_font_folders,
+        commands::document::form,
+        commands::document::check_file,
+        commands::document::bump_version,
+        commands::document::edit_document,
+        commands::document::document_choice,
+        commands::document::detect_language,
+        commands::convert::output_paths,
+        commands::convert::existing_outputs,
+        commands::convert::convert,
+        commands::convert::export_pdf,
+        commands::convert::export_theme_pdf,
+        commands::convert::built_in_themes,
+        commands::open::open_path,
+        commands::open::reveal_path,
+        commands::document::new_document,
+        commands::app_settings::settings,
+        commands::app_settings::save_settings,
+        commands::app_settings::detect_pdf_engines,
+        commands::app_settings::default_font_folders,
         commands::app_version,
         command_line::command_line,
-        commands::export_settings,
-        commands::import_settings,
-        commands::reset_settings,
-        commands::profiles_folder,
-        commands::installed_profiles,
-        commands::change_profiles_dir,
-        commands::open_profiles_dir,
-        commands::export_all_profiles,
-        commands::remove_all_profiles,
+        commands::app_settings::export_settings,
+        commands::app_settings::import_settings,
+        commands::app_settings::reset_settings,
+        commands::profiles_folder::profiles_folder,
+        commands::profiles_folder::installed_profiles,
+        commands::profiles_folder::change_profiles_dir,
+        commands::profiles_folder::open_profiles_dir,
+        commands::profiles_folder::export_all_profiles,
+        commands::profiles_folder::remove_all_profiles,
         history::recent_files,
         history::most_used_profiles,
         history::forget_file,
@@ -250,7 +252,7 @@ pub fn run() {
         .run(|_, event| {
             // A conversion or a preview render still running stops with the app.
             if let tauri::RunEvent::Exit = event {
-                commands::stop_jobs();
+                commands::job::stop_jobs();
             }
         });
 }
