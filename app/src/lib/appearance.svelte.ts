@@ -113,9 +113,9 @@ async function buildMacMenu(labels: ReturnType<typeof menuLabels>): Promise<void
   const menu = await Menu.default();
   const entries = await Promise.all([
     PredefinedMenuItem.new({ item: "Separator" }),
-    MenuItem.new({ text: labels.in, accelerator: "CmdOrCtrl+=", action: () => zoomBy("in") }),
-    MenuItem.new({ text: labels.out, accelerator: "CmdOrCtrl+-", action: () => zoomBy("out") }),
-    MenuItem.new({ text: labels.reset, accelerator: "CmdOrCtrl+0", action: () => zoomBy("reset") }),
+    MenuItem.new({ text: labels.in, accelerator: "CmdOrCtrl+=", action: () => void zoomBy("in") }),
+    MenuItem.new({ text: labels.out, accelerator: "CmdOrCtrl+-", action: () => void zoomBy("out") }),
+    MenuItem.new({ text: labels.reset, accelerator: "CmdOrCtrl+0", action: () => void zoomBy("reset") }),
   ]);
   let view: Submenu | undefined;
   for (const item of await menu.items()) {

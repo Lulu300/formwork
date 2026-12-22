@@ -185,10 +185,14 @@
   });
 
   // The key follows the label once typing pauses: the engine writes the slug.
-  const suggestKey = debounced(async () => {
+  const suggestKey = debounced(() => {
     const label = row.label;
-    const key = uniqueKey(await api.slug(label), taken);
-    if (!keyTyped && row.label === label) row.key = key;
+    api.slug(label).then(
+      (slug) => {
+        if (!keyTyped && row.label === label) row.key = uniqueKey(slug, taken);
+      },
+      () => undefined, // The user types the key.
+    );
   }, SLUG_DELAY);
   onDestroy(suggestKey.cancel);
 

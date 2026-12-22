@@ -14,6 +14,8 @@
 | `cli` | Build of the standalone CLI | When the CLI can change |
 | `app` | The CLI build, then the front end's checks, tests and build, then format, Clippy and tests of the native app | When the app can change |
 
+`npm run check` runs svelte-check, ESLint and knip (unused code); a warning fails. Each exception has its reason beside it.
+
 Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. When splitting a long function would make it harder to follow, use `#[expect(…, reason = "…")]`.
 
 `verify` and `tooling` also reject a private `samples` path in any commit since `origin/main`, even one removed later. They fail in a shallow checkout.

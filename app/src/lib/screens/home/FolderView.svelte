@@ -110,6 +110,12 @@
     lines[path]?.focus();
   }
 
+  /** Focuses the first line inside the open folder `row`, if it has one. */
+  function focusFirstChild(row: TreeRow, index: number) {
+    const next = rows[index + 1];
+    if (next?.parent === row.item.path) focus(next.item.path);
+  }
+
   /** Up and Down move, Right opens or goes in, Left closes or goes up, Home and End jump, Enter chooses. */
   function onkeydown(event: KeyboardEvent, row: TreeRow, index: number) {
     // Keys pressed on the buttons of a line or of the detail are theirs.
@@ -129,9 +135,8 @@
         focus(rows[rows.length - 1]?.item.path);
         break;
       case "ArrowRight":
-        if (!row.item.folder) break;
-        if (open) focus(rows[index + 1]?.parent === row.item.path ? rows[index + 1].item.path : undefined);
-        else void tree.open(row.item.path);
+        if (open) focusFirstChild(row, index);
+        else if (row.item.folder) void tree.open(row.item.path);
         break;
       case "ArrowLeft":
         if (open) tree.close(row.item.path);

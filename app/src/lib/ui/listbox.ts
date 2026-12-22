@@ -2,7 +2,7 @@
 // opening and closing, and typing the first letters of an option.
 
 /** Options shown at once before the list scrolls; PageUp and PageDown move by this much. */
-export const VISIBLE_OPTIONS = 6;
+const VISIBLE_OPTIONS = 6;
 
 /**
  * The option `key` moves to from `index` (-1 for none), skipping the disabled ones; `null`

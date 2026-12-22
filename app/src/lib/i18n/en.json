@@ -694,7 +694,6 @@
   "menu.zoomReset": "Normal Interface Size",
   "tags.remove": "Remove “{value}”",
   "tree.loading": "Loading…",
-  "tree.failed": "Could not be read.",
   "settings.unreadable": "The settings file {path} could not be read, so the default settings are used. It will be replaced at your next change.",
   "settings.title": "Settings",
   "settings.subtitle": "Changes apply at once.",

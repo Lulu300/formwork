@@ -46,7 +46,7 @@
   );
 
   $effect(() => {
-    if (active && !checkedAt) untrack(detect);
+    if (active && !checkedAt) untrack(() => void detect());
   });
 
   /** Looks the engines up again (`again`), or takes the last look-up of this session. */

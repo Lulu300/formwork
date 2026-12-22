@@ -28,7 +28,7 @@ export const history = new (class {
 })();
 
 /** Reads the recent files, their status and the profile counts again. */
-export async function reloadHistory(): Promise<void> {
+async function reloadHistory(): Promise<void> {
   const [recents, uses] = await Promise.all([api.recentFiles(MOST_RECENTS), api.mostUsedProfiles()]);
   history.recents = recents;
   history.uses = uses;

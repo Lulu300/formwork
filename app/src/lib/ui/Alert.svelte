@@ -46,11 +46,9 @@
     </div>
   </div>
   <footer>
-    <!-- svelte-ignore a11y_autofocus -->
     <Button autofocus={tone === "danger"} onclick={() => reply(false)}>
       {cancelLabel ?? t("dialog.cancel")}
     </Button>
-    <!-- svelte-ignore a11y_autofocus -->
     <Button
       variant={tone === "danger" ? "destructive" : "primary"}
       autofocus={tone !== "danger"}

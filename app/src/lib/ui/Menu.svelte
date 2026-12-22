@@ -68,7 +68,7 @@
   function onbuttonkey(event: KeyboardEvent) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      show(event.key === "ArrowDown" ? enabled.indexOf(true) : enabled.lastIndexOf(true));
+      void show(event.key === "ArrowDown" ? enabled.indexOf(true) : enabled.lastIndexOf(true));
     }
   }
 
