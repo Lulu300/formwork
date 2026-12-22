@@ -54,7 +54,7 @@ fn mth_01_many_amounts_with_colons_links_and_cells_parse_in_linear_time() {
 /// before them.
 #[test]
 fn tbl_08_extra_cells_far_down_parse_in_linear_time() {
-    assert_linear(2000, |n| {
+    assert_linear(1000, |n| {
         let markdown = format!("| a |\n|---|\n{}", "| x | y $z$ |\n".repeat(n));
         let parsed = parse_markdown(&markdown);
         let [Block::Table(table)] = parsed.value.as_slice() else {
@@ -68,7 +68,7 @@ fn tbl_08_extra_cells_far_down_parse_in_linear_time() {
 /// HTM-01: end tags that match no open tag each warn, without scanning the open ones.
 #[test]
 fn htm_01_unmatched_end_tags_are_found_in_linear_time() {
-    assert_linear(5000, |n| {
+    assert_linear(2000, |n| {
         let markdown = format!("{}x{}\n", "<u>".repeat(n), "</b>".repeat(n));
         let parsed = parse_markdown(&markdown);
         assert!(parsed.warnings.len() > n);

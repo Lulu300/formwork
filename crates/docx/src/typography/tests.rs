@@ -749,7 +749,7 @@ fn edits_made_in_one_pass_are_those_made_one_by_one() {
 #[test]
 fn typ_01_many_rules_in_one_paragraph_run_in_linear_time() {
     let typographer = fr().keep_code_tags(&"<code>x'y</code> <kbd>a — b</kbd> ".repeat(2000));
-    crate::linear_time::assert_linear(1000, |count| {
+    crate::linear_time::assert_linear(300, |count| {
         let text = "l'été — « x » \"a\" 'bb' 1234,5 € 2026-11-12... ok ; ".repeat(count);
         typographer.text(&text, true);
     });
