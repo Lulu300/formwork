@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { allJobs } from "./changes.mjs";
 import { workflowFixtures } from "./script-checks.mjs";
@@ -44,7 +46,7 @@ test("the gate always runs and waits for every job, and each job obeys the selec
 });
 
 test("the jobs run every suite and check, and the supported Linux builds the app", () => {
-  for (const name of ["tooling", "cli"]) assert.ok(jobs[name].includes("- run: ./fw ci " + name));
+  assert.ok(jobs.tooling.includes("- run: ./fw ci tooling"));
   assert.match(jobs.tooling, /checkout@v4\n        with:\n          fetch-depth: 0\n/);
   for (const [name, suite] of [["linux", "rust"], ["app", "app"]]) {
     assert.ok(jobs[name].includes("- if: " + manualLinux + "\n        run: ./fw ci " + suite));
@@ -52,7 +54,11 @@ test("the jobs run every suite and check, and the supported Linux builds the app
   for (const text of [jobs.app, linux]) assert.match(text, /formwork-ci:[\d.-]+-22\.04/);
   assert.equal((ci + linux).match(/\.\/fw ci app\b/g)?.length, 1);
   for (const command of ["libreoffice-check.sh", "schema-check.sh", "pdf-check.sh", "--example perf",
-    "--test libreoffice", "corpus::"]) assert.ok(jobs.linux.includes(command));
+    "corpus::"]) assert.ok(jobs.linux.includes(command));
+  // The CLI built alone, with its own features, makes the corpus.
+  assert.match(jobs.linux, /run: scripts\/convert-fixtures\.sh --corpus "\$FORMWORK_CORPUS"$/m);
+  assert.match(readFileSync(join(import.meta.dirname, "../convert-fixtures.sh"), "utf8"),
+    /^    cargo build --quiet --profile "\$profile" -p formwork /m);
   assert.match(jobs.dependencies, /cargo deny --workspace check advisories licenses[\s\S]+notices\.mjs --check/);
   assert.match(jobs.msrv, /cargo \+[\d.]+ check/);
 });

@@ -37,10 +37,9 @@ In `ci.yml`, the `changes` job selects the jobs with the rules above (`scripts/f
 |---|---|
 | Docs that no test reads | `tooling` |
 | Front end | `tooling`, `app`, `windows` |
-| Rust crate | The same and `linux`; `cli` instead of `app` when only the CLI uses it |
+| Rust crate | The same and `linux`; no `app` when only the CLI uses it |
 | Manifest or lockfile | `dependencies` and `msrv` too |
-| Unknown path | All but `cli`, which `app` builds first |
-| Workflow, `ci/`, `fw` | All |
+| Unknown path, workflow, `ci/`, `fw` | All |
 
 A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all. A new job must be in `allJobs` and in the `needs` of `gate`. [RELEASE.md](RELEASE.md#ci-runs) explains manual runs and queues.
 

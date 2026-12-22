@@ -93,16 +93,6 @@ jobs:
       - run: ./fw ci tooling
       - run: ./fw ci scripts
 
-  # Exercise the standalone build independently of the app and the test features.
-  cli:
-    needs: changes
-    if: contains(needs.changes.outputs.jobs, 'cli')
-    runs-on: ubuntu-latest
-    container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./fw ci cli
-
   linux:
     needs: changes
     if: contains(needs.changes.outputs.jobs, 'linux')
@@ -132,7 +122,8 @@ jobs:
         run: cargo run --release -p formwork-ops --example perf
       # One sealed, read-only corpus for the three checks (scripts/convert-fixtures.sh
       # --corpus), in the job container's temp folder: the last step removes it, and so does
-      # the container's removal after a cancellation.
+      # the container's removal after a cancellation. It also proves that the CLI builds
+      # alone, without the features of the tests: only the `app` job does so too.
       - name: Shared corpus folder
         if: env.CORPUS_MODE == 'shared'
         run: echo "FORMWORK_CORPUS=$(mktemp -d -t formwork-corpus-XXXX)" >> "$GITHUB_ENV"
@@ -150,10 +141,7 @@ jobs:
       - name: Math corpus schema test
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
         run: cargo test -p formwork-math --test all "corpus::"
-      # SPEC §11: the LibreOffice PDF engine, now that LibreOffice is installed.
-      - name: PDF engine tests
-        if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
-        run: cargo test -p formwork-pdf --test libreoffice
+      # SPEC §11: the LibreOffice PDF engine, whose own tests run in `./fw ci rust`.
       - name: PDF check
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
         run: scripts/pdf-check.sh
@@ -227,7 +215,7 @@ jobs:
   # time-limited tests, and a change that fails on Linux needs no Windows run. `always()`,
   # because Forgejo otherwise skips a job when one it needs was skipped.
   windows:
-    needs: [changes, tooling, cli, linux, app, dependencies, msrv]
+    needs: [changes, tooling, linux, app, dependencies, msrv]
     if: >-
       always() && contains(needs.changes.outputs.jobs, 'windows')
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
@@ -235,7 +223,7 @@ jobs:
 
   # `always()` keeps the required check from being skipped, which would count as passed.
   gate:
-    needs: [changes, tooling, cli, linux, app, dependencies, msrv, windows]
+    needs: [changes, tooling, linux, app, dependencies, msrv, windows]
     if: always()
     runs-on: ubuntu-latest
     container: ${{ vars.REGISTRY_HOST }}/lulu300/formwork-ci:1.100.1-2-24.04

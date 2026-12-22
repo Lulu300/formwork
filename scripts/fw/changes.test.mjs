@@ -11,8 +11,7 @@ const jobs = (...paths) => requiredJobs(workspace(), paths).join(" ");
 const full = allJobs.join(" ");
 const script = join(import.meta.dirname, "changes.mjs");
 
-test("changed paths select the jobs, and anything unknown selects them all but the redundant CLI build", () => {
-  const everything = "tooling linux app dependencies msrv windows";
+test("changed paths select the jobs, and anything unknown selects them all", () => {
   for (const [expected, ...paths] of [
     ["tooling", "docs/checks.md", "docs/spec/cli.md", "README.md", "scripts/fw/docs.test.mjs", "scripts/board.mjs"],
     ["tooling app windows", "app/src/lib/api.ts", "docs/checks.md"],
@@ -22,12 +21,12 @@ test("changed paths select the jobs, and anything unknown selects them all but t
     ["tooling linux app windows", "docs/spec/mcp.md"],
     ["tooling linux app windows", "docs/pitfalls/TPL.md"],
     ["tooling linux app windows", "tests/fixtures/hdg/input.md"],
-    ["tooling cli linux windows", "crates/render/src/lib.rs"],
-    [everything, "crates/core/Cargo.toml"],
-    [everything, "CHANGELOG.md"],
-    [everything, "rust-toolchain.toml"],
-    [everything, "assets/fonts/inter/OFL.txt"],
-    [everything, "unknown"],
+    ["tooling linux windows", "crates/render/src/lib.rs"],
+    [full, "crates/core/Cargo.toml"],
+    [full, "CHANGELOG.md"],
+    [full, "rust-toolchain.toml"],
+    [full, "assets/fonts/inter/OFL.txt"],
+    [full, "unknown"],
   ]) assert.equal(jobs(...paths), expected, paths[0]);
 });
 
@@ -73,7 +72,7 @@ test("the gate stays closed without a readable selection", () => {
   }
   const run = NEEDS => spawnSync(process.execPath, [script, "gate"], { env: { ...process.env, NEEDS } }).status;
   assert.equal(run(JSON.stringify(skipped)), 0);
-  assert.notEqual(run(JSON.stringify(needs(full, { cli: { result: "failure" } }))), 0);
+  assert.notEqual(run(JSON.stringify(needs(full, { linux: { result: "failure" } }))), 0);
   assert.notEqual(run(""), 0);
 });
 
