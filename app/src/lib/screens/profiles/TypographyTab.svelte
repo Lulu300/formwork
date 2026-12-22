@@ -21,6 +21,7 @@
   import Switch from "$lib/ui/Switch.svelte";
   import type { PreviewPart } from "./preview-state";
   import type { ProfileEditor } from "./profile-editor.svelte";
+  import SectionHeading from "./SectionHeading.svelte";
   import { dateExamples } from "./shared";
   import {
     relinkTypography,
@@ -227,8 +228,7 @@
   />
 {/snippet}
 
-<div class="head">
-  <h3>{t("editor.typography")} <span class="hint">{t("typography.intro")}</span></h3>
+<SectionHeading title={t("editor.typography")} hint={t("typography.intro")}>
   {#if editor.languages.length > 0}
     <div class="tools">
       {#if editor.hasTheme && variant}
@@ -246,7 +246,7 @@
       <VariantSwitch {editor} {attempt} />
     </div>
   {/if}
-</div>
+</SectionHeading>
 
 {#if !variant}
   <p class="hint">{t("editor.templateFirst")}</p>
@@ -427,14 +427,6 @@
 {/if}
 
 <style>
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-  }
-
   .tools {
     display: flex;
     flex-wrap: wrap;
@@ -442,20 +434,10 @@
     gap: 8px 10px;
   }
 
-  h3 {
-    margin: 0;
-    font-size: 14.5px;
-    font-weight: 500;
-  }
-
   .hint {
     color: var(--muted);
     font-size: 12px;
     font-weight: 400;
-  }
-
-  h3 .hint {
-    margin-left: 8px;
   }
 
   .sample {

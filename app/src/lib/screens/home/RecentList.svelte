@@ -15,6 +15,7 @@
   import Button from "$lib/ui/Button.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
   import Select from "$lib/ui/Select.svelte";
+  import FileState from "./FileState.svelte";
   import FormatTag from "./FormatTag.svelte";
   import {
     conversionFormatName,
@@ -24,8 +25,6 @@
     profileLabel,
     shortWhen,
     shownRecents,
-    statusText,
-    statusTone,
   } from "./home";
 
   interface Props {
@@ -55,11 +54,6 @@
     const lang = languageTag(conversion.lang);
     const rest = lang ? ` · ${lang} · ${when}` : ` · ${when}`;
     return { lead: profile.name, rest, title: profile.title + rest };
-  }
-
-  function status(conversion: api.Conversion): string {
-    const text = statusText(conversion, uiLanguage());
-    return t(text.key, text.params);
   }
 
   async function open(path: string) {
@@ -112,7 +106,7 @@
               <span class="meta" title={line.title}><span class="lead">{line.lead}</span><span>{line.rest}</span></span>
             </span>
           </button>
-          <span class="status {statusTone(conversion)}" title={status(conversion)}>{status(conversion)}</span>
+          <FileState {conversion} shrinks />
           <span class="actions">
             {#each openTargets(conversion.input, conversion).filter((target) => target.path !== conversion.input) as target (target.path)}
               <Button size="small" title={target.path} onclick={() => open(target.path)}>
@@ -249,37 +243,6 @@
     text-overflow: ellipsis;
   }
 
-  .status {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 7px;
-    color: var(--muted);
-    font-size: 12.5px;
-    white-space: nowrap;
-  }
-
-  .status::before {
-    content: "";
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--line-in);
-  }
-
-  .status.ok::before {
-    background: var(--jade);
-  }
-
-  .status.changed {
-    color: var(--ink);
-  }
-
-  .status.changed::before {
-    background: var(--warn);
-  }
-
   .actions {
     display: flex;
     flex: none;
@@ -292,13 +255,5 @@
     padding: 18px 4px;
     color: var(--muted);
     font-size: 13px;
-  }
-
-  /* T0: the state as its dot alone, so the file name keeps its room. */
-  @media (max-width: 1099.98px) {
-    .status {
-      font-size: 0;
-      gap: 0;
-    }
   }
 </style>

@@ -14095,7 +14095,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 --------------------------------------------------------------------------------
-@sveltejs/kit@2.70.3 (https://github.com/sveltejs/kit): MIT
+@sveltejs/kit@2.70.4 (https://github.com/sveltejs/kit): MIT
 
 Copyright (c) 2020 [these people](https://github.com/sveltejs/kit/graphs/contributors)
 

@@ -1497,8 +1497,8 @@ catalog! {
         fr: "Le champ {field} affiche des valeurs différentes à plusieurs endroits : {key} prend la première, {kept}, et non {other}",
     }
     wrd_09_split(field, key, text, count) "WRD-09.split" {
-        en: "field {field}: {text} was read as {count} values for {key}; if one value holds \", \", write one value per line",
-        fr: "Champ {field} : {text} a été lu comme {count} valeurs pour {key} ; si une valeur contient « , », écrivez une valeur par ligne",
+        en: "field {field}: {text} was read as {count} values for {key}; if one value holds \", \", write it as one value of {key} in the Markdown front matter",
+        fr: "Champ {field} : {text} a été lu comme {count} valeurs pour {key} ; si une valeur contient « , », écrivez-la comme une seule valeur de {key} dans l’en-tête du Markdown",
     }
     wrd_09_history_row(row) "WRD-09.history-row" {
         en: "the version table is not read: row {row} under its header has merged cells or does not fit its columns; history is left out",
@@ -1553,8 +1553,8 @@ catalog! {
         fr: "Le champ {field} a été modifié différemment dans Word à plusieurs endroits : {key} prend le premier, {kept}, et non {other}",
     }
     wrd_11_split(field, key, text, count) "WRD-11.split" {
-        en: "field {field}: {text} was read as {count} values for {key}; if one value holds \", \", write one value per line",
-        fr: "Champ {field} : {text} a été lu comme {count} valeurs pour {key} ; si une valeur contient « , », écrivez une valeur par ligne",
+        en: "field {field}: {text} was read as {count} values for {key}; if one value holds \", \", write it as one value of {key} in the Markdown front matter",
+        fr: "Champ {field} : {text} a été lu comme {count} valeurs pour {key} ; si une valeur contient « , », écrivez-la comme une seule valeur de {key} dans l’en-tête du Markdown",
     }
     wrd_11_toc_removed() "WRD-11.toc-removed" {
         en: "the table of contents was deleted in Word: toc is removed",

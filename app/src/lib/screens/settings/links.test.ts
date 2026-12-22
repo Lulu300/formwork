@@ -11,7 +11,7 @@ import ReplaceCheck from "$lib/screens/profiles/ReplaceCheck.svelte";
 // render runs when its body is read.
 const opened = vi.hoisted(() => vi.fn());
 vi.mock("$lib/screens/settings/help.svelte", () => ({ openSettingsAt: opened }));
-vi.mock("$lib/screens/settings/LinkButton.svelte", async () => ({ default: (await import("./ClickStub.svelte")).default }));
+vi.mock("$lib/ui/LinkButton.svelte", async () => ({ default: (await import("./ClickStub.svelte")).default }));
 vi.stubGlobal("document", { documentElement: { lang: "en" } });
 
 /** The anchors of Settings › Profiles and fields the links of a render open, in order. */

@@ -7,7 +7,10 @@
   import LoadFailed from "$lib/ui/LoadFailed.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import * as api from "$lib/api";
+  import FilterBanner from "$lib/components/FilterBanner.svelte";
+  import FoldHeading from "$lib/components/FoldHeading.svelte";
   import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
+  import ProfileFilters from "$lib/components/ProfileFilters.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
   import { groupProfiles, languageCounts, languageName } from "$lib/profiles";
@@ -18,7 +21,6 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import SearchField from "$lib/ui/SearchField.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select from "$lib/ui/Select.svelte";
   import { deleteProfile, exportProfileFile, isProfileFile } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
@@ -120,25 +122,7 @@
       <div class="search">
         <SearchField bind:value={listView.search} label={t("profiles.search")} />
       </div>
-      <span class="caption" id="group-by">{t("profiles.groupBy")}</span>
-      <SegmentedControl
-        options={[
-          { value: "organization", label: t("profiles.byOrganization") },
-          { value: "kind", label: t("profiles.byKind") },
-        ]}
-        bind:value={listView.groupBy}
-        labelledby="group-by"
-      />
-      <span class="caption" id="outputs-filter">{t("parts.filter")}</span>
-      <SegmentedControl
-        options={[
-          { value: "all", label: t("parts.all") },
-          { value: "word", label: t("parts.word") },
-          { value: "theme", label: t("parts.theme") },
-        ]}
-        bind:value={outputsFilter.value}
-        labelledby="outputs-filter"
-      />
+      <ProfileFilters bind:groupBy={listView.groupBy} />
       <span class="spacer"></span>
       <span class="caption" id="language-filter">{t("profiles.language")}</span>
       <div class="language">
@@ -153,31 +137,21 @@
 
     <OrganizationBanner />
     {#if outputsFilter.value !== "all"}
-      <div class="banner" role="status">
-        <Icon name="info" size={15} />
-        <span>
-          {bannerBefore}<b>{t(outputsFilter.value === "theme" ? "profiles.aTheme" : "profiles.wordTemplates")}</b>{bannerAfter}
-        </span>
-        <button type="button" class="link" onclick={() => (outputsFilter.value = "all")}>{t("profiles.showAll")}</button>
-      </div>
+      <FilterBanner icon="info" back={t("profiles.showAll")} onback={() => (outputsFilter.value = "all")}>
+        {bannerBefore}<b>{t(outputsFilter.value === "theme" ? "profiles.aTheme" : "profiles.wordTemplates")}</b>{bannerAfter}
+      </FilterBanner>
     {/if}
     {#if error}<Banner tone="error">{error}</Banner>{/if}
 
     {#each groups as group (groupKey(group.name))}
       {@const key = groupKey(group.name)}
       <section class="group">
-        <h3>
-          <button
-            type="button"
-            class="fold"
-            aria-expanded={!listView.folded[key]}
-            onclick={() => (listView.folded = { ...listView.folded, [key]: !listView.folded[key] })}
-          >
-            <span class="chevron" class:closed={listView.folded[key]}><Icon name="chevron" size={14} /></span>
-            {groupName(group.name)}
-            <span class="count">{group.profiles.length}</span>
-          </button>
-        </h3>
+        <FoldHeading
+          name={groupName(group.name)}
+          count={group.profiles.length}
+          folded={listView.folded[key] ?? false}
+          ontoggle={() => (listView.folded = { ...listView.folded, [key]: !listView.folded[key] })}
+        />
         {#if !listView.folded[key]}
           <div class="grid">
             {#each group.profiles as profile (profile.id)}
@@ -309,84 +283,18 @@
     flex: 1;
   }
 
-  /* As the organization banner: what narrows the list, and the way back to every profile. */
-  .banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 10px;
-    padding: 9px 12px;
-    border-radius: 9px;
-    background: var(--stage);
-    box-shadow: inset 0 0 0 1px var(--rule);
-    color: var(--ink);
-    font-size: 12.5px;
-  }
-
-  .banner > :global(svg) {
-    color: var(--jade);
-  }
-
-  .banner b {
-    color: var(--title);
-  }
-
-  .link {
-    margin-left: auto;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--link);
-    font-size: 12.5px;
-    font-weight: 600;
-    text-decoration: underline;
-    text-decoration-color: var(--line-in);
-    text-underline-offset: 3px;
-    cursor: pointer;
-  }
-
   .language {
     width: 200px;
   }
 
   .group {
+    --fold-count: 12.5px;
     padding-bottom: 14px;
     border-bottom: 1px solid var(--rule);
   }
 
   .group:last-of-type {
     border-bottom: 0;
-  }
-
-  h3 {
-    margin: 0 0 10px;
-    font-size: 14px;
-    font-weight: 500;
-  }
-
-  .fold {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 2px 0;
-    border: 0;
-    background: none;
-    color: var(--head);
-    cursor: pointer;
-  }
-
-  .chevron {
-    display: inline-flex;
-    transition: transform 0.12s;
-  }
-
-  .chevron.closed {
-    transform: rotate(-90deg);
-  }
-
-  .count {
-    color: var(--muted);
-    font-size: 12.5px;
   }
 
   .grid {
@@ -412,8 +320,7 @@
     }
 
     .spacer,
-    #language-filter,
-    #outputs-filter {
+    #language-filter {
       display: none;
     }
   }
