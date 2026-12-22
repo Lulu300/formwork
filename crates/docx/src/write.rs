@@ -2288,14 +2288,7 @@ fn visit_inlines<'b>(inlines: &'b [Inline], f: &mut impl FnMut(&'b Block, bool))
     for inline in inlines {
         match inline {
             Inline::Footnote(content) => visit_placed(content, true, f),
-            Inline::Emphasis(content)
-            | Inline::Strong(content)
-            | Inline::Strikethrough(content)
-            | Inline::Underline(content)
-            | Inline::Subscript(content)
-            | Inline::Superscript(content)
-            | Inline::Link { content, .. } => visit_inlines(content, f),
-            _ => {}
+            other => visit_inlines(other.children(), f),
         }
     }
 }
