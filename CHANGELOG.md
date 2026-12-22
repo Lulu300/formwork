@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- With `join: comma`, a value that holds a comma and a space ("Paris, France") comes back whole from Word when it is an option of the field, another name of an option or the default, not only when the document already held it, and also in a Word file without Formwork's data. A list whose values are all known no longer warns. A new value typed in Word with a comma still reads as two, now with a warning also when the list has no more values than before, and the warning (WRD-11, WRD-09) says how to fix it in the Markdown or avoid it (TPL-41).
+
 ## [4.14.0] - 2026-12-18
 
 ### Added

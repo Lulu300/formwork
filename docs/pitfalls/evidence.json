@@ -75,6 +75,14 @@
         },
         {
           "file": "crates/docx/tests/all/controls.rs",
+          "name": "tpl_41_a_known_value_holding_a_comma_comes_back_whole"
+        },
+        {
+          "file": "crates/docx/src/template/read_back.rs",
+          "name": "tpl_41_the_longest_known_values_win_in_any_order"
+        },
+        {
+          "file": "crates/docx/tests/all/controls.rs",
           "name": "tpl_41_a_value_outside_the_options_of_a_text_place_warns"
         },
         {

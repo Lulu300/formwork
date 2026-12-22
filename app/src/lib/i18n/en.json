@@ -311,7 +311,7 @@
   "fields.join": "In the document",
   "fields.joinLine": "One per line",
   "fields.joinComma": "On one line, separated by commas",
-  "fields.joinCommaHint": "A value that contains a comma followed by a space, such as “Paris, France”, comes back as two values once the document is edited in Word. Choose “One per line” for such values.",
+  "fields.joinCommaHint": "A new value typed in Word with a comma followed by a space, such as “Paris, France”, comes back as two values, unless it is one of the values this field offers. Choose “One per line” for such values.",
   "fields.defaultConversionHint": "today, when converting",
   "fields.optionsPlaceholder": "Add a value",
   "fields.linkSwitch": "Keep {name} and its places in sync",
