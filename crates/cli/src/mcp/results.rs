@@ -1,9 +1,13 @@
-//! What every tool shares: path arguments, results and error texts.
+//! What every tool shares: the `rmcp` items a tool is written with, path arguments, results
+//! and error texts.
+
+pub(super) use rmcp::handler::server::wrapper::Parameters;
+pub(super) use rmcp::model::CallToolResult;
+pub(super) use rmcp::{tool, tool_router};
 
 use std::path::{Path, PathBuf};
 
 use formwork_ops::{Error, Output};
-use rmcp::model::CallToolResult;
 use serde::Serialize;
 use serde_json::Value;
 

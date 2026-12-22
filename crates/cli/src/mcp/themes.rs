@@ -1,15 +1,15 @@
 //! Tools on themes, and the `theme` argument of `save_profile`.
 
 use formwork_ops::{Error, ThemeEdit, ThemeLook, profile_store};
-use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::CallToolResult;
-use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::mcp::Formwork;
-use crate::mcp::results::{absolute, message, message_without_on_existing, plain, reply};
+use crate::mcp::results::{
+    CallToolResult, Parameters, absolute, message, message_without_on_existing, plain, reply, tool,
+    tool_router,
+};
 
 /// Arguments of `export_theme`.
 #[derive(Deserialize, JsonSchema)]

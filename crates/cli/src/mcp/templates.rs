@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 
 use formwork_ops::{Output, profile_store};
-use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::CallToolResult;
-use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::mcp::Formwork;
-use crate::mcp::results::{absolute, message, message_without_on_existing, plain, reply};
+use crate::mcp::results::{
+    CallToolResult, Parameters, absolute, message, message_without_on_existing, plain, reply, tool,
+    tool_router,
+};
 
 /// Arguments of `inspect_template`.
 #[derive(Deserialize, JsonSchema)]
