@@ -172,7 +172,7 @@ SCREENS["editor-layout"] = () => editor(word().id, "layout");
 SCREENS["editor-layout-end"] = async () => {
   await editor(word().id, "layout");
   await pause(1);
-  document.querySelector(".rule.bake")?.scrollIntoView({ block: "end" });
+  document.querySelector(".bake")?.scrollIntoView({ block: "end" });
 };
 // The middle of Layout (4.7): the body text and images groups.
 SCREENS["editor-layout-body"] = async () => {
@@ -186,7 +186,7 @@ SCREENS["editor-layout-body"] = async () => {
 SCREENS["layout-bake"] = async () => {
   await editor(word().id, "layout");
   await pause(2);
-  click(".rule.bake button");
+  click(".bake button");
 };
 
 /** Chooses the item of the first language card's WORD "⋯" whose text is `label`. */

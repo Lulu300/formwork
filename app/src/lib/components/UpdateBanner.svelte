@@ -7,7 +7,7 @@
   import * as api from "$lib/api";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { percentFormat } from "$lib/intl";
-  import LinkButton from "$lib/screens/settings/LinkButton.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import { dismissUpdate, downloadedShare, installUpdate, updates } from "$lib/updates.svelte";
