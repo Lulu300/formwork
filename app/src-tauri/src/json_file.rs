@@ -30,7 +30,11 @@ pub(crate) fn write<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(),
         .prefix("formwork-")
         .tempfile_in(folder)?;
     file.write_all(&json)?;
-    file.persist(path).map_err(|error| error.error)?;
+    // Not `write_atomic`: these files stay private to the user, as the temporary file is.
+    let temp = file.into_temp_path().keep().map_err(|error| error.error)?;
+    fs::rename(&temp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&temp);
+    })?;
     Ok(())
 }
 
@@ -55,5 +59,28 @@ mod tests {
         write(&path, &["b"]).expect("new value");
         assert_eq!(read::<Vec<String>>(&path).expect("read"), ["b"]);
         assert!(fs::metadata(&path).expect("meta").modified().expect("time") > first);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_private_to_the_user() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("state.json");
+        for value in ["new", "replaced"] {
+            write(&path, value).expect("write");
+            let mode = fs::metadata(&path).expect("meta").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_failed_write_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("state.json");
+        // A file cannot replace a folder.
+        fs::create_dir(&path).expect("folder");
+        write(&path, "value").expect_err("a folder is there");
+        assert_eq!(fs::read_dir(dir.path()).expect("list").count(), 1);
     }
 }

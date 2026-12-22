@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use formwork_core::home::write_atomic;
 use formwork_ops::{BUILT_IN_THEMES, ProfileStore, ThemeId};
 use tauri::State;
 
@@ -108,9 +109,9 @@ pub(super) fn gallery(
         remove_old_gallery_tiles(&folder);
         for (theme, png) in cold.iter().zip(drawn) {
             // A tile that failed stays out of the gallery and is tried at the next open (SMP-21).
-            let written = png
-                .map_err(|error| error.to_string())
-                .and_then(|png| write_tile(&tile(theme.as_str()), &png).map_err(|e| e.to_string()));
+            let written = png.map_err(|error| error.to_string()).and_then(|png| {
+                write_atomic(&tile(theme.as_str()), &png).map_err(|e| e.to_string())
+            });
             if let Err(error) = written {
                 eprintln!(
                     "formwork: SMP-21: the gallery tile of {} ({lang}) is left out: {error}",
@@ -124,18 +125,6 @@ pub(super) fn gallery(
         .map(|theme| (theme.id.to_owned(), tile(theme.id)))
         .filter(|(_, path)| path.is_file())
         .collect()
-}
-
-/// Writes the tile `png` at `path` atomically, making its folder.
-fn write_tile(path: &Path, png: &[u8]) -> std::io::Result<()> {
-    let folder = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(folder)?;
-    let mut tile = tempfile::Builder::new()
-        .prefix("formwork-")
-        .tempfile_in(folder)?;
-    std::io::Write::write_all(&mut tile, png)?;
-    tile.persist(path).map_err(|error| error.error)?;
-    Ok(())
 }
 
 /// Removes the gallery folders of other releases, and the per-theme folders earlier

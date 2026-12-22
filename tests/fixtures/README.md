@@ -5,7 +5,7 @@ One folder per fixture: `tests/fixtures/<category>/<ID>-<slug>/`, e.g. `inl/INL-
 - `<ID>`: a pitfall ID from `docs/pitfalls/`, or `FTR-nn` for a feature from SPEC §7.
 - `<category>`: the ID prefix in lowercase (`inl`, `ftr`…).
 - `<slug>`: lowercase ASCII letters, digits and `-`.
-- Synthetic content only, never from `samples/`. Harness: `crates/docx/tests/common/`.
+- Synthetic content only, never from `samples/`. Harness: `crates/docx/tests/all/common/`.
 
 | File | Required | Content |
 |---|---|---|

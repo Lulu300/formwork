@@ -17,7 +17,7 @@ LibreOffice and schema checks open every torture DOCX.
 
 ## Layout
 
-The folder is flat, so the per-pitfall fixture scanner of `crates/docx/tests/common` does not
+The folder is flat, so the per-pitfall fixture scanner of `crates/docx/tests/all/common` does not
 read it.
 
 - `<name>.md`: a document. Its name has no other dot. The prefix tells the family:
