@@ -16,6 +16,7 @@ mod document;
 mod files;
 mod helper;
 pub use helper::Cancel;
+pub mod job;
 mod marking;
 pub mod memory;
 mod naming;
@@ -30,20 +31,6 @@ mod themes;
 mod typography;
 mod variants;
 pub mod web_page;
-
-/// The hidden CLI helper that runs the app's conversions and preview renders, so that the
-/// long-lived app process never loads the conversion engines: the CLI
-/// serves it and the app calls it. One JSON request on stdin; on stdout a header line
-/// (the protocol, the Formwork version, and why the helper read no job if so), then one
-/// answer line: the result with its warnings, or the error as kind, subject and catalog
-/// text. The CLI (`crates/cli/src/app_job.rs`) documents the request and the answer.
-pub mod app_job {
-    /// The hidden CLI subcommand.
-    pub const HELPER_COMMAND: &str = "app-job";
-
-    /// The version of the helper's protocol.
-    pub const PROTOCOL: u32 = 1;
-}
 
 use serde::{Deserialize, Serialize};
 

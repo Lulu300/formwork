@@ -25,12 +25,7 @@ pub(crate) const POLL: Duration = Duration::from_millis(50);
 /// The lock file stays in the temp folder: removing it would let two processes lock two
 /// different files of the same name.
 pub(crate) fn lock(engine: Engine, cancelled: &dyn Fn() -> bool) -> Result<File, Error> {
-    let name = format!("formwork-pdf-{}.lock", engine.id());
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(env::temp_dir().join(name))?;
+    let file = lock_file(engine)?;
     loop {
         if cancelled() {
             return Err(crate::cancelled_error());
@@ -41,6 +36,22 @@ pub(crate) fn lock(engine: Engine, cancelled: &dyn Fn() -> bool) -> Result<File,
             Err(TryLockError::Error(error)) => return Err(error.into()),
         }
     }
+}
+
+/// The lock of `engine` when no export uses it now ([`lock`]).
+pub(crate) fn lock_if_free(engine: Engine) -> Option<File> {
+    let file = lock_file(engine).ok()?;
+    file.try_lock().is_ok().then_some(file)
+}
+
+/// The lock file of `engine`, open and not locked.
+fn lock_file(engine: Engine) -> io::Result<File> {
+    let name = format!("formwork-pdf-{}.lock", engine.id());
+    File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(env::temp_dir().join(name))
 }
 
 /// How an engine run ended.
@@ -95,9 +106,10 @@ pub(crate) fn run(
 /// Kills `child` and the processes it started. Failures are ignored: the process may
 /// have ended in the meantime.
 ///
-/// The engine stays in Formwork's process group, so that Ctrl-C in a terminal, or an MCP
-/// client that stops the server's group, stops it too. Its descendants (soffice.bin) are
-/// found from the process tree instead: the whole tree is killed, on Windows too.
+/// The engine stays in Formwork's process group, so that Ctrl-C in a terminal, or the
+/// caller of a job helper that was killed (`formwork_ops::job`), stops it too. Its
+/// descendants (soffice.bin) are found from the process tree instead: the whole tree is
+/// killed, on Windows too.
 pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     {
@@ -114,6 +126,9 @@ pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(windows)]
     let _ = Command::new("taskkill")
         .args(["/T", "/F", "/PID", &child.id().to_string()])
+        // A helper process reads its stdin meanwhile, which would block a program that
+        // inherits it (`formwork_ops::job`).
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();

@@ -6,7 +6,7 @@ A ```` ```mermaid ```` fence becomes a picture of its diagram (MER-01). With `me
 
 `formwork-mermaid` draws the diagrams with merman 0.11.0, which follows Mermaid 12.3.0: every family, Mermaid's `default` theme (a `%%{init}%%` may pick another), strict security, SVG text labels, a 2 s deadline and merman's size budgets per diagram, no network.
 
-It always runs in a helper process, so that a renderer crash, which aborts a release build, never takes the conversion with it. The CLI and the MCP server run their own executable with the hidden `render-diagrams` command. The app, whose conversions run in the CLI's `app-job` helper, reaches the CLI installed with it. All the diagrams of a document go to the helper in one request; identical sources are drawn once.
+It always runs in a helper process, so that a renderer crash, which aborts a release build, never takes the conversion with it. The CLI runs its own executable with the hidden `render-diagrams` command. So does its `run-job` helper, where the conversions of the app and the MCP calls run. All the diagrams of a document go to the helper in one request; identical sources are drawn once.
 
 ## Text
 

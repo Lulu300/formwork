@@ -62,8 +62,8 @@ pub fn has_active_jobs() -> bool {
 
 /// Runs `hook` each time the last active job ends, on the thread that ends it, after the
 /// cache release and the heap trim: e.g. to suspend a minimized window's web view that a
-/// job kept awake, or to start an idle countdown. Replaces the hook installed before.
-/// The hook must not start a job ([`track_job`]) itself.
+/// job kept awake. Replaces the hook installed before. The hook must not
+/// start a job ([`track_job`]) itself.
 pub fn on_idle(hook: impl Fn() + Send + 'static) {
     *IDLE_HOOK.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(hook));
 }

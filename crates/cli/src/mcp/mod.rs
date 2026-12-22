@@ -4,20 +4,20 @@
 //! Each tool maps its arguments to one `formwork-ops` call and its result to JSON. Tools
 //! read and write only the absolute paths they are given.
 //!
-//! The protocol runs on one async thread; each tool call runs on a small blocking pool
-//! ([`Formwork::call_tool`]), so `ping`, the resources and `notifications/cancelled` are
-//! answered while a conversion or a PDF export runs. The engine caches are released and
-//! the heap trimmed once no tool has run for [`IDLE_GRACE`]. Tokio's `time` and `sync`,
-//! which the pool and the countdown use, come with `rmcp`.
+//! The protocol runs on one async thread; each tool call holds a thread of a small blocking
+//! pool ([`Formwork::call_tool`]), so `ping`, the resources and `notifications/cancelled`
+//! are answered while a conversion or a PDF export runs. The work itself runs in a helper
+//! process ([`helper`]), which keeps its memory out of the server. Tokio's `sync`, which the
+//! pool uses, comes with `rmcp`.
 
 mod bundles;
 mod documents;
+pub(crate) mod helper;
 mod profiles;
 mod results;
 mod templates;
 mod themes;
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use formwork_ops::Cancel;
@@ -58,10 +58,6 @@ const MAX_BLOCKING_THREADS: usize = MAX_TOOL_JOBS + 2;
 /// How long an idle blocking thread lives, with the heap arenas it used.
 const BLOCKING_KEEP_ALIVE: Duration = Duration::from_secs(5);
 
-/// How long the server waits with no tool call running before it releases the engine
-/// caches (`syntect`, the system fonts) and trims the heap: calls in a row keep the caches.
-const IDLE_GRACE: Duration = Duration::from_secs(20);
-
 /// Runs the MCP server on stdin and stdout until the client disconnects. A tool call still
 /// running then, even a cancelled one, ends before the process exits.
 pub(crate) fn serve() -> std::io::Result<()> {
@@ -71,8 +67,6 @@ pub(crate) fn serve() -> std::io::Result<()> {
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        let handle = Handle::current();
-        formwork_ops::memory::on_idle(move || count_down(&handle, IDLE_GRACE, release_memory));
         let service = Formwork
             .serve(rmcp::transport::stdio())
             .await
@@ -85,30 +79,18 @@ pub(crate) fn serve() -> std::io::Result<()> {
     })
 }
 
-/// Counts the times the server became idle, so that only the countdown of the last time
-/// releases anything ([`count_down`]).
-static IDLE_SPELLS: AtomicU64 = AtomicU64::new(0);
-
-/// Starts on `runtime` the countdown of a new idle spell, which the last tool call that
-/// ended has just begun: after `grace`, `release` runs on the blocking pool unless a tool
-/// call ran in the meantime or still runs. Its end then starts a countdown of its own.
-fn count_down(runtime: &Handle, grace: Duration, release: fn()) {
-    let spell = IDLE_SPELLS.fetch_add(1, Ordering::AcqRel) + 1;
-    runtime.spawn(async move {
-        tokio::time::sleep(grace).await;
-        let still_idle = IDLE_SPELLS.load(Ordering::Acquire) == spell;
-        if still_idle && !formwork_ops::memory::has_active_jobs() {
-            // Nothing waits for it: a call that starts meanwhile builds what it needs again.
-            drop(tokio::task::spawn_blocking(release));
-        }
-    });
-}
-
-/// Drops the engine caches and asks the system allocator to give the freed pages back to
-/// the OS. A conversion still running keeps its own copy of the tables until it ends.
-fn release_memory() {
-    formwork_ops::release_caches();
-    formwork_ops::memory::trim_heap();
+/// Calls a tool in this process. It reads the call's `cancel` through `Extension<Cancel>`.
+fn call_tool(
+    runtime: &Handle,
+    server: &Formwork,
+    request: CallToolRequestParams,
+    mut context: RequestContext<RoleServer>,
+    cancel: Cancel,
+) -> Result<CallToolResponse, ErrorData> {
+    context.extensions.insert(cancel);
+    let call = ToolCallContext::new(server, request, context);
+    // The tools are plain functions: the router's future ends at its first poll.
+    runtime.block_on(Formwork::tool_router().call(call))
 }
 
 /// The server: one tool per operation.
@@ -139,19 +121,20 @@ impl ServerHandler for Formwork {
         .with_instructions(INSTRUCTIONS)
     }
 
-    /// Runs the tool on the blocking pool, at most [`MAX_TOOL_JOBS`] at once, as an active
-    /// job of [`formwork_ops::memory`], so that the protocol thread stays free. The tool
-    /// reads the call's [`Cancel`] through `Extension<Cancel>`. A `notifications/cancelled`
-    /// cancels it and ends the call at once, with an error that MCP lets the server drop;
-    /// the work under way still ends on its own thread, so that what it writes follows the
-    /// conversion's own cancellation rules: a PDF export stops its engine at once (§11).
+    /// Runs the tool, at most [`MAX_TOOL_JOBS`] at once, on a thread of the blocking pool, so
+    /// that the protocol thread stays free: in a helper process ([`helper::call`]), else in
+    /// this one, whose memory is then trimmed ([`formwork_ops::memory`]). A
+    /// `notifications/cancelled` cancels the call and ends it at once, with an error that MCP
+    /// lets the server drop; the work under way still ends on its own, so that what it writes
+    /// follows the conversion's own cancellation rules: a PDF export stops its engine at once
+    /// (§11).
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        mut context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let cancel = Cancel::default();
-        context.extensions.insert(cancel.clone());
+        let job_cancel = cancel.clone();
         let cancelled = context.ct.clone();
         let server = self.clone();
         let runtime = Handle::current();
@@ -159,10 +142,10 @@ impl ServerHandler for Formwork {
             let permit = TOOL_JOBS.acquire().await.expect("never closed");
             let work = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
-                let _job = formwork_ops::memory::track_job(false);
-                let call = ToolCallContext::new(&server, request, context);
-                // The tools are plain functions: the router's future ends at its first poll.
-                runtime.block_on(Self::tool_router().call(call))
+                helper::call(&request, &job_cancel).unwrap_or_else(|| {
+                    let _job = formwork_ops::memory::track_job(true);
+                    call_tool(&runtime, &server, request, context, job_cancel)
+                })
             });
             match work.await {
                 Ok(response) => response,
@@ -210,6 +193,3 @@ impl ServerHandler for Formwork {
         Ok(ReadResourceResult::new(vec![contents]).into())
     }
 }
-
-#[cfg(test)]
-mod tests;

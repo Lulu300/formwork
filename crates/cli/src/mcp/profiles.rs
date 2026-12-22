@@ -502,6 +502,7 @@ impl Formwork {
             &args.id,
             args.lang.as_deref(),
             engine,
+            &cancel,
         )
         .map_err(message)?;
         if let Some(folder) = folder {

@@ -9,6 +9,12 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Read-back warnings for sizes that Markdown cannot hold and that were dropped in silence: column widths set in Word (TBL-06) and pictures resized in Word (IMG-02), one warning per document with the number of tables or pictures, and each resized Mermaid diagram (MER-01). A size that Formwork writes gives none, also once Word or LibreOffice saved the document. Column widths in a table with a fixed layout, as LibreOffice gives every table, never warn: nothing tells who set them.
 - Read-back warning for ordinary pictures cropped in Word, which come back whole (IMG-02): one per document, with the number of pictures. Cropped Mermaid diagrams already warned.
 
+### Changed
+
+- The MCP server runs each tool call that reads a document, a template or a whole profile in a helper process, so its memory no longer grows. On the Mac, after 100 conversions of a document with 10 pictures of 700 KB: 7 MB instead of 482 MB. A call takes 5 to 10 ms more. A helper that crashes fails its own call only, and a server that is killed leaves no PDF engine running.
+- A cancelled MCP call also stops the render of a Word preview.
+- The app's "Check" runs in the CLI installed with it, as its conversions do.
+
 ### Fixed
 
 - A crafted or damaged file no longer takes gigabytes of memory, or crashes the conversion, through a count it holds: a huge `w:gridSpan` or `w:gridBefore`, a `rowspan` or `colspan` over many rows of an HTML table (TBL-09), a note referred to thousands of times (FTN-01), fields, quote ranges and text boxes nested in each other (HTM-01, WRD-03). What is lost gives a warning. A Word file whose XML nests more than 512 levels deep is refused with an error instead of overflowing the stack.
@@ -19,6 +25,15 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Write-back and `version bump` on macOS (APFS) and Linux: a save made by another program in the instant before the Markdown is replaced is put back instead of lost, and when that is not possible every version stays on disk and is named (ENC-06).
 - Windows: replacing a file (write-back, `version bump`, `--force`, profiles, settings) no longer fails as "read-only" while another program, or another Formwork job, reads it. When a program shares writing but not deletion, the replacement is tried again for half a second, then the file is reported as held (ENC-06).
 - In a table cell, amounts (`5 M$`) after an escaped backslash and a pipe (`\\|`) stay text, as they do outside a table, instead of becoming a formula (MTH-01).
+
+### Compatibility
+
+- The hidden CLI command `app-job` is now `run-job`, with protocol 2. The app needs the CLI of its own version, as before.
+
+### Library API
+
+- `formwork-ops`: the `job` module (`Job`, `Failure`, `FailureKind`, `NoHelper`, `run`, `serve`, `HELPER_COMMAND`, `PROTOCOL`) replaces `app_job`; `render_preview` takes a `Cancel`.
+- `formwork-pdf`: `remove_killed_exports`.
 
 ## [4.14.0] - 2026-12-18
 

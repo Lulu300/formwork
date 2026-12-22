@@ -1,12 +1,13 @@
 //! Commands for what the editor previews: page images, file names, dates and typography.
 
+use formwork_ops::job::Job;
 use formwork_ops::{
     CurrentPreview, Output, PdfEngine, Preview, ProfileFamily, ProfileStore, Typography,
 };
 use indexmap::IndexMap;
 use tauri::State;
 
-use crate::commands::job::{Job, JobCli, run_job};
+use crate::commands::job::{JobCli, run_job};
 use crate::commands::{CommandError, UiLanguage};
 use crate::memory::{blocking, heavy};
 use crate::profiles::{FormworkHome, parsed};
@@ -63,12 +64,8 @@ pub(crate) async fn render_preview(
     blocking(move || {
         let _own = crate::watch::own_write(crate::watch::Writes::profile(&id));
         let _job = crate::memory::track_job(false);
-        let job = Job::RenderPreview {
-            id: &id,
-            lang: &lang,
-            engine,
-        };
-        let rendered = ui.job(run_job::<Preview>(cli.as_deref(), &home.0, job))?;
+        let job = Job::RenderPreview { id, lang, engine };
+        let rendered = ui.job(run_job::<Preview>(cli.as_deref(), &home.0, &job))?;
         let files = rendered.value.files.clone();
         Ok(Output {
             value: crate::thumbnails::AppPreview::from_files(rendered.value, &files),
