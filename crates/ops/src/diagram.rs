@@ -302,6 +302,7 @@ impl DiagramRenderer for Shared<'_> {
 #[derive(Debug, Clone)]
 pub struct CliRenderer {
     cli: PathBuf,
+    /// A batch of `n` diagrams may take [`TIME_TO_START`] plus `n` times this.
     time_per_diagram: Duration,
 }
 
@@ -312,13 +313,6 @@ impl CliRenderer {
             cli: cli.into(),
             time_per_diagram: TIME_PER_DIAGRAM,
         }
-    }
-
-    /// The same renderer with another time limit: a batch of `n` diagrams may take 5 s
-    /// to start plus `n` times `per_diagram`.
-    pub fn with_time_limit(mut self, per_diagram: Duration) -> Self {
-        self.time_per_diagram = per_diagram;
-        self
     }
 
     /// Runs the helper on `requests`: its results, and why the rest are missing when
@@ -574,9 +568,11 @@ mod tests {
         let path = folder.path().join("formwork");
         std::fs::write(&path, format!("#!/bin/sh\ncat > /dev/null\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        CliRenderer::new(path)
-            .with_time_limit(per_diagram)
-            .render(&requests())
+        let renderer = CliRenderer {
+            time_per_diagram: per_diagram,
+            ..CliRenderer::new(path)
+        };
+        renderer.render(&requests())
     }
 
     /// The helper's lines for a header of `version` and one drawn diagram.
