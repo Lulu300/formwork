@@ -148,92 +148,11 @@ impl<'a> Document<'a> {
         let source = fs::read(self.dir.join(format!("{}.md", self.name))).expect("source");
         let markdown = format!("{}.md", self.name);
         let mut default_warnings = BTreeSet::new();
-        let equations = regex::Regex::new("<m:oMath[ >]").expect("regex");
         for profile in PROFILES {
-            let docx = format!("{}.{profile}.docx", self.name);
-            let run = formwork(
-                self.home,
-                self.dir,
-                &[
-                    "convert",
-                    &markdown,
-                    "--profile",
-                    profile,
-                    "-o",
-                    &docx,
-                    "--json",
-                ],
-            );
+            let warnings = self.there_and_back(profile, &source, &markdown, export);
             if profile == "default" {
-                default_warnings = run.warnings();
+                default_warnings = warnings;
             }
-            let outcome = self.ran("convert", profile, &run).and_then(|ran| {
-                if !ran {
-                    return Ok(());
-                }
-                compare_ids(&run.warnings(), &self.expect.ids("warnings", profile), &run)?;
-                let mut count = 0;
-                for part in ["word/document.xml", "word/footnotes.xml"] {
-                    let xml = docx_part(&self.dir.join(&docx), part).unwrap_or_default();
-                    count += equations.find_iter(&xml).count();
-                }
-                self.count_equations("equations", profile, count)?;
-                let mut shown = String::new();
-                for part in ["word/document.xml", "word/footnotes.xml"] {
-                    shown.push_str(&xml_text(
-                        &docx_part(&self.dir.join(&docx), part).unwrap_or_default(),
-                    ));
-                }
-                self.words_shown(&source, &shown)
-            });
-            self.step("convert", profile, outcome);
-            let docx_path = self.dir.join(&docx);
-            if !docx_path.is_file() {
-                continue;
-            }
-            if let Some(folder) = export
-                && !self.is_known("libreoffice", profile)
-                && !self.is_known("schema", profile)
-            {
-                let name = format!("torture-{}-{profile}.docx", self.name);
-                fs::copy(&docx_path, folder.join(name)).expect("export the DOCX");
-            }
-            // In a folder of its own, with copies of the images: the reader finds the
-            // original files there (IMG-04), and the images it writes back at their source
-            // paths do not reach the documents the other steps convert.
-            let back_dir = self
-                .dir
-                .join("back")
-                .join(format!("{}.{profile}", self.name));
-            copy_images(self.dir, &back_dir);
-            let back = back_dir.join(format!("{}.md", self.name));
-            let back_arg = back.to_str().expect("UTF-8 path");
-            let run = formwork(
-                self.home,
-                self.dir,
-                &["convert", &docx, "-o", back_arg, "--json"],
-            );
-            let outcome = self.ran("back", profile, &run).and_then(|ran| {
-                if !ran {
-                    return Ok(());
-                }
-                let markdown = fs::read(&back).map_err(|e| e.to_string())?;
-                let expected = match self.expect.value("back", profile) {
-                    Some(file) => {
-                        fs::read(self.dir.join(file)).map_err(|e| format!("{file}: {e}"))?
-                    }
-                    None => source.clone(),
-                };
-                if markdown != expected {
-                    return Err(format!(
-                        "DOCX → MD differs\n{}",
-                        first_difference(&expected, &markdown)
-                    ));
-                }
-                let expected = self.expect.ids("back-warnings", profile);
-                compare_ids(&run.warnings(), &expected, &run)
-            });
-            self.step("back", profile, outcome);
         }
 
         let run = formwork(self.home, self.dir, &["check", &markdown, "--json"]);
@@ -255,37 +174,7 @@ impl<'a> Document<'a> {
             .unwrap_or("paper")
             .to_owned();
         for format in ["pdf", "html"] {
-            let output = format!("{}.{theme}.{format}", self.name);
-            let run = formwork(
-                self.home,
-                self.dir,
-                &[
-                    "convert", &markdown, "--theme", &theme, "--to", format, "-o", &output,
-                    "--json",
-                ],
-            );
-            let outcome = self.ran(format, "default", &run).and_then(|ran| {
-                if !ran {
-                    return Ok(());
-                }
-                let bytes = fs::read(self.dir.join(&output)).map_err(|e| e.to_string())?;
-                if format == "pdf" && !bytes.starts_with(b"%PDF") {
-                    return Err("not a PDF".into());
-                }
-                if format == "html" {
-                    let html = String::from_utf8_lossy(&bytes);
-                    html_is_safe(&html)?;
-                    self.count_equations(
-                        "html-equations",
-                        "default",
-                        html.matches("<math").count(),
-                    )?;
-                    self.words_shown(&source, &xml_text(&html))?;
-                }
-                let expected = self.expect.ids(&format!("{format}-warnings"), "default");
-                compare_ids(&run.warnings(), &expected, &run)
-            });
-            self.step(format, "default", outcome);
+            self.theme_output(format, &theme, &source, &markdown);
         }
 
         for (index, known) in self.expect.known.iter().enumerate() {
@@ -302,6 +191,129 @@ impl<'a> Document<'a> {
             failures: self.failures,
             known: self.known,
         }
+    }
+
+    /// Converts the document to a DOCX with `profile` and back, and copies the DOCX to
+    /// `export` unless a known failure leaves it out. Returns the ids the first warned.
+    fn there_and_back(
+        &mut self,
+        profile: &str,
+        source: &[u8],
+        markdown: &str,
+        export: Option<&Path>,
+    ) -> BTreeSet<String> {
+        let equations = regex::Regex::new("<m:oMath[ >]").expect("regex");
+        let docx = format!("{}.{profile}.docx", self.name);
+        let run = formwork(
+            self.home,
+            self.dir,
+            &[
+                "convert",
+                markdown,
+                "--profile",
+                profile,
+                "-o",
+                &docx,
+                "--json",
+            ],
+        );
+        let warnings = run.warnings();
+        let outcome = self.ran("convert", profile, &run).and_then(|ran| {
+            if !ran {
+                return Ok(());
+            }
+            compare_ids(&warnings, &self.expect.ids("warnings", profile), &run)?;
+            let mut count = 0;
+            for part in ["word/document.xml", "word/footnotes.xml"] {
+                let xml = docx_part(&self.dir.join(&docx), part).unwrap_or_default();
+                count += equations.find_iter(&xml).count();
+            }
+            self.count_equations("equations", profile, count)?;
+            let mut shown = String::new();
+            for part in ["word/document.xml", "word/footnotes.xml"] {
+                shown.push_str(&xml_text(
+                    &docx_part(&self.dir.join(&docx), part).unwrap_or_default(),
+                ));
+            }
+            self.words_shown(source, &shown)
+        });
+        self.step("convert", profile, outcome);
+        let docx_path = self.dir.join(&docx);
+        if !docx_path.is_file() {
+            return warnings;
+        }
+        if let Some(folder) = export
+            && !self.is_known("libreoffice", profile)
+            && !self.is_known("schema", profile)
+        {
+            let name = format!("torture-{}-{profile}.docx", self.name);
+            fs::copy(&docx_path, folder.join(name)).expect("export the DOCX");
+        }
+        // In a folder of its own, with copies of the images: the reader finds the
+        // original files there (IMG-04), and the images it writes back at their source
+        // paths do not reach the documents the other steps convert.
+        let back_dir = self
+            .dir
+            .join("back")
+            .join(format!("{}.{profile}", self.name));
+        copy_images(self.dir, &back_dir);
+        let back = back_dir.join(format!("{}.md", self.name));
+        let back_arg = back.to_str().expect("UTF-8 path");
+        let run = formwork(
+            self.home,
+            self.dir,
+            &["convert", &docx, "-o", back_arg, "--json"],
+        );
+        let outcome = self.ran("back", profile, &run).and_then(|ran| {
+            if !ran {
+                return Ok(());
+            }
+            let markdown = fs::read(&back).map_err(|e| e.to_string())?;
+            let expected = match self.expect.value("back", profile) {
+                Some(file) => fs::read(self.dir.join(file)).map_err(|e| format!("{file}: {e}"))?,
+                None => source.to_vec(),
+            };
+            if markdown != expected {
+                return Err(format!(
+                    "DOCX → MD differs\n{}",
+                    first_difference(&expected, &markdown)
+                ));
+            }
+            let expected = self.expect.ids("back-warnings", profile);
+            compare_ids(&run.warnings(), &expected, &run)
+        });
+        self.step("back", profile, outcome);
+        warnings
+    }
+
+    /// Converts the document to `format`, PDF or HTML, with the built-in `theme`.
+    fn theme_output(&mut self, format: &str, theme: &str, source: &[u8], markdown: &str) {
+        let output = format!("{}.{theme}.{format}", self.name);
+        let run = formwork(
+            self.home,
+            self.dir,
+            &[
+                "convert", markdown, "--theme", theme, "--to", format, "-o", &output, "--json",
+            ],
+        );
+        let outcome = self.ran(format, "default", &run).and_then(|ran| {
+            if !ran {
+                return Ok(());
+            }
+            let bytes = fs::read(self.dir.join(&output)).map_err(|e| e.to_string())?;
+            if format == "pdf" && !bytes.starts_with(b"%PDF") {
+                return Err("not a PDF".into());
+            }
+            if format == "html" {
+                let html = String::from_utf8_lossy(&bytes);
+                html_is_safe(&html)?;
+                self.count_equations("html-equations", "default", html.matches("<math").count())?;
+                self.words_shown(source, &xml_text(&html))?;
+            }
+            let expected = self.expect.ids(&format!("{format}-warnings"), "default");
+            compare_ids(&run.warnings(), &expected, &run)
+        });
+        self.step(format, "default", outcome);
     }
 
     /// Whether `run`, the `step` with `profile`, ran: exit 0, or 2 with warnings. A run
@@ -813,6 +825,10 @@ fn field(code: &str, result: &str) -> String {
 /// a label, a date with month names), a client property field, a version table under a
 /// signatures table, a TOC control and sample content, a header with the title, and
 /// headings 1 to 3 numbered from one list. Made up.
+#[expect(
+    clippy::too_many_lines,
+    reason = "mostly the literal content of the fixture"
+)]
 fn torture_template() -> Vec<u8> {
     let cover = [
         paragraph("Title", &run("TITRE")),

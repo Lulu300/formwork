@@ -344,6 +344,10 @@ impl Parser {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per LaTeX command, most of them a few lines"
+    )]
     fn parse_command(&mut self) -> PResult<Node> {
         let name = self.read_name();
         match name.as_str() {
@@ -1031,6 +1035,7 @@ fn function_name(name: &str) -> Option<&'static str> {
 }
 
 /// Ordinary symbols (Greek letters, binary operators, relations, arrows, logic, sets…).
+#[expect(clippy::too_many_lines, reason = "a symbol table, one entry per line")]
 fn math_symbol(name: &str) -> Option<&'static str> {
     Some(match name {
         // ---- Greek, small letters ----
@@ -1490,6 +1495,10 @@ fn cell(node: &Node) -> String {
 }
 
 /// Renders the math AST as OMML.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per node type, each its own XML element"
+)]
 fn render(node: &Node) -> String {
     match node {
         Node::Run(s) => run(s),

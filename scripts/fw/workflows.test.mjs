@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { allJobs } from "./changes.mjs";
+import { commands } from "./checks.mjs";
 import { workflowFixtures } from "./script-checks.mjs";
 
 const { workflow } = workflowFixtures();
 const ci = workflow("ci");
 const linux = workflow("linux");
+const macos = workflow("macos");
 const windows = workflow("windows");
 const manualLinux = "github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'";
 const jobs = Object.fromEntries(ci.split("\njobs:\n")[1].split(/\n(?=  \w+:\n)/).map(job => {
@@ -41,6 +43,14 @@ test("the gate always runs and waits for every job, and each job obeys the selec
   // windows.yml proves its checks with a last step, which a failed step before it skips.
   assert.match(windows, /run: cargo test --locked -p formwork-app\n      - id: checked\n        if: github.event.inputs.jobs != 'lint'\n/);
   for (const file of [ci, windows]) assert.doesNotMatch(file, /continue-on-error/);
+});
+
+test("every workflow with its own Clippy steps runs the commands of checks.mjs", () => {
+  const clippy = suite => commands[suite].map(([command]) => command).filter(command => command.startsWith("cargo clippy"));
+  for (const [file, suites] of [[ci, ["rust", "app"]], [windows, ["rust", "app"]], [macos, ["app"]]]) {
+    const run = [...file.matchAll(/^ +(?:- run: )?(cargo clippy .*)$/gm)].map(m => m[1].replace("clippy --locked", "clippy"));
+    assert.deepEqual(run, suites.flatMap(clippy).map(command => command.replace("clippy --locked", "clippy")));
+  }
 });
 
 test("the jobs run every suite and check, and the supported Linux builds the app", () => {

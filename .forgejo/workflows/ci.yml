@@ -124,6 +124,7 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked -- -D warnings -D unreachable_pub -D clippy::unwrap_used
       - if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
         run: ./fw ci rust
       # SPEC §15: a 100-page document converts in under 2 s.
@@ -181,6 +182,7 @@ jobs:
         run: |
           (cd app && npm ci && npm run check && npm run build)
           cargo clippy --locked -p formwork-app --all-targets -- -D warnings
+          cargo clippy --locked -p formwork-app -- -D warnings -D unreachable_pub -D clippy::unwrap_used
 
   # The advisories and licences of every crate (deny.toml), and THIRD_PARTY_NOTICES.txt
   # against the dependencies (scripts/notices.mjs). cargo-deny and cargo-about are their

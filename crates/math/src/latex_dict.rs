@@ -145,6 +145,7 @@ fn build_big_operators() -> HashMap<&'static str, &'static str> {
 /// script, fraktur) are generated programmatically over contiguous Unicode
 /// ranges. Values may contain LaTeX commands with braces (e.g. `\mathbf{A}`),
 /// which are inserted verbatim and not re-escaped.
+#[expect(clippy::too_many_lines, reason = "a symbol table, one entry per line")]
 fn build_text_symbols() -> HashMap<String, String> {
     // The constant tables come first, so that no entry is declared after a statement.
     // BMP Greek letters: some Word documents use the BMP code points rather than the

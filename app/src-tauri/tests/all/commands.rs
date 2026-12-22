@@ -696,6 +696,10 @@ fn bytes_at(path: &Value) -> Vec<u8> {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scenario: each step starts from the state the one before left"
+)]
 fn the_theme_outputs_of_the_app_equal_the_clis() {
     // The app renders the theme PDF and embeds the web page's fonts through its CLI, as
     // the CLI does for itself: for the same request, both give the same files.

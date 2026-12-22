@@ -393,6 +393,10 @@ fn tpl_21_a_new_template_without_the_body_start_warns_and_converting_says_how_to
 }
 
 #[test]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "one scenario: each step starts from the state the one before left"
+)]
 fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     let home = Home::new();
     let store = home.store();
@@ -481,6 +485,10 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
 }
 
 #[test]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "one scenario: each step starts from the state the one before left"
+)]
 fn bundles_export_and_import_with_each_choice() {
     let home = Home::new();
     let store = home.store();

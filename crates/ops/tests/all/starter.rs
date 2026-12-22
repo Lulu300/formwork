@@ -76,6 +76,10 @@ fn install_acme(home: &Home) {
 }
 
 /// Installs [`ACME`] after `edit` changed its profile.
+#[expect(
+    clippy::too_many_lines,
+    reason = "mostly the literal content of the fixture"
+)]
 fn install_acme_with(home: &Home, edit: impl Fn(&mut Profile)) {
     let mut profile = common::default_profile();
     profile.id = ACME.into();

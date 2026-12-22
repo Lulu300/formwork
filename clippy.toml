@@ -1,0 +1,3 @@
+# The limits of the size and complexity lints that Cargo.toml turns on.
+too-many-lines-threshold = 100
+cognitive-complexity-threshold = 20

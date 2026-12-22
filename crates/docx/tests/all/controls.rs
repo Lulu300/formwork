@@ -49,6 +49,10 @@ type Row<'a> = (
 );
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "mostly the literal table of expected results"
+)]
 fn tpl_27_every_control_type_inspects_with_its_settings() {
     let output = inspect(&controls_template()).unwrap();
     assert_eq!(ids(&output.warnings), ["TPL-24"]);

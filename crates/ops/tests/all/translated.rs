@@ -50,6 +50,10 @@ fn ids(warnings: &[formwork_core::Warning]) -> Vec<&str> {
 }
 
 #[test]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "one scenario: each step starts from the state the one before left"
+)]
 fn tpl_22_a_translated_language_keeps_every_field() {
     let home = Home::new();
     let store = install_french(&home);
