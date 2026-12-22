@@ -148,7 +148,7 @@ impl UiLanguage {
         converted
     }
 
-    /// The result of a job of the app's CLI ([`run_job`]) as the window receives it: its
+    /// The result of a job of the app's CLI ([`job::run_job`]) as the window receives it: its
     /// warnings and error in the UI language, as [`UiLanguage::output`] gives them.
     pub(crate) fn job<T>(
         &self,

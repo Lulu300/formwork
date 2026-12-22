@@ -60,7 +60,7 @@ enum JobAnswer<T> {
 }
 
 /// A job that failed, as the window receives an error: its kind, its subject and its
-/// catalog text, the same as a [`CommandError`] made from the error of `formwork_ops`.
+/// catalog text, the same as a [`CommandError`](crate::commands::CommandError) made from the error of `formwork_ops`.
 #[derive(Debug, Deserialize)]
 pub(crate) struct JobFailure {
     pub(super) kind: ErrorKind,
