@@ -10,7 +10,7 @@ The front matter has `lang` (the variant key; none for `und`) and `profile`, the
 
 **Comments.** Each line is under a YAML comment in the variant language (French, else English): the field's label (else its usual name), required or optional, then:
 
-- the accepted date forms ([dates](front-matter-dates.md)), the options of a choice, or "free text";
+- the accepted [date forms](front-matter-dates.md), listed as in FMT-07, the options of a choice, or "free text";
 - for the version, that it is the document's current version, shown on the cover, a higher version in `history` being used instead;
 - for a `multiple` field, one value per item (TPL-41); for the author, one name or a list (FMT-06);
 - for the title, that without the line the first `# Heading` is the title (HDG-05);

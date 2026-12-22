@@ -29,7 +29,7 @@ Both give each profile its `parts` (`word`, `theme` or `word+theme`) and its `th
 
 - `suggestions`, the suggested fields of each variant (§10);
 - `layout_report`, the [layout report](template-layout.md) of each variant: per rule a `state` and its `sources`, `toc_levels`, `page_break_after_toc`, `page_numbers`, `outside_body`; `table_width` and `split_rows` are hints from the table style. The rules no template can carry (`page_break_after`, `align_numbers`, `keep_with_intro`) have no field in it. A variant whose template cannot be prepared has a `null` report and its error in `layout_errors`, so the profile is still returned;
-- `theme_words`, from each language to its 26 theme words, each key mapping to `{ text, source }`;
+- `theme_words`, from each language to its 26 theme words, each key mapping to `{ text, source }` with the sources of the `theme_words` tool;
 - `typography_linked`, from each language to `true` (its theme outputs follow the variant's typography) or `false` (its override has its own).
 
 ## `save_profile`
