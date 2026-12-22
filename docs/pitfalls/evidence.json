@@ -210,6 +210,42 @@
           "name": "img_02_tbl_06_mer_01_a_libreoffice_save_gives_no_size_warning"
         }
       ]
+    },
+    "TBL-09": {
+      "tests": [
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "tbl_09_huge_column_counts_give_a_table_of_a_normal_size"
+        },
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "tbl_09_a_table_with_many_rows_stays_about_as_large_as_its_content"
+        },
+        {
+          "file": "crates/docx/src/html_table.rs",
+          "name": "tbl_09_a_table_stays_about_as_large_as_its_content"
+        },
+        {
+          "file": "crates/docx/src/html_table.rs",
+          "name": "tbl_09_large_tables_that_hold_what_they_span_are_kept"
+        }
+      ]
+    },
+    "FTN-01": {
+      "tests": [
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "ftn_01_a_repeated_reference_is_cut_with_one_warning"
+        }
+      ]
+    },
+    "HTM-01": {
+      "tests": [
+        {
+          "file": "crates/docx/tests/all/hostile_docx.rs",
+          "name": "htm_01_deep_fields_and_ranges_are_flattened_with_one_warning"
+        }
+      ]
     }
   }
 }

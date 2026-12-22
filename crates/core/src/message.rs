@@ -1182,9 +1182,13 @@ catalog! {
         en: "A row has more cells than the header; the table gets {columns} columns",
         fr: "Une ligne a plus de cellules que l’en-tête ; le tableau aura {columns} colonnes",
     }
+    tbl_09_columns(columns) "TBL-09.columns" {
+        en: "A table is far too large for its content: only its first {columns} columns are kept, the most Word allows, and the text of the others is dropped",
+        fr: "Un tableau est bien trop grand pour son contenu : seules ses {columns} premières colonnes sont gardées, le maximum de Word, et le texte des autres est supprimé",
+    }
     tbl_09_span() "TBL-09.span" {
-        en: "A cell span overlaps another cell or passes the last row; it is shortened",
-        fr: "Une fusion de cellules chevauche une autre cellule ou dépasse la dernière ligne ; elle est raccourcie",
+        en: "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
+        fr: "Une fusion de cellules chevauche une autre cellule, dépasse la dernière ligne ou est plus grande qu’un tableau ne le permet ; elle est raccourcie",
     }
     tpl_01_not_found(target, key) "TPL-01.not-found" {
         en: "{target} not found in the template; field {key} not filled",

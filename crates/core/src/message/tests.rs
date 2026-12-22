@@ -992,7 +992,11 @@ fn english_texts_are_unchanged() {
         ),
         (
             tbl_09_span(),
-            "A cell span overlaps another cell or passes the last row; it is shortened",
+            "A cell span overlaps another cell, passes the last row or is larger than a table can hold; it is shortened",
+        ),
+        (
+            tbl_09_columns(63),
+            "A table is far too large for its content: only its first 63 columns are kept, the most Word allows, and the text of the others is dropped",
         ),
         (
             tpl_01_not_found("placeholder:[Title]", "title"),

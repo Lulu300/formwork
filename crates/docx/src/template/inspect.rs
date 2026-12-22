@@ -649,8 +649,9 @@ fn grid_cells<'a>(row: &'a Element, xml: &str) -> Vec<(Range<usize>, &'a Element
             let span = number(cell.child("w:tcPr"), "w:gridSpan")
                 .unwrap_or(1)
                 .max(1);
-            column += span;
-            (column - span..column, cell)
+            let start = column;
+            column = column.saturating_add(span);
+            (start..column, cell)
         })
         .collect()
 }

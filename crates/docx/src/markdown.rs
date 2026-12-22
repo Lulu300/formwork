@@ -117,7 +117,7 @@ const MAX_FOOTNOTE_DEPTH: usize = 16;
 
 /// The footnote nodes a document may expand beyond its own node count, for the footnotes
 /// it references more than once: further references are cut (FTN-01).
-const FOOTNOTE_SLACK: usize = 10_000;
+pub(crate) const FOOTNOTE_SLACK: usize = 10_000;
 
 /// The footnote definitions of `root` by label. A label defined again replaces its
 /// earlier definition, which is dropped with a warning (FTN-02).
@@ -825,7 +825,7 @@ const PAIRED_TAGS: [&str; 7] = ["strong", "em", "del", "u", "sub", "sup", "kbd"]
 /// as for formulas in `crates/math`, and of quotes. Deeper ones are flattened, their text
 /// kept (HTM-01, QUO-01), so that no recursive walk of the model, nor its drop, overflows
 /// the stack.
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_DEPTH: usize = 64;
 
 /// Inline HTML tags paired into formatting, code or links: the open tags of one inline
 /// container, shared by Markdown paragraphs and HTML table cells (HTM-01, INL-09). `L` is

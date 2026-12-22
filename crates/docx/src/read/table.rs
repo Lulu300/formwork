@@ -6,7 +6,7 @@ use formwork_core::message;
 
 use super::Reader;
 use super::xml::Node;
-use crate::html_table::{HtmlCell, HtmlTable};
+use crate::html_table::{HtmlCell, HtmlTable, MAX_COLSPAN, MAX_COLUMNS};
 use crate::model::{Alignment, Block, Cell, Inline, Table};
 
 /// Alignments in the order `column_alignment` counts them.
@@ -85,11 +85,13 @@ impl Reader<'_> {
         // Grid column → the cell whose vertical merge reaches the row being read.
         let mut merges: HashMap<usize, (usize, usize)> = HashMap::new();
         for row in rows {
-            // Grid columns skipped before the first cell become empty cells.
+            // Grid columns skipped before the first cell become empty cells. More than a
+            // table can have is no count.
             let skipped: usize = row
                 .child("w:trPr")
                 .and_then(|p| p.child_val("w:gridBefore"))
                 .and_then(|n| n.parse().ok())
+                .filter(|columns| *columns <= MAX_COLUMNS.into())
                 .unwrap_or(0);
             let mut cells: Vec<HtmlCell> =
                 (0..skipped).map(|_| HtmlCell::new(Vec::new())).collect();
@@ -134,6 +136,13 @@ impl Reader<'_> {
         if table.has_footnote() {
             self.warn(message::tbl_01_footnote());
         }
+        let fitted = table.fit();
+        if fitted.shortened {
+            self.warn(message::tbl_09_span());
+        }
+        if fitted.cut {
+            self.warn(message::tbl_09_columns(MAX_COLUMNS));
+        }
         table
     }
 
@@ -169,13 +178,13 @@ fn is_merged(cell: &Node) -> bool {
             .is_some_and(|p| p.child("w:vMerge").is_some())
 }
 
-/// The grid columns a cell spans, at least 1.
+/// The grid columns a cell spans, from 1 to [`MAX_COLSPAN`], more than a table can have.
 pub(super) fn grid_span(cell: &Node) -> usize {
     cell.child("w:tcPr")
         .and_then(|p| p.child_val("w:gridSpan"))
         .and_then(|v| v.parse().ok())
         .unwrap_or(1)
-        .max(1)
+        .clamp(1, MAX_COLSPAN)
 }
 
 /// The alignment of the first paragraph of a cell (TBL-05).

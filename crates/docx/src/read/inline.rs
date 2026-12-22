@@ -12,6 +12,7 @@ use super::sizes::{Change, cropped_blips};
 use super::styles::Role;
 use super::xml::Node;
 use super::{Item, ListRef, Para, Reader, Scope};
+use crate::markdown::MAX_DEPTH;
 use crate::model::{Block, Inline, ListKind, push_inline};
 use crate::package::sha256_hex;
 use crate::write::{CODE_BOOKMARK, MATH_BOOKMARK, MAX_LEVEL};
@@ -102,6 +103,8 @@ pub(super) struct Field {
     instr: String,
     in_result: bool,
     result: Vec<Atom>,
+    /// Fields open in this one, nested too deep to be read: their results are its own.
+    too_deep: usize,
 }
 
 enum FieldKind {
@@ -115,6 +118,13 @@ enum FieldKind {
 }
 
 impl Field {
+    /// Whether the instruction starts with `keyword`, told without reading all of it: this
+    /// is asked for each run and paragraph in the field.
+    fn is(&self, keyword: &str) -> bool {
+        let first = self.instr.split_whitespace().next();
+        first.is_some_and(|word| word.eq_ignore_ascii_case(keyword))
+    }
+
     fn kind(&self) -> FieldKind {
         let words = split_instruction(&self.instr);
         match words.first().map(|w| w.to_uppercase()).as_deref() {
@@ -520,11 +530,7 @@ impl Reader<'_> {
     // ---- Walking inline content ----
 
     fn in_link(&self) -> bool {
-        self.link_depth > 0
-            || self
-                .fields
-                .iter()
-                .any(|f| matches!(f.kind(), FieldKind::Hyperlink { .. }))
+        self.link_depth > 0 || self.fields.iter().any(|f| f.is("HYPERLINK"))
     }
 
     /// Adds an atom to the innermost open field result, else to `out`. An instruction is not content.
@@ -543,10 +549,10 @@ impl Reader<'_> {
                 "w:r" => self.run(child, out),
                 "w:hyperlink" => self.hyperlink(child, out),
                 "w:fldSimple" => {
-                    self.fields.push(Field {
+                    self.open_field(Field {
                         instr: child.attr("w:instr").unwrap_or_default().to_owned(),
                         in_result: true,
-                        result: Vec::new(),
+                        ..Field::default()
                     });
                     self.mark_toc();
                     self.walk(child, out);
@@ -712,6 +718,10 @@ impl Reader<'_> {
             (None, None) => None,
         };
         match target {
+            Some(_) if self.link_depth + self.fields.len() >= MAX_DEPTH => {
+                self.warn_once(message::htm_01_too_deep(MAX_DEPTH));
+                inner.into_iter().for_each(|a| self.push(out, a));
+            }
             Some(url) if !inner.is_empty() => {
                 let content = nest(inner);
                 let link = Inline::Link {
@@ -736,26 +746,40 @@ impl Reader<'_> {
     /// True while reading the entries of a TOC field. Word regenerates them, so
     /// nothing found there is content and nothing there is worth a warning.
     pub(super) fn in_toc(&self) -> bool {
-        self.fields
-            .iter()
-            .any(|f| f.in_result && matches!(f.kind(), FieldKind::Toc))
+        self.fields.iter().any(|f| f.in_result && f.is("TOC"))
     }
 
     fn mark_toc(&mut self) {
         if self
             .fields
             .last()
-            .is_some_and(|f| f.in_result && matches!(f.kind(), FieldKind::Toc))
+            .is_some_and(|f| f.in_result && f.is("TOC"))
         {
             self.toc_here = true;
         }
     }
 
+    /// Opens a field. One past the [`MAX_DEPTH`]th open is not read, only its result: links
+    /// nested in links would make the content too deep to walk.
+    fn open_field(&mut self, field: Field) {
+        if self.fields.len() < MAX_DEPTH {
+            self.fields.push(field);
+        } else if let Some(deepest) = self.fields.last_mut() {
+            deepest.too_deep += 1;
+            self.warn_once(message::htm_01_too_deep(MAX_DEPTH));
+        }
+    }
+
+    /// The innermost open field, when it is read.
+    fn field(&mut self) -> Option<&mut Field> {
+        self.fields.last_mut().filter(|field| field.too_deep == 0)
+    }
+
     fn field_char(&mut self, kind: &str, out: &mut Vec<Atom>) {
         match kind {
-            "begin" => self.fields.push(Field::default()),
+            "begin" => self.open_field(Field::default()),
             "separate" => {
-                if let Some(field) = self.fields.last_mut() {
+                if let Some(field) = self.field() {
                     field.in_result = true;
                 }
                 self.mark_toc();
@@ -767,6 +791,10 @@ impl Reader<'_> {
 
     /// Closes a field: links and references become links, others keep their result (WRD-05).
     fn end_field(&mut self, out: &mut Vec<Atom>) {
+        if let Some(deepest) = self.fields.last_mut().filter(|field| field.too_deep > 0) {
+            deepest.too_deep -= 1;
+            return;
+        }
         let Some(field) = self.fields.pop() else {
             return;
         };
@@ -865,7 +893,7 @@ impl Reader<'_> {
                     }
                 }
                 "w:instrText" => {
-                    if let Some(field) = self.fields.last_mut().filter(|f| !f.in_result) {
+                    if let Some(field) = self.field().filter(|f| !f.in_result) {
                         field.instr.push_str(&child.text());
                     }
                 }
@@ -987,7 +1015,8 @@ impl Reader<'_> {
 
     /// Reads what a drawing holds. False when there is nothing Markdown can keep.
     fn drawing_content(&mut self, node: &Node, out: &mut Vec<Atom>) -> bool {
-        let boxes = node.descendants("w:txbxContent", &["mc:Fallback"]);
+        // A text box in another one is read with it.
+        let boxes = node.descendants("w:txbxContent", &["mc:Fallback", "w:txbxContent"]);
         if !boxes.is_empty() {
             self.warn(message::wrd_03_text_box());
             let (saved_code, saved_toc, saved_pending) = (
@@ -1126,12 +1155,24 @@ impl Reader<'_> {
             .collect()
     }
 
-    /// The content of a footnote or endnote, read with the body rules (FTN).
+    /// The content of a footnote or endnote, read with the body rules (FTN). Word refers to
+    /// each note once: what a crafted file repeats is bounded (FTN-01).
     fn note(&mut self, prefix: &str, id: &str) -> Option<Vec<Block>> {
         if self.note_depth > 0 {
             return None;
         }
-        let note = self.notes.get(&format!("{prefix}{id}"))?.clone();
+        let key = format!("{prefix}{id}");
+        let note = self.notes.get(&key)?;
+        if let Some(size) = self.note_sizes.get(&key) {
+            let Some(left) = self.note_budget.checked_sub(*size) else {
+                self.warn_once(message::ftn_01_cut(id));
+                return None;
+            };
+            self.note_budget = left;
+        } else {
+            self.note_sizes.insert(key, note.size());
+        }
+        let note = note.clone();
         self.note_depth += 1;
         // Links and images of a note use the relationships of its own part.
         let own_rels = self.note_rels.remove(prefix).unwrap_or_default();

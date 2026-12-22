@@ -10,6 +10,7 @@ use quick_xml::escape::unescape;
 use quick_xml::events::Event;
 use quick_xml::events::attributes::Attributes;
 
+use crate::read::xml::check_depth;
 use crate::write::xml::esc;
 
 /// Character standing for a checkbox content control in [`Paragraph::text`].
@@ -63,12 +64,16 @@ pub(crate) fn parse_outside(xml: &str, skip: Range<usize>) -> Result<Element, Er
                 .map_err(|e| Error::Docx(format!("invalid XML: {e}")))?;
             let after = from + position(&reader);
             match event {
-                Event::Start(e) => stack.push(Element {
-                    name: e.name().as_ref().to_owned(),
-                    span: before..after,
-                    inner: after..after,
-                    children: Vec::new(),
-                }),
+                Event::Start(e) => {
+                    stack.push(Element {
+                        name: e.name().as_ref().to_owned(),
+                        span: before..after,
+                        inner: after..after,
+                        children: Vec::new(),
+                    });
+                    // The root of the tree is no element of the part.
+                    check_depth(stack.len() - 1)?;
+                }
                 Event::Empty(e) => {
                     let element = Element {
                         name: e.name().as_ref().to_owned(),

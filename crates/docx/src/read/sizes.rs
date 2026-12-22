@@ -14,14 +14,13 @@ use super::inline::own_indent;
 use super::table::grid_span;
 use super::xml::Node;
 use super::{Reader, Role, STEP};
+use crate::html_table::MAX_COLUMNS;
 use crate::package::Package;
 use crate::write::image::{self, EMU_PER_TWIP};
 use crate::write::xml::HANGING;
 
 /// Widths this close are the same, in twips: one point, which nobody sets on purpose.
 const SAME_WIDTH: u32 = 20;
-/// The most columns Word gives a table.
-const MAX_COLUMNS: u32 = 63;
 /// Picture sides this close are the same, in EMUs: LibreOffice rounds the page, its margins
 /// and the picture to a twip each.
 const SAME_SIDE: u64 = 3 * EMU_PER_TWIP;
@@ -228,7 +227,8 @@ fn has_own_widths(table: &Node, rows: &[&Node], text_width: u32) -> bool {
         .iter()
         .fold(0, |share, (width, _)| gcd(share, *width));
     let shares = room / share.max(1);
-    shares > MAX_COLUMNS || room % share.max(1) >= MAX_COLUMNS
+    let columns = u32::from(MAX_COLUMNS);
+    shares > columns || room % share.max(1) >= columns
 }
 
 fn gcd(a: u32, b: u32) -> u32 {

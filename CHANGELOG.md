@@ -9,6 +9,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Read-back warnings for sizes that Markdown cannot hold and that were dropped in silence: column widths set in Word (TBL-06) and pictures resized in Word (IMG-02), one warning per document with the number of tables or pictures, and each resized Mermaid diagram (MER-01). A size that Formwork writes gives none, also once Word or LibreOffice saved the document. Column widths in a table with a fixed layout, as LibreOffice gives every table, never warn: nothing tells who set them.
 - Read-back warning for ordinary pictures cropped in Word, which come back whole (IMG-02): one per document, with the number of pictures. Cropped Mermaid diagrams already warned.
 
+### Fixed
+
+- A crafted or damaged file no longer takes gigabytes of memory, or crashes the conversion, through a count it holds: a huge `w:gridSpan` or `w:gridBefore`, a `rowspan` or `colspan` over many rows of an HTML table (TBL-09), a note referred to thousands of times (FTN-01), fields, quote ranges and text boxes nested in each other (HTM-01, WRD-03). What is lost gives a warning. A Word file whose XML nests more than 512 levels deep is refused with an error instead of overflowing the stack.
+
 ## [4.14.0] - 2026-12-18
 
 ### Added
