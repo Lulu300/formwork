@@ -3,7 +3,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { trackedPaths } from "./scope.mjs";
+import { trackedPaths } from "./tracked-paths.mjs";
 
 /** Exact versions of the release archives installed by the tooling job. */
 export const scriptTools = { shellcheck: "0.12.0", actionlint: "1.7.12" };
@@ -44,7 +44,7 @@ export function workflowFixtures() {
   const cwd = process.cwd();
   try {
     process.chdir(resolve(import.meta.dirname, "../.."));
-    const paths = workflowPaths(trackedPaths({ regular: true }));
+    const paths = workflowPaths(trackedPaths());
     const files = Object.fromEntries([...paths, config].map(path => [path, text(path)]));
     return { files, workflow: name => files[workflowPath(name)] };
   } finally {
@@ -85,7 +85,7 @@ function macScripts() {
 
 /** Select scripts only after validating the entire index and all on-disk path components. */
 export function scriptInputs() {
-  const paths = trackedPaths({ regular: true });
+  const paths = trackedPaths();
   const workflows = workflowPaths(paths);
   const scripts = paths.filter(shellScript);
   if (!scripts.includes("fw") || !scripts.includes("scripts/package-paths.sh")) throw new Error("Missing shell inputs");

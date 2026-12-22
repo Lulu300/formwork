@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { workflowFixtures } from "./script-checks.mjs";
 
-const launcher = fileURLToPath(new URL("../fw.mjs", import.meta.url));
 const { workflow } = workflowFixtures();
 const ci = workflow("ci");
 const linux = workflow("linux");
@@ -57,40 +51,4 @@ test("manual runs share the runner and retain separate lint, tests and packaging
   assert.match(windows, /options: \[all, lint, tests, package\]/);
   assert.match(windows, /github.event_name == 'pull_request'[\s\S]*\["all", "lint", "tests"\]/);
   assert.match(windows, /needs: windows[\s\S]*!cancelled\(\)[\s\S]*\["all", "package"\]/);
-});
-
-test("a detached shallow docs tip runs tooling without an event base, including on older Git", t => {
-  const parent = mkdtempSync(join(tmpdir(), "formwork-route-"));
-  t.after(() => rmSync(parent, { recursive: true, force: true }));
-  const repo = join(parent, "repo");
-  const cwd = join(parent, "checkout");
-  const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
-  mkdirSync(join(repo, "scripts/fw"), { recursive: true });
-  git("init", "-q", "-b", "main");
-  git("config", "core.hooksPath", join(parent, "no-hooks"));
-  git("config", "commit.gpgSign", "false");
-  git("config", "user.name", "Test");
-  git("config", "user.email", "test@example.invalid");
-  writeFileSync(join(repo, "scripts/fw/example.test.mjs"),
-    'import { test } from "node:test"; test("integration", () => {});');
-  git("add", ".");
-  git("commit", "-qm", "test: code push cancelled");
-  writeFileSync(join(repo, "README.md"), "Prose");
-  git("add", ".");
-  git("commit", "-qm", "docs: follow up");
-  git("clone", "--quiet", "--depth=1", "--no-local", repo, cwd);
-  execFileSync("git", ["checkout", "--detach", "-q"], { cwd });
-  const env = { ...process.env, GITHUB_EVENT_PATH: join(parent, "missing"), GITHUB_SHA: "$(exit 1)" };
-  delete env.NODE_TEST_CONTEXT;
-  if (process.platform !== "win32") {
-    writeFileSync(join(parent, "git"), '#!/bin/sh\ncase " $* " in *" --no-lazy-fetch "*) exit 129;; esac\n' +
-      'PATH=${PATH#*:} exec git "$@"\n', { mode: 0o700 });
-    env.PATH = parent + ":" + env.PATH;
-  }
-  const run = name => spawnSync(process.execPath, [launcher, "ci", name], { cwd, env, encoding: "utf8" });
-  const result = run("tooling");
-  assert.equal(result.status, 0, result.stderr + result.stdout);
-  assert.ok(result.stdout.includes("base " + git("rev-parse", "HEAD")));
-  assert.match(result.stdout, /"passed": 1/);
-  assert.equal(run("unknown").status, 1);
 });

@@ -24,23 +24,29 @@ function workspace() {
 
 test("actual workspace edges decide standalone, desktop and transitive shared builds", () => {
   const local = ["rust", "tooling"];
-  const suites = (...paths) => requiredSuites(workspace(), paths, false);
-  assert.deepEqual(suites("scripts/fw/checks.mjs"), local);
+  const suites = (...paths) => requiredSuites(workspace(), paths);
+  assert.deepEqual(suites("AGENTS.md", "docs/agents/verifier.md", "docs/checks.md", "docs/pitfalls/evidence.json",
+    ".forgejo/issue_template/task.md", ".forgejo/pull_request_template.md"), local);
+  for (const path of ["fw", "scripts/fw.mjs", "scripts/fw/checks.mjs"]) {
+    assert.deepEqual(suites(path), [...local, "scripts"]);
+  }
+  for (const path of ["scripts/pdf-check.sh", ".forgejo/workflows/ci.yml", "ci/actionlint.yaml"]) {
+    assert.deepEqual(suites(path), [...local, "scripts", "cli", "app"]);
+  }
   assert.deepEqual(suites("crates/render/src/lib.rs"), [...local, "cli"]);
   for (const path of ["app/src-tauri/src/lib.rs", "app/package-lock.json"]) {
     assert.deepEqual(suites(path), [...local, "cli", "app"]);
   }
-  for (const path of ["crates/core/src/lib.rs", "Cargo.lock", "crates/gone/Cargo.toml", "unknown"]) {
+  for (const path of ["crates/core/src/lib.rs", "Cargo.lock", "crates/gone/Cargo.toml", "docs/spec/mcp.md", "unknown"]) {
     assert.deepEqual(suites(path), [...local, "cli", "app"]);
   }
-  assert.deepEqual(requiredSuites(workspace(), [], true), [...local, "cli", "app"]);
 });
 
 test("reject default-member drift, new binaries and renamed or missing isolated targets", () => {
   const check = change => {
     const metadata = workspace();
     change(metadata);
-    assert.throws(() => requiredSuites(metadata, [], true), /binary|membership/);
+    assert.throws(() => requiredSuites(metadata, []), /binary|membership/);
   };
   check(m => m.workspace_default_members.push("formwork-app"));
   check(m => m.packages[1].targets.pop());

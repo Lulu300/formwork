@@ -6,7 +6,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { complete, runChecks } from "./checks.mjs";
+import { runChecks } from "./checks.mjs";
 import { scriptInputs, scriptTools, scriptVersion, workflowFixtures } from "./script-checks.mjs";
 
 const { files, workflow } = workflowFixtures();
@@ -42,10 +42,9 @@ test("Linux checks quote the package, drain long output and propagate producer f
 });
 
 function check() {
-  const result = { checks: [] };
   let output = "";
-  runChecks(result, [], "scripts", text => { output += text; });
-  return { ...result, output, ok: complete(result, ["scripts"]) };
+  const result = runChecks({ suite: "scripts" }, text => { output += text; });
+  return { ...result, output };
 }
 
 test("a missing or mismatched linter leaves the named suite unavailable", unix, t => {
@@ -62,7 +61,6 @@ test("a missing or mismatched linter leaves the named suite unavailable", unix, 
   tool("shellcheck", "version: " + scriptTools.shellcheck);
   const result = check();
   assert.match(result.error, /Version unavailable: actionlint/);
-  assert.equal(result.probe.status, "unavailable");
   assert.equal(result.ok, false);
 });
 
@@ -115,8 +113,8 @@ test("direct Node workflow tests reject unsafe checkouts before reading or runni
   const workflows = ".forgejo/workflows";
   const git = fixture(t, Object.fromEntries(Object.keys(files).map(path => [path, sample("run: true")])));
   mkdirSync("scripts/fw", { recursive: true });
-  const readers = ["script-checks.test.mjs", "route.test.mjs"];
-  for (const name of [...readers, "script-checks.mjs", "checks.mjs", "scope.mjs", "brief.mjs"]) {
+  const readers = ["script-checks.test.mjs", "workflows.test.mjs"];
+  for (const name of [...readers, "script-checks.mjs", "checks.mjs", "tracked-paths.mjs"]) {
     copyFileSync(join(import.meta.dirname, name), join("scripts/fw", name));
   }
   const marker = "SYNTHETIC_WORKFLOW_ONLY";
@@ -166,19 +164,19 @@ syncBuiltinESMExports();
     renameSync(path, "saved");
     symlinkSync("../../samples/synthetic.yml", path);
     git("add", path);
-    reject(/Non-regular lint input in index/);
+    reject(/Non-regular file in the index/);
     rmSync(path);
     renameSync("saved", path);
     git("add", path);
   }
   renameSync(workflows, "samples/linked");
   symlinkSync("../samples/linked", workflows);
-  reject(/Missing or linked lint input/);
+  reject(/Missing or linked file/);
   rmSync(workflows);
   renameSync("samples/linked", workflows);
   const ci = join(workflows, "ci.yml");
   rmSync(ci);
-  reject(/Missing or linked lint input/);
+  reject(/Missing or linked file/);
   git("rm", "--cached", "-q", ci);
   writeFileSync(ci, payload);
   reject(/Missing workflow: ci/);
@@ -201,7 +199,7 @@ test("private names, linked scripts, workflows, config and linked parents fail b
   }
   symlinkSync(ignored, "scripts/link.sh");
   git("add", "scripts/link.sh");
-  assert.throws(scriptInputs, /Non-regular lint input in index/);
+  assert.throws(scriptInputs, /Non-regular file in the index/);
   git("rm", "--cached", "-q", "scripts/link.sh");
   git("rm", "--cached", "-q", "ci/actionlint.yaml");
   assert.throws(scriptInputs, /Missing tracked actionlint config/);
