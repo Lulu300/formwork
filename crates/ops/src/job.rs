@@ -48,7 +48,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Job {
-    /// [`convert`](crate::convert), whose value is a [`Converted`](crate::Converted).
+    /// [`convert`](crate::convert()), whose value is a [`Converted`](crate::Converted).
     Convert {
         /// What to convert; its `cancel` is the one given to [`run`].
         request: Box<ConvertRequest>,
