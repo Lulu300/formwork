@@ -108,6 +108,17 @@ pub(crate) fn find<'a>(groups: Vec<Group<'a>>, key: &str, label: &str) -> Vec<Gr
         .collect()
 }
 
+/// The index of the box of `group` that `value` checks (TPL-06): the one with this text,
+/// else the one at the position of the value in the `options` of the field.
+pub(crate) fn position(group: &Group, value: &str, options: &[String]) -> Option<usize> {
+    let boxes = &group.options;
+    boxes
+        .iter()
+        .position(|o| same_text(&o.label, value))
+        .or_else(|| options.iter().position(|o| same_text(o, value)))
+        .filter(|&at| at < boxes.len())
+}
+
 /// Equal once trimmed, ignoring case.
 pub(crate) fn same_text(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()

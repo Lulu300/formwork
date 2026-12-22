@@ -21,6 +21,7 @@ use formwork_core::profile::{Field, Target};
 use formwork_core::version::{highest_in_history, is_higher, shown_version};
 use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 
+use super::checkbox::same_text;
 use super::convert::typeset_fields;
 use super::fill::{holds_no_text, text_parts};
 use super::inspect::{cell_above, label};
@@ -378,8 +379,8 @@ pub(crate) fn plain_title(
 /// Reads the fields and the version table of a document without a field record (plain
 /// mode, SPEC §6.3, WRD-09) through the places of `profile`. Each `cc:`, `prop:` and
 /// `choice:` field is read as [`read_back`] reads a recorded one, against what the field
-/// shows without a value, so a value equal to its profile default, as written or as the
-/// typography of the document language shows it, is not written; the
+/// shows without a value, so a value equal to its profile default, whatever form the
+/// document [shows](shown_default) it in, is not written; the
 /// version table is read when the profile has one. Title fields are left to
 /// [`plain_title`]. A `text:` field cannot be found without its recorded surroundings:
 /// one WRD-09 warning lists them. Dates are read in the proofing language of the
@@ -421,12 +422,8 @@ pub(crate) fn plain_read_back(
             },
             ..blank_record(profile, &blank, field, config, list)
         };
-        // Nothing says whether the document was made with typography (TYP-04).
-        if typeset.text != field.text {
-            let mut shown = document.read(&record)?.into_iter().flatten();
-            if shown.any(|text| text.trim() == typeset.text.trim()) {
-                record.text = typeset.text;
-            }
+        if let Some(shown) = shown_default(&document, profile, &record, field, &typeset.text)? {
+            record.text = shown;
         }
         fields.push(record);
     }
@@ -449,6 +446,39 @@ pub(crate) fn plain_read_back(
         value: front_matter,
         warnings,
     })
+}
+
+/// What a place of `record` shows, when that is the default of `field` in another form
+/// (plain mode, WRD-09): `typeset`, as nothing says whether the document was made with
+/// typography (TYP-04), or the option the default names in another case or by an alias
+/// (TPL-22), or the boxes it checks (TPL-06).
+fn shown_default(
+    document: &Document,
+    profile: &Profile,
+    record: &FieldRecord,
+    field: &ResolvedField,
+    typeset: &str,
+) -> Result<Option<String>, Error> {
+    if field.values.is_empty() {
+        return Ok(None);
+    }
+    let key = &field.key;
+    let options = &profile.fields[key].options;
+    let mut readings = document.read(record)?.into_iter().flatten();
+    if let Target::Choice(label) = &record.target {
+        let checked = document.choices(key, label, |group| {
+            let value_boxes = field.values.iter().filter_map(|value| {
+                checkbox::position(group, profile.option_for(key, value), options)
+            });
+            value_boxes.collect()
+        })?;
+        return Ok(readings.find(|text| !text.is_empty() && checked.contains(text)));
+    }
+    let option = profile.option_for(key, &field.text);
+    let offered = options.iter().any(|o| same_text(o, option));
+    Ok(readings.find(|text| {
+        text.trim() == typeset.trim() || offered && same_text(profile.option_for(key, text), option)
+    }))
 }
 
 /// The record of `field` before what the document shows is known: its key, source and
@@ -991,21 +1021,11 @@ impl<'a> Document<'a> {
                 }
             }
             Target::Choice(label) => {
-                for part in &self.parts {
-                    let paragraphs = paragraphs(part.root()?, &part.xml);
-                    let groups = checkbox::groups(&paragraphs, &part.xml);
-                    readings.extend(checkbox::find(groups, &record.key, label).into_iter().map(
-                        |group| {
-                            let checked: Vec<String> = group
-                                .options
-                                .into_iter()
-                                .filter(|o| o.checked)
-                                .map(|o| o.label)
-                                .collect();
-                            Ok(checked.join("\n"))
-                        },
-                    ));
-                }
+                let checked = self.choices(&record.key, label, |group| {
+                    let boxes = group.options.iter().enumerate();
+                    boxes.filter(|(_, o)| o.checked).map(|(at, _)| at).collect()
+                })?;
+                readings.extend(checked.into_iter().map(Ok));
                 if readings.is_empty() {
                     readings = not_found();
                 }
@@ -1015,6 +1035,29 @@ impl<'a> Document<'a> {
             .into_iter()
             .map(|reading| reading.map(|text| lf_breaks(&text)))
             .collect())
+    }
+
+    /// For each checkbox group of the field `key` next to `label`, the options at the
+    /// positions `chosen` gives, one per line in the order of the group.
+    fn choices(
+        &self,
+        key: &str,
+        label: &str,
+        chosen: impl Fn(&checkbox::Group) -> Vec<usize>,
+    ) -> Result<Vec<String>, Error> {
+        let mut texts = Vec::new();
+        for part in &self.parts {
+            let paragraphs = paragraphs(part.root()?, &part.xml);
+            let groups = checkbox::groups(&paragraphs, &part.xml);
+            for group in checkbox::find(groups, key, label) {
+                let chosen = chosen(&group);
+                let boxes = group.options.iter().enumerate();
+                let labels = boxes.filter(|(at, _)| chosen.contains(at));
+                let labels: Vec<&str> = labels.map(|(_, o)| o.label.as_str()).collect();
+                texts.push(labels.join("\n"));
+            }
+        }
+        Ok(texts)
     }
 
     /// Reads one `text:` occurrence: the paragraph at its recorded position among those

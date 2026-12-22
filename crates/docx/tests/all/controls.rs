@@ -725,6 +725,68 @@ fn wrd_09_an_untouched_default_changed_by_typography_is_not_written() {
     }
 }
 
+/// A default may name its option in another case, by an alias (TPL-22) or by its position
+/// (TPL-06): untouched, it is not written in plain mode; another option picked is.
+#[test]
+fn wrd_09_an_untouched_default_naming_its_option_another_way_is_not_written() {
+    let aliases = [
+        ("access", "Limitée", "Restricted"),
+        ("access", "Limitée à tous", "Open"),
+        ("status", "Brouillon", "Draft"),
+        ("status", "Brouillon final", "Final"),
+    ];
+    let read = |key: &str, default: &str, options: Option<&[&str]>, picked: Option<&str>| {
+        let mut profile = inspect(&controls_template()).unwrap().value;
+        for (key, alias, option) in aliases {
+            let entry = profile.option_aliases.entry(key.into()).or_default();
+            entry.insert(alias.into(), option.into());
+        }
+        let field = &mut profile.fields[key];
+        field.default = Some(default.into());
+        field.multiple = default.contains('\n');
+        if let Some(options) = options {
+            field.options = options.iter().map(|&o| o.to_owned()).collect();
+        }
+        let markdown = "---\ntitle: Plan\n---\n\nText.\n";
+        let (mut docx, _) = convert(profile.clone(), controls_template(), markdown);
+        if let Some(picked) = picked {
+            // The document as another default would make it: what Word shows once picked.
+            let mut other = profile.clone();
+            other.fields[key].default = Some(picked.into());
+            docx = convert(other, controls_template(), markdown).0;
+        }
+        let (markdown, _) = back(&plain(&docx), &profile);
+        let front_matter = parse(&markdown).unwrap().value.0;
+        front_matter.items(key).join("|")
+    };
+    for (key, default) in [
+        ("access", "restricted"),
+        ("access", "Limitée"),
+        ("access", "Limitée\nLimitée à tous"),
+        ("status", "Brouillon"),
+        ("status", "final"),
+    ] {
+        assert_eq!(read(key, default, None, None), "", "{key}: {default}");
+    }
+    // The profile words an option otherwise than the box at its position.
+    let worded: Option<&[&str]> = Some(&["Libre", "Restreint"]);
+    assert_eq!(read("access", "Restreint", worded, None), "");
+    assert_eq!(read("access", "Restreint", worded, Some("Libre")), "Open");
+    // The option of the default picked again from the list, as the list writes it.
+    assert_eq!(read("status", "final", None, Some("Final")), "");
+    // Another option picked, one whose alias starts as the alias of the default too.
+    for (key, default, picked, value) in [
+        ("access", "restricted", "Open", "Open"),
+        ("access", "Limitée", "Limitée à tous", "Open"),
+        ("access", "Limitée\nLimitée à tous", "Limitée", "Restricted"),
+        ("status", "final", "Archived", "Archived"),
+        ("status", "Brouillon", "Brouillon final", "Final"),
+    ] {
+        let read = read(key, default, None, Some(picked));
+        assert_eq!(read, value, "{key}: {default}, then {picked}");
+    }
+}
+
 /// What the split warning advises works for a list field without `multiple` too.
 #[test]
 fn fmt_06_an_author_written_as_one_value_stays_whole() {
