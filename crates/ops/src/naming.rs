@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn d16_clean_names_drop_accents_spaces_and_symbols() {
+    fn clean_names_drop_accents_spaces_and_symbols() {
         for (name, clean) in [
             (
                 "Spécifications fonctionnelles-V1.2",

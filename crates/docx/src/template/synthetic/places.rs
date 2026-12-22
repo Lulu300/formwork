@@ -151,7 +151,7 @@ fn short_fixed_texts_are_places_but_body_toc_fields_and_samples_are_not() {
 
 #[test]
 fn version_table_header_cells_are_labelled_by_their_own_text() {
-    // O3: not by the cell on their left.
+    // Not by the cell on their left.
     let places = places();
     for header in ["Version", "Date", "Suivi des versions"] {
         let cell = places

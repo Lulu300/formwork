@@ -40,7 +40,7 @@ pub struct PreviewRecord {
 
 /// The previews of one language of a profile family and whether they are current:
 /// [`FamilyPackage::variant_previews`] of a whole package, or what
-/// [`crate::ProfileStore::load_previews`] reads of one: its `profile.yaml`, that
+/// [`crate::profile::ProfileStore::load_previews`] reads of one: its `profile.yaml`, that
 /// language's previews, and its templates through the Word hash only.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VariantPreviews {
@@ -117,7 +117,7 @@ pub(super) fn preview_image(lang: &str, n: usize) -> String {
 impl FamilyPackage {
     /// The previews of the language `lang` of this package (else the default one, with a
     /// PRF-03 warning) and the Word hash they are current with: what
-    /// [`crate::ProfileStore::load_previews`] reads of an installed profile.
+    /// [`crate::profile::ProfileStore::load_previews`] reads of an installed profile.
     pub fn variant_previews(&self, lang: Option<&str>) -> Result<Output<VariantPreviews>, Error> {
         let Output {
             value: key,

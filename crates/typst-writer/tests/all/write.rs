@@ -405,7 +405,7 @@ fn the_logo_custom_typst_and_theme_files_join_the_job() {
         "{}",
         job.main
     );
-    // Only the files the theme names: not theme/extra.txt (N8).
+    // Only the files the theme names: not theme/extra.txt.
     let files: Vec<&str> = job.files.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
         files,

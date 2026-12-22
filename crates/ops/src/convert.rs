@@ -49,7 +49,7 @@ pub struct ConvertRequest {
     /// PDF; for DOCX, Markdown. A format equal to the input's is an error; [`Format::Pdf`]
     /// comes from both input types, [`Format::Html`] from Markdown only.
     pub to: Vec<Format>,
-    /// Profile id. By default it comes from the document, else [`DEFAULT_PROFILE_ID`].
+    /// Profile id. By default it comes from the document, else [`DEFAULT_PROFILE_ID`](formwork_core::profile::DEFAULT_PROFILE_ID).
     /// Cannot be given with `theme`.
     pub profile: Option<String>,
     /// A built-in theme to convert with instead of a profile: it makes a PDF and
@@ -198,7 +198,7 @@ impl From<&Error> for PdfError {
 ///   Any other input is [`Error::Unsupported`]; a `to` that holds the input format is
 ///   [`Error::Usage`].
 /// - **Profile.** `profile`, else the front matter `profile` or the profile id embedded
-///   in the DOCX, else [`DEFAULT_PROFILE_ID`]. A DOCX whose profile is not installed is
+///   in the DOCX, else [`DEFAULT_PROFILE_ID`](formwork_core::profile::DEFAULT_PROFILE_ID). A DOCX whose profile is not installed is
 ///   read with the default profile and a WRD-09 warning. A Markdown file may use a
 ///   built-in theme instead (`theme`, else `formwork: theme`): see [`ConvertRequest::theme`].
 /// - **Variant.** `lang`, else the front matter `lang` of a Markdown file, or for a DOCX

@@ -20,7 +20,7 @@ use crate::files::folder_of;
 use crate::naming::docx_name;
 use crate::{Format, chosen_profile};
 
-/// A conversion of Markdown before it runs: what [`output_paths`] and [`convert`] share.
+/// A conversion of Markdown before it runs: what [`output_paths`](super::output_paths) and [`convert`](super::convert) share.
 pub(super) struct MarkdownJob<'m> {
     /// The document parsed for `package`, when naming the outputs needed it.
     prepared: Option<PreparedMarkdown<'m>>,

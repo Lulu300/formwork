@@ -288,7 +288,7 @@ fn convert_arguments_are_checked() {
 }
 
 #[test]
-fn d17_on_existing_keeps_both_replaces_or_fails() {
+fn on_existing_keeps_both_replaces_or_fails() {
     let home = Home::new();
     home.write("spec.md", SPEC);
     assert_eq!(formwork(&home, &["convert", "spec.md"]).code, 0);

@@ -242,7 +242,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn d17_replaced_or_edited_reservations_survive_writes_and_cleanup() {
+    fn replaced_or_edited_reservations_survive_writes_and_cleanup() {
         for expected in [b"".as_slice(), b"edited"] {
             for external_pdf in [false, true] {
                 let work = tempfile::Builder::new()

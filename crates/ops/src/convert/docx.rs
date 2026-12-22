@@ -197,7 +197,7 @@ fn embedded_engine(metadata: Option<&EmbeddedMetadata>) -> Option<PdfEngine> {
 /// The profile variant to read a DOCX with, which embeds `metadata`. The profile is the
 /// request's, else the embedded profile id, else the default; an embedded id that is not
 /// installed falls back to the default (WRD-09), whose variant then ignores the embedded
-/// language. The variant is chosen as [`convert`] says.
+/// language. The variant is chosen as [`convert`](super::convert) says.
 fn docx_profile(
     store: &ProfileStore,
     request: &ConvertRequest,

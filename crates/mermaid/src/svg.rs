@@ -94,7 +94,7 @@ fn without_filters_and_css(svg: &str) -> Result<String, String> {
     Ok(splice(svg, filters_and_css(&document)))
 }
 
-/// The cuts that remove the filters of `document`, which make Word drop the group
+/// The cuts that remove the filters of `document`, which make Word drop the group,
 /// and the `style` attributes `usvg` writes for blend modes, which Word
 /// ignores: no CSS is left. A `<text>` is left whole, as it is replaced whole.
 fn filters_and_css(document: &roxmltree::Document) -> Vec<Edit> {

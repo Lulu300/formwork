@@ -67,7 +67,7 @@ pub struct FamilyPackage {
 
 /// One language of a profile family with what converting with it needs:
 /// [`FamilyPackage::variant`] of a whole package, or what
-/// [`crate::ProfileStore::load_variant`] reads of one without the other languages'
+/// [`crate::profile::ProfileStore::load_variant`] reads of one without the other languages'
 /// templates and previews and without the originals and the other files.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VariantPackage {
@@ -102,7 +102,7 @@ impl FamilyPackage {
 
     /// The language `lang` of this package (else the default one, with a PRF-03 warning,
     /// as [`FamilyPackage::resolve`] picks it) with what converting with it needs: what
-    /// [`crate::ProfileStore::load_variant`] reads of an installed profile.
+    /// [`crate::profile::ProfileStore::load_variant`] reads of an installed profile.
     pub fn variant(&self, lang: Option<&str>) -> Result<Output<VariantPackage>, Error> {
         let Output { value, warnings } = self.resolve(lang)?;
         Ok(Output {

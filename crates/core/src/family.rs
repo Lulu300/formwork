@@ -103,7 +103,7 @@ pub struct ProfileFamily {
     /// Key of the variant used when no language is asked for, or when the family lacks it.
     pub default_lang: String,
     /// When the family was last saved, in UTC (`2026-11-15T10:03:00Z`), set by
-    /// [`crate::ProfileStore::save`]. Files saved before Formwork 3.0.0 have none.
+    /// [`crate::profile::ProfileStore::save`]. Files saved before Formwork 3.0.0 have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<String>,
     /// The theme part: one look for every language. `None` for a profile with

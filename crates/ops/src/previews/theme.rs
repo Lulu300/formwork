@@ -257,7 +257,7 @@ struct ThemeSample {
     id: String,
     /// Key of the variant, e.g. `fr`.
     key: String,
-    /// What stands for the profile hash ([`PackageSummary::digest`]).
+    /// What stands for the profile hash ([`PackageSummary::digest`](formwork_core::family::PackageSummary::digest)).
     digest: String,
 }
 
@@ -470,7 +470,7 @@ pub(crate) fn gallery_job(
 }
 
 /// The name of the cache folder of the theme sample of `lang`: a digest of what stands for
-/// the profile hash ([`PackageSummary::digest`]), the language and the Formwork version.
+/// the profile hash ([`PackageSummary::digest`](formwork_core::family::PackageSummary::digest)), the language and the Formwork version.
 fn theme_cache_key(digest: &str, lang: &str) -> String {
     let mut hasher = Sha256::new();
     for part in [digest, lang, VERSION] {

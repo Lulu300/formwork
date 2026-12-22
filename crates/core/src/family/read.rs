@@ -25,7 +25,7 @@ use crate::{Error, message};
 
 /// What `profile.yaml` and the zip directories of a profile package tell without reading
 /// its templates, theme files, originals or preview images
-/// ([`crate::ProfileStore::load_summary`]): the family, the preview records, and digests
+/// ([`crate::profile::ProfileStore::load_summary`]): the family, the preview records, and digests
 /// that change whenever the content they stand for may change, to find what was made from
 /// the package before. A digest covers the size and the CRC-32 of each entry it stands
 /// for, as the zip directory declares them, not the bytes.

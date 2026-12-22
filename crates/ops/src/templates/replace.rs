@@ -153,7 +153,7 @@ pub(super) struct Staged {
     pub(super) report: Output<TemplateReport>,
 }
 
-/// The replace-template path shared by [`replace_template`] and [`bake_template`]: what
+/// The replace-template path shared by [`replace_template`] and [`bake_template`](super::bake::bake_template): what
 /// became of the fields, and the package with the new template, its missing styles added
 /// (TPL-15), lost fields disabled (TPL-20) and previews dropped. The warnings of
 /// installing it come only unless `dry_run`.

@@ -2,7 +2,7 @@
 //! its CSS, pictures and diagrams inside, and no script. See SPEC §12 and the SMP rows of
 //! docs/pitfalls/SMP.md.
 //!
-//! [`write`] turns a Markdown document into a [`PageJob`]: the page without its fonts,
+//! [`write()`] turns a Markdown document into a [`PageJob`]: the page without its fonts,
 //! and the faces it uses with their characters. This crate links no font: a
 //! [`FontEmbedder`] (the `formwork` CLI, through its helper) reduces the shipped fonts to
 //! those faces, and [`PageJob::page`] puts the page together.
@@ -96,7 +96,7 @@ pub fn write(
     write_input(read, base_dir, package, diagrams)
 }
 
-/// [`write`] on a document [`formwork_docx::prepare_markdown`] parsed, with the same
+/// [`write()`] on a document [`formwork_docx::prepare_markdown`] parsed, with the same
 /// variant `package`: the job is the same, without parsing the Markdown again.
 pub fn write_prepared(
     prepared: &PreparedMarkdown,
@@ -110,7 +110,7 @@ pub fn write_prepared(
     write_input(read, base_dir, package, diagrams)
 }
 
-/// The page job of a document read for the variant `package` ([`write`]).
+/// The page job of a document read for the variant `package` ([`write()`]).
 fn write_input(
     read: Output<ThemeInput>,
     base_dir: &Path,

@@ -7,7 +7,7 @@ use crate::common::{self, Home, plain_docx, reviewed_docx, template};
 use crate::mcp::{SPEC, connect, error, ok, path};
 
 #[tokio::test]
-async fn d17_d18_on_existing_and_a_partial_result_are_no_tool_errors() {
+async fn on_existing_and_a_partial_result_are_no_tool_errors() {
     let home = Home::new();
     let client = connect(&home).await;
     let input = home.write("spec.md", SPEC);

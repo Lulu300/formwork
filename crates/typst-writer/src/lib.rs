@@ -1,6 +1,6 @@
 //! Formwork's document model to Typst markup, for the PDF of a theme (SPEC §11).
 //!
-//! [`write`] turns a Markdown document into a [`TypstJob`]: the main source, the built-in
+//! [`write()`] turns a Markdown document into a [`TypstJob`]: the main source, the built-in
 //! look ([`LOOK`]) and the pictures it reads. Every text the user wrote is escaped, so
 //! none becomes Typst code. This crate has no Typst dependency: a [`TypstCompiler`] (the
 //! `formwork` CLI, through its helper) compiles the job.
@@ -150,7 +150,7 @@ pub fn write(
     write_input(input, base_dir, package, diagrams)
 }
 
-/// [`write`] on a document [`formwork_docx::prepare_markdown`] parsed, with the same
+/// [`write()`] on a document [`formwork_docx::prepare_markdown`] parsed, with the same
 /// variant `package`: the job is the same, without parsing the Markdown again.
 pub fn write_prepared(
     prepared: &PreparedMarkdown,
@@ -164,7 +164,7 @@ pub fn write_prepared(
     write_input(input, base_dir, package, diagrams)
 }
 
-/// The Typst job of a document read for the variant `package` ([`write`]).
+/// The Typst job of a document read for the variant `package` ([`write()`]).
 fn write_input(
     input: Output<ThemeInput>,
     base_dir: &Path,

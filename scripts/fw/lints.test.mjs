@@ -52,7 +52,7 @@ const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).sp
 
 /** The lines that cite a work package, a fix, a study or a decision by number, as `path:line`. */
 function taskNumbers(path, text) {
-  const number = /\b(?:WP|FIX|STUDY)-\d|\bV\d[- ]D\d|\(D\d/;
+  const number = /\b(?:WP|FIX|STUDY)-\d|\bV\d[- ][DF]\d|[(,] ?D\d{1,2}[,)]/;
   return text.split("\n").flatMap((line, i) => number.test(line) ? [path + ":" + (i + 1)] : []);
 }
 
@@ -60,8 +60,8 @@ test("a comment or a page states its purpose, not the task or decision it came f
   const written = /(?:\.(?:md|expect|rs|ts|svelte|js|mjs|css|typ|awk|sh|ps1|nsh|toml|ya?ml|html)|(?:^|\/)(?:fw|Dockerfile))$/;
   // Change logs tell the past.
   const logs = ["CHANGELOG.md", "crates/math/CHANGES.md"];
-  const sample = ["// See WP-" + "12b.", "// TPL-07", "fn a() {} // FIX-" + "3", "Kept (" + "D18).", "As V4-" + "D3 says", "(STUDY-" + "7)"];
-  assert.deepEqual(taskNumbers("a", sample.join("\n")), ["a:1", "a:3", "a:4", "a:5", "a:6"]);
+  const sample = ["// See WP-" + "12b.", "// TPL-07", "fn a() {} // FIX-" + "3", "Kept (" + "D18).", "As V4-" + "D3 says", "(STUDY-" + "7)", "(TPL-28, " + "D5)", "=SUM(D2:D9)"];
+  assert.deepEqual(taskNumbers("a", sample.join("\n")), ["a:1", "a:3", "a:4", "a:5", "a:6", "a:7"]);
   const files = tracked.filter(path => written.test(path) && !logs.includes(path));
   assert.deepEqual(files.flatMap(path => taskNumbers(path, readFileSync(path, "utf8"))), []);
 });

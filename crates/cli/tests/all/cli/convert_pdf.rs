@@ -164,7 +164,7 @@ fn pdf_10_markdown_options_for_a_docx_are_warned() {
 }
 
 #[test]
-fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_document() {
+fn a_failed_pdf_export_exits_with_1_and_keeps_the_document() {
     let home = Home::new();
     // The default profile gets a theme; the document asks for its PDF, which the CLI
     // compiles through its own helper, beside the DOCX.

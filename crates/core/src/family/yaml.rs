@@ -19,7 +19,7 @@ use crate::warning::Warning;
 use crate::{Error, message};
 
 /// The keys of a `profile.yaml` record that this Formwork does not read, with their values,
-/// in file order: what a later Formwork added (V4 F0). Loading, editing and saving keep
+/// in file order: what a later Formwork added. Loading, editing and saving keep
 /// them, and they count in the profile hash. Only the family, the variants and the `theme`
 /// records (with the records nested in the family's) keep them; inside the other records
 /// this Formwork reads (`body`, `fields`, `options`…), an unknown key is ignored and dropped
