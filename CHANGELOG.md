@@ -12,7 +12,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Fixed
 
 - A crafted or damaged file no longer takes gigabytes of memory, or crashes the conversion, through a count it holds: a huge `w:gridSpan` or `w:gridBefore`, a `rowspan` or `colspan` over many rows of an HTML table (TBL-09), a note referred to thousands of times (FTN-01), fields, quote ranges and text boxes nested in each other (HTM-01, WRD-03). What is lost gives a warning. A Word file whose XML nests more than 512 levels deep is refused with an error instead of overflowing the stack.
-- A Markdown file with thousands of HTML tables side by side, or lists nested hundreds of levels deep, no longer stops the program: every table is kept, and lists past 64 levels are flattened with a warning (`LST-03.flattened`).
+- A Markdown file with thousands of HTML tables side by side, or lists nested hundreds of levels deep, no longer crashes the program: every table is kept, and lists past 64 levels are flattened with a warning (`LST-03.flattened`). The PDF from a theme still fails with an error when lists or quotes nest more than 31 levels deep (SMP-10).
 - A paragraph or a table cell that holds many amounts (`5 M$`) beside code, a backslash escape or a tag such as `<br>` no longer slows down the conversion of a long document.
 
 ## [4.14.0] - 2026-12-18

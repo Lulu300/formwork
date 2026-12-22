@@ -131,6 +131,9 @@ struct Scanner<'t> {
     /// For each `$`, whether it was found to open a text formula, so that the rounds
     /// escape it.
     escaped: Vec<bool>,
+    /// Every bracket opened so far, each with the open one before it: the open brackets of
+    /// each [`Scan`] are a path in it, so that keeping a scan copies no list.
+    brackets: Vec<Bracket>,
     /// The `$` tried as openers that opened nothing but still may, each with the scan as it
     /// was there.
     failed: Vec<Scan>,
@@ -138,21 +141,23 @@ struct Scanner<'t> {
 }
 
 /// Where a [`Scanner`] is: the next byte, and what the text before it left open.
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 struct Scan {
     next: usize,
-    brackets: Vec<Bracket>,
+    /// The last open bracket, by its index in [`Scanner::brackets`].
+    bracket: Option<usize>,
+    /// Whether another bracket opened after it.
+    bracket_after: bool,
     link_made: LinkMade,
     /// Whether a run of backticks opened no code span.
     lone_backticks: bool,
 }
 
-/// An open `[` or `![`, as comrak keeps it.
-#[derive(Clone)]
+/// A `[` or `![`, as comrak keeps it.
 struct Bracket {
     image: bool,
-    /// Another bracket opened after it.
-    bracket_after: bool,
+    /// The last bracket still open when it opened.
+    before: Option<usize>,
 }
 
 /// What a link that ends makes of the links around it: comrak reads no link inside a
@@ -208,6 +213,7 @@ impl<'t> Scanner<'t> {
             escaped: vec![false; dollars.len()],
             dollars,
             backticks,
+            brackets: Vec::new(),
             failed: Vec::new(),
             scan: Scan::default(),
         })
@@ -216,6 +222,14 @@ impl<'t> Scanner<'t> {
     /// The `$` the rounds escape, in order. `None` when the content holds what this scanner
     /// does not read.
     fn text_openers(mut self) -> Option<Vec<usize>> {
+        self.read()?;
+        let mut escaped = self.escaped.into_iter();
+        self.dollars.retain(|_| escaped.next() == Some(true));
+        Some(self.dollars)
+    }
+
+    /// Reads the whole content. `None` when it holds what this scanner does not read.
+    fn read(&mut self) -> Option<()> {
         let bytes = self.content.as_bytes();
         while let Some(&byte) = bytes.get(self.scan.next) {
             let at = self.scan.next;
@@ -226,18 +240,16 @@ impl<'t> Scanner<'t> {
                 b'`' => self.backtick(at)?,
                 b'\\' if next.is_some_and(u8::is_ascii_punctuation) => self.scan.next += 1,
                 b'<' => self.scan.next = at + plain_tag(&self.content[at..])?,
-                b'[' => self.scan.open_bracket(false),
+                b'[' => self.open_bracket(false),
                 b'!' if next == Some(&b'[') => {
                     self.scan.next += 1;
-                    self.scan.open_bracket(true);
+                    self.open_bracket(true);
                 }
                 b']' => self.close_bracket(at)?,
                 _ => {}
             }
         }
-        let mut escaped = self.escaped.into_iter();
-        self.dollars.retain(|_| escaped.next() == Some(true));
-        Some(self.dollars)
+        Some(())
     }
 
     /// Reads the `$` at `at`: a formula, an opener that is text, or neither.
@@ -259,12 +271,12 @@ impl<'t> Scanner<'t> {
             }
             // It never opens a formula, whatever is escaped after it, so the `$` before it
             // have nothing new to find either.
-            Some(&b) if is_comrak_space(b) => return self.failed.clear(),
+            Some(&b) if is_dollar_space(b) => return self.failed.clear(),
             _ => {}
         }
         let closer = self.next_closer(index + 1);
         let close = self.dollars.get(closer).copied().filter(|&close| {
-            !is_comrak_space(bytes[close - 1])
+            !is_dollar_space(bytes[close - 1])
                 && !bytes.get(close + 1).is_some_and(u8::is_ascii_digit)
         });
         match close {
@@ -281,7 +293,7 @@ impl<'t> Scanner<'t> {
             }
             None => self.failed.push(Scan {
                 next: at,
-                ..self.scan.clone()
+                ..self.scan
             }),
         }
     }
@@ -306,21 +318,38 @@ impl<'t> Scanner<'t> {
         Some(())
     }
 
+    /// Opens a `[`, or a `![` when `image` is set.
+    fn open_bracket(&mut self, image: bool) {
+        self.brackets.push(Bracket {
+            image,
+            before: self.scan.bracket,
+        });
+        self.scan.bracket = Some(self.brackets.len() - 1);
+        self.scan.bracket_after = false;
+        if !image {
+            self.scan.link_made = LinkMade::No;
+        }
+    }
+
     /// Reads the `]` at `at`. `None` when a reference definition could change which
     /// brackets make a link, or for a link this scanner does not read.
     fn close_bracket(&mut self, at: usize) -> Option<()> {
-        let Some(last) = self.scan.brackets.pop() else {
+        let Some(last) = self.scan.bracket else {
             return Some(());
         };
-        if !last.image && self.scan.link_made != LinkMade::No {
+        let Bracket { image, before } = self.brackets[last];
+        let bracket_after = self.scan.bracket_after;
+        self.scan.bracket = before;
+        self.scan.bracket_after = true;
+        if !image && self.scan.link_made != LinkMade::No {
             return (self.scan.link_made == LinkMade::Yes).then_some(());
         }
         if let Some(length) = inline_link(&self.content[at + 1..])? {
-            if !last.image {
+            if !image {
                 self.scan.link_made = LinkMade::Yes;
             }
             self.skip_to(at + 1 + length);
-        } else if !last.image && !last.bracket_after {
+        } else if !image && !bracket_after {
             // A shortcut reference, `[text]`, is a link if it is defined.
             self.scan.link_made = LinkMade::Maybe;
         }
@@ -358,25 +387,14 @@ impl<'t> Scanner<'t> {
     }
 }
 
-impl Scan {
-    /// Opens a `[`, or a `![` when `image` is set.
-    fn open_bracket(&mut self, image: bool) {
-        if let Some(last) = self.brackets.last_mut() {
-            last.bracket_after = true;
-        }
-        self.brackets.push(Bracket {
-            image,
-            bracket_after: false,
-        });
-        if !image {
-            self.link_made = LinkMade::No;
-        }
-    }
+/// Whether comrak takes `byte` for a space beside a `$`: no vertical tab nor form feed.
+fn is_dollar_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
 }
 
-/// comrak's white space.
-fn is_comrak_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+/// Whether comrak takes `byte` for a space between the parts of an inline link.
+fn is_link_space(byte: u8) -> bool {
+    is_dollar_space(byte) || matches!(byte, 0x0b | 0x0c)
 }
 
 /// The length of the HTML tag without attributes that `text` starts with, such as `<br>`,
@@ -403,7 +421,7 @@ fn inline_link(text: &str) -> Option<Option<usize>> {
         return Some(None);
     }
     let spaces = |from: usize| {
-        let spaces = bytes[from..].iter().take_while(|&&b| is_comrak_space(b));
+        let spaces = bytes[from..].iter().take_while(|&&b| is_link_space(b));
         from + spaces.count()
     };
     let url = spaces(1);
@@ -451,7 +469,7 @@ fn destination(bytes: &[u8]) -> Option<usize> {
             b'(' => depth += 1,
             b')' if depth == 0 => break,
             b')' => depth -= 1,
-            b if is_comrak_space(b) || (b.is_ascii_control() && b != 0) => {
+            b if is_link_space(b) || (b.is_ascii_control() && b != 0) => {
                 if at == 0 {
                     return None;
                 }
@@ -509,4 +527,33 @@ fn is_dollar(text: &str, at: usize) -> bool {
             .count()
             % 2
             == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mth_01_a_dollar_that_opens_nothing_copies_no_list() {
+        /// The bytes `scans` take: `Copy` says that they own no more elsewhere.
+        fn bytes_of<T: Copy>(scans: &[T]) -> usize {
+            size_of_val(scans)
+        }
+        let count = 2000;
+        for (content, failed) in [
+            // Each `$a` waits with all the brackets open.
+            (
+                format!("5$x$ {}{}", "[ ".repeat(count), "$a ".repeat(count)),
+                count,
+            ),
+            // Each `$5` waits, then the last amount sends the scan back to all of them.
+            (format!("{}a$b", "[US$5 ".repeat(count)), 0),
+        ] {
+            let mut scanner = Scanner::new(&content).unwrap();
+            scanner.read().unwrap();
+            assert!(scanner.failed.len() >= failed, "{}", scanner.failed.len());
+            assert!(bytes_of(&scanner.failed) <= 40 * (count + 1));
+            assert!(scanner.brackets.len() <= 2 * count);
+        }
+    }
 }

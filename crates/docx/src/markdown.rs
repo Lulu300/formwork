@@ -596,6 +596,10 @@ impl<L: Clone> TagStack<L> {
     /// Ends the open tag at `index`. A tag of the other kind, Markdown or HTML, opened
     /// inside it crosses its end: it ends there too, and starts again after it. An HTML
     /// tag opened inside an HTML tag has no end tag: its content is kept.
+    ///
+    /// Each end costs the number of tags it crosses, those past `MAX_DEPTH` included: `<u>`
+    /// n times, `*a ` n times, then `</u>` n times take n² steps. Accepted: only crafted
+    /// text crosses that many tags (seconds at n = 8,000 in a debug build).
     fn end(&mut self, index: usize) {
         let markdown = self.open[index].markdown;
         let mut crossing = Vec::new();
@@ -2382,6 +2386,8 @@ mod tests {
             "*",
             "[[",
             "![a](u$ 't$')",
+            "\u{b}",
+            "\u{c}",
         ];
         let before = ["", "", "| a | b |\n|---|---|\n| ", "- ", "# ", "1. x\n   "];
         let after = ["", "", "\n\n[a]: /u\n"];
@@ -2417,6 +2423,8 @@ mod tests {
             "[",
             "](u)",
             "](u \"\\\"$\")",
+            "\u{b}",
+            "\u{c}",
             "*",
             ".",
             "\n",
@@ -2424,6 +2432,9 @@ mod tests {
         let before = ["", "", "| a | b |\n|---|---|\n| ", "> ", "- "];
         let after = ["", "`", "\n\n[a]: /u\n"];
         assert_one_pass_reads_as_rounds(&pieces, &before, &after, 3000);
+        // comrak takes a vertical tab or a form feed for no space beside a `$`.
+        let pieces = ["$", "a", "5", "\u{b}", "\u{c}", " ", "`c` "];
+        assert_one_pass_reads_as_rounds(&pieces, &["", "`c` "], &[""], 1000);
         // After `\\`, a `$` opens a formula but closes none.
         assert_one_pass_reads_as_rounds(&["$\\\\$. ", "$.", "$", "a "], &[""], &[""], 1000);
     }
