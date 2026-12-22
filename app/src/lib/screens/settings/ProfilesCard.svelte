@@ -19,7 +19,7 @@
   import ActionBar from "./ActionBar.svelte";
   import { exportEveryProfile } from "./exports";
   import FolderDialog from "./FolderDialog.svelte";
-  import LinkButton from "./LinkButton.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
   import { showFailure } from "./save.svelte";
 
   interface Props {

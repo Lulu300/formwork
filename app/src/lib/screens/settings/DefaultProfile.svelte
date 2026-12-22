@@ -12,7 +12,7 @@
   import Button from "$lib/ui/Button.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";
   import { pickerHooks } from "$lib/work.svelte";
-  import LinkButton from "./LinkButton.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
   import { save } from "./save.svelte";
   import { defaultProfileRow } from "./sections";
 

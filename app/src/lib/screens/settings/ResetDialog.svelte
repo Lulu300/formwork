@@ -9,7 +9,7 @@
   import Modal from "$lib/ui/Modal.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import { exportSettingsFile } from "./exports";
-  import LinkButton from "./LinkButton.svelte";
+  import LinkButton from "$lib/ui/LinkButton.svelte";
   import { showFailure } from "./save.svelte";
 
   interface Props {
