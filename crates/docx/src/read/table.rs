@@ -29,6 +29,7 @@ impl Reader<'_> {
             })
             .collect();
         let first = rows.first()?;
+        self.table_widths(table, &rows);
         let cells: Vec<Vec<&Node>> = rows
             .iter()
             .map(|row| row.elements().filter(|c| c.name == "w:tc").collect())
@@ -169,7 +170,7 @@ fn is_merged(cell: &Node) -> bool {
 }
 
 /// The grid columns a cell spans, at least 1.
-fn grid_span(cell: &Node) -> usize {
+pub(super) fn grid_span(cell: &Node) -> usize {
     cell.child("w:tcPr")
         .and_then(|p| p.child_val("w:gridSpan"))
         .and_then(|v| v.parse().ok())

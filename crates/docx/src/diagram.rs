@@ -165,6 +165,11 @@ pub(crate) fn cropped(source: &str) -> Text {
     message::mer_01_cropped(shown(source))
 }
 
+/// The MER-01 warning of a diagram resized in Word.
+pub(crate) fn resized(source: &str) -> Text {
+    message::mer_01_resized(shown(source))
+}
+
 /// The MER-01 warning of a diagram whose picture no longer matches: changed or removed
 /// in Word.
 pub(crate) fn changed(source: &str) -> Text {

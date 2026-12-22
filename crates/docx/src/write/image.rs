@@ -12,6 +12,7 @@ use formwork_core::Warning;
 use formwork_core::message::{self, Text};
 use image::{ImageFormat, ImageReader};
 use percent_encoding::percent_decode_str;
+use quick_xml::events::Event;
 use resvg::{tiny_skia, usvg};
 use unicode_normalization::UnicodeNormalization;
 
@@ -22,7 +23,7 @@ use crate::package::REL_BASE;
 /// EMUs per pixel at 96 DPI.
 const EMU_PER_PIXEL: f64 = 9525.0;
 /// EMUs per twip.
-pub(super) const EMU_PER_TWIP: u64 = 635;
+pub(crate) const EMU_PER_TWIP: u64 = 635;
 /// Scale of the PNG fallback of an SVG, for a sharp print.
 const SVG_FALLBACK_SCALE: f32 = 2.0;
 /// Largest side of the PNG fallback, in pixels.
@@ -467,11 +468,69 @@ fn own_links(svg: &[u8]) -> usize {
     images.saturating_sub(embedded)
 }
 
-/// Size in EMUs and the scale applied: native size at 96 DPI, scaled down to fit
-/// `max_width` and `max_height` (IMG-02, MER-01).
-pub(super) fn extent(picture: &Picture, max_width: u64, max_height: u64) -> ((u64, u64), f64) {
-    let width = picture.width * EMU_PER_PIXEL;
-    let height = picture.height * EMU_PER_PIXEL;
+/// The native size in pixels, width then height, of an image as embedded. `None` when it
+/// cannot be told, as for a metafile, or takes the system fonts, as for an SVG whose root
+/// gives no size. Nothing is drawn, and nothing but the root of an SVG is read.
+pub(crate) fn native_size(bytes: &[u8]) -> Option<(f64, f64)> {
+    if let Ok(format) = image::guess_format(bytes) {
+        let reader = ImageReader::with_format(Cursor::new(bytes), format);
+        let (width, height) = reader.into_dimensions().ok()?;
+        return Some((f64::from(width), f64::from(height)));
+    }
+    let mut reader = quick_xml::Reader::from_reader(bytes);
+    let root = loop {
+        match reader.read_event().ok()? {
+            Event::Start(root) | Event::Empty(root) => break root,
+            Event::Eof => return None,
+            _ => {}
+        }
+    };
+    let root = format!("<{}/>", &*root);
+    let root = usvg::roxmltree::Document::parse(&root).ok()?;
+    if !gives_size(root.root_element()) {
+        return None;
+    }
+    let tree = usvg::Tree::from_xmltree(&root, &usvg::Options::default()).ok()?;
+    Some((
+        f64::from(tree.size().width()),
+        f64::from(tree.size().height()),
+    ))
+}
+
+/// Whether the `root` of an SVG gives its size, by a view box or by a width and a height
+/// that are no share of one. Another SVG is sized by what it draws.
+fn gives_size(root: usvg::roxmltree::Node) -> bool {
+    let positive = |text: &str| text.parse::<f32>().is_ok_and(|value| value > 0.0);
+    let length = |name| {
+        root.attribute(name).is_some_and(|value| {
+            positive(
+                value
+                    .trim()
+                    .trim_end_matches(|c: char| c.is_ascii_alphabetic()),
+            )
+        })
+    };
+    let view_box = root.attribute("viewBox").is_some_and(|value| {
+        let numbers: Vec<&str> = value
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|number| !number.is_empty())
+            .collect();
+        matches!(numbers[..], [_, _, width, height] if positive(width) && positive(height))
+    });
+    view_box || (length("width") && length("height"))
+}
+
+/// The widest a picture may be in `room` twips, in EMUs: the `share` percent of it that
+/// `images.max_width` allows (LAY-13), all of it by default (IMG-02).
+pub(crate) fn max_width(room: u32, share: u8) -> u64 {
+    u64::from(room) * EMU_PER_TWIP * u64::from(share) / 100
+}
+
+/// Size in EMUs and the scale applied to a picture of the size `native` in pixels: native
+/// size at 96 DPI, scaled down to fit `max_width` and `max_height` (IMG-02, MER-01).
+pub(crate) fn extent(native: (f64, f64), max_width: u64, max_height: u64) -> ((u64, u64), f64) {
+    let width = native.0 * EMU_PER_PIXEL;
+    let height = native.1 * EMU_PER_PIXEL;
     let scale = (max_width as f64 / width)
         .min(max_height as f64 / height)
         .min(1.0);

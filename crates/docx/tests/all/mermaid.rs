@@ -156,7 +156,7 @@ fn mer_01_a_fence_comes_back_even_when_its_neighbours_change() {
 }
 
 #[test]
-fn mer_01_a_picture_resized_in_word_is_unchanged() {
+fn mer_01_a_picture_resized_in_word_keeps_its_source_with_a_warning() {
     let docx = convert(TWO_DIAGRAMS, &Sketch);
     let resize = Regex::new(r#"cx="\d+" cy="\d+""#).unwrap();
     let resized = edit_parts(&docx.value, |name, xml| match name {
@@ -168,7 +168,8 @@ fn mer_01_a_picture_resized_in_word_is_unchanged() {
     assert_ne!(resized, docx.value);
     let read = back(&resized);
     assert_eq!(read.value.markdown, TWO_DIAGRAMS);
-    assert!(read.warnings.is_empty(), "{:?}", read.warnings);
+    assert_eq!(keys(&read.warnings), ["MER-01.resized", "MER-01.resized"]);
+    assert_eq!(read.warnings[0].text.arg("diagram"), Some("flowchart LR"));
 }
 
 #[test]

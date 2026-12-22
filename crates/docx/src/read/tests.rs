@@ -1630,22 +1630,23 @@ fn tiny_png() -> Vec<u8> {
 
 #[test]
 fn tbl_06_manual_column_widths_are_dropped() {
-    let sized = |text: &str| {
+    let sized = |width: u32, text: &str| {
         format!(
-            r#"<w:tc><w:tcPr><w:tcW w:w="1234" w:type="dxa"/></w:tcPr>{}</w:tc>"#,
+            r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{}</w:tc>"#,
             p(&r(text))
         )
     };
     let body = format!(
         r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="1234"/><w:gridCol w:w="3766"/></w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
-        sized("A"),
-        sized("B"),
-        sized("1"),
-        sized("2")
+        sized(1234, "A"),
+        sized(3766, "B"),
+        sized(1234, "1"),
+        sized(3766, "2")
     );
     let out = read(&body);
     assert_eq!(md(&body), "| A | B |\n| --- | --- |\n| 1 | 2 |\n");
-    assert!(out.warnings.is_empty());
+    let keys: Vec<_> = out.warnings.iter().map(|w| w.text.key()).collect();
+    assert_eq!(keys, ["TBL-06.widths"]);
 }
 
 #[test]

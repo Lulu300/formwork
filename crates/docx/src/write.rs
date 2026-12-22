@@ -389,12 +389,12 @@ fn max_in_parts(package: &Package, attr_prefix: &str) -> u32 {
 }
 
 /// Text width in twips, from the last section properties of the main document (IMG-02).
-fn text_width(package: &Package) -> Result<u32, Error> {
+pub(crate) fn text_width(package: &Package) -> Result<u32, Error> {
     Ok(text_extent(package, ("w", "left", "right"))?.unwrap_or(DEFAULT_TEXT_WIDTH))
 }
 
 /// Text height in twips, from the last section properties of the main document (MER-01).
-fn text_height(package: &Package) -> Result<u32, Error> {
+pub(crate) fn text_height(package: &Package) -> Result<u32, Error> {
     Ok(text_extent(package, ("h", "top", "bottom"))?.unwrap_or(DEFAULT_TEXT_HEIGHT))
 }
 
@@ -417,7 +417,7 @@ fn text_extent(package: &Package, side: (&str, &str, &str)) -> Result<Option<u32
     let margins = number("pgMar", first).zip(number("pgMar", second));
     Ok(page
         .zip(margins)
-        .and_then(|(page, (a, b))| page.checked_sub(a + b))
+        .and_then(|(page, (a, b))| page.checked_sub(a.checked_add(b)?))
         .filter(|extent| *extent > 0))
 }
 
@@ -1855,6 +1855,7 @@ impl<'a> Writer<'a> {
         ctx: Ctx,
     ) -> Result<Placed, Error> {
         let hash = media.hash.clone();
+        let native = (media.picture.width, media.picture.height);
         let picture = &mut media.picture;
         let key = (ctx.part, hash.clone());
         let (raster_rid, svg_rid) = match self.images.get(&key) {
@@ -1873,12 +1874,11 @@ impl<'a> Writer<'a> {
                 (raster_rid, svg_rid)
             }
         };
-        let room = u64::from(self.text_width.saturating_sub(ctx.indent())) * EMU_PER_TWIP;
-        // The share of the room `images.max_width` allows (LAY-13); all of it by default.
-        let max_width = room * u64::from(self.layout.image_max_width) / 100;
+        let room = self.text_width.saturating_sub(ctx.indent());
+        let max_width = image::max_width(room, self.layout.image_max_width);
         let id = self.next_drawing_id;
         self.next_drawing_id += 1;
-        let (extent, scale) = image::extent(&media.picture, max_width, max_height);
+        let (extent, scale) = image::extent(native, max_width, max_height);
         if let Some(widest) = &mut self.cell_picture {
             let width = u32::try_from(extent.0 / EMU_PER_TWIP).unwrap_or(u32::MAX);
             *widest = (*widest).max(width);

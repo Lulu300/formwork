@@ -235,11 +235,14 @@ impl Reader<'_> {
         let saved_heading = self.in_heading;
         self.in_code = role == Role::CodeBlock;
         self.in_heading = matches!(role, Role::Heading(_));
+        let indents = self.indents_of(role, ppr);
+        let saved_indents = self.sizes.enter_paragraph(indents);
         self.toc_here = false;
         let mut atoms = Vec::new();
         self.walk(p, &mut atoms);
         self.in_code = saved_code;
         self.in_heading = saved_heading;
+        self.sizes.enter_paragraph(saved_indents);
         let pending = std::mem::replace(&mut self.pending, saved_pending);
         if inside_toc {
             return;
@@ -314,7 +317,9 @@ impl Reader<'_> {
     pub(super) fn paragraph_inlines(&mut self, p: &Node) -> Vec<Inline> {
         self.paragraphs_seen += 1;
         let mut atoms = Vec::new();
+        let saved_indents = self.sizes.enter_paragraph(vec![0]);
         self.walk(p, &mut atoms);
+        self.sizes.enter_paragraph(saved_indents);
         let atoms = self.resolve_hidden(atoms);
         let atoms = self.place_diagrams(atoms);
         let mut content = nest(atoms);
@@ -1023,6 +1028,8 @@ impl Reader<'_> {
         );
         let package = self.package;
         let mut found = false;
+        // A size shared by several pictures, as in a group, is that of none of them.
+        let alone = pictures.len() == 1;
         for ids in pictures {
             let Some((target, data)) = ids.into_iter().find_map(|id| {
                 let rel = self.rels.get(id).filter(|r| !r.external)?;
@@ -1031,7 +1038,8 @@ impl Reader<'_> {
                 continue;
             };
             found = true;
-            if let Some(source) = self.matched_diagram(node, data) {
+            let resized = alone && self.is_resized(node, &target, data);
+            if let Some(source) = self.matched_diagram(node, data, resized) {
                 let diagram = Diagram {
                     source,
                     part: target,
@@ -1041,6 +1049,9 @@ impl Reader<'_> {
                 let leaf = Leaf::Diagram(Box::new(diagram));
                 self.push(out, Atom { fmt: 0, leaf });
                 continue;
+            }
+            if resized {
+                self.count_resized_picture();
             }
             let src = self.images.place(&target, data);
             let image = Inline::Image {
@@ -1061,9 +1072,9 @@ impl Reader<'_> {
 
     /// The source of the diagram whose SVG part is `data`: the first entry of the
     /// metadata with its hash that no picture has matched yet, so that duplicates match in
-    /// order (MER-01). A cropped picture still matches, with a warning that the crop is
-    /// lost.
-    fn matched_diagram(&mut self, drawing: &Node, data: &[u8]) -> Option<String> {
+    /// order (MER-01). A cropped or `resized` picture still matches, with a warning that
+    /// the crop, which changes the size too, or the size is lost.
+    fn matched_diagram(&mut self, drawing: &Node, data: &[u8], resized: bool) -> Option<String> {
         let entries = &self.metadata?.mermaid;
         let hash = sha256_hex(data);
         let index = entries
@@ -1079,6 +1090,8 @@ impl Reader<'_> {
         });
         if cropped {
             self.warn(crate::diagram::cropped(&source));
+        } else if resized {
+            self.warn(crate::diagram::resized(&source));
         }
         Some(source)
     }
@@ -1192,23 +1205,27 @@ impl Following {
 
 /// A paragraph with no list, to be filled in.
 fn plain_para(ppr: Option<&Node>) -> Para {
-    let indent = ppr
-        .and_then(|n| n.child("w:ind"))
-        .and_then(|i| i.attr("w:left").or(i.attr("w:start")))
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0)
-        // A negative indent reaches into the margin: for reading, it is no indent.
-        .max(0);
     Para {
         role: Role::Body,
         list: None,
-        indent,
+        indent: own_indent(ppr),
         content: Vec::new(),
         fake: false,
         code: None,
         code_start: false,
         display: Vec::new(),
     }
+}
+
+/// The left indent a paragraph with the properties `ppr` sets itself, in twips; 0 without
+/// one.
+pub(super) fn own_indent(ppr: Option<&Node>) -> i32 {
+    ppr.and_then(|n| n.child("w:ind"))
+        .and_then(|i| i.attr("w:left").or(i.attr("w:start")))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+        // A negative indent reaches into the margin: for reading, it is no indent.
+        .max(0)
 }
 
 pub(super) fn symbol(sym: &Node) -> Option<char> {
