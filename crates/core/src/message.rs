@@ -830,6 +830,10 @@ catalog! {
         en: "A `{scheme}:` link could run code; its text is kept without the link",
         fr: "Un lien `{scheme}:` pourrait exécuter du code ; son texte est gardé sans le lien",
     }
+    lst_03_flattened(depth) "LST-03.flattened" {
+        en: "Lists nested more than {depth} levels deep are flattened; their text is kept",
+        fr: "Les listes imbriquées sur plus de {depth} niveaux sont aplaties ; leur texte est gardé",
+    }
     lst_03_too_deep() "LST-03.too-deep" {
         en: "Lists nested deeper than 9 levels are shown at level 9",
         fr: "Les listes imbriquées sur plus de 9 niveaux sont affichées au niveau 9",

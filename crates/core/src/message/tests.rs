@@ -543,6 +543,10 @@ fn english_texts_are_unchanged() {
             "A `javascript:` link could run code; its text is kept without the link",
         ),
         (
+            lst_03_flattened(64),
+            "Lists nested more than 64 levels deep are flattened; their text is kept",
+        ),
+        (
             lst_03_too_deep(),
             "Lists nested deeper than 9 levels are shown at level 9",
         ),

@@ -84,6 +84,8 @@ fn convert<'a>(
         footnotes_cut: false,
         quote_depth: 0,
         quotes_flattened: false,
+        list_depth: 0,
+        lists_flattened: false,
         line_offset: 0,
     };
     let line_starts: Vec<usize> = std::iter::once(0)
@@ -849,9 +851,9 @@ fn is_link_list<'a>(node: &'a AstNode<'a>) -> bool {
 const PAIRED_TAGS: [&str; 7] = ["strong", "em", "del", "u", "sub", "sup", "kbd"];
 
 /// The deepest nesting of formatting, links and paired tags one inline container keeps,
-/// as for formulas in `crates/math`, and of quotes. Deeper ones are flattened, their text
-/// kept (HTM-01, QUO-01), so that no recursive walk of the model, nor its drop, overflows
-/// the stack.
+/// as for formulas in `crates/math`, of quotes and of lists. Deeper ones are flattened,
+/// their text kept (HTM-01, QUO-01, LST-03), so that no recursive walk of the model, nor
+/// its drop, overflows the stack.
 const MAX_DEPTH: usize = 64;
 
 /// Inline HTML tags paired into formatting, code or links: the open tags of one inline
@@ -1170,6 +1172,10 @@ struct Converter<'a> {
     quote_depth: usize,
     /// Whether quotes past `MAX_DEPTH` were flattened, which warns once (QUO-01).
     quotes_flattened: bool,
+    /// The lists being converted around the current block.
+    list_depth: usize,
+    /// Whether lists past `MAX_DEPTH` were flattened, which warns once (LST-03).
+    lists_flattened: bool,
     /// Added to the lines of the inline nodes: the cells comrak drops are parsed on their
     /// own (TBL-08), and their warnings give their line in the document.
     line_offset: usize,
@@ -1219,6 +1225,7 @@ impl<'a> Converter<'a> {
                     code: text,
                 });
             }
+            NodeValue::List(_) if self.is_too_deep(node) => self.flatten(node, out),
             NodeValue::List(list) => out.push(Block::List(List {
                 kind: match list.list_type {
                     comrak::nodes::ListType::Bullet => ListKind::Bullet,
@@ -1226,16 +1233,7 @@ impl<'a> Converter<'a> {
                         start: u32::try_from(list.start).unwrap_or(1),
                     },
                 },
-                items: node
-                    .children()
-                    .map(|item| ListItem {
-                        task: match &item.data.borrow().value {
-                            NodeValue::TaskItem(task) => Some(task.symbol.is_some()),
-                            _ => None,
-                        },
-                        content: self.blocks(item),
-                    })
-                    .collect(),
+                items: self.items(node),
             })),
             NodeValue::BlockQuote => out.push(Block::Quote(self.quoted(node))),
             NodeValue::Callout(callout) => {
@@ -1263,32 +1261,76 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Converts the items of a list.
+    fn items(&mut self, list: &'a AstNode<'a>) -> Vec<ListItem> {
+        self.list_depth += 1;
+        let items = list
+            .children()
+            .map(|item| ListItem {
+                task: match &item.data.borrow().value {
+                    NodeValue::TaskItem(task) => Some(task.symbol.is_some()),
+                    _ => None,
+                },
+                content: self.blocks(item),
+            })
+            .collect();
+        self.list_depth -= 1;
+        items
+    }
+
     /// Converts the children of a quote or an alert. Past `MAX_DEPTH` nested quotes, the
-    /// quotes and alerts inside are flattened into it without recursion, with a warning
-    /// (QUO-01): comrak nests quotes without limit.
+    /// quotes and alerts inside are flattened into it (QUO-01).
     fn quoted(&mut self, node: &'a AstNode<'a>) -> Vec<Block> {
-        if self.quote_depth < MAX_DEPTH {
-            self.quote_depth += 1;
-            let blocks = self.blocks(node);
-            self.quote_depth -= 1;
-            return blocks;
+        if self.is_too_deep(node) {
+            let mut out = Vec::new();
+            self.flatten(node, &mut out);
+            return out;
         }
-        if !self.quotes_flattened {
-            self.quotes_flattened = true;
-            self.warnings
-                .push(Warning::new(message::quo_01_nested()).at(line_of(node)));
+        self.quote_depth += 1;
+        let blocks = self.blocks(node);
+        self.quote_depth -= 1;
+        blocks
+    }
+
+    /// Whether `node` is a quote, an alert or a list inside `MAX_DEPTH` others, which
+    /// [`Self::flatten`] then converts, or an item of such a list. Warns the first time
+    /// for quotes and for lists (QUO-01, LST-03).
+    fn is_too_deep(&mut self, node: &'a AstNode<'a>) -> bool {
+        let (depth, flattened, text) = match node.data.borrow().value {
+            NodeValue::BlockQuote | NodeValue::Callout(_) => (
+                self.quote_depth,
+                &mut self.quotes_flattened,
+                message::quo_01_nested(),
+            ),
+            NodeValue::List(_) => (
+                self.list_depth,
+                &mut self.lists_flattened,
+                message::lst_03_flattened(MAX_DEPTH),
+            ),
+            NodeValue::Item(_) | NodeValue::TaskItem(_) => return self.list_depth >= MAX_DEPTH,
+            _ => return false,
+        };
+        if depth < MAX_DEPTH {
+            return false;
         }
-        let mut out = Vec::new();
+        if !*flattened {
+            *flattened = true;
+            self.warnings.push(Warning::new(text).at(line_of(node)));
+        }
+        true
+    }
+
+    /// Converts the blocks inside `node`, those of the quotes and lists in it that are too
+    /// deep included, without recursion: comrak nests quotes and lists without limit.
+    fn flatten(&mut self, node: &'a AstNode<'a>, out: &mut Vec<Block>) {
         let mut pending: Vec<_> = node.reverse_children().collect();
         while let Some(child) = pending.pop() {
-            match child.data.borrow().value {
-                NodeValue::BlockQuote | NodeValue::Callout(_) => {
-                    pending.extend(child.reverse_children());
-                }
-                _ => self.block(child, &mut out),
+            if self.is_too_deep(child) {
+                pending.extend(child.reverse_children());
+            } else {
+                self.block(child, out);
             }
         }
-        out
     }
 
     /// Converts a table. A row longer than the header keeps its extra cells, and every
@@ -1374,30 +1416,22 @@ impl<'a> Converter<'a> {
         cells
     }
 
-    /// Maps an HTML block: leading comments become markers, a table becomes its canonical
-    /// HTML (TBL-09), other HTML keeps its text (HTM-01).
+    /// Maps an HTML block: comments before a table or a text become markers, a table
+    /// becomes its canonical HTML (TBL-09), other HTML keeps its text (HTM-01).
     fn html_block(&mut self, literal: &str, line: Location, out: &mut Vec<Block>) {
         let mut rest = literal.trim();
-        while let Some(comment) = rest.strip_prefix("<!--").and_then(|r| r.split_once("-->")) {
-            let (comment, after) = comment;
-            let comment = comment.trim();
-            rest = after.trim_start();
-            // An empty comment only keeps adjacent lists apart (LST-10).
-            if comment.is_empty() {
+        while !rest.is_empty() {
+            if let Some((comment, after)) = rest
+                .strip_prefix("<!--")
+                .and_then(|rest| rest.split_once("-->"))
+            {
+                out.extend(comment_block(comment.trim()));
+                rest = after.trim_start();
                 continue;
             }
-            out.push(if comment.eq_ignore_ascii_case("pagebreak") {
-                Block::PageBreak
-            } else if comment.eq_ignore_ascii_case("toc") {
-                Block::Toc
-            } else {
-                Block::Comment(comment.to_string())
-            });
-        }
-        if rest.is_empty() {
-            return;
-        }
-        if let Some(table) = html_table::parse(rest) {
+            let Some(table) = html_table::parse(rest) else {
+                break;
+            };
             for text in table.warnings {
                 self.warnings.push(Warning::new(text).at(line.clone()));
             }
@@ -1407,7 +1441,10 @@ impl<'a> Converter<'a> {
                     .push(Warning::new(message::htm_01_html()).at(line.clone()));
                 out.push(Block::Paragraph(table.stray));
             }
-            return self.html_block(table.rest, line, out);
+            rest = table.rest.trim_start();
+        }
+        if rest.is_empty() {
+            return;
         }
         self.warnings
             .push(Warning::new(message::htm_01_html()).at(line));
@@ -1792,6 +1829,20 @@ fn display_math<'a>(paragraph: &'a AstNode<'a>) -> Option<String> {
 /// Whether a paragraph is only `\newpage` (BRK-02).
 fn is_newpage(content: &[Inline]) -> bool {
     matches!(content, [Inline::Text(text)] if text.trim() == "\\newpage")
+}
+
+/// The block an HTML comment gives. `None` for an empty one, which only keeps adjacent
+/// lists apart (LST-10).
+fn comment_block(comment: &str) -> Option<Block> {
+    if comment.is_empty() {
+        None
+    } else if comment.eq_ignore_ascii_case("pagebreak") {
+        Some(Block::PageBreak)
+    } else if comment.eq_ignore_ascii_case("toc") {
+        Some(Block::Toc)
+    } else {
+        Some(Block::Comment(comment.to_string()))
+    }
 }
 
 /// The text of an HTML comment, trimmed, when `html` is exactly one comment.

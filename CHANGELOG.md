@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- A Markdown file with thousands of HTML tables side by side, or lists nested hundreds of levels deep, no longer stops the program: every table is kept, and lists past 64 levels are flattened with a warning (`LST-03.flattened`). A Word template whose XML nests past 1,000 levels is refused with an error.
+
 ## [4.14.0] - 2026-12-18
 
 ### Added
