@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync,
   symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
 
@@ -103,26 +105,49 @@ function writable(path) {
   return path;
 }
 
-/** Runs the LibreOffice check on <corpus> with a stand-in soffice and its own temp folder. */
-function libreofficeCheck(t, corpus, mode) {
+/**
+ * The script and environment of a LibreOffice check of <corpus> with <jobs> workers, a stand-in
+ * soffice that behaves as <mode> says, and its own temp folder.
+ */
+function libreofficeSetup(t, corpus, mode, jobs) {
   const dir = scratch(t);
   const soffice = join(dir, "soffice");
   writeFileSync(soffice, `#!/usr/bin/env bash
-# Stands in for soffice --convert-to pdf --outdir <out> <docx>.
+# Stands in for soffice -env:UserInstallation=file://<profile> --convert-to pdf --outdir <out> <docx>.
+profile=\${1#*file://}
 while [[ $# -gt 1 ]]; do [[ $1 == --outdir ]] && out=$2; shift; done
 name=$(basename "$1" .docx)
+# A second soffice in a used profile hands its document over and writes no PDF.
+mkdir -p "$profile" && mkdir "$profile/in-use" || exit 9
 case "$FAKE_SOFFICE:$name" in
   halfway:second) exit 1 ;;
   tamper:first) chmod u+w "$1"; echo changed >>"$1" ;;
+  slow:second|interrupted:*) echo $$ >"$STARTED/$name"; exec sleep 60 ;;
+  lost:second)
+    worker=$PPID
+    command -v timeout >/dev/null && worker=$(ps -o ppid= -p "$PPID")
+    kill -KILL $worker
+    exit 1 ;;
+  together:*)
+    # Ends only when a second conversion runs beside this one.
+    : >"$STARTED/$name"
+    until [[ $(ls "$STARTED" | wc -l) -ge 2 ]]; do sleep 0.05; done ;;
 esac
 echo %PDF >"$out/$name.pdf"
+rmdir "$profile/in-use"
 `, { mode: 0o755 });
-  const temp = join(dir, "temp");
+  const [temp, started] = ["temp", "started"].map(name => join(dir, name));
   mkdirSync(temp);
-  const result = spawnSync("bash", [libreoffice], {
-    encoding: "utf8",
-    env: { ...process.env, FORMWORK_CORPUS: corpus, SOFFICE: soffice, FAKE_SOFFICE: mode, TMPDIR: temp },
-  });
+  mkdirSync(started);
+  return { temp, started, env: { ...process.env, FORMWORK_CORPUS: corpus, SOFFICE: soffice, FAKE_SOFFICE: mode,
+    STARTED: started, TMPDIR: temp, LIBREOFFICE_JOBS: String(jobs),
+    LIBREOFFICE_TIMEOUT: mode === "slow" ? "2" : "30" } };
+}
+
+/** Runs the LibreOffice check of libreofficeSetup to its end. */
+function libreofficeCheck(t, corpus, mode, jobs = 2) {
+  const { env, temp } = libreofficeSetup(t, corpus, mode, jobs);
+  const result = spawnSync("bash", [libreoffice], { encoding: "utf8", env });
   return { ...result, leftovers: readdirSync(temp) };
 }
 
@@ -215,6 +240,22 @@ test("the conversion script keeps its standalone usage", unix, () => {
   const result = spawnSync("bash", [convert], { encoding: "utf8" });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /usage: scripts\/convert-fixtures\.sh <folder>/);
+});
+
+test("a failing example stops the conversion, and an unknown fixture fails by name without any example", unix, t => {
+  const dir = scratch(t);
+  // Builds succeed and examples fail.
+  writeFileSync(join(dir, "cargo"), "#!/bin/sh\n[ \"$1\" = build ]\n", { mode: 0o755 });
+  const run = (...names) => spawnSync("bash", [convert, join(dir, "out"), ...names], {
+    encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+  });
+  const example = run();
+  assert.notEqual(example.status, 0);
+  assert.doesNotMatch(example.stdout, /Converting|Building/);
+  const unknown = run("no-such-fixture");
+  assert.notEqual(unknown.status, 0);
+  assert.match(unknown.stderr, /^FAIL no-such-fixture: no fixture at tests\/fixtures\/\*\/no-such-fixture\/input\.md$/m);
+  assert.match(unknown.stdout, /^Building/m);
 });
 
 test("the schema check stops on an incomplete corpus before reading any schema", withTools, t => {
@@ -326,15 +367,67 @@ test("a check failing halfway removes its work and leaves the corpus intact; one
   assert.equal(halfway.status, 1);
   assert.match(halfway.stdout, /^Shared corpus: 3 sealed documents in /m);
   assert.match(halfway.stderr, /^FAIL second: soffice exited with 1$/m);
-  assert.match(halfway.stdout, /^LibreOffice opened 2 of 3 documents; 1 failures\.$/m);
+  assert.match(halfway.stdout, /^LibreOffice opened 2 of 3 documents with 2 workers; 1 failures\.$/m);
   assert.match(halfway.stdout, /^LibreOffice check: \d+ s, \d+ KiB in its work folder\.$/m);
   assert.deepEqual(halfway.leftovers, []);
   assert.equal(bash(`verify_corpus ${JSON.stringify(corpus)}`).status, 0);
 
   const tamper = libreofficeCheck(t, corpus, "tamper");
   assert.equal(tamper.status, 1);
-  assert.match(tamper.stdout, /^LibreOffice opened 3 of 3 documents; 0 failures\.$/m);
+  assert.match(tamper.stdout, /^LibreOffice opened 3 of 3 documents with 2 workers; 0 failures\.$/m);
   assert.match(tamper.stderr, /^FAIL first: changed since the corpus was sealed$/m);
   assert.match(tamper.stderr, /^LibreOffice check: the shared corpus changed during the check\.$/m);
   assert.deepEqual(tamper.leftovers, []);
 });
+
+test("the workers run side by side, each document once and each worker in its own profile", unix, t => {
+  const documents = Object.fromEntries(["first", "second", "third", "fourth", "fifth"].map(name => [name, valid]));
+  const result = libreofficeCheck(t, sealedCorpus(t, documents), "together");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^LibreOffice opened 5 of 5 documents with 2 workers; 0 failures\.$/m);
+  for (const jobs of ["0", "many"]) {
+    const wrong = libreofficeCheck(t, "unused", "together", jobs);
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.stderr, /LIBREOFFICE_JOBS is not a number of workers/);
+  }
+});
+
+test("a document that times out or loses its worker fails by name, and the others are still opened", unix, t => {
+  const corpus = sealedCorpus(t, { first: valid, second: valid, third: valid });
+  for (const [mode, problem] of [["slow", "soffice timed out after 2 s"], ["lost", "no result: its worker stopped"]]) {
+    const result = libreofficeCheck(t, corpus, mode);
+    assert.equal(result.status, 1, mode);
+    assert.deepEqual(result.stderr.match(/^FAIL .*$/gm), ["FAIL second: " + problem]);
+    assert.match(result.stdout, /^LibreOffice opened 2 of 3 documents with 2 workers; 1 failures\.$/m);
+    assert.deepEqual(result.leftovers, []);
+  }
+});
+
+// Ctrl-C and a closed terminal signal the whole process group: the script and its workers at once.
+for (const [signal, code, group] of [["SIGTERM", 143, false], ["SIGTERM", 143, true], ["SIGINT", 130, true],
+  ["SIGHUP", 129, true]]) {
+  const target = signal + " to " + (group ? "its process group" : "the script");
+  test("a check interrupted by " + target + " fails, stops every LibreOffice and removes its work", unix, async t => {
+    const corpus = sealedCorpus(t, { first: valid, second: valid, third: valid });
+    const { env, temp, started } = libreofficeSetup(t, corpus, "interrupted", 2);
+    const running = () => readdirSync(started).map(name => Number(readFileSync(join(started, name), "utf8")))
+      .filter(pid => pid && spawnSync("kill", ["-0", String(pid)]).status === 0);
+    // `detached` gives the check a process group of its own.
+    const check = spawn("bash", [libreoffice], { env, stdio: "ignore", detached: true });
+    const ended = once(check, "exit");
+    try {
+      while (running().length < 2) {
+        assert.equal(check.exitCode, null, "the check ended by itself");
+        await setTimeout(20);
+      }
+      process.kill(group ? -check.pid : check.pid, signal);
+      assert.deepEqual(await ended, [code, null]);
+      assert.deepEqual(running(), [], "a LibreOffice still runs");
+    } finally {
+      for (const pid of running()) process.kill(pid, "SIGKILL");
+    }
+    assert.deepEqual(readdirSync(temp), []);
+    assert.equal(readdirSync(started).length, 2, "a worker took another document");
+    assert.equal(bash(`verify_corpus ${JSON.stringify(corpus)}`).status, 0);
+  });
+}

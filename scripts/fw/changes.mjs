@@ -5,7 +5,7 @@ import { buildsNothing, metadataArgs, requiredSuites } from "./checks.mjs";
 import { changedPaths } from "./verify.mjs";
 
 // Usage in ci.yml: `changes.mjs plan` writes the output `jobs`, and `changes.mjs gate` checks the results.
-const linuxJobs = ["tooling", "cli", "linux", "app", "dependencies", "msrv"];
+const linuxJobs = ["tooling", "linux", "app", "dependencies", "msrv"];
 /** The jobs that `plan` can select and that `gate` waits for. */
 export const allJobs = [...linuxJobs, "windows"];
 
@@ -19,11 +19,10 @@ const ownFolders = /^(?:app|crates|docs|profiles|tests)\//;
 export function requiredJobs(metadata, paths) {
   if (paths.some(path => runsChecks.test(path))) return allJobs;
   const suites = requiredSuites(metadata, paths);
-  const [rust, cli, app] = ["rust", "cli", "app"].map(suite => suites.includes(suite));
+  const [rust, app] = ["rust", "app"].map(suite => suites.includes(suite));
   const selected = {
     tooling: true,
-    // The app job builds the CLI first.
-    cli: cli && !app,
+    // The CLI can only change with a crate: the corpus of this job is made with the CLI built alone.
     linux: rust,
     app,
     dependencies: paths.some(path => !buildsNothing.test(path) && (manifest.test(path) || !ownFolders.test(path))),

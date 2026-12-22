@@ -19,12 +19,13 @@
 # printed: the fixtures converted, the torture documents, and the torture exports that the
 # known failures leave out.
 #
-# Usage: scripts/convert-fixtures.sh <folder>
+# Usage: scripts/convert-fixtures.sh <folder> [<fixture>...]
 #        scripts/convert-fixtures.sh --corpus <folder>
 # Sourced with no side effect (the three checks, the tests) for the functions below.
 # Environment: FORMWORK_CARGO_PROFILE (default `release`; CI sets `dev` to reuse the debug
 # build its tests already made).
-# Writes `<name>.docx` files into <folder>. A conversion that fails is named on stderr
+# Writes `<name>.docx` files into <folder>. With fixture names, it converts only those
+# fixtures, and an unknown name fails (pdf-check.sh). A conversion that fails is named on stderr
 # (`FAIL <name>: …`), and the script then exits with 1.
 #
 # With --corpus (WP-164b), <folder> must be new or empty and becomes a shared corpus: once
@@ -288,34 +289,22 @@ prepare_corpus() {
     echo "Shared corpus: $(sealed_documents "$folder") documents sealed at $revision; $SECONDS s, $(du -sk "$folder" | cut -f 1) KiB."
 }
 
-main() {
-    local folder=${1:?usage: scripts/convert-fixtures.sh <folder>}
-    mkdir -p "$folder"
-    FORMWORK_HOME=$(mktemp -d -t formwork-XXXX)
-    export FORMWORK_HOME
-    stage=$(mktemp -d -t formwork-stage-XXXX)
-    trap 'rm -rf "$FORMWORK_HOME" "$stage"' EXIT
-
-    local profile=${FORMWORK_CARGO_PROFILE:-release}
-    # The `dev` profile builds into target/debug.
-    local formwork
-    formwork="$root/target/$([[ $profile == dev ]] && echo debug || echo "$profile")/formwork"
-    echo "Building the $profile CLI and the templates example..."
-    cargo build --quiet --profile "$profile" -p formwork --manifest-path "$root/Cargo.toml"
-
-    # Each producer writes into its own stage, so that a name written twice is caught.
-    local failures=0 producer
-    for producer in "formwork-ops --example templates" "formwork-docx --example page_numbers" \
-        "formwork-docx --example controls" "formwork-docx --example marks"; do
+# Writes the documents that the examples and the torture test produce into <folder>, and
+# counts what fails in the `failures` of main. Call it alone: after `||`, bash would ignore
+# an example that fails.
+write_generated() {
+    local folder=$1 log=$stage/torture.log example
+    # Without `-p`, cargo builds the examples with the features of the workspace, as
+    # `cargo test` does: each package alone would compile its dependencies again.
+    for example in templates page_numbers controls marks; do
         mkdir -p "$stage/examples"
-        # shellcheck disable=SC2086 # the producer is a package and an example argument
-        cargo run --quiet -p $producer --manifest-path "$root/Cargo.toml" -- "$stage/examples"
+        cargo run --quiet --example "$example" --manifest-path "$root/Cargo.toml" -- "$stage/examples"
+        # Each producer writes into its own stage, so that a name written twice is caught.
         merge_stage "$stage/examples" "$folder" || failures=$((failures + 1))
     done
 
     echo "Converting the torture corpus..."
     mkdir -p "$stage/torture"
-    local log=$stage/torture.log
     if ! FORMWORK_TORTURE_DOCX="$stage/torture" cargo test --quiet -p formwork --test all torture:: \
         --manifest-path "$root/Cargo.toml" -- --nocapture >"$log" 2>&1; then
         echo "FAIL torture corpus: see the test output below" >&2
@@ -326,29 +315,28 @@ main() {
     fi
     check_torture_exports "$stage/torture" "$root/tests/fixtures/torture" || failures=$((failures + 1))
     merge_stage "$stage/torture" "$folder" || failures=$((failures + 1))
+}
 
-    local input name status converted=0
-    for input in "$root"/tests/fixtures/*/*/input.md; do
-        [[ -e $input ]] || break
-        name=$(basename "$(dirname "$input")")
-        converted=$((converted + 1))
-        claim_output "$folder" "$name" || { failures=$((failures + 1)); continue; }
-        status=0
-        # Fixtures have no front matter; the default profile requires a title.
-        "$formwork" convert "$input" -o "$folder/$name.docx" --set "title=$name" >/dev/null 2>&1 || status=$?
-        if ! convert_ok "$status"; then
-            fail_output "$name" "formwork convert exited with $status" || failures=$((failures + 1))
-        elif [[ ! -s $folder/$name.docx ]]; then
-            fail_output "$name" "formwork convert wrote no output" || failures=$((failures + 1))
-        fi
-    done
-    echo "Fixture selection: $converted documents converted with the default profile."
-    if [[ $converted -eq 0 ]]; then
-        fail_output "fixtures" "no tests/fixtures/*/*/input.md" || failures=$((failures + 1))
+# Converts <input> to `<folder>/<name>.docx` with the CLI <formwork>, and the options after
+# them. Fails when the name is taken or no document comes out.
+convert_document() {
+    local formwork=$1 input=$2 folder=$3 name=$4 status=0
+    shift 4
+    claim_output "$folder" "$name" || return 1
+    # Fixtures have no front matter; the default profile requires a title.
+    "$formwork" convert "$input" -o "$folder/$name.docx" --set "title=$name" "$@" >/dev/null 2>&1 || status=$?
+    if ! convert_ok "$status"; then
+        fail_output "$name" "formwork convert exited with $status"
+    elif [[ ! -s $folder/$name.docx ]]; then
+        fail_output "$name" "formwork convert wrote no output"
     fi
+}
 
-    # The 4.7 layout rules, all at once: cell padding and borders, picture width, alignment and
-    # captions, body text, heading numbering.
+# Converts a fixture with the 4.7 layout rules, all at once: cell padding and borders,
+# picture width, alignment and captions, body text, heading numbering. Counts a failure and
+# must be called as write_generated.
+convert_with_rules() {
+    local formwork=$1 folder=$2
     "$formwork" profile template export default -o "$FORMWORK_HOME/default.docx" >/dev/null
     "$formwork" profile new --from "$FORMWORK_HOME/default.docx" --id rules47 --lang en >/dev/null
     cat >"$FORMWORK_HOME/rules47.yaml" <<'YAML'
@@ -359,16 +347,50 @@ layout:
   headings: {numbering: false}
 YAML
     "$formwork" profile save rules47 --mapping "$FORMWORK_HOME/rules47.yaml" >/dev/null
-    status=0
-    claim_output "$folder" "LAY-19-captions-rules" || failures=$((failures + 1))
-    "$formwork" convert "$root/tests/fixtures/lay/LAY-19-captions/input.md" --profile rules47 \
-        -o "$folder/LAY-19-captions-rules.docx" --set "title=LAY-19-captions-rules" >/dev/null 2>&1 || status=$?
-    if ! convert_ok "$status"; then
-        fail_output "LAY-19-captions-rules" "formwork convert exited with $status" || failures=$((failures + 1))
-    elif [[ ! -s $folder/LAY-19-captions-rules.docx ]]; then
-        fail_output "LAY-19-captions-rules" "formwork convert wrote no output" || failures=$((failures + 1))
+    convert_document "$formwork" "$root/tests/fixtures/lay/LAY-19-captions/input.md" "$folder" \
+        LAY-19-captions-rules --profile rules47 || failures=$((failures + 1))
+}
+
+main() {
+    local folder=${1:?usage: scripts/convert-fixtures.sh <folder> [<fixture>...]}
+    local names=("${@:2}") inputs=() failures=0 converted=0 input name
+    mkdir -p "$folder"
+    FORMWORK_HOME=$(mktemp -d -t formwork-XXXX)
+    export FORMWORK_HOME
+    stage=$(mktemp -d -t formwork-stage-XXXX)
+    trap 'rm -rf "$FORMWORK_HOME" "$stage"' EXIT
+
+    if [[ ${#names[@]} -eq 0 ]]; then
+        write_generated "$folder"
+        inputs=("$root"/tests/fixtures/*/*/input.md)
+    else
+        for name in "${names[@]}"; do inputs+=("$root"/tests/fixtures/*/"$name"/input.md); done
     fi
 
+    # The CLI alone, with its own features, as it ships. After the torture test, which leaves
+    # a CLI with the features of the tests at the same path. The `linux` job of ci.yml has no
+    # other build of the CLI alone.
+    local profile=${FORMWORK_CARGO_PROFILE:-release} formwork
+    echo "Building the $profile CLI..."
+    cargo build --quiet --profile "$profile" -p formwork --manifest-path "$root/Cargo.toml"
+    # The `dev` profile builds into target/debug.
+    formwork="$root/target/$([[ $profile == dev ]] && echo debug || echo "$profile")/formwork"
+
+    for input in "${inputs[@]}"; do
+        name=$(basename "$(dirname "$input")")
+        # A pattern without a match stays as it is.
+        if [[ ! -e $input ]]; then
+            fail_output "$name" "no fixture at ${input#"$root/"}" || failures=$((failures + 1))
+            continue
+        fi
+        converted=$((converted + 1))
+        convert_document "$formwork" "$input" "$folder" "$name" || failures=$((failures + 1))
+    done
+    echo "Fixture selection: $converted documents converted with the default profile."
+
+    if [[ ${#names[@]} -eq 0 ]]; then
+        convert_with_rules "$formwork" "$folder"
+    fi
     verify_archives "$folder" || failures=$((failures + 1))
     echo "Corpus: $(find "$folder" -maxdepth 1 -name '*.docx' | wc -l | tr -d ' ') documents, $failures failures."
     [[ $failures -eq 0 ]]
