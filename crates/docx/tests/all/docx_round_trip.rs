@@ -31,7 +31,8 @@ fn markdown_fixtures_survive_a_docx_round_trip() {
 }
 
 /// The layout rules change the Word output only: every fixture reads back as with the
-/// layout turned off, with and without the metadata (V4-D3, LAY-01, LAY-12).
+/// layout turned off, with and without the metadata (V4-D3, LAY-01, LAY-12), and none of
+/// the sizes they write is taken for one set in Word (TBL-06, IMG-02, MER-01).
 #[test]
 fn layout_rules_leave_the_round_trip_as_it_is() {
     let off = layout_package(serde_json::json!({ "enabled": false }));
@@ -103,9 +104,13 @@ fn read_back(
         .map_err(|e| format!("MD → DOCX failed: {e}"))?
         .value;
     let markdown = |bytes: &[u8]| {
-        docx_to_markdown(bytes, &package.profile, &fixture.dir.join("back.md"))
-            .map(|output| output.value.markdown)
-            .map_err(|e| format!("DOCX → MD failed: {e}"))
+        let output = docx_to_markdown(bytes, &package.profile, &fixture.dir.join("back.md"))
+            .map_err(|e| format!("DOCX → MD failed: {e}"))?;
+        let size = |key: &str| matches!(key, "TBL-06.widths" | "IMG-02.size" | "MER-01.resized");
+        match output.warnings.iter().find(|w| size(w.text.key())) {
+            Some(warning) => Err(format!("a size Formwork wrote warns: {warning:?}")),
+            None => Ok(output.value.markdown),
+        }
     };
     Ok([markdown(&docx)?, markdown(&plain(&docx))?])
 }

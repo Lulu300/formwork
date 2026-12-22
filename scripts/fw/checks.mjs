@@ -8,6 +8,9 @@ const cli = "formwork";
 const app = "formwork-app";
 // Native tests discover the CLI beside the test build. Two return silently without it.
 const appSuites = ["cli", "app"];
+const shear = "cargo-shear";
+/** The exact versions that the suites require of the tools outside a lockfile. */
+export const pins = { ...scriptTools, [shear]: "1.14.1" };
 const missingCli = "skipped: the formwork CLI is not built";
 const isolated = new Map([
   ["crates/ops/tests/store.rs", "store"],
@@ -16,12 +19,12 @@ const isolated = new Map([
 
 /**
  * Paths that no product build or test reads. Any other path outside the packages selects every suite:
- * tests read docs/GUIDE.md, docs/spec/mcp.md and the pages of docs/pitfalls.
+ * tests read docs/GUIDE.md, the docs/spec/mcp*.md pages and the pages of docs/pitfalls.
  */
 export const buildsNothing = new RegExp([
   /^(?:scripts\/)?fw(?:\/|\.mjs$|$)/, /^scripts\/board\.mjs$/, /^(?:AGENTS|CLAUDE|README)\.md$/,
-  /^docs\/(?:agents|assets)\//, /^docs\/(?:RELEASE|checks|corpus-checks|machines)\.md$/,
-  /^docs\/spec\/(?!mcp\.md$)[^/]+\.md$/, /^docs\/pitfalls\/evidence\.json$/,
+  /^docs\/(?:agents|assets|release)\//, /^docs\/(?:RELEASE|checks|ci|corpus-checks|machines)\.md$/,
+  /^docs\/spec\/(?!mcp[-.])[^/]+\.md$/, /^docs\/pitfalls\/evidence\.json$/,
   /^\.forgejo\/(?:issue_template\/|pull_request_template\.md$)/,
 ].map(pattern => pattern.source).join("|"));
 const linted = /^(?:scripts\/|ci\/|\.forgejo\/workflows\/|fw$)|\.(?:sh|bash|dash|ksh)$/;
@@ -83,15 +86,23 @@ export function requiredSuites(metadata, paths) {
 
 // Tests may unwrap, and their helpers are `pub` across test modules: production targets only.
 const production = " -- -D warnings -D unreachable_pub -D clippy::unwrap_used";
+// The whole workspace in both suites: with a package selection, cargo-shear skips [workspace.dependencies].
+const unusedDependencies = ["cargo shear --locked --deny-warnings"];
 // CI jobs and local verification run exactly these commands, in this order.
 export const commands = {
   rust: [
     ["cargo fmt --all -- --check"],
     ["cargo clippy --locked --all-targets -- -D warnings"],
     ["cargo clippy --locked" + production],
+    unusedDependencies,
     ["cargo test --locked", "cargo"],
   ],
-  tooling: [["node --test --test-reporter=tap", "node"]],
+  tooling: [
+    ["node --test --test-reporter=tap", "node"],
+    // npm runs in app/. The tools of these checks have their own lockfile.
+    ["npm ci --prefix ../scripts/fw --ignore-scripts --prefer-offline"],
+    ["node scripts/fw/clones.mjs"],
+  ],
   scripts: [
     ["shellcheck --norc --", undefined, "standalone"],
     ["actionlint -config-file ci/actionlint.yaml -shellcheck ./inline-shellcheck", undefined, "workflows"],
@@ -103,6 +114,7 @@ export const commands = {
     ["cargo fmt -p formwork-app -- --check"],
     ["cargo clippy --locked -p formwork-app --all-targets -- -D warnings"],
     ["cargo clippy --locked -p formwork-app" + production],
+    unusedDependencies,
     ["cargo test --locked -p formwork-app", "cargo"],
   ],
 };
@@ -191,14 +203,19 @@ export function runChecks({ paths, suite }, log, report = () => {}) {
 function toolVersions({ suites, versions }, log) {
   const tools = ["git"];
   if (suites.some(suite => ["rust", ...appSuites].includes(suite))) tools.push("cargo", "rustc");
-  if (suites.includes("app")) tools.push("npm");
+  if (suites.includes("rust") || suites.includes("app")) tools.push(shear);
+  if (suites.includes("tooling") || suites.includes("app")) tools.push("npm");
   if (suites.includes("scripts")) tools.push(...Object.keys(scriptTools));
   for (const tool of tools) {
     const { record, stdout } = launch(tool, ["--version"], log);
-    if (record.status !== "ok" || !stdout.trim()) return "Version unavailable: " + tool;
-    const pin = scriptTools[tool];
-    versions[tool] = pin ? scriptVersion(tool, stdout) : stdout.trim().split("\n")[0];
-    if (pin && versions[tool] !== pin) return "Required " + tool + " " + pin + ", found " + versions[tool];
+    const pin = pins[tool];
+    const found = record.status === "ok" && (pin ? scriptVersion(tool, stdout) : stdout.trim().split("\n")[0]);
+    versions[tool] = found || "none";
+    if (!found && !pin) return "Version unavailable: " + tool;
+    if (pin && found !== pin) {
+      const install = tool === shear ? "run cargo install --locked " + tool + "@" + pin : "ci/Dockerfile names its release";
+      return "Required " + tool + " " + pin + ", found " + versions[tool] + ": " + install;
+    }
   }
 }
 

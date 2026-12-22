@@ -43,7 +43,7 @@ env:
   # The VM's execution policy blocks scripts, and each step runs as a script file.
   PSExecutionPolicyPreference: Bypass
   # Reuses compiled crates between runs when sccache is installed on the runner
-  # (docs/RELEASE.md, CI machines). The cache lives in sccache's default folder, capped.
+  # (docs/ci.md, CI machines). The cache lives in sccache's default folder, capped.
   USE_SCCACHE: |
     if (Get-Command sccache -ErrorAction SilentlyContinue) {
       Add-Content $env:GITHUB_ENV 'RUSTC_WRAPPER=sccache'

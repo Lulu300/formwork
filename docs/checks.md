@@ -1,30 +1,32 @@
 # Checks
 
-`./fw verify` checks the committed tree of a clean worktree. It compares `HEAD` with `origin/main`, runs the suites that the changed paths need and prints the test counts. A failure also prints the end of `target/fw.log`.
+`./fw verify` checks the committed tree of a clean worktree. It compares `HEAD` with `origin/main`, runs the suites that the changed paths need and prints the test counts. A failure prints the end of `target/fw.log`.
 
-`./fw ci <suite>` runs one suite whatever changed. The CI jobs use it too. On Windows, replace `./fw` with `node scripts/fw.mjs`. The exact commands are in `scripts/fw/checks.mjs`, and nowhere else.
+`./fw ci <suite>` runs one suite whatever changed. On Windows, use `node scripts/fw.mjs`. Only `scripts/fw/checks.mjs` holds the exact commands.
 
 ## Suites
 
 | Suite | Covers | Runs in `verify` |
 |---|---|---|
-| `rust` | Format, Clippy and tests of every crate except the app | When a crate or an unknown path changed |
-| `tooling` | Tests in `scripts/fw`: the checks themselves, workflows, release scripts, pitfall evidence, page sizes and Markdown links | Always |
+| `rust` | Format, Clippy, tests (except the app), unused dependencies | When a crate or an unknown path changed |
+| `tooling` | Tests in `scripts/fw`: checks, workflows, release scripts, pitfall evidence, pages. Then new clones | Always |
 | `scripts` | ShellCheck and actionlint on scripts and workflows | When one changed |
 | `cli` | Build of the standalone CLI | When the CLI can change |
-| `app` | The CLI build, then the front end's checks, tests and build, then format, Clippy and tests of the native app | When the app can change |
+| `app` | The CLI build, all checks of the front end, then the `rust` checks on the native app | When the app can change |
 
-`npm run check` runs svelte-check, ESLint and knip (unused code); a warning fails. Each exception has its reason beside it.
+`npm run check` runs svelte-check, ESLint and knip (unused code) and fails on a warning. Each exception gives its reason.
 
-Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. When splitting a long function would make it harder to follow, use `#[expect(…, reason = "…")]`.
+Clippy checks all targets, then production code alone, which may not `unwrap` or have an unreachable `pub`. Limits are in `clippy.toml`. When a split would read worse, use `#[expect(…, reason = "…")]`.
 
-`verify` and `tooling` also reject a private `samples` path in any commit since `origin/main`, even one removed later. They fail in a shallow checkout.
+A clone is new when the branch added one of its places, not when it moved or edited them. Renamed copies are not found. Share the code, or put a justified copy between `jscpd:ignore-start: <reason>` and `jscpd:ignore-end` comments. Tests count: helpers can share setup. Svelte styles do not: each component owns its own.
 
-An unknown path selects every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp.md` and the pitfall pages, which tests read. The app tests need the CLI beside them and fail without it. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
+`verify` and `tooling` reject a shallow checkout, and a private `samples` path in any commit since `origin/main`, even if removed later.
 
-A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `scripts` needs the exact ShellCheck and actionlint versions named in `scripts/fw/script-checks.mjs`; `ci/Dockerfile` shows where to download them. It does not lint PowerShell.
+Unknown paths select every suite except `scripts`. So do `docs/GUIDE.md`, `docs/spec/mcp*.md` and the pitfall pages, which tests read. The app tests fail without the CLI beside them. New Rust test binaries are rejected, except `store` (ops) and `libreoffice` (pdf), which need their own process.
 
-To run a single test, call `cargo test -p <crate> <name>`, `npx vitest run <file>` in `app/`, or `node --test scripts/fw/<file>`.
+A test that prints `skipped:` counts as unavailable, not as passed. An empty run fails. `./fw` requires the versions of ShellCheck, actionlint and cargo-shear that `ci/Dockerfile` pins. PowerShell is not linted.
+
+To run one test, call `cargo test -p <crate> <name>`, `npx vitest run <file>` in `app/`, or `node --test scripts/fw/<file>`.
 
 ## CI
 
@@ -45,8 +47,8 @@ In `ci.yml`, the `changes` job selects the jobs with the rules above (`scripts/f
 | Manifest or lockfile | `dependencies` and `msrv` too |
 | Unknown path, workflow, `ci/`, `fw` | All |
 
-A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all. A new job must be in `allJobs` and in the `needs` of `gate`. [RELEASE.md](RELEASE.md#ci-runs) explains manual runs and queues.
+A push runs all jobs, or none when it merges a pull request whose gate passed on the same tree. The nightly run on `main` runs all and fills the [Rust cache](ci.md#rust-cache-linux). A new job must be in `allJobs` and in the `needs` of `gate`. [CI](ci.md#ci-runs) explains manual runs and queues.
 
 ## Pitfall evidence
 
-`docs/pitfalls/evidence.json` links each pitfall ID to its tests or to a dated manual check. A new ID without either fails `tooling`. So does a test name that no longer exists, or an expired manual check. A skipped test or a fixture folder name is not evidence. `node scripts/fw/pitfalls.mjs` prints the inventory.
+`docs/pitfalls/evidence.json` links each pitfall ID to its tests or to a dated manual check. A new ID without either, a test that no longer exists or an expired manual check fails `tooling`. A skipped test or a fixture folder name is not evidence. `node scripts/fw/pitfalls.mjs` prints the inventory.

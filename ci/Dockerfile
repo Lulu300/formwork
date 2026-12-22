@@ -50,8 +50,8 @@ RUN test -n "$RUST_VERSION" \
     && rm /tmp/rustup-init \
     && rustup toolchain install 1.95 --profile minimal
 
-# The tools of the `tooling` and `dependencies` jobs. scripts/fw/script-checks.mjs requires
-# these versions of ShellCheck and actionlint.
+# The tools of the `tooling`, `linux`, `app` and `dependencies` jobs. scripts/fw/checks.mjs and
+# script-checks.mjs require these versions of ShellCheck, actionlint and cargo-shear.
 ARG SHELLCHECK_VERSION=0.12.0
 ARG SHELLCHECK_SHA256=11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
 ARG ACTIONLINT_VERSION=1.7.12
@@ -60,6 +60,8 @@ ARG CARGO_DENY_VERSION=0.20.2
 ARG CARGO_DENY_SHA256=9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
 ARG CARGO_ABOUT_VERSION=0.9.3
 ARG CARGO_ABOUT_SHA256=3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+ARG CARGO_SHEAR_VERSION=1.14.1
+ARG CARGO_SHEAR_SHA256=7b4cec5ec12e22717670721ace1edbd97a65cb9e08864466d292a3009bb85d1a
 RUN set -eu; \
     install_tool() { \
         curl --proto '=https' --tlsv1.2 -sSfL -o /tmp/tool.tar.gz "https://github.com/$3"; \
@@ -77,7 +79,9 @@ RUN set -eu; \
         "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/"; \
     install_tool cargo-about "$CARGO_ABOUT_SHA256" \
         "EmbarkStudios/cargo-about/releases/download/${CARGO_ABOUT_VERSION}/cargo-about-${CARGO_ABOUT_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-        "cargo-about-${CARGO_ABOUT_VERSION}-x86_64-unknown-linux-musl/"
+        "cargo-about-${CARGO_ABOUT_VERSION}-x86_64-unknown-linux-musl/"; \
+    install_tool cargo-shear "$CARGO_SHEAR_SHA256" \
+        "Boshen/cargo-shear/releases/download/v${CARGO_SHEAR_VERSION}/cargo-shear-x86_64-unknown-linux-musl.tar.gz" ""
 
 # The ECMA-376 Transitional schemas, as scripts/schema-check.sh downloads them elsewhere.
 # The `linux` job names this folder in FORMWORK_ECMA_376.

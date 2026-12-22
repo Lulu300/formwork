@@ -166,9 +166,25 @@ impl Typographer {
     /// A field value with the rules applied. `dates_and_numbers` is off for a value that a
     /// field format already shaped, or a version (TYP-04).
     pub(crate) fn text(&self, text: &str, dates_and_numbers: bool) -> String {
-        let mut inlines = vec![Inline::Text(text.to_owned())];
+        self.texts([text], dates_and_numbers).concat()
+    }
+
+    /// The pieces of one field value with the rules applied to the whole, as
+    /// [`text`](Self::text) does: what each piece becomes.
+    pub(crate) fn texts<'t>(
+        &self,
+        pieces: impl IntoIterator<Item = &'t str>,
+        dates_and_numbers: bool,
+    ) -> Vec<String> {
+        let mut inlines: Vec<Inline> = pieces
+            .into_iter()
+            .map(|piece| Inline::Text(piece.to_owned()))
+            .collect();
         self.paragraph(&mut inlines, dates_and_numbers);
-        plain_text(&inlines)
+        inlines
+            .iter()
+            .map(|inline| plain_text(std::slice::from_ref(inline)))
+            .collect()
     }
 
     /// Applies the rules to the text of `blocks`, in place (TYP-01).

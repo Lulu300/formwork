@@ -311,7 +311,7 @@
   "fields.join": "Dans le document",
   "fields.joinLine": "Une par ligne",
   "fields.joinComma": "Sur une ligne, séparées par une virgule",
-  "fields.joinCommaHint": "Une valeur qui contient une virgule suivie d’une espace, comme « Paris, France », revient en deux valeurs une fois le document modifié dans Word. Choisissez « Une par ligne » pour ces valeurs.",
+  "fields.joinCommaHint": "Une nouvelle valeur saisie dans Word avec une virgule suivie d’une espace, comme « Paris, France », revient en deux valeurs, sauf si ce champ la propose. Choisissez « Une par ligne » pour ces valeurs.",
   "fields.defaultConversionHint": "aujourd’hui, à la conversion",
   "fields.optionsPlaceholder": "Ajouter une valeur",
   "fields.linkSwitch": "Garder {name} et ses emplacements synchronisés",

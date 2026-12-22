@@ -317,9 +317,21 @@ fn row_values(
         .collect()
 }
 
-/// The record of the version table of a generated document (WRD-11): where the table is
-/// among the tables of `xml`, the main document, outside the generated `body`, and what
-/// each row shows, read as DOCX → MD reads it. `None` when the table was not filled.
+/// Where the rows of a [`record`] come from.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum RecordedRows {
+    /// The generated document itself, read as DOCX → MD reads it.
+    Shown,
+    /// The front matter embedded in a document written before 4.0.4, which has no record:
+    /// what [`fill`] gives it. The header row may also be one that `inspect` reads as the
+    /// profile's.
+    Assumed,
+}
+
+/// The record of the version table of a document (WRD-11): where the table is among the
+/// tables of `xml`, the main document, outside the generated `body`, and what each row
+/// shows, from `rows`. `None` when no table has the header row, or when the table was not
+/// filled.
 pub(crate) fn record(
     xml: &str,
     body: &Range<usize>,
@@ -327,107 +339,51 @@ pub(crate) fn record(
     table: &VersionTable,
     fm: &FrontMatter,
     date_lang: Option<&str>,
+    rows: RecordedRows,
 ) -> Result<Option<HistoryTable>, Error> {
     let root = parse(xml)?;
     let found = find_table(&outside(&root, body), xml, |cells| {
         same_header(cells, &table.header)
+            || rows == RecordedRows::Assumed
+                && columns_of(cells).as_deref() == Some(table.columns.as_slice())
     });
     let Some((index, found)) = found else {
         return Ok(None);
     };
     let format = date_format(table, fm, profile);
     let order = table_order(fm, table.order, format, date_lang);
-    // Rows without text, such as the empty row an empty history leaves, show no entry.
-    let shown: Vec<&Element> = found
-        .samples
-        .into_iter()
-        .filter(|row| !cell_texts(row, xml).iter().all(String::is_empty))
-        .collect();
-    if shown.len() != order.len() {
+    let cells: Vec<Vec<String>> = match rows {
+        // Rows without text, such as the empty row an empty history leaves, show no entry.
+        RecordedRows::Shown => found
+            .samples
+            .into_iter()
+            .map(|row| cell_texts(row, xml))
+            .filter(|cells| !cells.iter().all(String::is_empty))
+            .collect(),
+        RecordedRows::Assumed => order
+            .iter()
+            .map(|&entry| {
+                let entry = &fm.history[entry];
+                let values = row_values(entry, table, format, date_lang, &mut Vec::new());
+                values.iter().map(|value| collapse(value)).collect()
+            })
+            .collect(),
+    };
+    if cells.len() != order.len() {
         return Ok(None);
     }
-    let rows = order.into_iter().zip(shown).map(|(entry, row)| HistoryRow {
-        entry,
-        cells: cell_texts(row, xml),
-    });
+    let rows = order.into_iter().zip(cells);
     Ok(Some(HistoryTable {
-        rows: rows.collect(),
-        ..new_record(
-            index,
-            cell_texts(found.header, xml),
-            table,
-            format,
-            date_lang,
-        )
-    }))
-}
-
-/// The record that a document written before 4.0.4 lacks, so that its version table is
-/// read back too: the rows [`fill`] gives the embedded `fm`, at the first table outside
-/// `body` whose header row is the profile's, as `inspect` reads it. `None` when no table
-/// has it.
-pub(crate) fn assumed_record(
-    xml: &str,
-    body: &Range<usize>,
-    profile: &Profile,
-    table: &VersionTable,
-    fm: &FrontMatter,
-    date_lang: Option<&str>,
-) -> Result<Option<HistoryTable>, Error> {
-    let root = parse(xml)?;
-    let found = find_table(&outside(&root, body), xml, |cells| {
-        same_header(cells, &table.header)
-            || columns_of(cells).as_deref() == Some(table.columns.as_slice())
-    });
-    let Some((index, found)) = found else {
-        return Ok(None);
-    };
-    let format = date_format(table, fm, profile);
-    let rows = table_order(fm, table.order, format, date_lang)
-        .into_iter()
-        .map(|entry| {
-            let values = row_values(
-                &fm.history[entry],
-                table,
-                format,
-                date_lang,
-                &mut Vec::new(),
-            );
-            HistoryRow {
-                entry,
-                cells: values.iter().map(|value| collapse(value)).collect(),
-            }
-        });
-    Ok(Some(HistoryTable {
-        rows: rows.collect(),
-        ..new_record(
-            index,
-            cell_texts(found.header, xml),
-            table,
-            format,
-            date_lang,
-        )
-    }))
-}
-
-/// A record of the table at `index` with `header`, filled with the profile's `table`,
-/// without rows yet.
-fn new_record(
-    index: usize,
-    header: Vec<String>,
-    table: &VersionTable,
-    format: Option<&str>,
-    date_lang: Option<&str>,
-) -> HistoryTable {
-    HistoryTable {
         table: index,
-        header,
+        header: cell_texts(found.header, xml),
         columns: table.columns.clone(),
         date_format: format.map(str::to_owned),
         date_lang: date_lang.map(str::to_owned),
         order: table.order,
-        rows: Vec::new(),
-    }
+        rows: rows
+            .map(|(entry, cells)| HistoryRow { entry, cells })
+            .collect(),
+    }))
 }
 
 /// Reads the version table of a document edited in Word back into `fm.history` (WRD-11).

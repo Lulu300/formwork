@@ -1118,17 +1118,9 @@ fn sidenote_fits(content: &[Block]) -> bool {
 
 /// Whether `inlines` hold a footnote, also inside their formatting and links.
 fn has_footnote(inlines: &[Inline]) -> bool {
-    inlines.iter().any(|inline| match inline {
-        Inline::Footnote(_) => true,
-        Inline::Emphasis(content)
-        | Inline::Strong(content)
-        | Inline::Strikethrough(content)
-        | Inline::Underline(content)
-        | Inline::Subscript(content)
-        | Inline::Superscript(content)
-        | Inline::Link { content, .. } => has_footnote(content),
-        _ => false,
-    })
+    inlines
+        .iter()
+        .any(|inline| matches!(inline, Inline::Footnote(_)) || has_footnote(inline.children()))
 }
 
 /// Text or an attribute value with `&`, `<`, `>`, `"` and `'` as references.

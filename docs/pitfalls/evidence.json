@@ -75,6 +75,18 @@
         },
         {
           "file": "crates/docx/tests/all/controls.rs",
+          "name": "tpl_41_a_known_value_holding_a_comma_comes_back_whole"
+        },
+        {
+          "file": "crates/docx/src/template/read_back.rs",
+          "name": "tpl_41_the_longest_known_values_win_in_any_order"
+        },
+        {
+          "file": "crates/docx/tests/all/controls.rs",
+          "name": "tpl_41_a_known_value_stays_whole_after_typography"
+        },
+        {
+          "file": "crates/docx/tests/all/controls.rs",
           "name": "tpl_41_a_value_outside_the_options_of_a_text_place_warns"
         },
         {
@@ -140,6 +152,66 @@
         {
           "file": "crates/ops/tests/all/previews.rs",
           "name": "prf_13_a_damaged_template_is_named_in_the_preview_errors"
+        }
+      ]
+    },
+    "TBL-06": {
+      "tests": [
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_column_widths_set_in_word_give_one_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_a_table_made_in_word_warns_for_uneven_columns_only"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_tbl_06_mer_01_what_formwork_wrote_gives_no_size_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_tbl_06_mer_01_a_libreoffice_save_gives_no_size_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_columns_word_joins_give_no_warning"
+        }
+      ]
+    },
+    "IMG-02": {
+      "tests": [
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_pictures_resized_in_word_give_one_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_tbl_06_mer_01_what_formwork_wrote_gives_no_size_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_tbl_06_mer_01_a_libreoffice_save_gives_no_size_warning"
+        }
+      ]
+    },
+    "MER-01": {
+      "tests": [
+        {
+          "file": "crates/docx/tests/all/mermaid.rs",
+          "name": "mer_01_a_picture_resized_in_word_keeps_its_source_with_a_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/mermaid.rs",
+          "name": "mer_01_a_cropped_picture_keeps_its_source_with_a_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_tbl_06_mer_01_what_formwork_wrote_gives_no_size_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "img_02_tbl_06_mer_01_a_libreoffice_save_gives_no_size_warning"
         }
       ]
     }

@@ -1,6 +1,6 @@
 # Machines
 
-How to use the runners, the test machines and the tokens. The fleet inventory, outside this repository, says how to reach each machine. [RELEASE.md](RELEASE.md#ci-machines) covers the CI image and sccache.
+How to use the runners, the test machines and the tokens. The fleet inventory, outside this repository, says how to reach each machine. [CI](ci.md#ci-machines) covers the CI image and sccache.
 
 ## Tokens and keys
 
@@ -10,7 +10,7 @@ Read a keychain item with `security find-generic-password -s <name> -w` and neve
 |---|---|
 | `formwork-forgejo-api` | Forgejo API: issues, pull requests, workflow dispatch, artifacts |
 | `formwork-github-mirror` | Push mirror to GitHub, also stored in the mirror's settings. Contents read and write on this repository. Renew it before 2027-12-08 |
-| `formwork-updater-key`, `formwork-updater-key-password` | Backup of the [update signing key](RELEASE.md#update-signing-key) |
+| `formwork-updater-key`, `formwork-updater-key-password` | Backup of the [update signing key](release/signing-key.md) |
 
 The GitHub repository is public and receives every push. The Bitwarden SSH agent holds the user's SSH key and asks the user to approve its first use after a restart. When SSH to Forgejo fails with "agent refused operation", ask the user to approve it, or push over HTTPS with the API token in an `Authorization` header.
 

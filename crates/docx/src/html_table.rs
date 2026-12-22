@@ -198,17 +198,9 @@ pub(crate) fn alignment_name(align: Alignment) -> Option<&'static str> {
 
 /// Whether inlines hold a footnote, at any depth.
 fn has_footnote(inlines: &[Inline]) -> bool {
-    inlines.iter().any(|inline| match inline {
-        Inline::Footnote(_) => true,
-        Inline::Emphasis(content)
-        | Inline::Strong(content)
-        | Inline::Strikethrough(content)
-        | Inline::Underline(content)
-        | Inline::Subscript(content)
-        | Inline::Superscript(content)
-        | Inline::Link { content, .. } => has_footnote(content),
-        _ => false,
-    })
+    inlines
+        .iter()
+        .any(|inline| matches!(inline, Inline::Footnote(_)) || has_footnote(inline.children()))
 }
 
 /// Cell content as HTML shows it, in the reader's form: whitespace collapsed, then
