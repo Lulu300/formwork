@@ -141,7 +141,7 @@ fn first_line<'a>(styles: &'a Styles, id: &str) -> Option<(i64, PropertySource<'
     let (ind, source) = styles.paragraph_attribute(Some(id), "w:ind", FIRST_LINE)?;
     let number = |key: &str| ind.attr(key).and_then(|value| value.parse::<i64>().ok());
     let value = match number("w:hanging") {
-        Some(hanging) if hanging != 0 => -hanging,
+        Some(hanging) if hanging != 0 => hanging.saturating_neg(),
         _ => number("w:firstLine").unwrap_or(0),
     };
     Some((value, source))
