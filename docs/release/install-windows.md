@@ -19,7 +19,7 @@ Log in to a Windows 10 or 11 account that never had Formwork, without the Visual
 ## File replacement (ENC-06)
 
 - Write-back with the Markdown open in Notepad succeeds.
-- With the file held by a program that shares only reads, the conversion stops with the system's "used by another process" error (exit code 1) and keeps the outputs. `version bump` stops too, with a message that says which of the two cases it is.
+- With the file held by a program that shares only reads, the conversion keeps its outputs, leaves the Markdown as it was and warns with ENC-06 (exit code 2). `version bump` stops (exit code 1), with a message that says which of the two cases it is.
 - An edit made while a conversion runs is kept with ENC-06 (exit code 2), also on an SMB share (`New-SmbShare` on the VM, used as `\\localhost\<share>`). There, two conversions to one output give one success and one refusal under `fail`, and two files under `keep-both`.
 
 ## Watched folders

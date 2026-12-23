@@ -46,13 +46,13 @@ Measure on a quiet machine and record the load average. Measure again when the l
 - **Conversions.** `perf --full`, and `node scripts/mcp-measure.mjs` for the MCP server.
 - **Pictures.** `scripts/app-screenshots.sh` (macOS, background, no clicks) when a visual check is needed.
 
-Compare with the previous release, measured on the same day and with the same folder: numbers from another day differ by about 10 MB on an unchanged system. Reference values of 4.14.0:
+Compare with the previous release, measured on the same day and with the same folder: numbers from another day differ by about 10 MB on an unchanged system. Reference values of 4.15.0, on a busy Mac:
 
 | Measure | Value |
 |---|---|
-| App idle, after the tour | 91 to 99 MB, about 115 MB |
-| App process alone, app binary | 30 to 37 MB, 25.5 MB |
-| `perf --full`, MD to DOCX, DOCX to MD | about 0.1 s, 0.08 s |
-| `perf --full`, peak memory, footprint | 94 to 99 MiB, 57 to 58 MB |
-| MCP server idle, after a conversion, after a PDF export | 7 MB, 29 MB, 46 MB, which stays at idle on macOS |
-| MCP `ping` during an export, engine stopped after a cancel | 0 ms, under 0.1 s, and no PDF is written |
+| App idle, after the tour | 92 to 100 MB, 115 to 121 MB |
+| App process alone, app binary | 31 to 38 MB, 25.5 MB |
+| `perf --full`, MD to DOCX, DOCX to MD | about 0.1 s, 0.09 s |
+| `perf --full`, peak memory, footprint | 95 MiB, 59 to 61 MB |
+| MCP server idle, after a conversion, after a PDF export | 7 MB each |
+| MCP `ping` during an export, engine stopped after a cancel | 0 ms, under 0.25 s, and no PDF is written |

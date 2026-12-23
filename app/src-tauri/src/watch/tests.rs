@@ -406,6 +406,5 @@ fn a_watch_started_suspended_gives_no_event_until_resumed() {
     watcher.suspend(false);
     let changes = rx.recv_timeout(OS_DELAY).expect("resumed");
     assert!(changes.resumed);
-    fs::write(package(&profiles, "shown"), "1").expect("write once shown");
-    ids_until(&rx, "shown");
+    settle(&profiles, &rx);
 }

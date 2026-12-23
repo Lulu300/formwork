@@ -7,7 +7,7 @@ Run them with the CLI on synthetic files, in a temporary `FORMWORK_HOME`. Make t
 - A theme PDF and a web page with each of the seven built-in themes: `formwork convert x.md --theme <id> --to pdf,html`. It needs neither Word nor LibreOffice. A 20-page document takes well under 2 s each.
 - The five theme texts (`notice`, `cover_note`, `closing`, header, footer) in each built-in theme, `""` in one language, and a language that inherits the default's texts.
 - Changed words and `formwork theme words`. A conversion in a language with no built-in words warns SMP-19 once; `theme words` itself does not warn.
-- `profile typography unlink` and `link`. `profile theme export` then `profile theme set --look` gives the same hash.
+- `profile typography unlink` and `link`. `profile theme export` then `profile theme set --look` gives the same hash. On a theme profile without custom files, the first round adds `custom.typ` and `custom.css`: compare from the second one.
 - `profile template bake`, page numbers, `template check`, `accept` and `restore`, `template mark`, `template export --marked` and `--original`, a marked field filled and read back.
 
 ## Layout and template texts

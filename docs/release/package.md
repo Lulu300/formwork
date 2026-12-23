@@ -18,7 +18,7 @@ Start each `package` job by hand (workflow dispatch).
 - **Builds** the CLI for both architectures with one `cargo build` that takes both `--target` flags (the two long full-LTO links run at the same time), then the universal app with `tauri build`. It joins the two CLIs into a universal binary, puts it inside the app at `Contents/MacOS/formwork`, where the app finds it, adds a postinstall script that links `/usr/local/bin/formwork` to it, and signs both ad hoc with the hardened runtime.
 - **Checks** one copy of the CLI, the postinstall script, the hardened runtime, the renderer in the CLI only, no build-machine path, and the CLI's diagram helper answering this version.
 - **Writes** the `.pkg` and `.app.tar.gz` with its `.sig`. The archive is the update: the same `Formwork.app`, CLI inside, which the script unpacks again to check its signature and its CLI.
-- **Job.** `package` of `macos.yml`, with the Mac runner running, keeps the files as the `formwork-macos-package` artifact. The runner stops a job after 90 minutes. A `dist` package takes about 13 minutes on the 18-core Mac when it is calm; building one architecture after the other took 23.
+- **Job.** `package` of `macos.yml`, with the Mac runner running, keeps the files as the `formwork-macos-package` artifact. The runner stops a job after 90 minutes. On the 18-core Mac, 4.15.0 took 30 minutes under a load of about 25 for a `dist` package (CLI 14, app 11, upload 3), and 12 for a `release` one.
 
 ## Windows
 
