@@ -199,6 +199,10 @@
         },
         {
           "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_widths_in_whole_centimetres_warn"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
           "name": "tbl_06_a_table_word_only_saved_gives_no_warning"
         },
         {

@@ -240,6 +240,14 @@ fn tbl_06_one_column_set_in_word_warns() {
 }
 
 #[test]
+fn tbl_06_widths_in_whole_centimetres_warn() {
+    // 4, 5 and 8 cm on A4 with 2 cm margins: 17 shares of the page.
+    let row: &[(u32, u32)] = &[(2268, 1), (2835, 1), (4535, 1)];
+    let docx = saved(r#"w:w="9638" w:type="dxa""#, &[row, row]);
+    assert_eq!(keys(&size_warnings(&docx)), ["TBL-06.widths"]);
+}
+
+#[test]
 fn tbl_06_a_table_word_only_saved_gives_no_warning() {
     let auto: &[(u32, u32)] = &[(0, 1), (0, 1), (0, 1)];
     let page: &[(u32, u32)] = &[(3008, 1), (3008, 1), (3008, 1)];

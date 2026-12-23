@@ -23,9 +23,10 @@ use crate::write::xml::HANGING;
 const SAME_WIDTH: u32 = 20;
 /// How far from a share of the room Word writes a column it has split or joined, in twips.
 const ROUNDING: f64 = 4.0;
-/// The most shares of the room a width that far from one is still taken for: with more,
-/// widths set by hand would pass too.
-const ROUNDED_SHARES: u32 = 24;
+/// The most shares of the room a width that far from one is still taken for, which covers
+/// a column split in two among up to six: with more, widths people type in whole
+/// centimetres would pass too.
+const ROUNDED_SHARES: u32 = 12;
 /// Picture sides this close are the same, in EMUs: LibreOffice rounds the page, its margins
 /// and the picture to a twip each.
 const SAME_SIDE: u64 = 3 * EMU_PER_TWIP;
