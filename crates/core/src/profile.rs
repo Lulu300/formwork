@@ -321,7 +321,7 @@ impl Profile {
     /// The option of the field `key` (a `choice:` group or a drop-down list) that `value` names: one of the field's own
     /// options as written, else the option an alias of another language stands for
     /// (`Limitée` → `Restricted`, TPL-22), else `value` itself. Case and surrounding
-    /// spaces do not count.
+    /// spaces do not count, but of several aliases the one in the very case of `value` wins.
     pub fn option_for<'a>(&'a self, key: &str, value: &'a str) -> &'a str {
         let same = |a: &str| a.trim().to_lowercase() == value.trim().to_lowercase();
         let options = self
@@ -331,9 +331,12 @@ impl Profile {
         if options.iter().any(|option| same(option)) {
             return value;
         }
-        self.option_aliases
-            .get(key)
-            .and_then(|aliases| aliases.iter().find(|(alias, _)| same(alias)))
+        let mut aliases = self.option_aliases.get(key).into_iter().flatten();
+        let exact = aliases
+            .clone()
+            .find(|(alias, _)| alias.trim() == value.trim());
+        exact
+            .or_else(|| aliases.find(|(alias, _)| same(alias)))
             .map_or(value, |(_, option)| option.as_str())
     }
 
