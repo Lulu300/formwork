@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { BakeOutcome, BakeRequest, LayoutKey } from "$lib/api/layout";
-import type { ProfileFamily } from "$lib/api/profile";
-import type { Warning } from "$lib/api/results";
+import type { BakeOutcome, BakeRequest, LayoutKey } from "#lib/api/layout.ts";
+import type { ProfileFamily } from "#lib/api/profile.ts";
+import type { Warning } from "#lib/api/results.ts";
 import type {
   EditedTexts,
   MarkReport,
@@ -11,13 +11,13 @@ import type {
   Replaced,
   ReplacedField,
   TemplateCheck,
-} from "$lib/api/templates";
-import * as profilesApi from "$lib/api/profiles";
-import * as templatesApi from "$lib/api/templates";
-import * as themesApi from "$lib/api/themes";
-import { renderInBackground } from "$lib/profiles.svelte";
-import { alerts, answer } from "$lib/ui/alerts.svelte";
-import { toasts } from "$lib/ui/toasts.svelte";
+} from "#lib/api/templates.ts";
+import * as profilesApi from "#lib/api/profiles.ts";
+import * as templatesApi from "#lib/api/templates.ts";
+import * as themesApi from "#lib/api/themes.ts";
+import { renderInBackground } from "#lib/profiles.svelte.ts";
+import { alerts, answer } from "#lib/ui/alerts.svelte.ts";
+import { toasts } from "#lib/ui/toasts.svelte.ts";
 import { bakePlan } from "./bake";
 import { ProfileEditor } from "./profile-editor.svelte";
 
@@ -41,15 +41,15 @@ function acme(): ProfileFamily {
 
 let installed = acme();
 
-vi.mock("$lib/api/profiles", async (original) => ({
-  ...(await original<typeof import("$lib/api/profiles")>()),
+vi.mock("#lib/api/profiles.ts", async (original) => ({
+  ...(await original<typeof import("#lib/api/profiles.ts")>()),
   saveProfile: vi.fn(),
   listProfiles: vi.fn(async () => ({ value: [], warnings: [] })),
   removeVariant: vi.fn(),
   slug: vi.fn(),
 }));
-vi.mock("$lib/api/templates", async (original) => ({
-  ...(await original<typeof import("$lib/api/templates")>()),
+vi.mock("#lib/api/templates.ts", async (original) => ({
+  ...(await original<typeof import("#lib/api/templates.ts")>()),
   acceptTemplate: vi.fn(),
   bakeTemplate: vi.fn(),
   checkTemplate: vi.fn(),
@@ -60,15 +60,15 @@ vi.mock("$lib/api/templates", async (original) => ({
   editTemplateTexts: vi.fn(),
   markTemplate: vi.fn(),
 }));
-vi.mock("$lib/api/themes", async (original) => ({
-  ...(await original<typeof import("$lib/api/themes")>()),
+vi.mock("#lib/api/themes.ts", async (original) => ({
+  ...(await original<typeof import("#lib/api/themes.ts")>()),
   addThemeVariant: vi.fn(),
   saveThemeProfile: vi.fn(),
   setThemeFile: vi.fn(),
   themeProfileDraft: vi.fn(),
 }));
 
-vi.mock("$lib/profiles.svelte", () => ({
+vi.mock("#lib/profiles.svelte.ts", () => ({
   findProfile: () => structuredClone(installed),
   profileList: { builtInDefault: false },
   profileSaved: vi.fn(),

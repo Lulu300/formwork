@@ -1,12 +1,12 @@
 <!-- The pages of a preview in the editor's preview column: the page shown, the pager and the
      page thumbnails. -->
 <script lang="ts">
-  import type * as api from "$lib/api/profiles";
-  import { t } from "$lib/i18n/current.svelte";
-  import { imageUrl, loadPageThumbs, thumbOf } from "$lib/profiles.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import { picture } from "$lib/ui/picture.svelte";
-  import PreviewPage from "$lib/ui/PreviewPage.svelte";
+  import type * as api from "#lib/api/profiles.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { imageUrl, loadPageThumbs, thumbOf } from "#lib/profiles.svelte.ts";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import { picture } from "#lib/ui/picture.svelte.ts";
+  import PreviewPage from "#lib/ui/PreviewPage.svelte";
 
   interface Props {
     preview: api.Preview;

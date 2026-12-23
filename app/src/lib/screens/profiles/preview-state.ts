@@ -2,10 +2,10 @@
 // window: its pages, up to date or stale, a render, a failure, or nothing yet; and which
 // part the editor's column shows on each section.
 
-import type { Preview } from "$lib/api/profiles";
-import type { Warning } from "$lib/api/results";
-import type { Parts } from "$lib/parts";
-import type { RenderState } from "$lib/profiles.svelte";
+import type { Preview } from "#lib/api/profiles.ts";
+import type { Warning } from "#lib/api/results.ts";
+import type { Parts } from "#lib/parts.ts";
+import type { RenderState } from "#lib/profiles.svelte.ts";
 
 /**
  * The state of a variant's preview:

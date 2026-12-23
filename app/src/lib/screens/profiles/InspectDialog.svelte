@@ -3,20 +3,20 @@
      styles it names and its warnings. Nothing is saved; "Create a profile from it" hands
      the same file to the creation flow. -->
 <script lang="ts">
-  import type { BodyStart, ProfileField } from "$lib/api/profile";
-  import type { ProfilePlace } from "$lib/api/templates";
-  import * as resultsApi from "$lib/api/results";
-  import WarningList from "$lib/components/WarningList.svelte";
-  import { fileName } from "$lib/convert";
-  import type { MessageKey } from "$lib/i18n";
-  import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import { languageName } from "$lib/profiles/list";
-  import { targetKind, targetName } from "$lib/profiles/targets";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import type { BodyStart, ProfileField } from "#lib/api/profile.ts";
+  import type { ProfilePlace } from "#lib/api/templates.ts";
+  import * as resultsApi from "#lib/api/results.ts";
+  import WarningList from "#lib/components/WarningList.svelte";
+  import { fileName } from "#lib/convert.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { fieldLabel, t } from "#lib/i18n/current.svelte.ts";
+  import { languageName } from "#lib/profiles/list.ts";
+  import { targetKind, targetName } from "#lib/profiles/targets.ts";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
   import { type Inspection, inspectFile, namedStyles } from "./inspect";
   import { PLACE_KINDS } from "./shared";
 

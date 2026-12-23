@@ -7,12 +7,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  import * as convertApi from "$lib/api/convert";
-  import * as templatesApi from "$lib/api/templates";
-  import { t } from "$lib/i18n/current.svelte";
-  import { loadPreview, previewOf, renderInBackground, renderOf, retryRender } from "$lib/profiles.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import LangPills from "$lib/ui/LangPills.svelte";
+  import * as convertApi from "#lib/api/convert.ts";
+  import * as templatesApi from "#lib/api/templates.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { loadPreview, previewOf, renderInBackground, renderOf, retryRender } from "#lib/profiles.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import LangPills from "#lib/ui/LangPills.svelte";
   import { previewState } from "./preview-state";
   import PreviewColumn from "./PreviewColumn.svelte";
   import PreviewMessage from "./PreviewMessage.svelte";

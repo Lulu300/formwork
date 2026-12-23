@@ -1,8 +1,8 @@
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 
-import type * as api from "$lib/api/profile";
-import { familyParts, languageCards, partsMatch } from "$lib/parts";
+import type * as api from "#lib/api/profile.ts";
+import { familyParts, languageCards, partsMatch } from "#lib/parts.ts";
 import {
   changedWords,
   clearedTexts,

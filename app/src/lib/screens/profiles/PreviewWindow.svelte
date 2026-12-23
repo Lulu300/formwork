@@ -3,11 +3,11 @@
      before a change in the profile, with its progress and its failure. A language without
      a Word template shows the pages of its theme. -->
 <script lang="ts">
-  import type { ProfileFamily } from "$lib/api/profile";
-  import type { Preview } from "$lib/api/profiles";
-  import * as themesApi from "$lib/api/themes";
-  import { t } from "$lib/i18n/current.svelte";
-  import { profileDetails, profileTitle } from "$lib/profiles/list";
+  import type { ProfileFamily } from "#lib/api/profile.ts";
+  import type { Preview } from "#lib/api/profiles.ts";
+  import * as themesApi from "#lib/api/themes.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { profileDetails, profileTitle } from "#lib/profiles/list.ts";
   import {
     imageUrl,
     loadPageThumbs,
@@ -17,13 +17,13 @@
     renderOf,
     retryRender,
     thumbOf,
-  } from "$lib/profiles.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import PreviewPage from "$lib/ui/PreviewPage.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  } from "#lib/profiles.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import PreviewPage from "#lib/ui/PreviewPage.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
   import { previewState } from "./preview-state";
 
   interface Props {

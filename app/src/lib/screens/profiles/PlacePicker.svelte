@@ -4,9 +4,9 @@
      occurrence), checked as the profile reader checks it. The raw target stays visible,
      small. Links lead to the help on marking a place in Word or LibreOffice. -->
 <script lang="ts">
-  import type * as api from "$lib/api/templates";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
+  import type * as api from "#lib/api/templates.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
   import {
     placeTargetKind,
     TARGET_KINDS,
@@ -14,9 +14,9 @@
     targetError,
     targetKind,
     targetName,
-  } from "$lib/profiles/targets";
-  import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
+  } from "#lib/profiles/targets.ts";
+  import FieldsHelp from "#lib/screens/settings/FieldsHelp.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
   import { PLACE_KINDS } from "./shared";
 
   interface Props {

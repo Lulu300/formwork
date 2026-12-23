@@ -1,17 +1,17 @@
 import { render } from "svelte/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import FieldsTab from "$lib/screens/profiles/FieldsTab.svelte";
-import PlacePicker from "$lib/screens/profiles/PlacePicker.svelte";
-import type { ProfileEditor } from "$lib/screens/profiles/profile-editor.svelte";
-import { pendingCheck } from "$lib/screens/profiles/replace";
-import ReplaceCheck from "$lib/screens/profiles/ReplaceCheck.svelte";
+import FieldsTab from "#lib/screens/profiles/FieldsTab.svelte";
+import PlacePicker from "#lib/screens/profiles/PlacePicker.svelte";
+import type { ProfileEditor } from "#lib/screens/profiles/profile-editor.svelte.ts";
+import { pendingCheck } from "#lib/screens/profiles/replace.ts";
+import ReplaceCheck from "#lib/screens/profiles/ReplaceCheck.svelte";
 
 // Each link "clicks" as it renders (ClickStub), and the place it opens is recorded. A server
 // render runs when its body is read.
 const opened = vi.hoisted(() => vi.fn());
-vi.mock("$lib/screens/settings/help.svelte", () => ({ openSettingsAt: opened }));
-vi.mock("$lib/ui/LinkButton.svelte", async () => ({ default: (await import("./ClickStub.svelte")).default }));
+vi.mock("#lib/screens/settings/help.svelte.ts", () => ({ openSettingsAt: opened }));
+vi.mock("#lib/ui/LinkButton.svelte", async () => ({ default: (await import("./ClickStub.svelte")).default }));
 vi.stubGlobal("document", { documentElement: { lang: "en" } });
 
 /** The anchors of Settings › Profiles and fields the links of a render open, in order. */

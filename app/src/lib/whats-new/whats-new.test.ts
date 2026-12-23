@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import cargo from "../../../../Cargo.toml?raw";
-import { type Language, messages } from "$lib/i18n";
+import { type Language, messages } from "#lib/i18n/index.ts";
 import { PLACEHOLDER, type Release, compareReleases, loadReleases, parseReleases, releasesSince } from "./index";
 
 /** The app's version, from the workspace `Cargo.toml`, as the release package sets it. */

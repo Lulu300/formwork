@@ -7,19 +7,19 @@
   import type { Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
 
-  import * as resultsApi from "$lib/api/results";
-  import * as themesApi from "$lib/api/themes";
-  import { t } from "$lib/i18n/current.svelte";
-  import { imageUrl } from "$lib/profiles.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import LangPills from "$lib/ui/LangPills.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
+  import * as resultsApi from "#lib/api/results.ts";
+  import * as themesApi from "#lib/api/themes.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { imageUrl } from "#lib/profiles.svelte.ts";
+  import Icon from "#lib/ui/Icon.svelte";
+  import LangPills from "#lib/ui/LangPills.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import type { ThemeView } from "./preview-state";
   import PreviewColumn from "./PreviewColumn.svelte";
   import PreviewMessage from "./PreviewMessage.svelte";
   import PreviewPages from "./PreviewPages.svelte";
-  import { nav } from "$lib/nav.svelte";
+  import { nav } from "#lib/nav.svelte.ts";
 
   interface Props {
     editor: ProfileEditor;

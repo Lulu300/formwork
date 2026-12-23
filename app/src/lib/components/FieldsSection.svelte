@@ -9,17 +9,17 @@
      button that opens the whole history, then the front matter keys that no field fills:
      the authors, one per line (FMT-06), the table of contents and the language, shown only. -->
 <script lang="ts">
-  import type { FormField, HistoryEntry } from "$lib/api/documents";
+  import type { FormField, HistoryEntry } from "#lib/api/documents.ts";
   import { fileName } from "../convert";
   import { filledCount, isDefaultShown, shownValue, valueLines } from "../form-values";
-  import { type DocumentKeys, newestEntry } from "$lib/document-tools";
-  import { dateFormatOf } from "$lib/form-dates";
-  import { t, uiLanguage } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import MultiSelect from "$lib/ui/MultiSelect.svelte";
-  import Select from "$lib/ui/Select.svelte";
+  import { type DocumentKeys, newestEntry } from "#lib/document-tools.ts";
+  import { dateFormatOf } from "#lib/form-dates.ts";
+  import { t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import MultiSelect from "#lib/ui/MultiSelect.svelte";
+  import Select from "#lib/ui/Select.svelte";
   import DateField from "./DateField.svelte";
 
   interface Props {

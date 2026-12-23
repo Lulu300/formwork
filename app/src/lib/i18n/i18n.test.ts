@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatName } from "$lib/screens/home/home";
+import { formatName } from "#lib/screens/home/home.ts";
 import { isMessageKey, loadLanguage, t, uiLanguage } from "./current.svelte";
 import { type Language, type MessageKey, elide, formatMessage, messages, pickLanguage, translate } from "./index";
 

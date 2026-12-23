@@ -2,8 +2,8 @@
 // them, the default profile row, the default formats, the typed confirmation and the
 // backup file name.
 
-import type * as api from "$lib/api/profile";
-import type { Format } from "$lib/convert";
+import type * as api from "#lib/api/profile.ts";
+import type { Format } from "#lib/convert.ts";
 
 /** The sections of the Settings rail, in order. */
 export const SECTIONS = ["appearance", "home", "conversion", "advanced", "cli", "fields"] as const;

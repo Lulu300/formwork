@@ -4,15 +4,15 @@
      word has a button to go back to it. The changes are a draft of this window until
      Apply, and of the editor until Save. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import { languageInText } from "$lib/profiles.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import SearchField from "$lib/ui/SearchField.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { languageInText } from "#lib/profiles.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import SearchField from "#lib/ui/SearchField.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
   import { plural } from "./shared";
   import { builtInTexts, builtInWords, hasBuiltInWords, loadBuiltInWords } from "./theme-catalog.svelte";
   import { changedWords, resetWord, WORD_GROUPS, wordLabel } from "./theme";

@@ -9,10 +9,10 @@
 // keeps its other edits. A new profile starts from a Word template, the blank one or a
 // built-in theme.
 
-import type { BakeRequest } from "$lib/api/layout";
-import type { FamilyInfo, OptionAliases, Profile, ProfileFamily, ProfileField, Variant } from "$lib/api/profile";
-import type { AddedVariant } from "$lib/api/profiles";
-import type { Output, Warning } from "$lib/api/results";
+import type { BakeRequest } from "#lib/api/layout.ts";
+import type { FamilyInfo, OptionAliases, Profile, ProfileFamily, ProfileField, Variant } from "#lib/api/profile.ts";
+import type { AddedVariant } from "#lib/api/profiles.ts";
+import type { Output, Warning } from "#lib/api/results.ts";
 import type {
   CheckFix,
   EditedTexts,
@@ -22,16 +22,16 @@ import type {
   ReplacedField,
   TemplateReport,
   TextEdit,
-} from "$lib/api/templates";
-import type { ThemeSlot } from "$lib/api/themes";
-import * as profilesApi from "$lib/api/profiles";
-import * as resultsApi from "$lib/api/results";
-import * as templatesApi from "$lib/api/templates";
-import * as themesApi from "$lib/api/themes";
-import { installOrAsk } from "$lib/dialogs";
-import { confirm } from "$lib/ui/alerts.svelte";
-import { changes, remarkedLanguages } from "$lib/profiles/changes";
-import { fileStem } from "$lib/profiles/files";
+} from "#lib/api/templates.ts";
+import type { ThemeSlot } from "#lib/api/themes.ts";
+import * as profilesApi from "#lib/api/profiles.ts";
+import * as resultsApi from "#lib/api/results.ts";
+import * as templatesApi from "#lib/api/templates.ts";
+import * as themesApi from "#lib/api/themes.ts";
+import { installOrAsk } from "#lib/dialogs.ts";
+import { confirm } from "#lib/ui/alerts.svelte.ts";
+import { changes, remarkedLanguages } from "#lib/profiles/changes.ts";
+import { fileStem } from "#lib/profiles/files.ts";
 import {
   aliasKey,
   aliasOptions,
@@ -42,8 +42,8 @@ import {
   splitRow,
   toFields,
   toRows,
-} from "$lib/profiles/rows";
-import { sameProperty } from "$lib/profiles/targets";
+} from "#lib/profiles/rows.ts";
+import { sameProperty } from "#lib/profiles/targets.ts";
 import {
   findProfile,
   profileList,
@@ -51,11 +51,11 @@ import {
   reloadProfiles,
   renderInBackground,
   renderMissingPreviews,
-} from "$lib/profiles.svelte";
-import { fieldLabel, t } from "$lib/i18n/current.svelte";
-import { moveTag } from "$lib/ui/tags";
-import { showToast } from "$lib/ui/toasts.svelte";
-import { familyParts, type Parts } from "$lib/parts";
+} from "#lib/profiles.svelte.ts";
+import { fieldLabel, t } from "#lib/i18n/current.svelte.ts";
+import { moveTag } from "#lib/ui/tags.ts";
+import { showToast } from "#lib/ui/toasts.svelte.ts";
+import { familyParts, type Parts } from "#lib/parts.ts";
 import { advancedChanges } from "./advanced";
 import { type Rules, windowDraft } from "./bake";
 import type { NewTemplate, SaveFailure, Start } from "./editor-model.svelte";

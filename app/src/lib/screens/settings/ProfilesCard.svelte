@@ -5,23 +5,23 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
 
-  import type { Warning } from "$lib/api/results";
-  import type { FolderMode, ProfilesFolder } from "$lib/api/settings";
-  import * as settingsApi from "$lib/api/settings";
-  import { fileName } from "$lib/convert";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
-  import { importProfileFile, profileList, reloadProfiles } from "$lib/profiles.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Card from "$lib/ui/Card.svelte";
-  import PathField from "$lib/ui/PathField.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import type { Warning } from "#lib/api/results.ts";
+  import type { FolderMode, ProfilesFolder } from "#lib/api/settings.ts";
+  import * as settingsApi from "#lib/api/settings.ts";
+  import { fileName } from "#lib/convert.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { importProfileFile, profileList, reloadProfiles } from "#lib/profiles.svelte.ts";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import Card from "#lib/ui/Card.svelte";
+  import PathField from "#lib/ui/PathField.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
   import DeleteAllDialog from "./DeleteAllDialog.svelte";
   import ActionBar from "./ActionBar.svelte";
   import { exportEveryProfile } from "./exports";
   import FolderDialog from "./FolderDialog.svelte";
-  import LinkButton from "$lib/ui/LinkButton.svelte";
+  import LinkButton from "#lib/ui/LinkButton.svelte";
   import { showFailure } from "./save.svelte";
 
   interface Props {

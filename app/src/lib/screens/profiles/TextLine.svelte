@@ -5,8 +5,8 @@
 <script lang="ts">
   import { tick } from "svelte";
 
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
   import type { Segment } from "./template-texts";
 
   interface Props {

@@ -1,8 +1,8 @@
 <!-- What a profile produces as a small chip: `Word`, `Thème` or `Word + Thème`. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import type { Parts } from "$lib/parts";
-  import Icon from "$lib/ui/Icon.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import type { Parts } from "#lib/parts.ts";
+  import Icon from "#lib/ui/Icon.svelte";
 
   interface Props {
     parts: Parts;

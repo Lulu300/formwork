@@ -4,15 +4,15 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import type { Warning } from "$lib/api/results";
-  import * as documentsApi from "$lib/api/documents";
-  import * as resultsApi from "$lib/api/results";
+  import type { Warning } from "#lib/api/results.ts";
+  import * as documentsApi from "#lib/api/documents.ts";
+  import * as resultsApi from "#lib/api/results.ts";
   import { fileName } from "../convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
   import WarningList from "./WarningList.svelte";
 
   interface Props {

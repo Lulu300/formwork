@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type * as api from "$lib/api/profiles";
-import { debounced } from "$lib/ui/debounce";
+import type * as api from "#lib/api/profiles.ts";
+import { debounced } from "#lib/ui/debounce.ts";
 import { type PreviewPart, type Section, previewRule, previewState } from "./preview-state";
 
 const pages = (stale?: boolean): api.Preview => ({

@@ -2,14 +2,14 @@
      organization · kind and languages. On hover or keyboard focus the cover shows
      "Preview", "Edit", "Export…" and "Delete…". -->
 <script lang="ts">
-  import type * as api from "$lib/api/profile";
-  import { t } from "$lib/i18n/current.svelte";
-  import PartsChip from "$lib/components/PartsChip.svelte";
-  import { familyParts } from "$lib/parts";
-  import { profileDetails } from "$lib/profiles/list";
-  import { renderOf } from "$lib/profiles.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import LangPills from "$lib/ui/LangPills.svelte";
+  import type * as api from "#lib/api/profile.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import PartsChip from "#lib/components/PartsChip.svelte";
+  import { familyParts } from "#lib/parts.ts";
+  import { profileDetails } from "#lib/profiles/list.ts";
+  import { renderOf } from "#lib/profiles.svelte.ts";
+  import Icon from "#lib/ui/Icon.svelte";
+  import LangPills from "#lib/ui/LangPills.svelte";
   import ProfileCover from "./ProfileCover.svelte";
 
   interface Props {

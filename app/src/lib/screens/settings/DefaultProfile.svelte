@@ -3,16 +3,16 @@
      one is chosen, and "Change…", which opens the profile picker in full in "default"
      mode (06-05). The built-in `default` stands for no choice. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import { nav } from "$lib/nav.svelte";
-  import { profileDetails } from "$lib/profiles/list";
-  import { profileList } from "$lib/profiles.svelte";
-  import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
-  import { appSettings } from "$lib/settings.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import LangPills from "$lib/ui/LangPills.svelte";
-  import { pickerHooks } from "$lib/work.svelte";
-  import LinkButton from "$lib/ui/LinkButton.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { nav } from "#lib/nav.svelte.ts";
+  import { profileDetails } from "#lib/profiles/list.ts";
+  import { profileList } from "#lib/profiles.svelte.ts";
+  import ProfileCover from "#lib/screens/profiles/ProfileCover.svelte";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import LangPills from "#lib/ui/LangPills.svelte";
+  import { pickerHooks } from "#lib/work.svelte.ts";
+  import LinkButton from "#lib/ui/LinkButton.svelte";
   import { save } from "./save.svelte";
   import { defaultProfileRow } from "./sections";
 
@@ -24,7 +24,7 @@
   const details = $derived(profile ? profileDetails(profile) : "");
 
   async function pick() {
-    const { default: PickerScreen } = await import("$lib/screens/picker/PickerScreen.svelte");
+    const { default: PickerScreen } = await import("#lib/screens/picker/PickerScreen.svelte");
     nav.openOverlay(PickerScreen, {
       mode: "default" as const,
       current: profile?.id ?? "default",

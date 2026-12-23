@@ -12,18 +12,18 @@
   import { save } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
 
-  import type { BakeOutcome, LayoutKey, LayoutReport } from "$lib/api/layout";
-  import type { Warning } from "$lib/api/results";
-  import * as resultsApi from "$lib/api/results";
-  import * as templatesApi from "$lib/api/templates";
-  import { fileName } from "$lib/convert";
-  import { t, uiLanguage } from "$lib/i18n/current.svelte";
-  import { noteWarnings } from "$lib/profiles.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import type { BakeOutcome, LayoutKey, LayoutReport } from "#lib/api/layout.ts";
+  import type { Warning } from "#lib/api/results.ts";
+  import * as resultsApi from "#lib/api/results.ts";
+  import * as templatesApi from "#lib/api/templates.ts";
+  import { fileName } from "#lib/convert.ts";
+  import { t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import { noteWarnings } from "#lib/profiles.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
   import {
     bakePlan,
     bakeRows,

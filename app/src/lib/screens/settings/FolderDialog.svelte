@@ -3,14 +3,14 @@
      hold a profile id, the window asks for each one: mine replaces theirs, or the folder
      keeps its own. -->
 <script lang="ts">
-  import type { Warning } from "$lib/api/results";
-  import type { FolderChange, FolderChoice, FolderMode } from "$lib/api/settings";
-  import * as settingsApi from "$lib/api/settings";
-  import { t } from "$lib/i18n/current.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
+  import type { Warning } from "#lib/api/results.ts";
+  import type { FolderChange, FolderChoice, FolderMode } from "#lib/api/settings.ts";
+  import * as settingsApi from "#lib/api/settings.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
   import RadioRow from "./RadioRow.svelte";
   import { showFailure } from "./save.svelte";
 

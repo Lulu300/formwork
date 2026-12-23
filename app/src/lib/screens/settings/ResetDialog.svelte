@@ -1,15 +1,15 @@
 <!-- "Reset all settings" (design 08-18): every setting goes back to its default; the
      profiles, the profile folder and the history stay. Offers to export the settings first. -->
 <script lang="ts">
-  import * as api from "$lib/api/settings";
-  import { t } from "$lib/i18n/current.svelte";
-  import { useSettings } from "$lib/settings.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import * as api from "#lib/api/settings.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { useSettings } from "#lib/settings.svelte.ts";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
   import { exportSettingsFile } from "./exports";
-  import LinkButton from "$lib/ui/LinkButton.svelte";
+  import LinkButton from "#lib/ui/LinkButton.svelte";
   import { showFailure } from "./save.svelte";
 
   interface Props {

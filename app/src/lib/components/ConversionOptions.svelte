@@ -6,11 +6,11 @@
      Word input ignores them (PDF-10). -->
 <script lang="ts">
   import { ENGINE_NAMES, type ConversionChoices, type Switch, choicesSet } from "../convert";
-  import type { PdfChoice } from "$lib/api/convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Select, { type SelectOption } from "$lib/ui/Select.svelte";
+  import type { PdfChoice } from "#lib/api/convert.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Icon from "#lib/ui/Icon.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import Select, { type SelectOption } from "#lib/ui/Select.svelte";
 
   interface Props {
     choices: ConversionChoices;

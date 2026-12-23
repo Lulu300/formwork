@@ -3,14 +3,14 @@
      the values it offers with their other names (TPL-22) and whether it holds several
      (TPL-41). -->
 <script lang="ts">
-  import LoadFailed from "$lib/ui/LoadFailed.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import LoadFailed from "#lib/ui/LoadFailed.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
   import { onDestroy } from "svelte";
 
-  import type { ProfilePlace } from "$lib/api/templates";
-  import * as profilesApi from "$lib/api/profiles";
-  import type { Join } from "$lib/api/profile";
-  import { fieldLabel, t } from "$lib/i18n/current.svelte";
+  import type { ProfilePlace } from "#lib/api/templates.ts";
+  import * as profilesApi from "#lib/api/profiles.ts";
+  import type { Join } from "#lib/api/profile.ts";
+  import { fieldLabel, t } from "#lib/i18n/current.svelte.ts";
   import {
     DATE_FORMATS,
     FREE_TEXT,
@@ -21,7 +21,7 @@
     fromLdml,
     kindChange,
     valueKind,
-  } from "$lib/profiles/formats";
+  } from "#lib/profiles/formats.ts";
   import {
     type DefaultKind,
     type FieldRow,
@@ -34,14 +34,14 @@
     sourceCycle,
     uniqueKey,
     yamlExample,
-  } from "$lib/profiles/rows";
-  import { standardProperty } from "$lib/profiles/targets";
-  import { debounced } from "$lib/ui/debounce";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Select, { type SelectOption } from "$lib/ui/Select.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
-  import { languageInText } from "$lib/profiles.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
+  } from "#lib/profiles/rows.ts";
+  import { standardProperty } from "#lib/profiles/targets.ts";
+  import { debounced } from "#lib/ui/debounce.ts";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import Select, { type SelectOption } from "#lib/ui/Select.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
+  import { languageInText } from "#lib/profiles.svelte.ts";
+  import IconButton from "#lib/ui/IconButton.svelte";
   import OptionList from "./OptionList.svelte";
   import PlacePicker from "./PlacePicker.svelte";
   import { dateExamples, SLUG_DELAY, today } from "./shared";

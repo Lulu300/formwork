@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- App: the front end is built with SvelteKit 3, which clears the three `npm audit` findings of SvelteKit 2.
+
 ## [4.15.0] - 2026-12-23
 
 ### Added

@@ -2,13 +2,13 @@
      its Word templates, or says it has none, and what else uses it, and offers to export
      it first. -->
 <script lang="ts">
-  import type * as api from "$lib/api/profile";
-  import { t } from "$lib/i18n/current.svelte";
-  import { wordLanguages } from "$lib/parts";
-  import { profileUsers } from "$lib/profiles.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
+  import type * as api from "#lib/api/profile.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { wordLanguages } from "#lib/parts.ts";
+  import { profileUsers } from "#lib/profiles.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
   import { plural } from "./shared";
 
   interface Props {

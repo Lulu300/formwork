@@ -2,16 +2,16 @@
      the PDF was not. It shows the engine's error with its technical detail, which can be
      copied, and "Retry the PDF". -->
 <script lang="ts">
-  import type { PdfError } from "$lib/api/convert";
-  import TechnicalDetail from "$lib/components/TechnicalDetail.svelte";
+  import type { PdfError } from "#lib/api/convert.ts";
+  import TechnicalDetail from "#lib/components/TechnicalDetail.svelte";
   import { isWebPage } from "../conversion-result";
   import { fileName, folderOf } from "../convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import { CopyFeedback } from "$lib/ui/copy.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import { CopyFeedback } from "#lib/ui/copy.svelte.ts";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
 
   interface Props {
     input: string;

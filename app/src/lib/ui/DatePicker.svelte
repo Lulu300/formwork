@@ -4,8 +4,8 @@
 <script lang="ts">
   import { tick } from "svelte";
 
-  import { t } from "$lib/i18n/current.svelte";
-  import { monthYearUtc, weekdayUtc } from "$lib/intl";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { monthYearUtc, weekdayUtc } from "#lib/intl.ts";
   import { placePopup, watchPopup } from "./popover";
   import { isoDay, monthWeeks, parseDay, shiftDay, weekStartOf } from "./calendar";
   import Icon from "./Icon.svelte";

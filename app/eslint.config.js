@@ -3,8 +3,6 @@ import svelte from "eslint-plugin-svelte";
 import { defineConfig, globalIgnores } from "eslint/config";
 import ts from "typescript-eslint";
 
-import svelteConfig from "./svelte.config.js";
-
 const maxLines = (max) => ["error", { max, skipBlankLines: true, skipComments: true }];
 
 export default defineConfig(
@@ -16,7 +14,7 @@ export default defineConfig(
     linterOptions: { reportUnusedDisableDirectives: "error" },
     languageOptions: {
       parserOptions: {
-        projectService: { allowDefaultProject: ["eslint.config.js", "knip.config.js", "svelte.config.js"] },
+        projectService: { allowDefaultProject: ["eslint.config.js", "knip.config.js"] },
         tsconfigRootDir: import.meta.dirname,
         extraFileExtensions: [".svelte"],
       },
@@ -33,6 +31,6 @@ export default defineConfig(
   },
   {
     files: ["**/*.svelte", "**/*.svelte.ts"],
-    languageOptions: { parserOptions: { parser: ts.parser, svelteConfig } },
+    languageOptions: { parserOptions: { parser: ts.parser } },
   },
 );

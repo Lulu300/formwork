@@ -3,12 +3,12 @@
 <script lang="ts">
   import { open as chooseFile } from "@tauri-apps/plugin-dialog";
 
-  import { INPUT_EXTENSIONS, fileName, folderOf } from "$lib/convert";
-  import { forgetFile, relocateFile } from "$lib/history.svelte";
-  import { t } from "$lib/i18n/current.svelte";
-  import { showFailure } from "$lib/screens/settings/save.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
+  import { INPUT_EXTENSIONS, fileName, folderOf } from "#lib/convert.ts";
+  import { forgetFile, relocateFile } from "#lib/history.svelte.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { showFailure } from "#lib/screens/settings/save.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
 
   interface Props {
     /** The window is shown. */

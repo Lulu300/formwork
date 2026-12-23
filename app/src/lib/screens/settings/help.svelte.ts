@@ -2,7 +2,7 @@
 // Settings › Profiles and fields › "Mark a field in Word". A link asks for the place here,
 // and the Settings screen shows that section and scrolls to it.
 
-import { nav } from "$lib/nav.svelte";
+import { nav } from "#lib/nav.svelte.ts";
 import type { Section } from "./sections";
 
 /**

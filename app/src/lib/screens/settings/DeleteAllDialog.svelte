@@ -1,12 +1,12 @@
 <!-- "Delete all profiles" (design 08-17): offers an export first, and asks for a
      confirmation word typed in the UI language. The built-in default stays. -->
 <script lang="ts">
-  import * as api from "$lib/api/settings";
-  import { t } from "$lib/i18n/current.svelte";
-  import { reloadProfiles } from "$lib/profiles.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import * as api from "#lib/api/settings.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { reloadProfiles } from "#lib/profiles.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
   import { exportEveryProfile } from "./exports";
   import { showFailure } from "./save.svelte";
   import { bundleName, confirmationMatches } from "./sections";

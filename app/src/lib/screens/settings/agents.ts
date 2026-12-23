@@ -5,7 +5,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-import type { Language, MessageKey } from "$lib/i18n";
+import type { Language, MessageKey } from "#lib/i18n/index.ts";
 
 /** The `formwork` CLI installed with the app (the `command_line` command). */
 export interface CommandLine {

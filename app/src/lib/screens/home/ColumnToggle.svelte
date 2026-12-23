@@ -2,11 +2,11 @@
      (the simplified view). It sits on the side of the column, so the top bar places one
      on each side and only the one of the column's side shows, on the home page. -->
 <script lang="ts">
-  import type { ColumnSide } from "$lib/api/settings";
-  import { t } from "$lib/i18n/current.svelte";
-  import { nav } from "$lib/nav.svelte";
-  import { appSettings } from "$lib/settings.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
+  import type { ColumnSide } from "#lib/api/settings.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { nav } from "#lib/nav.svelte.ts";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Icon from "#lib/ui/Icon.svelte";
   import { columnShown, homeView, toggleColumn } from "./view.svelte";
 
   interface Props {
