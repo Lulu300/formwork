@@ -32,6 +32,10 @@ impl Plan {
     /// chooses the format, else `default` applies.
     pub(super) fn of(request: &ConvertRequest, default: Format) -> Result<Plan, Error> {
         let from = format_of(&request.input)?;
+        // Before the rules on formats: an output that is the input is the clearer error.
+        if let Some(output) = &request.output {
+            ensure_not_input(&request.input, output)?;
+        }
         let named = request.output.as_deref().and_then(format_named);
         let implied = named.unwrap_or(default);
         let to = match request.to.as_slice() {
@@ -335,14 +339,20 @@ pub(super) fn pdf_source(
     }))
 }
 
-/// Checks that `output` may be written: never the input file, whatever the policy
-/// ([`Error::Usage`]), and not an existing file when the policy is to fail.
-fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), Error> {
+/// Fails with [`Error::Usage`] when `output` is the input file.
+fn ensure_not_input(input: &Path, output: &Path) -> Result<(), Error> {
     // A vanished input keeps its name even when its file identity is unavailable.
     if input == output || same_file::is_same_file(input, output).unwrap_or(false) {
         return Err(Error::Usage(message::usage_output_is_input(
             output.display(),
         )));
     }
+    Ok(())
+}
+
+/// Checks that `output` may be written: never the input file, whatever the policy, and
+/// not an existing file when the policy is to fail.
+fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), Error> {
+    ensure_not_input(input, output)?;
     ensure_absent(output, policy != OnExisting::Fail)
 }

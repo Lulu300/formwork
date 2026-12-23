@@ -7,8 +7,8 @@ use std::path::Path;
 use formwork_core::FamilyPackage;
 use formwork_core::profile::ProfileStore;
 use formwork_ops::{
-    ConvertRequest, DocumentChoice, Error, Format, Part, PdfEngine, convert, document_choice,
-    document_profile, import_profiles, output_paths,
+    ConvertRequest, DocumentChoice, Error, Format, OnExisting, Part, PdfEngine, convert,
+    document_choice, document_profile, import_profiles, output_paths,
 };
 
 use crate::common::{self, CORP, Home, pixel_png, plain_docx, reviewed_docx, template};
@@ -217,19 +217,25 @@ fn an_older_review_file_is_left_alone_when_the_docx_has_no_review() {
 fn the_input_is_never_an_output_even_with_force() {
     let home = Home::new();
     let original = "---\ntitle: T\n---\nBody\n";
-    // Each input under another name, whose extension is the output's.
     let markdown = home.write("same.md", original);
-    let docx = home.write("word.docx", template());
-    for (input, name, to) in [
+    let docx = home.write("same.docx", template());
+    // Under its own name, another spelling of it, or a hard link with any extension.
+    fs::hard_link(&markdown, home.work().join("link.docx")).unwrap();
+    for (input, name, other) in [
+        (&markdown, "same.md", Format::Docx),
+        (&markdown, "./same.md", Format::Docx),
         (&markdown, "link.docx", Format::Docx),
-        (&docx, "link.md", Format::Md),
+        (&docx, "same.docx", Format::Md),
     ] {
-        fs::hard_link(input, home.work().join(name)).unwrap();
-        let mut same = request(input);
-        same.output = Some(home.work().join(name));
-        same.force = true;
-        same.to = vec![to];
-        usage(convert(&home.store(), &same), "is the input file");
+        for to in [vec![], vec![other], vec![Format::Pdf]] {
+            for on_existing in [OnExisting::Replace, OnExisting::KeepBoth] {
+                let mut same = request(input);
+                same.output = Some(home.work().join(name));
+                same.on_existing = on_existing;
+                same.to.clone_from(&to);
+                usage(convert(&home.store(), &same), "is the input file");
+            }
+        }
     }
     assert_eq!(fs::read_to_string(&markdown).unwrap(), original);
     assert_eq!(fs::read(&docx).unwrap(), template());
