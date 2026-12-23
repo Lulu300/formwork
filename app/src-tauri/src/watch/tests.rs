@@ -78,34 +78,33 @@ fn watcher(
     (watcher, rx)
 }
 
-/// The ids of the profile changes up to the one of `id`. The OS may take seconds to report
-/// a change on a busy machine, and may split a batch.
-fn ids_until(rx: &Receiver<Changes>, id: &str) -> Vec<String> {
-    let mut seen = Vec::new();
-    while !seen.iter().any(|other| other == id) {
-        let changes = rx.recv_timeout(OS_DELAY).expect("an event");
-        seen.extend(changes.profiles.into_iter().flat_map(|p| p.ids));
-    }
-    seen
-}
-
-/// Waits until the watch runs and the OS reported everything done so far in the watched
-/// profile folder `profiles`, such as its own creation, which counts as a change of every
-/// profile. Events come in order: once one names the probe alone, nothing older is left.
-/// Later probes may still be on their way.
-fn settle(profiles: &Path, rx: &Receiver<Changes>) {
+/// Does `change` again each second until `done` accepts the ids of a profile change. Once is
+/// not enough: it may come before the watch runs, a busy system may report it late or not at
+/// all, and it may share a batch with a change of the profile folder itself, which counts as
+/// a change of every profile and names none.
+fn repeat_until(
+    rx: &Receiver<Changes>,
+    change: impl Fn(),
+    mut done: impl FnMut(Vec<String>) -> bool,
+) {
     let start = Instant::now();
     while start.elapsed() < OS_DELAY {
-        let content = start.elapsed().as_nanos().to_string();
-        fs::write(package(profiles, "probe"), content).expect("probe");
-        // A probe written before the watch runs gives no event.
+        change();
         if let Ok(changes) = rx.recv_timeout(Duration::from_secs(1))
-            && changes.profiles.is_some_and(|p| p.ids == ["probe"])
+            && changes.profiles.is_some_and(|p| done(p.ids))
         {
             return;
         }
     }
-    panic!("no event names the probe alone");
+    panic!("no event for the change");
+}
+
+/// Waits until the watch runs and the OS reported everything done so far in the watched
+/// profile folder `profiles`, such as its own creation. Events come in order: once one
+/// names the probe alone, nothing older is left. Later probes may still be on their way.
+fn settle(profiles: &Path, rx: &Receiver<Changes>) {
+    let probe = || fs::write(package(profiles, "probe"), "1").expect("probe");
+    repeat_until(rx, probe, |ids| ids == ["probe"]);
 }
 
 /// The file of the profile package `id` in `folder`.
@@ -282,21 +281,23 @@ fn a_new_profile_folder_in_config_json_moves_the_watch() {
         profiles_dir: Some(new.clone()),
         ..Config::default()
     };
-    config.save(&home).expect("config");
     // The move counts as a change of every profile. The last probe may come first.
-    loop {
-        let changes = rx.recv_timeout(OS_DELAY).expect("an event");
-        let ids = changes.profiles.expect("profiles").ids;
-        if ids.is_empty() {
-            break;
-        }
-        assert_eq!(ids, ["probe"]);
-    }
+    let save = || config.save(&home).expect("config");
+    repeat_until(&rx, save, |ids| {
+        assert!(ids.is_empty() || ids == ["probe"], "{ids:?}");
+        ids.is_empty()
+    });
 
     settle(&new, &rx);
-    fs::write(package(&old, "cfg-old"), "1").expect("write in the old folder");
-    fs::write(package(&new, "cfg-new"), "1").expect("write in the new folder");
-    let seen = ids_until(&rx, "cfg-new");
+    let write = || {
+        fs::write(package(&old, "cfg-old"), "1").expect("write in the old folder");
+        fs::write(package(&new, "cfg-new"), "1").expect("write in the new folder");
+    };
+    let mut seen = Vec::new();
+    repeat_until(&rx, write, |ids| {
+        seen.extend(ids);
+        seen.iter().any(|id| id == "cfg-new")
+    });
     assert!(!seen.contains(&"cfg-old".to_owned()), "{seen:?}");
 }
 
