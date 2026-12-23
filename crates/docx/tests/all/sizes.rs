@@ -206,6 +206,115 @@ fn tbl_06_columns_word_joins_give_no_warning() {
     );
 }
 
+/// A document with a table of these rows as Word saved them: each cell by its `w:tcW`,
+/// automatic for 0, and the columns it spans.
+fn saved(table_width: &str, rows: &[&[(u32, u32)]]) -> Vec<u8> {
+    let cell = |&(width, span): &(u32, u32)| {
+        let kind = if width == 0 { "auto" } else { "dxa" };
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="{kind}"/><w:gridSpan w:val="{span}"/></w:tcPr><w:p/></w:tc>"#
+        )
+    };
+    let rows: String = rows
+        .iter()
+        .map(|row| format!("<w:tr>{}</w:tr>", row.iter().map(cell).collect::<String>()))
+        .collect();
+    minimal_docx(&format!(
+        r#"<w:tbl><w:tblPr><w:tblW {table_width}/><w:tblLayout w:type="autofit"/></w:tblPr>{rows}</w:tbl><w:p/>"#
+    ))
+}
+
+const AUTO_WIDTH: &str = r#"w:w="0" w:type="auto""#;
+
+#[test]
+fn tbl_06_one_column_set_in_word_warns() {
+    // `Columns(1).Width = 191`, on automatic widths then on equal shares.
+    let content: &[(u32, u32)] = &[(3820, 1), (0, 1), (0, 1)];
+    let page: &[(u32, u32)] = &[(3820, 1), (3008, 1), (3008, 1)];
+    for docx in [
+        saved(r#"w:w="10420" w:type="dxa""#, &[content, content]),
+        saved(r#"w:w="5455" w:type="pct""#, &[page, page]),
+    ] {
+        assert_eq!(keys(&size_warnings(&docx)), ["TBL-06.widths"]);
+    }
+}
+
+#[test]
+fn tbl_06_widths_in_whole_centimetres_warn() {
+    // 4, 5 and 8 cm on A4 with 2 cm margins: 17 shares of the page.
+    let row: &[(u32, u32)] = &[(2268, 1), (2835, 1), (4535, 1)];
+    let docx = saved(r#"w:w="9638" w:type="dxa""#, &[row, row]);
+    assert_eq!(keys(&size_warnings(&docx)), ["TBL-06.widths"]);
+}
+
+#[test]
+fn tbl_06_rounded_shares_that_change_the_width_of_a_row_warn() {
+    // One column narrowed to about an eighteenth, then a sixth, of the page.
+    for width in [500, 1502] {
+        let row: &[(u32, u32)] = &[(width, 1), (3008, 1), (3008, 1)];
+        let docx = saved(r#"w:w="5000" w:type="pct""#, &[row, row]);
+        assert_eq!(keys(&size_warnings(&docx)), ["TBL-06.widths"], "{width}");
+    }
+}
+
+#[test]
+fn tbl_06_a_table_word_only_saved_gives_no_warning() {
+    let auto: &[(u32, u32)] = &[(0, 1), (0, 1), (0, 1)];
+    let page: &[(u32, u32)] = &[(3008, 1), (3008, 1), (3008, 1)];
+    for docx in [
+        saved(AUTO_WIDTH, &[auto, auto]),
+        saved(r#"w:w="5000" w:type="pct""#, &[page, page]),
+    ] {
+        assert_eq!(size_warnings(&docx), []);
+    }
+}
+
+#[test]
+fn tbl_06_cells_joined_in_word_give_no_warning() {
+    let auto: &[(u32, u32)] = &[(0, 1), (0, 1), (0, 1)];
+    let joined: &[(u32, u32)] = &[(0, 2), (0, 1)];
+    let page: &[(u32, u32)] = &[(3008, 1), (3008, 1), (3008, 1)];
+    let two: &[(u32, u32)] = &[(6016, 2), (3008, 1)];
+    // The first two columns joined in every row, which Word makes one.
+    let one: &[(u32, u32)] = &[(6015, 1), (3008, 1)];
+    for docx in [
+        saved(AUTO_WIDTH, &[auto, joined]),
+        saved(AUTO_WIDTH, &[&[(0, 1), (0, 1)]]),
+        saved(r#"w:w="5004" w:type="pct""#, &[page, two]),
+        saved(r#"w:w="5004" w:type="pct""#, &[one, one]),
+    ] {
+        assert_eq!(size_warnings(&docx), []);
+    }
+}
+
+#[test]
+fn tbl_06_cells_split_in_word_give_no_warning() {
+    let auto: &[(u32, u32)] = &[(0, 1), (0, 1), (0, 1)];
+    let split: &[(u32, u32)] = &[(0, 1), (0, 1), (0, 1), (0, 1)];
+    // One cell of the middle column in two, then the whole column.
+    let page: &[(u32, u32)] = &[(3006, 1), (3005, 2), (3005, 1)];
+    let halves: &[(u32, u32)] = &[(3006, 1), (1502, 1), (1503, 1), (3005, 1)];
+    for docx in [
+        saved(AUTO_WIDTH, &[auto, split]),
+        saved(r#"w:w="5000" w:type="pct""#, &[page, halves]),
+        saved(r#"w:w="5000" w:type="pct""#, &[halves, halves]),
+    ] {
+        assert_eq!(size_warnings(&docx), []);
+    }
+}
+
+#[test]
+fn tbl_06_columns_added_in_word_give_no_warning() {
+    let auto: &[(u32, u32)] = &[(0, 1), (0, 1), (0, 1), (0, 1)];
+    let page: &[(u32, u32)] = &[(3006, 1), (3005, 1), (3005, 1), (3005, 1)];
+    for docx in [
+        saved(AUTO_WIDTH, &[auto, auto]),
+        saved(r#"w:w="6666" w:type="pct""#, &[page, page]),
+    ] {
+        assert_eq!(size_warnings(&docx), []);
+    }
+}
+
 #[test]
 fn sizes_out_of_range_are_read_without_overflow() {
     const HUGE: &str = "4294967295";
