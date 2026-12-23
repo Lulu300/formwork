@@ -219,7 +219,9 @@ fn an_own_write_covers_only_what_it_names() {
 /// counts.
 #[test]
 fn a_write_gives_one_debounced_event_and_an_own_write_only_hides_its_own() {
-    let profiles = Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
+    // The OS names a changed file by its resolved path.
+    let profiles = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("icons"));
+    let profiles = profiles.expect("icons");
     let targets = Targets {
         profiles: Some(profiles.clone()),
         ..Targets::default()
@@ -237,10 +239,12 @@ fn a_write_gives_one_debounced_event_and_an_own_write_only_hides_its_own() {
         changes.profiles.expect("profiles").ids
     };
 
+    let sent = Instant::now();
     for id in ["own-a", "own-a", "own-b"] {
         written(id);
     }
     assert_eq!(ids(), ["own-a", "own-b"]);
+    assert!(sent.elapsed() >= QUIET, "the watch waits for a calm moment");
     assert!(rx.recv_timeout(QUIET * 3).is_err(), "a second event");
 
     // An outside write of another profile while the app writes one: only it shows.
