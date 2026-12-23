@@ -287,6 +287,41 @@ fn tbl_06_cells_joined_in_word_give_no_warning() {
     }
 }
 
+/// Two columns joined in every row, among three, four and five: `Cell.Merge` leaves a last
+/// column of 8 twips, which the first row spans, and a selection does not.
+#[test]
+fn tbl_06_columns_joined_in_every_row_in_word_give_no_warning() {
+    let merged: [&[&[(u32, u32)]]; 5] = [
+        &[&[(6012, 1), (3011, 2)], &[(6012, 1), (3003, 1)]],
+        &[&[(3007, 1), (6016, 2)], &[(3007, 1), (6008, 1)]],
+        &[
+            &[(4508, 1), (2253, 1), (2262, 2)],
+            &[(4508, 1), (2253, 1), (2254, 1)],
+        ],
+        &[
+            &[(2254, 1), (2255, 1), (4514, 2)],
+            &[(2254, 1), (2255, 1), (4506, 1)],
+        ],
+        &[
+            &[(1803, 1), (3605, 1), (1805, 1), (1812, 2)],
+            &[(1803, 1), (3605, 1), (1805, 1), (1803, 1)],
+        ],
+    ];
+    for rows in merged {
+        let docx = saved(r#"w:w="5004" w:type="pct""#, rows);
+        assert_eq!(size_warnings(&docx), [], "{rows:?}");
+    }
+    let selected: [&[(u32, u32)]; 3] = [
+        &[(6011, 1), (3005, 1)],
+        &[(3006, 1), (6010, 1)],
+        &[(1804, 1), (3606, 1), (1803, 1), (1803, 1)],
+    ];
+    for row in selected {
+        let docx = saved(r#"w:w="5000" w:type="pct""#, &[row, row]);
+        assert_eq!(size_warnings(&docx), [], "{row:?}");
+    }
+}
+
 #[test]
 fn tbl_06_cells_split_in_word_give_no_warning() {
     let auto: &[(u32, u32)] = &[(0, 1), (0, 1), (0, 1)];

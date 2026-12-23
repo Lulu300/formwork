@@ -215,6 +215,10 @@
         },
         {
           "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_columns_joined_in_every_row_in_word_give_no_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
           "name": "tbl_06_cells_split_in_word_give_no_warning"
         },
         {
