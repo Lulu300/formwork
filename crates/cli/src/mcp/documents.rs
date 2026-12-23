@@ -51,7 +51,8 @@ struct ConvertMarkdownArgs {
     /// What to do when an output file exists. Default: `fail`.
     on_existing: Option<ExistingName>,
     /// Files to write, any of `docx`, `pdf` and `html` (a web page, from a theme). Default:
-    /// the format `output` names by its extension, else `["docx"]`, or `["pdf"]` for a language without a Word template. One PDF at most.
+    /// the format `output` names by its extension, else `["docx"]`,
+    /// or `["pdf"]` for a language without a Word template. One PDF at most.
     formats: Option<Vec<MarkdownFormat>>,
     /// PDF engine of a PDF made from the Word template; it makes the PDF from the Word
     /// template even when the document or the language asks for the theme, as
@@ -192,7 +193,8 @@ struct ConvertDocxArgs {
     force: Option<bool>,
     /// What to do when an output file exists. Default: `fail`.
     on_existing: Option<ExistingName>,
-    /// Files to write: `["md"]` (default, unless `output` ends in `.pdf`), `["pdf"]` or `["md", "pdf"]`. `html` is an
+    /// Files to write: `["md"]` (default, unless `output` ends in `.pdf`), `["pdf"]`
+    /// or `["md", "pdf"]`. `html` is an
     /// error: convert to Markdown first.
     formats: Option<Vec<DocxFormat>>,
     /// PDF engine. Default: the `formwork: pdf_engine` option embedded in the DOCX, else the

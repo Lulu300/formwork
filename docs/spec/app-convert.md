@@ -45,7 +45,7 @@ What the CLI and the MCP server switch for one conversion, the work screen switc
 | PDF engine | Default with the name that applies, Automatic, Word, LibreOffice and ONLYOFFICE as the Settings probe found them (all while it has no answer), and Theme for a Markdown input whose profile has a theme and a Word template. Shown only while the conversion writes a PDF that can come from Word. Choosing Theme or a Word engine moves the PDF source of the output row. When they disagree, the row moves this choice back to Default |
 | Layout, typography | Profile default (yes or no) / No |
 | Formulas, Mermaid diagrams | Profile default, or Document default when the front matter sets `formwork: math` or `mermaid` / Yes / No |
-| Output name or path (`output`) | A bare name goes in the output folder shown, a path is used as typed. While a PDF or a web page is written, the extension must fit the first output; the area says at once which extensions fit |
+| Output name or path (`output`) | A bare name goes in the output folder shown, a path is used as typed. The extension must fit the first output; a DOCX or a Markdown alone also takes no extension or one that names no format. The area says at once which extensions fit. The ticked formats decide what is written, never the name |
 
 - The engine's default is the Settings engine, else the document's `formwork: pdf_engine`, else the profile's.
 - The request carries `skip_layout`, `skip_typography`, `math` and `mermaid` only when set and only for a Markdown input, so a Word input never gets `PDF-10.options-unused`. `output` and `pdf_engine` go with both.
