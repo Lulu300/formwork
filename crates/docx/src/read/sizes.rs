@@ -21,6 +21,12 @@ use crate::write::xml::HANGING;
 
 /// Widths this close are the same, in twips: one point, which nobody sets on purpose.
 const SAME_WIDTH: u32 = 20;
+/// How far from a share of the room Word writes a column it has split or joined, in twips.
+const ROUNDING: u32 = 4;
+/// The most shares of the room a width that far from one is still taken for, which covers
+/// a column split in two among up to six: with more, widths people type in whole
+/// centimetres would pass too.
+const ROUNDED_SHARES: u32 = 12;
 /// Picture sides this close are the same, in EMUs: LibreOffice rounds the page, its margins
 /// and the picture to a twip each.
 const SAME_SIDE: u64 = 3 * EMU_PER_TWIP;
@@ -192,8 +198,9 @@ impl Reader<'_> {
 }
 
 /// Whether the `rows` of `table` have cells of widths Formwork does not write: it writes
-/// automatic ones, or equal shares of the page. A table with a fixed layout has none, as
-/// nothing tells who set them: LibreOffice fixes every table at the widths it draws.
+/// automatic ones, or equal shares of the page, never both in one table, and neither does
+/// Word unless somebody sets a width. A table with a fixed layout has none, as nothing
+/// tells who set them: LibreOffice fixes every table at the widths it draws.
 fn has_own_widths(table: &Node, rows: &[&Node], text_width: u32) -> bool {
     let property = |name| table.child("w:tblPr").and_then(|p| p.child(name));
     if property("w:tblLayout").is_some_and(|layout| layout.attr("w:type") == Some("fixed")) {
@@ -204,16 +211,23 @@ fn has_own_widths(table: &Node, rows: &[&Node], text_width: u32) -> bool {
         .and_then(|width| width.attr("w:w")?.parse().ok())
         .filter(|width| *width > 0)
         .unwrap_or(text_width);
+    let cells = || {
+        rows.iter()
+            .flat_map(|row| row.elements().filter(|c| c.name == "w:tc"))
+    };
+    let automatic =
+        cells().any(|cell| width_of(cell).and_then(|w| w.attr("w:type")) == Some("auto"));
     // The width of each cell, and of each column it spans.
-    let widths: Vec<(u32, u32)> = rows
-        .iter()
-        .flat_map(|row| row.elements().filter(|c| c.name == "w:tc"))
+    let widths: Vec<(u32, u32)> = cells()
         .filter_map(|cell| {
             let width = preferred_width(cell, room)?;
             let span = u32::try_from(grid_span(cell)).unwrap_or(u32::MAX);
             Some((width, width / span))
         })
         .collect();
+    if automatic && !widths.is_empty() {
+        return true;
+    }
     let each = || widths.iter().map(|(_, column)| *column);
     let (Some(least), Some(most)) = (each().min(), each().max()) else {
         return false;
@@ -228,17 +242,51 @@ fn has_own_widths(table: &Node, rows: &[&Node], text_width: u32) -> bool {
         .fold(0, |share, (width, _)| gcd(share, *width));
     let shares = room / share.max(1);
     let columns = u32::from(MAX_COLUMNS);
-    shares > columns || room % share.max(1) >= columns
+    let uneven = shares > columns || room % share.max(1) >= columns;
+    // Word writes what it has split or joined in twips; a percentage is somebody's.
+    let percent = cells().any(|cell| width_of(cell).and_then(|w| w.attr("w:type")) == Some("pct"));
+    uneven && (percent || !(rows_fill(rows, room) && rounded_shares(&widths, room)))
+}
+
+/// Whether every row that has widths still adds up to the `room`, within the rounding of
+/// its cells: a split or a join keeps the width of a row, setting one column changes it.
+fn rows_fill(rows: &[&Node], room: u32) -> bool {
+    rows.iter().all(|row| {
+        let (mut total, mut cells) = (0, 0);
+        for cell in row.elements().filter(|c| c.name == "w:tc") {
+            if let Some(width) = preferred_width(cell, room) {
+                total += u64::from(width);
+                cells += 1;
+            }
+        }
+        cells == 0 || total.abs_diff(u64::from(room)) <= u64::from(ROUNDING) * cells
+    })
+}
+
+/// Whether every width is a whole number of one share of the `room`, as Word rounds them.
+fn rounded_shares(widths: &[(u32, u32)], room: u32) -> bool {
+    (1..=ROUNDED_SHARES).any(|shares| {
+        let share = f64::from(room) / f64::from(shares);
+        widths.iter().all(|(width, _)| {
+            let whole = (f64::from(*width) / share).round();
+            whole >= 1.0 && (f64::from(*width) - whole * share).abs() <= f64::from(ROUNDING)
+        })
+    })
 }
 
 fn gcd(a: u32, b: u32) -> u32 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
+/// The `w:tcW` of a `cell`.
+fn width_of(cell: &Node) -> Option<&Node> {
+    cell.child("w:tcPr")?.child("w:tcW")
+}
+
 /// The width the `cell` of a table with `available` twips asks for, in twips; `None` for
 /// an automatic one. A `pct` width counts fiftieths of a percent.
 fn preferred_width(cell: &Node, available: u32) -> Option<u32> {
-    let width = cell.child("w:tcPr")?.child("w:tcW")?;
+    let width = width_of(cell)?;
     let value: u32 = width.attr("w:w")?.parse().ok().filter(|w| *w > 0)?;
     match width.attr("w:type") {
         Some("dxa") | None => Some(value),
