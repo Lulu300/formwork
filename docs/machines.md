@@ -16,7 +16,7 @@ The GitHub repository is public and receives every push. The Bitwarden SSH agent
 
 ## Runners
 
-- **Mac.** The user's laptop. Start its runner when a macOS job is ready and stop it afterwards. A job may last 60 minutes, a limit in the runner's `config.yml` shared with other projects. The `package` job uploads about 92 MB: check for packet loss before you start it, and publish the release from `vm-agents` when the link is poor.
+- **Mac.** The user's laptop. Start its runner when a macOS job is ready and stop it afterwards. A job may last 90 minutes, a limit in the runner's `config.yml` shared with other projects. Start the `package` job on a calm Mac: under a load of 50 to 90, its first cargo call took 41 minutes. It uses almost no network until it uploads its files at the end, 185 MB in about 4 minutes on tethering: check for packet loss before you start it, and publish the release from `vm-agents` when the link is poor.
 - **Linux.** Its jobs run in a Docker-in-Docker container on the home server. A failed or cancelled job can leave its container and a volume of several GB there. Find the CI container with `docker ps` on the home server. Inside it, remove only containers and volumes whose mount is `/workspace/<owner>/formwork`.
 - **Windows.** A virtual machine on the same home server.
 
