@@ -58,7 +58,7 @@ fn no_theme_helper(result: Result<Output<Converted>, Error>) {
 
 /// An installed profile `id`: the default profile with a theme part. With `pdf_default`,
 /// its language makes its PDF from the theme by default.
-fn install_themed_profile(home: &Home, id: &str, pdf_default: bool) {
+pub(crate) fn install_themed_profile(home: &Home, id: &str, pdf_default: bool) {
     let mut profile = default_profile();
     profile.id = id.into();
     let mut package = common::package(profile);

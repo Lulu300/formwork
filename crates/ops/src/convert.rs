@@ -40,8 +40,9 @@ pub struct ConvertRequest {
     /// [`output_paths`] for its name. It names the document (DOCX or Markdown) when one is
     /// asked for, else the PDF, else the web page; the other outputs take its name. With
     /// an empty `to`, an extension `.docx`, `.md`, `.markdown`, `.pdf`, `.html` or `.htm`
-    /// chooses the format. One of these, or `.docm`, must match the file it names, and a
-    /// PDF or a web page needs its own ([`Error::Usage`]).
+    /// chooses the format. One of these, or `.docm`, must match the file it names. Another
+    /// one, or none, is accepted only for a document that is the only output
+    /// ([`Error::Usage`]).
     pub output: Option<PathBuf>,
     /// Folder for the outputs when `output` is not set, instead of the input's folder. The
     /// names stay the default ones, with their warnings (PRF-02). The app's Settings folder;

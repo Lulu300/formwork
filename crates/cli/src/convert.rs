@@ -18,7 +18,8 @@ pub(crate) struct ConvertArgs {
     /// Output file. It names the document when one is asked for, else the PDF, else the web
     /// page; the other outputs take its name. Without --to, its extension (.docx, .md,
     /// .markdown, .pdf, .html or .htm) chooses the format. The extension must match the
-    /// file it names; a DOCX or Markdown may have none or an unknown one, not .docm.
+    /// file it names; only a DOCX or Markdown written alone may have none or an unknown one,
+    /// and a DOCX never .docm.
     /// Default: next to the input, named by the profile.
     #[arg(short, long)]
     output: Option<PathBuf>,

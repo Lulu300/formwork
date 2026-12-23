@@ -41,8 +41,8 @@ struct ConvertMarkdownArgs {
     /// Absolute path of the first file to write: the DOCX, else the PDF, else the web page.
     /// The other files take its name. Without `formats`, its extension (`.docx`, `.pdf`,
     /// `.html` or `.htm`) chooses the format. The extension must match the file it names; a
-    /// DOCX may have none or an unknown one, not `.docm`. Default: next to the Markdown,
-    /// named by the profile.
+    /// DOCX written alone may have none or an unknown one, never `.docm`. Default: next to the
+    /// Markdown, named by the profile.
     output: Option<String>,
     /// Convert even when required fields are empty.
     allow_missing: Option<bool>,
@@ -187,7 +187,7 @@ struct ConvertDocxArgs {
     /// Absolute path of the Markdown to write, or of the PDF when `formats` is `["pdf"]`. A PDF next
     /// to the Markdown takes its name. Without `formats`, an extension `.pdf` asks for the
     /// PDF. The extension must match the file it names (`.md`, `.markdown` or `.pdf`); a
-    /// Markdown may have none or an unknown one. Default: next to the DOCX.
+    /// Markdown written alone may have none or an unknown one. Default: next to the DOCX.
     output: Option<String>,
     /// Overwrite existing output files; the same as `on_existing: replace`.
     force: Option<bool>,

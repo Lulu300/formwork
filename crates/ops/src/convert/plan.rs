@@ -68,10 +68,12 @@ impl Plan {
         default_document: &Path,
     ) -> Result<Paths, Error> {
         let named = request.output.as_deref();
-        // An extension Formwork does not know, or none, may name a document, never a PDF
-        // or a web page. `.docm` counts as known: Word refuses a DOCX under that name.
+        // An extension Formwork does not know, or none, may name a document that is the
+        // only output. `.docm` counts as known: Word refuses a DOCX under that name.
         let checked = named.filter(|output| {
             !self.document
+                || self.pdf
+                || self.html
                 || format_named(output).is_some()
                 || extension_of(output).as_deref() == Some("docm")
         });

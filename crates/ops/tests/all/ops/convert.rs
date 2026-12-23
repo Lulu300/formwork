@@ -13,6 +13,7 @@ use formwork_ops::{
 
 use crate::common::{self, CORP, Home, pixel_png, plain_docx, reviewed_docx, template};
 use crate::ops::{SPEC_FR, already_exists, converted, ids, install_bilingual, request, usage};
+use crate::pdf::install_themed_profile;
 
 #[test]
 fn markdown_output_is_named_from_the_output_name_pattern() {
@@ -693,7 +694,28 @@ fn an_output_whose_extension_names_another_format_is_refused() {
     }
     assert!(!home.work().join("out").exists());
 
-    // For a document, another extension or none stays accepted.
+    // Nor does a document written with a PDF or a web page.
+    install_themed_profile(&home, "themed", false);
+    for (input, to, accepted) in [
+        (&markdown, [Docx, Pdf], "end in .docx"),
+        (&markdown, [Docx, Html], "end in .docx"),
+        (&docx, [Md, Pdf], "end in .md"),
+    ] {
+        for name in ["notes.txt", "notes"] {
+            let mut asked = request(input);
+            asked.to = to.to_vec();
+            // A Word document and a web page need a profile with both parts.
+            if to.contains(&Html) {
+                asked.profile = Some("themed".into());
+            }
+            asked.output = Some(home.work().join("out").join(name));
+            usage(convert(&home.store(), &asked), accepted);
+            usage(output_paths(&home.store(), &asked), accepted);
+        }
+    }
+    assert!(!home.work().join("out").exists());
+
+    // For a document alone, another extension or none stays accepted.
     for (input, name) in [
         (&markdown, "notes.txt"),
         (&markdown, "notes"),
