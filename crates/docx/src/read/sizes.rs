@@ -21,8 +21,9 @@ use crate::write::xml::HANGING;
 
 /// Widths this close are the same, in twips: one point, which nobody sets on purpose.
 const SAME_WIDTH: u32 = 20;
-/// How far from a share of the room Word writes a column it has split or joined, in twips.
-const ROUNDING: u32 = 4;
+/// How far from a share of the room Word writes a column it has split or joined, in twips:
+/// half a point. Word was up to 9.3 away, for two columns of three joined in every row.
+const ROUNDING: u32 = 10;
 /// The most shares of the room a width that far from one is still taken for, which covers
 /// a column split in two among up to six: with more, widths people type in whole
 /// centimetres would pass too.
