@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ProfileFamily, Typography, Variant } from "$lib/api/profile";
-import type { StyleKind, TemplateStyle } from "$lib/api/templates";
+import type { ProfileFamily, Typography, Variant } from "#lib/api/profile.ts";
+import type { StyleKind, TemplateStyle } from "#lib/api/templates.ts";
 import {
   advancedChanges,
   ADVANCED_OPTIONS,

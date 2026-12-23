@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { Output, Warning } from "$lib/api/results";
-import type { ReplacedField, TemplateCheck, TemplateReport } from "$lib/api/templates";
+import type { Output, Warning } from "#lib/api/results.ts";
+import type { ReplacedField, TemplateCheck, TemplateReport } from "#lib/api/templates.ts";
 import { pendingCheck, replaceSummary } from "./replace";
 
 const warning = (id: string, message: string): Warning => ({ id, message, location: null });

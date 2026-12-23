@@ -1,12 +1,12 @@
 <!-- Where the body starts in the Word template of one language, from its card's WORD "⋯"
      or the check's "Changer le début du corps" (4.2). The choice is a draft until Save. -->
 <script lang="ts">
-  import type * as api from "$lib/api/profile";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import Select from "$lib/ui/Select.svelte";
+  import type * as api from "#lib/api/profile.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import Select from "#lib/ui/Select.svelte";
 
   interface Props {
     /** The profile name. */

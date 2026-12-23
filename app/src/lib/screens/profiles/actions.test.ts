@@ -1,19 +1,19 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ProfileFamily } from "$lib/api/profile";
-import type { CheckProblem, TemplateCheck } from "$lib/api/templates";
-import * as convertApi from "$lib/api/convert";
-import * as documentsApi from "$lib/api/documents";
-import * as profilesApi from "$lib/api/profiles";
-import * as templatesApi from "$lib/api/templates";
-import { reloadProfiles } from "$lib/profiles.svelte";
-import { toasts } from "$lib/ui/toasts.svelte";
+import type { ProfileFamily } from "#lib/api/profile.ts";
+import type { CheckProblem, TemplateCheck } from "#lib/api/templates.ts";
+import * as convertApi from "#lib/api/convert.ts";
+import * as documentsApi from "#lib/api/documents.ts";
+import * as profilesApi from "#lib/api/profiles.ts";
+import * as templatesApi from "#lib/api/templates.ts";
+import { reloadProfiles } from "#lib/profiles.svelte.ts";
+import { toasts } from "#lib/ui/toasts.svelte.ts";
 import { checkTemplateNow, deleteProfile, newMarkdownDocument } from "./actions";
 import { ProfileEditor } from "./profile-editor.svelte";
 
-vi.mock("$lib/profiles.svelte", async (original) => ({
-  ...(await original<typeof import("$lib/profiles.svelte")>()),
+vi.mock("#lib/profiles.svelte.ts", async (original) => ({
+  ...(await original<typeof import("#lib/profiles.svelte.ts")>()),
   reloadProfiles: vi.fn(),
   findProfile: () => structuredClone(installed),
 }));
@@ -29,20 +29,20 @@ const installed = {
 } as unknown as ProfileFamily;
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
-vi.mock("$lib/api/convert", async (original) => ({
-  ...(await original<typeof import("$lib/api/convert")>()),
+vi.mock("#lib/api/convert.ts", async (original) => ({
+  ...(await original<typeof import("#lib/api/convert.ts")>()),
   revealPath: vi.fn(),
 }));
-vi.mock("$lib/api/documents", async (original) => ({
-  ...(await original<typeof import("$lib/api/documents")>()),
+vi.mock("#lib/api/documents.ts", async (original) => ({
+  ...(await original<typeof import("#lib/api/documents.ts")>()),
   newDocument: vi.fn(),
 }));
-vi.mock("$lib/api/profiles", async (original) => ({
-  ...(await original<typeof import("$lib/api/profiles")>()),
+vi.mock("#lib/api/profiles.ts", async (original) => ({
+  ...(await original<typeof import("#lib/api/profiles.ts")>()),
   removeProfile: vi.fn(),
 }));
-vi.mock("$lib/api/templates", async (original) => ({
-  ...(await original<typeof import("$lib/api/templates")>()),
+vi.mock("#lib/api/templates.ts", async (original) => ({
+  ...(await original<typeof import("#lib/api/templates.ts")>()),
   acceptTemplate: vi.fn(),
   checkTemplate: vi.fn(),
   pendingTemplates: vi.fn(),

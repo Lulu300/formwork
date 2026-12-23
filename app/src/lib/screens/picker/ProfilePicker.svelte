@@ -9,22 +9,22 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
 
-  import type { DetectedLanguage } from "$lib/api/documents";
-  import type { ProfileFamily } from "$lib/api/profile";
-  import FoldHeading from "$lib/components/FoldHeading.svelte";
-  import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
-  import ProfileFilters from "$lib/components/ProfileFilters.svelte";
-  import { fileName, folderOf } from "$lib/convert";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
-  import { shownProfiles } from "$lib/organization.svelte";
-  import { builtInThemes, findTheme, outputsFilter } from "$lib/parts.svelte";
-  import type { GroupBy } from "$lib/profiles/list";
-  import { findProfile, languageInText } from "$lib/profiles.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import SearchField from "$lib/ui/SearchField.svelte";
+  import type { DetectedLanguage } from "#lib/api/documents.ts";
+  import type { ProfileFamily } from "#lib/api/profile.ts";
+  import FoldHeading from "#lib/components/FoldHeading.svelte";
+  import OrganizationBanner from "#lib/components/OrganizationBanner.svelte";
+  import ProfileFilters from "#lib/components/ProfileFilters.svelte";
+  import { fileName, folderOf } from "#lib/convert.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { shownProfiles } from "#lib/organization.svelte.ts";
+  import { builtInThemes, findTheme, outputsFilter } from "#lib/parts.svelte.ts";
+  import type { GroupBy } from "#lib/profiles/list.ts";
+  import { findProfile, languageInText } from "#lib/profiles.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import SearchField from "#lib/ui/SearchField.svelte";
   import PickerCard from "./PickerCard.svelte";
   import { type Preselection, pickerGroups, pickerThemes, variantFor } from "./picker";
 

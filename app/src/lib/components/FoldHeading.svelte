@@ -1,7 +1,7 @@
 <!-- The heading of a group of profiles, which folds and unfolds the group: a chevron, the
      name of the group and how many it holds. -->
 <script lang="ts">
-  import Icon from "$lib/ui/Icon.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
 
   interface Props {
     name: string;

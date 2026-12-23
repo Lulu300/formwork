@@ -5,8 +5,8 @@
   import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
   import { onMount } from "svelte";
 
-  import type * as api from "$lib/api/home";
-  import { t } from "$lib/i18n/current.svelte";
+  import type * as api from "#lib/api/home.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
   import {
     defaultProfileId,
     folderName,
@@ -15,15 +15,15 @@
     reloadPinned,
     themeLabel,
     unpinFolder,
-  } from "$lib/pinned.svelte";
-  import { findProfile } from "$lib/profiles.svelte";
-  import LinkButton from "$lib/ui/LinkButton.svelte";
-  import { showFailure } from "$lib/screens/settings/save.svelte";
-  import { appSettings } from "$lib/settings.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Card from "$lib/ui/Card.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
+  } from "#lib/pinned.svelte.ts";
+  import { findProfile } from "#lib/profiles.svelte.ts";
+  import LinkButton from "#lib/ui/LinkButton.svelte";
+  import { showFailure } from "#lib/screens/settings/save.svelte.ts";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Card from "#lib/ui/Card.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
   import PinDialog from "./PinDialog.svelte";
 
   let editing = $state(false);

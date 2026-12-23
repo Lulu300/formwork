@@ -1,7 +1,7 @@
 <!-- The message (toast) shown, at the bottom right, with its optional actions and ✕.
      Screen readers hear each new message. Lives once in the shell. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import { dismissToast, toasts } from "./toasts.svelte";

@@ -5,17 +5,17 @@
      language. A built-in theme shows its sketch and name, and the language it writes in,
      the document's as found, which a list changes; it has no starter. -->
 <script lang="ts">
-  import type { BuiltInTheme } from "$lib/api/convert";
-  import type { ProfileFamily } from "$lib/api/profile";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
-  import { type Parts, familyParts } from "$lib/parts";
+  import type { BuiltInTheme } from "#lib/api/convert.ts";
+  import type { ProfileFamily } from "#lib/api/profile.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { type Parts, familyParts } from "#lib/parts.ts";
   import { knownLanguage, LANGUAGES, languageName, profileDetails, profileTitle } from "../profiles/list";
-  import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
-  import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Select, { type SelectOption } from "$lib/ui/Select.svelte";
-  import type { WorkProfile } from "$lib/work.svelte";
+  import ThemeCover from "#lib/screens/picker/ThemeCover.svelte";
+  import ProfileCover from "#lib/screens/profiles/ProfileCover.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import Select, { type SelectOption } from "#lib/ui/Select.svelte";
+  import type { WorkProfile } from "#lib/work.svelte.ts";
 
   interface Props {
     /** The profile, or a built-in theme with `theme`. */

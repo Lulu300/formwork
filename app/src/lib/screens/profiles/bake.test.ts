@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type * as api from "$lib/api/layout";
-import { type Language, type MessageKey, translate } from "$lib/i18n";
+import type * as api from "#lib/api/layout.ts";
+import { type Language, type MessageKey, translate } from "#lib/i18n/index.ts";
 import {
   bakePlan,
   bakeRows,

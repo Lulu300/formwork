@@ -1,10 +1,10 @@
 // Profile picker logic that does not touch the UI: the profile shown first and
 // preselected, the variant a click picks, and the groups of cards.
 
-import type { BuiltInTheme } from "$lib/api/convert";
-import type { ProfileFamily } from "$lib/api/profile";
-import { type PartsFilter, filterByParts } from "$lib/parts";
-import { filterProfiles, folded, type GroupBy, groupProfiles } from "$lib/profiles/list";
+import type { BuiltInTheme } from "#lib/api/convert.ts";
+import type { ProfileFamily } from "#lib/api/profile.ts";
+import { type PartsFilter, filterByParts } from "#lib/parts.ts";
+import { filterProfiles, folded, type GroupBy, groupProfiles } from "#lib/profiles/list.ts";
 
 /** Why a profile is preselected: the file names it, the pinned folder sets it, or the Settings default. */
 export type PreselectReason = "file" | "folder" | "default";

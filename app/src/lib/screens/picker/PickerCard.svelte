@@ -2,15 +2,15 @@
      and languages. A click on the cover picks the profile in `lang`; a language pill picks
      another variant. A built-in theme shows its sketch, name and purpose, without languages. -->
 <script lang="ts">
-  import type { BuiltInTheme } from "$lib/api/convert";
-  import type { ProfileFamily } from "$lib/api/profile";
-  import PartsChip from "$lib/components/PartsChip.svelte";
-  import { t } from "$lib/i18n/current.svelte";
-  import { familyParts } from "$lib/parts";
-  import { profileDetails, profileTitle } from "$lib/profiles/list";
-  import { languageInText } from "$lib/profiles.svelte";
-  import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
-  import LangPills from "$lib/ui/LangPills.svelte";
+  import type { BuiltInTheme } from "#lib/api/convert.ts";
+  import type { ProfileFamily } from "#lib/api/profile.ts";
+  import PartsChip from "#lib/components/PartsChip.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { familyParts } from "#lib/parts.ts";
+  import { profileDetails, profileTitle } from "#lib/profiles/list.ts";
+  import { languageInText } from "#lib/profiles.svelte.ts";
+  import ProfileCover from "#lib/screens/profiles/ProfileCover.svelte";
+  import LangPills from "#lib/ui/LangPills.svelte";
   import ThemeCover from "./ThemeCover.svelte";
 
   interface Props {

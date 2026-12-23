@@ -4,20 +4,20 @@
 
 import { save } from "@tauri-apps/plugin-dialog";
 
-import type { ProfileFamily } from "$lib/api/profile";
-import * as convertApi from "$lib/api/convert";
-import * as documentsApi from "$lib/api/documents";
-import * as profilesApi from "$lib/api/profiles";
-import * as resultsApi from "$lib/api/results";
-import * as templatesApi from "$lib/api/templates";
-import { fileName } from "$lib/convert";
-import { fieldLabel, t } from "$lib/i18n/current.svelte";
-import { PROFILE_EXTENSIONS } from "$lib/profiles/files";
-import { noteWarnings, reloadProfiles } from "$lib/profiles.svelte";
-import { showToast } from "$lib/ui/toasts.svelte";
+import type { ProfileFamily } from "#lib/api/profile.ts";
+import * as convertApi from "#lib/api/convert.ts";
+import * as documentsApi from "#lib/api/documents.ts";
+import * as profilesApi from "#lib/api/profiles.ts";
+import * as resultsApi from "#lib/api/results.ts";
+import * as templatesApi from "#lib/api/templates.ts";
+import { fileName } from "#lib/convert.ts";
+import { fieldLabel, t } from "#lib/i18n/current.svelte.ts";
+import { PROFILE_EXTENSIONS } from "#lib/profiles/files.ts";
+import { noteWarnings, reloadProfiles } from "#lib/profiles.svelte.ts";
+import { showToast } from "#lib/ui/toasts.svelte.ts";
 import type { ProfileEditor } from "./profile-editor.svelte";
 import { pendingCheck } from "./replace";
-import { revealLabel } from "$lib/work.svelte";
+import { revealLabel } from "#lib/work.svelte.ts";
 
 /** Deletes the installed profile, refreshes the list and says so. A failure rejects with the command error. */
 export async function deleteProfile(profile: ProfileFamily): Promise<void> {

@@ -6,7 +6,7 @@
 
 import type { Attachment } from "svelte/attachments";
 
-import { nav } from "$lib/nav.svelte";
+import { nav } from "#lib/nav.svelte.ts";
 
 /** The panel of the top bar tab an element sits in, if any (`+page.svelte`). */
 const panelOf = (element: Element) => element.closest("[role=tabpanel][id^=panel-]");

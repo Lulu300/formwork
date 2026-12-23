@@ -6,28 +6,28 @@
      the window gets the focus, when a pinned folder changes and when the Convert tab is shown
      again. -->
 <script lang="ts">
-  import LoadFailed from "$lib/ui/LoadFailed.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import LoadFailed from "#lib/ui/LoadFailed.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
   import { open as chooseFile } from "@tauri-apps/plugin-dialog";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { onMount, untrack } from "svelte";
 
-  import type { Conversion } from "$lib/api/home";
-  import * as eventsApi from "$lib/api/events";
-  import * as homeApi from "$lib/api/home";
-  import * as resultsApi from "$lib/api/results";
-  import { INPUT_EXTENSIONS, fileName, inputFormat } from "$lib/convert";
-  import { MOST_RECENTS, history } from "$lib/history.svelte";
-  import { t } from "$lib/i18n/current.svelte";
-  import { nav } from "$lib/nav.svelte";
-  import { openFromHome, pinned } from "$lib/pinned.svelte";
-  import { showFailure } from "$lib/screens/settings/save.svelte";
-  import { appSettings } from "$lib/settings.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import DropZone from "$lib/ui/DropZone.svelte";
-  import { windowOpen } from "$lib/ui/Modal.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
-  import { pickerHooks } from "$lib/work.svelte";
+  import type { Conversion } from "#lib/api/home.ts";
+  import * as eventsApi from "#lib/api/events.ts";
+  import * as homeApi from "#lib/api/home.ts";
+  import * as resultsApi from "#lib/api/results.ts";
+  import { INPUT_EXTENSIONS, fileName, inputFormat } from "#lib/convert.ts";
+  import { MOST_RECENTS, history } from "#lib/history.svelte.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { nav } from "#lib/nav.svelte.ts";
+  import { openFromHome, pinned } from "#lib/pinned.svelte.ts";
+  import { showFailure } from "#lib/screens/settings/save.svelte.ts";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import DropZone from "#lib/ui/DropZone.svelte";
+  import { windowOpen } from "#lib/ui/Modal.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
+  import { pickerHooks } from "#lib/work.svelte.ts";
   import FolderColumn from "./FolderColumn.svelte";
   import RecentList from "./RecentList.svelte";
   import { oneAtATime } from "./home";
@@ -158,8 +158,8 @@
   async function startDocument() {
     const into = folder?.path;
     const [{ default: PickerScreen }, { newMarkdownDocument }] = await Promise.all([
-      import("$lib/screens/picker/PickerScreen.svelte"),
-      import("$lib/screens/profiles/actions"),
+      import("#lib/screens/picker/PickerScreen.svelte"),
+      import("#lib/screens/profiles/actions.ts"),
     ]);
     nav.openOverlay(PickerScreen, {
       mode: "starter" as const,

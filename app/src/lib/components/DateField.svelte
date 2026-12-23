@@ -2,11 +2,11 @@
      a calendar that writes the picked day in the field's format (FMT-07). An unedited
      `{date: ...}` default is an ISO day in the form's value and shows in the field's format. -->
 <script lang="ts">
-  import type { FormField } from "$lib/api/documents";
+  import type { FormField } from "#lib/api/documents.ts";
   import { isDefaultShown } from "../form-values";
-  import { isoOf, writeDay } from "$lib/form-dates";
-  import { t } from "$lib/i18n/current.svelte";
-  import DatePicker from "$lib/ui/DatePicker.svelte";
+  import { isoOf, writeDay } from "#lib/form-dates.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import DatePicker from "#lib/ui/DatePicker.svelte";
 
   interface Props {
     id: string;

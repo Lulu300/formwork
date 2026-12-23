@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import detail from "$lib/components/TechnicalDetail.svelte?raw";
+import detail from "#lib/components/TechnicalDetail.svelte?raw";
 import modal from "./Modal.svelte?raw";
 
 /** The declarations of the CSS rule `selector` in the `<style>` of a component. */

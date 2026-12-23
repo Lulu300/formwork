@@ -2,11 +2,11 @@
      language by copying the variant shown: its template, fields, typography and layout,
      saved at once. The Layout tab lists only the languages with a Word template. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import { LANGUAGES, languageName } from "$lib/profiles/list";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Menu from "$lib/ui/Menu.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { LANGUAGES, languageName } from "#lib/profiles/list.ts";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Menu from "#lib/ui/Menu.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
 
   interface Props {

@@ -11,22 +11,22 @@
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
 
-  import type { ThemeRecord, TocShow } from "$lib/api/profile";
-  import * as eventsApi from "$lib/api/events";
-  import * as themesApi from "$lib/api/themes";
-  import type { MessageKey } from "$lib/i18n";
-  import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import { DEFAULT_THEME } from "$lib/parts";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Menu from "$lib/ui/Menu.svelte";
-  import { picture } from "$lib/ui/picture.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Select from "$lib/ui/Select.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
-  import { imageUrl, languageInText } from "$lib/profiles.svelte";
-  import { confirm } from "$lib/ui/alerts.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import type { ThemeRecord, TocShow } from "#lib/api/profile.ts";
+  import * as eventsApi from "#lib/api/events.ts";
+  import * as themesApi from "#lib/api/themes.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { fieldLabel, t } from "#lib/i18n/current.svelte.ts";
+  import { DEFAULT_THEME } from "#lib/parts.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Menu from "#lib/ui/Menu.svelte";
+  import { picture } from "#lib/ui/picture.svelte.ts";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import Select from "#lib/ui/Select.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
+  import { imageUrl, languageInText } from "#lib/profiles.svelte.ts";
+  import { confirm } from "#lib/ui/alerts.svelte.ts";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
   import { drops, takeDrops } from "./drops.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import Rule from "./Rule.svelte";

@@ -11,9 +11,9 @@ import type {
   LayoutKey,
   PageNumbers,
   StyleProperty,
-} from "$lib/api/layout";
-import type { Warning } from "$lib/api/results";
-import type { Language, MessageKey } from "$lib/i18n";
+} from "#lib/api/layout.ts";
+import type { Warning } from "#lib/api/results.ts";
+import type { Language, MessageKey } from "#lib/i18n/index.ts";
 import { type EditorChange, styleName } from "./layout";
 
 /** A translation function, as `t` of the UI. */

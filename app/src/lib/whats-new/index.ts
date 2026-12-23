@@ -2,7 +2,7 @@
 // Updates): one Markdown file per app language in this folder, embedded at build and read
 // only when the window shows. Their format is at the top of each file.
 
-import type { Language } from "$lib/i18n";
+import type { Language } from "#lib/i18n/index.ts";
 
 /** What one release brings, in a few lines for the people who use the app. */
 export interface Release {

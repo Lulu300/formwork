@@ -12,20 +12,20 @@
      4.7 indent, justification and line spacing, LAY-17), images (4.7, LAY-13, LAY-14,
      LAY-19) and the document; lengths show and are typed in centimetres. -->
 <script lang="ts">
-  import LoadFailed from "$lib/ui/LoadFailed.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
-  import type { LayoutReport, PageNumberFormat, PageNumberPosition } from "$lib/api/layout";
-  import * as resultsApi from "$lib/api/results";
-  import * as templatesApi from "$lib/api/templates";
-  import { t, uiLanguage } from "$lib/i18n/current.svelte";
-  import { languageInText } from "$lib/profiles.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import ChoiceChip from "$lib/ui/ChoiceChip.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import NumberField from "$lib/ui/NumberField.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Select from "$lib/ui/Select.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
+  import LoadFailed from "#lib/ui/LoadFailed.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
+  import type { LayoutReport, PageNumberFormat, PageNumberPosition } from "#lib/api/layout.ts";
+  import * as resultsApi from "#lib/api/results.ts";
+  import * as templatesApi from "#lib/api/templates.ts";
+  import { t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import { languageInText } from "#lib/profiles.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import ChoiceChip from "#lib/ui/ChoiceChip.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import NumberField from "#lib/ui/NumberField.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import Select from "#lib/ui/Select.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
   import {
     breaksAfterToc,
     captionSample,

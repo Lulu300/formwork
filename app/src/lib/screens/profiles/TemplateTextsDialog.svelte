@@ -8,19 +8,19 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import type { Warning } from "$lib/api/results";
-  import type { TemplateText } from "$lib/api/templates";
-  import * as resultsApi from "$lib/api/results";
-  import * as templatesApi from "$lib/api/templates";
-  import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import SearchField from "$lib/ui/SearchField.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import type { Warning } from "#lib/api/results.ts";
+  import type { TemplateText } from "#lib/api/templates.ts";
+  import * as resultsApi from "#lib/api/results.ts";
+  import * as templatesApi from "#lib/api/templates.ts";
+  import { fieldLabel, t } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import SearchField from "#lib/ui/SearchField.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import { plural } from "./shared";
   import {

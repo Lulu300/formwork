@@ -8,16 +8,16 @@
      Under the fields, the document properties with their link switch, enabled only when the
      engine can make the link, else off with the reason (TPL-40). -->
 <script lang="ts">
-  import LoadFailed from "$lib/ui/LoadFailed.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import LoadFailed from "#lib/ui/LoadFailed.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
   import { onDestroy, tick, untrack } from "svelte";
 
-  import type { ProfileField } from "$lib/api/profile";
-  import type { ProfilePlace, PropertyLink } from "$lib/api/templates";
-  import * as templatesApi from "$lib/api/templates";
-  import type { MessageKey } from "$lib/i18n";
-  import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import { VERSION_FORMATS, fromLdml } from "$lib/profiles/formats";
+  import type { ProfileField } from "#lib/api/profile.ts";
+  import type { ProfilePlace, PropertyLink } from "#lib/api/templates.ts";
+  import * as templatesApi from "#lib/api/templates.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { fieldLabel, t } from "#lib/i18n/current.svelte.ts";
+  import { VERSION_FORMATS, fromLdml } from "#lib/profiles/formats.ts";
   import {
     type FieldRow,
     type FieldState,
@@ -26,16 +26,16 @@
     splitPlaces,
     toField,
     uniqueKey,
-  } from "$lib/profiles/rows";
-  import { linkSwitch, listedProperties, propertyRow, targetKind, targetName } from "$lib/profiles/targets";
-  import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
-  import Badge from "$lib/ui/Badge.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import Menu from "$lib/ui/Menu.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  } from "#lib/profiles/rows.ts";
+  import { linkSwitch, listedProperties, propertyRow, targetKind, targetName } from "#lib/profiles/targets.ts";
+  import FieldsHelp from "#lib/screens/settings/FieldsHelp.svelte";
+  import Badge from "#lib/ui/Badge.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import Menu from "#lib/ui/Menu.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import FieldEditor from "./FieldEditor.svelte";
   import { dateExamples, PLACE_KINDS } from "./shared";

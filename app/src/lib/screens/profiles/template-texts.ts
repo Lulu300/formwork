@@ -2,9 +2,9 @@
 // fixed text as pieces of text and tokens that an edit keeps (TPL-32), the groups of the
 // list, the places of the profile a line also renames (TPL-35), and the edits and warnings of each line.
 
-import type { Warning } from "$lib/api/results";
-import type { TemplateText, TextEdit, TextPart } from "$lib/api/templates";
-import type { MessageKey } from "$lib/i18n";
+import type { Warning } from "#lib/api/results.ts";
+import type { TemplateText, TextEdit, TextPart } from "#lib/api/templates.ts";
+import type { MessageKey } from "#lib/i18n/index.ts";
 
 /** A translation function, as `t` of the UI. */
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;

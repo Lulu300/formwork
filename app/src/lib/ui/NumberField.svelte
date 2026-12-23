@@ -5,7 +5,7 @@
      another text is marked invalid until fixed, and leaving the field puts the value
      back. With `optional`, an empty field gives `null`. -->
 <script lang="ts">
-  import { uiLanguage } from "$lib/i18n/current.svelte";
+  import { uiLanguage } from "#lib/i18n/current.svelte.ts";
   import { formatNumber, parseNumber, rounded, stepped } from "./number";
 
   interface Props {

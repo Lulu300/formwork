@@ -13,8 +13,8 @@ import type {
   Variant,
   VariantOptions,
   VersionTable,
-} from "$lib/api/profile";
-import type { StyleKind, TemplateStyle } from "$lib/api/templates";
+} from "#lib/api/profile.ts";
+import type { StyleKind, TemplateStyle } from "#lib/api/templates.ts";
 
 /** The options of the Advanced tab, in the order they show. */
 export const ADVANCED_OPTIONS = [

@@ -4,6 +4,9 @@
   "repository": "https://github.com/Lulu300/formwork",
   "homepage": "https://github.com/Lulu300/formwork",
   "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",

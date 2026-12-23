@@ -7,16 +7,16 @@
 <script lang="ts">
   import { open as openFile } from "@tauri-apps/plugin-dialog";
 
-  import { fileName } from "$lib/convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import { TEMPLATE_EXTENSIONS } from "$lib/profiles/files";
-  import { LANGUAGES, languageName } from "$lib/profiles/list";
-  import { languageInText } from "$lib/profiles.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import Select from "$lib/ui/Select.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
+  import { fileName } from "#lib/convert.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { TEMPLATE_EXTENSIONS } from "#lib/profiles/files.ts";
+  import { LANGUAGES, languageName } from "#lib/profiles/list.ts";
+  import { languageInText } from "#lib/profiles.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import Select from "#lib/ui/Select.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
   import { builtInWords, hasBuiltInWords, loadBuiltInWords } from "./theme-catalog.svelte";
   import type { TemplateChoice } from "./theme";
 

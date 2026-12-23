@@ -1,10 +1,10 @@
 <!-- How a list of profiles is grouped, and the "Outputs" filter that every list shares. The
      parts have no box of their own: they sit in the toolbar of the list. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import { outputsFilter } from "$lib/parts.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { outputsFilter } from "#lib/parts.svelte.ts";
   import type { GroupBy } from "../profiles/list";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
 
   interface Props {
     groupBy: GroupBy;

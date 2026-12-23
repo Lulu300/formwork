@@ -3,15 +3,15 @@
      `formwork version bump` runs: the next version, today's date and a history entry, written
      into the Markdown file with only those lines changed (ENC-06). -->
 <script lang="ts">
-  import type { BumpRequest } from "$lib/api/documents";
-  import type { Output } from "$lib/api/results";
-  import * as documentsApi from "$lib/api/documents";
-  import * as resultsApi from "$lib/api/results";
+  import type { BumpRequest } from "#lib/api/documents.ts";
+  import type { Output } from "#lib/api/results.ts";
+  import * as documentsApi from "#lib/api/documents.ts";
+  import * as resultsApi from "#lib/api/results.ts";
   import { fileName } from "../convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
 
   interface Props {
     /** The Markdown file. */

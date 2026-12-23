@@ -2,14 +2,14 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { build, type Rollup } from "vite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ProfileFamily } from "$lib/api/profile";
-import type { Preview } from "$lib/api/profiles";
-import type { Output } from "$lib/api/results";
-import * as themesApi from "$lib/api/themes";
+import type { ProfileFamily } from "#lib/api/profile.ts";
+import type { Preview } from "#lib/api/profiles.ts";
+import type { Output } from "#lib/api/results.ts";
+import * as themesApi from "#lib/api/themes.ts";
 import { MAX_COVERS, clearCovers, loadGallery, loadThemeCover, themeCover, themes } from "./theme-catalog.svelte";
 
-vi.mock("$lib/api/themes", async (original) => ({
-  ...(await original<typeof import("$lib/api/themes")>()),
+vi.mock("#lib/api/themes.ts", async (original) => ({
+  ...(await original<typeof import("#lib/api/themes.ts")>()),
   themePreview: vi.fn(),
   themeGallery: vi.fn(),
 }));
@@ -60,7 +60,7 @@ describe("theme covers", () => {
 });
 
 /**
- * The harness built with this module for the browser, where effects run: its `$lib/api/themes`
+ * The harness built with this module for the browser, where effects run: its `#lib/api/themes.ts`
  * asks `systemFonts` for the fonts.
  */
 async function buildHarness(
@@ -74,7 +74,7 @@ async function buildHarness(
       {
         name: "fake-api",
         enforce: "pre",
-        resolveId: (id) => (id === "$lib/api/themes" ? "\0api" : null),
+        resolveId: (id) => (id === "#lib/api/themes.ts" ? "\0api" : null),
         load: (id) => (id === "\0api" ? "export const systemFonts = (refresh = false) => formworkSystemFonts(refresh);" : null),
       },
       svelte({ configFile: false }),

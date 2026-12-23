@@ -3,8 +3,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  import LinkButton from "$lib/ui/LinkButton.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
+  import LinkButton from "#lib/ui/LinkButton.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
 
   interface Props {
     icon: "building" | "info";

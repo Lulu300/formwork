@@ -2,10 +2,10 @@
      each folder with its files and a badge of the files modified since their conversion),
      and "Pin a folder…". -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import { folderName, pinned } from "$lib/pinned.svelte";
-  import { plural } from "$lib/screens/profiles/shared";
-  import Icon from "$lib/ui/Icon.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { folderName, pinned } from "#lib/pinned.svelte.ts";
+  import { plural } from "#lib/screens/profiles/shared.ts";
+  import Icon from "#lib/ui/Icon.svelte";
   import { homeView } from "./view.svelte";
 
   interface Props {

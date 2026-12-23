@@ -6,14 +6,14 @@
      fields it has no place for, which will be disabled. A copy of another language's
      template (`from`, TPL-36) asks its question first, then lists the same. -->
 <script lang="ts">
-  import type { Output } from "$lib/api/results";
-  import type { TemplateReport } from "$lib/api/templates";
-  import { fileName } from "$lib/convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import { targetName } from "$lib/profiles/targets";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
+  import type { Output } from "#lib/api/results.ts";
+  import type { TemplateReport } from "#lib/api/templates.ts";
+  import { fileName } from "#lib/convert.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { targetName } from "#lib/profiles/targets.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
   import { replaceSummary } from "./replace";
   import { plural } from "./shared";
 

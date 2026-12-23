@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ProfileFamily } from "$lib/api/profile";
+import type { ProfileFamily } from "#lib/api/profile.ts";
 import { MOST_USED_MAX, pickerGroups, pickerThemes, preselect, variantFor } from "./picker";
 
 function family(id: string, extra: Partial<ProfileFamily> = {}, languages = ["fr"]): ProfileFamily {

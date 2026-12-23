@@ -1,9 +1,9 @@
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 
-import type { Variant } from "$lib/api/profile";
-import type { Warning } from "$lib/api/results";
-import type { CheckProblem } from "$lib/api/templates";
+import type { Variant } from "#lib/api/profile.ts";
+import type { Warning } from "#lib/api/results.ts";
+import type { CheckProblem } from "#lib/api/templates.ts";
 import type { ProfileEditor } from "./profile-editor.svelte";
 import { type PendingCheck, pendingCheck } from "./replace";
 import ReplaceCheck from "./ReplaceCheck.svelte";

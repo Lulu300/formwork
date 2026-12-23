@@ -3,11 +3,11 @@
      "Full changelog", which opens the release page. It opens once the what's-new text is
      read, so it never grows while shown. -->
 <script lang="ts">
-  import * as api from "$lib/api/app";
-  import { t, uiLanguage } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import { type Release, loadReleases, releasesSince } from "$lib/whats-new";
+  import * as api from "#lib/api/app.ts";
+  import { t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import { type Release, loadReleases, releasesSince } from "#lib/whats-new/index.ts";
 
   interface Props {
     note: api.UpdateNote;

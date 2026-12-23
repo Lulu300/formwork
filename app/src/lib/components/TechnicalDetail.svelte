@@ -2,7 +2,7 @@
      detail" block, apart from the sentence in the UI language (SPEC §11), that opens to
      its full text. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
 
   interface Props {
     detail: string;
