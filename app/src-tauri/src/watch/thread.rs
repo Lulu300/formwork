@@ -63,7 +63,7 @@ pub(super) enum Msg {
 
 /// The watch thread, which ends when this is dropped.
 pub(crate) struct Watcher {
-    tx: Sender<Msg>,
+    pub(super) tx: Sender<Msg>,
 }
 
 impl Watcher {

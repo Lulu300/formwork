@@ -33,7 +33,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Compatibility
 
 - The hidden CLI command `app-job` is now `run-job`, with protocol 2. The app needs the CLI of its own version, as before.
-- Reading back a Word file with pictures or columns resized in Word now ends with exit code 2, because of the new warnings (IMG-02, TBL-06, MER-01). It was 0 when nothing else warned.
+- Reading back a Word file with pictures resized or cropped in Word, or columns resized there, now ends with exit code 2, because of the new warnings (IMG-02, TBL-06, MER-01). It was 0 when nothing else warned.
 
 ### Library API
 
