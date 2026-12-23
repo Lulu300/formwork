@@ -12,6 +12,8 @@ Convert:
 - a document with layout rules set in its profile (heading page breaks, `toc_levels`, `split_rows: false`), and one with `page_break_after: [1]`;
 - a DOCX with a marked field (content control tagged `formwork:<key>`), a baked template, and a page number added by Formwork.
 
+On the Mac, Word may open only the file name that Formwork uses in `word-export`, `input.docx`. Another name there makes Word ask for access, and every Word export fails until a person closes that dialog.
+
 ## What to look for
 
 - No repair prompt, and no broken numbering.
