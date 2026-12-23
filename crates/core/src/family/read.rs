@@ -333,14 +333,14 @@ impl FamilyPackage {
                 lang.clone(),
                 PreviewSummary {
                     record: shown.record.clone(),
-                    digest: format!("{:x}", entries.finalize()),
+                    digest: hex::encode(entries.finalize()),
                 },
             );
         }
         Ok(PackageSummary {
             family: package.family,
             previews,
-            digest: format!("{:x}", hasher.finalize()),
+            digest: hex::encode(hasher.finalize()),
             warnings: package.warnings,
         })
     }

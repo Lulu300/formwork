@@ -336,7 +336,7 @@ fn rewrite_front_matter(
 
 /// The SHA-256 of a Markdown text as read ([`read_text`]), hex ([`Form::hash`]).
 fn text_hash(text: &str) -> String {
-    format!("{:x}", Sha256::digest(text.as_bytes()))
+    hex::encode(Sha256::digest(text.as_bytes()))
 }
 
 /// Today's local date, ISO `YYYY-MM-DD`.

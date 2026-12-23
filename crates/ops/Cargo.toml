@@ -17,6 +17,7 @@ formwork-html-writer.workspace = true
 formwork-pdf.workspace = true
 formwork-typst-writer.workspace = true
 chrono.workspace = true
+hex.workspace = true
 indexmap.workspace = true
 quick-xml.workspace = true
 same-file.workspace = true

@@ -410,7 +410,7 @@ fn rfind(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// Lowercase hex SHA-256 of `bytes`, the hash form of the embedded metadata.
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 /// Largest integer that follows `prefix` (e.g. `w:numId="`) in `xml`, or 0.

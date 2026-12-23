@@ -477,7 +477,7 @@ fn theme_cache_key(digest: &str, lang: &str) -> String {
         hasher.update(part.as_bytes());
         hasher.update([0]);
     }
-    format!("{:x}", hasher.finalize())[..16].to_owned()
+    hex::encode(hasher.finalize())[..16].to_owned()
 }
 
 #[cfg(test)]

@@ -164,8 +164,8 @@ impl Hold {
     /// The record of `name`.
     fn path_of(name: &Path) -> PathBuf {
         let name = std::path::absolute(name).unwrap_or_else(|_| name.to_path_buf());
-        let digest = Sha256::digest(name.as_os_str().as_encoded_bytes());
-        env::temp_dir().join(format!("formwork-hold-{}-{digest:x}", user_name()))
+        let digest = hex::encode(Sha256::digest(name.as_os_str().as_encoded_bytes()));
+        env::temp_dir().join(format!("formwork-hold-{}-{digest}", user_name()))
     }
 
     /// Locks the record of `name`; `None` when a live job holds it.

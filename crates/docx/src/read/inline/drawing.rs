@@ -149,6 +149,10 @@ impl Reader<'_> {
     /// `change` is lost.
     fn matched_diagram(&mut self, data: &[u8], change: Option<Change>) -> Option<String> {
         let entries = &self.metadata?.mermaid;
+        // Without a diagram left to match, the picture need not be hashed.
+        if self.diagrams_matched.iter().all(|matched| *matched) {
+            return None;
+        }
         let hash = sha256_hex(data);
         let index = entries
             .iter()

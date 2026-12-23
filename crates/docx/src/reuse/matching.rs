@@ -103,7 +103,7 @@ fn group_hashes(hashes: &[String]) -> impl Iterator<Item = String> + '_ {
             hasher.update(b",");
         }
         hasher.update(hash);
-        format!("{:x}", hasher.clone().finalize())
+        hex::encode(hasher.clone().finalize())
     })
 }
 
