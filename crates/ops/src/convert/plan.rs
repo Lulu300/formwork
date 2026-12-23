@@ -336,7 +336,7 @@ pub(super) fn pdf_source(
 }
 
 /// Fails with [`Error::Usage`] when `output` is the input file.
-fn ensure_not_input(input: &Path, output: &Path) -> Result<(), Error> {
+pub(super) fn ensure_not_input(input: &Path, output: &Path) -> Result<(), Error> {
     // A vanished input keeps its name even when its file identity is unavailable.
     if input == output || same_file::is_same_file(input, output).unwrap_or(false) {
         return Err(Error::Usage(message::usage_output_is_input(
