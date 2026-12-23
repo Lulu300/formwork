@@ -12,7 +12,7 @@ use formwork_core::{Error, ProfilePackage, Warning};
 use crate::Format;
 use crate::convert::pdf::engine_id;
 use crate::convert::{ConvertRequest, Converted, OnExisting};
-use crate::files::{Claim, ensure_absent, format_of, remove_stale};
+use crate::files::{Claim, ensure_absent, extension_of, format_of, remove_stale};
 use crate::naming::with_suffix;
 
 /// What a request asks for, given the input type.
@@ -59,9 +59,9 @@ impl Plan {
     /// The paths of the outputs, given the path the document has when `output` is not set.
     ///
     /// `output` names the document when one is asked for, else the PDF, else the web page;
-    /// with a PDF or a web page, its extension must match the format it names. The other
-    /// outputs take the name of the first, and so does the review file of a Markdown
-    /// document.
+    /// its extension must match the format it names, and only a document that is the only
+    /// output may have none or an unknown one. The other outputs take the name of the
+    /// first, and so does the review file of a Markdown document.
     pub(super) fn paths(
         &self,
         request: &ConvertRequest,
@@ -135,8 +135,8 @@ impl Paths {
     }
 
     /// Under keep-both every output moves together, including the review file.
-    /// Even a dangling link takes its name, and a vanished input keeps its own. An empty
-    /// reservation a killed job left is removed first: its name is free (ENC-06).
+    /// Even a dangling link takes its name. An empty reservation a killed job left is
+    /// removed first: its name is free (ENC-06).
     pub(super) fn candidates<'a>(
         &'a self,
         request: &'a ConvertRequest,
@@ -161,7 +161,7 @@ impl Paths {
                 !keep_both
                     || paths.all().all(|path| {
                         remove_stale(path);
-                        path != &request.input && path.symlink_metadata().is_err()
+                        path.symlink_metadata().is_err()
                     })
             })
     }
@@ -226,12 +226,6 @@ impl Paths {
             theme: theme.map(ToString::to_string),
         }
     }
-}
-
-/// The extension of `path`, in lowercase.
-fn extension_of(path: &Path) -> Option<String> {
-    path.extension()
-        .map(|ext| ext.to_string_lossy().to_lowercase())
 }
 
 /// The output format the extension of `path` names; `None` for another one.

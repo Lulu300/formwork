@@ -10,7 +10,11 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
-- `convert -o report.pdf` without `--to` wrote Markdown or a DOCX into the `.pdf` file. The extension of `-o` (MCP `output` without `formats`) now chooses the format (`.docx`, `.md`, `.markdown`, `.pdf`, `.html`, `.htm`), and an extension that names another format than the file, or `.docm` for a DOCX, fails before anything is written. Any other extension, or none, still works for a DOCX or a Markdown written alone; with a PDF or a web page it is refused, as before. `keep-both` no longer moves an `-o` that names the input file to `_2`: it is an error.
+- `convert -o report.pdf` without `--to` wrote Markdown or a DOCX into the `.pdf` file. The extension of `-o` (MCP `output` without `formats`) now chooses the format (`.docx`, `.md`, `.markdown`, `.pdf`, `.html`, `.htm`), and an extension that names another format than the file, or `.docm` for a DOCX, fails before anything is written. Any other extension, or none, still works for a DOCX or a Markdown written alone; with a PDF or a web page it is refused, as before.
+
+### Compatibility
+
+- An `-o` whose extension cannot hold what is written (another format than `--to`, the input's own, a web page from Word, `.docm` for a DOCX) now exits with 1 instead of 0, and so does `keep-both` with an `-o` that names the input file, which moved to `_2`. Without `--to`, an `-o` in `.pdf` or `.html` now makes that format: a PDF needs a PDF engine or a theme.
 
 ## [4.15.0] - 2026-12-23
 
