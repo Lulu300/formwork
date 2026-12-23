@@ -2,15 +2,15 @@
      recent files, which the home page of the Convert tab reads; clearing the history;
      the pinned folders. -->
 <script lang="ts">
-  import type * as api from "$lib/api/settings";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
-  import HistoryRow from "$lib/screens/home/HistoryRow.svelte";
-  import PinnedFoldersCard from "$lib/screens/home/PinnedFoldersCard.svelte";
-  import { appSettings } from "$lib/settings.svelte";
-  import Card from "$lib/ui/Card.svelte";
-  import RadioCard from "$lib/ui/RadioCard.svelte";
-  import Select from "$lib/ui/Select.svelte";
+  import type * as api from "#lib/api/settings.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import HistoryRow from "#lib/screens/home/HistoryRow.svelte";
+  import PinnedFoldersCard from "#lib/screens/home/PinnedFoldersCard.svelte";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Card from "#lib/ui/Card.svelte";
+  import RadioCard from "#lib/ui/RadioCard.svelte";
+  import Select from "#lib/ui/Select.svelte";
   import { drawn, save } from "./save.svelte";
   import { recentCountChoices } from "./sections";
   import SettingRow from "./SettingRow.svelte";

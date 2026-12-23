@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Profile } from "$lib/api/profile";
-import type { ProfilePlace } from "$lib/api/templates";
-import * as profilesApi from "$lib/api/profiles";
-import * as templatesApi from "$lib/api/templates";
+import type { Profile } from "#lib/api/profile.ts";
+import type { ProfilePlace } from "#lib/api/templates.ts";
+import * as profilesApi from "#lib/api/profiles.ts";
+import * as templatesApi from "#lib/api/templates.ts";
 import { inspectFile, namedStyles, startFrom, startFromHandedOver, takeStartFile } from "./inspect";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
-vi.mock("$lib/api/profiles", async (original) => ({
-  ...(await original<typeof import("$lib/api/profiles")>()),
+vi.mock("#lib/api/profiles.ts", async (original) => ({
+  ...(await original<typeof import("#lib/api/profiles.ts")>()),
   saveProfile: vi.fn(),
   saveNewProfile: vi.fn(),
 }));
-vi.mock("$lib/api/templates", async (original) => ({
-  ...(await original<typeof import("$lib/api/templates")>()),
+vi.mock("#lib/api/templates.ts", async (original) => ({
+  ...(await original<typeof import("#lib/api/templates.ts")>()),
   inspectTemplate: vi.fn(),
   templateLanguage: vi.fn(),
   templatePlaces: vi.fn(),

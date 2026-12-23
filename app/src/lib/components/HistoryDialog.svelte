@@ -8,11 +8,11 @@
      its new history. The document's version stays the higher of `version` and the history
      (FMT-10). -->
 <script lang="ts">
-  import type { Form, HistoryEntry } from "$lib/api/documents";
-  import type { HistoryColumn, VersionTable } from "$lib/api/profile";
-  import type { Output } from "$lib/api/results";
-  import * as documentsApi from "$lib/api/documents";
-  import * as resultsApi from "$lib/api/results";
+  import type { Form, HistoryEntry } from "#lib/api/documents.ts";
+  import type { HistoryColumn, VersionTable } from "#lib/api/profile.ts";
+  import type { Output } from "#lib/api/results.ts";
+  import * as documentsApi from "#lib/api/documents.ts";
+  import * as resultsApi from "#lib/api/results.ts";
   import { fileName } from "../convert";
   import {
     afterRefusal,
@@ -21,16 +21,16 @@
     historyRows,
     newRow,
     rowsWithoutVersion,
-  } from "$lib/document-tools";
-  import { type MessageKey } from "$lib/i18n/format";
-  import { t } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import { isoDay } from "$lib/ui/calendar";
-  import DatePicker from "$lib/ui/DatePicker.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import { moveTag, removeTag } from "$lib/ui/tags";
+  } from "#lib/document-tools.ts";
+  import { type MessageKey } from "#lib/i18n/format.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import { isoDay } from "#lib/ui/calendar.ts";
+  import DatePicker from "#lib/ui/DatePicker.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import { moveTag, removeTag } from "#lib/ui/tags.ts";
 
   interface Props {
     /** The Markdown file. */

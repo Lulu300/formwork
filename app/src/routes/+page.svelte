@@ -10,27 +10,27 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { type Component, onMount } from "svelte";
 
-  import * as appApi from "$lib/api/app";
-  import * as resultsApi from "$lib/api/results";
-  import OrganizationMenu from "$lib/components/OrganizationMenu.svelte";
-  import PdfFailureHost from "$lib/components/PdfFailureHost.svelte";
-  import UpdateBanner from "$lib/components/UpdateBanner.svelte";
-  import { onMac, startAppearance } from "$lib/appearance.svelte";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
-  import { TABS, type Tab, nav } from "$lib/nav.svelte";
-  import { reloadProfiles } from "$lib/profiles.svelte";
-  import ConvertScreen from "$lib/screens/ConvertScreen.svelte";
-  import ColumnToggle from "$lib/screens/home/ColumnToggle.svelte";
-  import ImportHost from "$lib/screens/profiles/ImportHost.svelte";
-  import { appSettings, applyLanguage, loadSettings } from "$lib/settings.svelte";
-  import AlertHost from "$lib/ui/AlertHost.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import LoadFailed from "$lib/ui/LoadFailed.svelte";
-  import Logo from "$lib/ui/Logo.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
-  import ToastHost from "$lib/ui/ToastHost.svelte";
-  import { checkAtStart, noteAtStart, updates } from "$lib/updates.svelte";
+  import * as appApi from "#lib/api/app.ts";
+  import * as resultsApi from "#lib/api/results.ts";
+  import OrganizationMenu from "#lib/components/OrganizationMenu.svelte";
+  import PdfFailureHost from "#lib/components/PdfFailureHost.svelte";
+  import UpdateBanner from "#lib/components/UpdateBanner.svelte";
+  import { onMac, startAppearance } from "#lib/appearance.svelte.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { TABS, type Tab, nav } from "#lib/nav.svelte.ts";
+  import { reloadProfiles } from "#lib/profiles.svelte.ts";
+  import ConvertScreen from "#lib/screens/ConvertScreen.svelte";
+  import ColumnToggle from "#lib/screens/home/ColumnToggle.svelte";
+  import ImportHost from "#lib/screens/profiles/ImportHost.svelte";
+  import { appSettings, applyLanguage, loadSettings } from "#lib/settings.svelte.ts";
+  import AlertHost from "#lib/ui/AlertHost.svelte";
+  import Banner from "#lib/ui/Banner.svelte";
+  import LoadFailed from "#lib/ui/LoadFailed.svelte";
+  import Logo from "#lib/ui/Logo.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
+  import ToastHost from "#lib/ui/ToastHost.svelte";
+  import { checkAtStart, noteAtStart, updates } from "#lib/updates.svelte.ts";
 
   const LABELS: Record<Tab, MessageKey> = {
     convert: "tabs.convert",
@@ -50,13 +50,13 @@
 
   $effect(() => {
     if (showProfiles && !ProfilesScreen) {
-      void import("$lib/screens/ProfilesScreen.svelte").then((mod) => (ProfilesScreen = mod.default));
+      void import("#lib/screens/ProfilesScreen.svelte").then((mod) => (ProfilesScreen = mod.default));
     }
   });
 
   $effect(() => {
     if (showSettings && !SettingsScreen) {
-      void import("$lib/screens/SettingsScreen.svelte").then((mod) => (SettingsScreen = mod.default));
+      void import("#lib/screens/SettingsScreen.svelte").then((mod) => (SettingsScreen = mod.default));
     }
   });
 
@@ -77,7 +77,7 @@
       await reloadProfiles().catch(show);
       const steps = await appApi.tour().catch(() => null);
       // A tour shows the screens as they are: no update banner over them.
-      if (steps) void import("$lib/tour").then((tour) => tour.run(steps));
+      if (steps) void import("#lib/tour.ts").then((tour) => tour.run(steps));
       else checkAtStart(appSettings.settings);
     })();
     return () => stop?.();
@@ -185,7 +185,7 @@
   <ImportHost />
   <PdfFailureHost />
   {#if updates.note}
-    {#await import("$lib/components/UpdatedDialog.svelte")}
+    {#await import("#lib/components/UpdatedDialog.svelte")}
       <Spinner label={t("editor.loading")} />
     {:then { default: UpdatedDialog }}
       <UpdatedDialog note={updates.note} onclose={() => (updates.note = null)} />

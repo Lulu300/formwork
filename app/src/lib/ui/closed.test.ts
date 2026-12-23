@@ -1,7 +1,7 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 
-import OrganizationMenu from "$lib/components/OrganizationMenu.svelte";
+import OrganizationMenu from "#lib/components/OrganizationMenu.svelte";
 import Menu from "./Menu.svelte";
 import Select from "./Select.svelte";
 

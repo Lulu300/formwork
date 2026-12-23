@@ -3,8 +3,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  import Icon from "$lib/ui/Icon.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
 
   interface Props {
     title: string;

@@ -1,11 +1,11 @@
 // Saving from the Settings screen: each change is saved at once, and a failure shows a
 // message and draws the controls again from the settings in effect.
 
-import type { Settings } from "$lib/api/settings";
-import * as resultsApi from "$lib/api/results";
-import { t } from "$lib/i18n/current.svelte";
-import { changeSettings } from "$lib/settings.svelte";
-import { showToast } from "$lib/ui/toasts.svelte";
+import type { Settings } from "#lib/api/settings.ts";
+import * as resultsApi from "#lib/api/results.ts";
+import { t } from "#lib/i18n/current.svelte.ts";
+import { changeSettings } from "#lib/settings.svelte.ts";
+import { showToast } from "#lib/ui/toasts.svelte.ts";
 
 /** Changes after a failed save, so the sections draw their controls again (`{#key}`). */
 export const drawn = $state({ revision: 0 });

@@ -7,13 +7,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import { t, uiLanguage } from "$lib/i18n/current.svelte";
-  import { cliLookup } from "$lib/probes";
-  import Badge from "$lib/ui/Badge.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Card from "$lib/ui/Card.svelte";
-  import { CopyFeedback } from "$lib/ui/copy.svelte";
+  import { t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import { cliLookup } from "#lib/probes.ts";
+  import Badge from "#lib/ui/Badge.svelte";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import Card from "#lib/ui/Card.svelte";
+  import { CopyFeedback } from "#lib/ui/copy.svelte.ts";
   import {
     type CommandLine,
     agentInstructions,

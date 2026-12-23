@@ -4,10 +4,18 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- App: the front end is built with SvelteKit 3, which clears the three `npm audit` findings of SvelteKit 2.
+
 ### Fixed
 
 - Reading back a Word file where one column got a width in Word now gives the TBL-06 warning, also when the other columns keep automatic widths.
 - A table that spans the page no longer gives the TBL-06 warning after a split of its cells or columns, or after two columns were joined in every row, in Word: nobody set a width. Widths set by hand that still fill the page, within 4 twips of multiples of a share of up to twelve, go unseen, and a split or a join that needs more than twelve equal shares of the page may still warn, as may one after a column was added or deleted.
+
+### Compatibility
+
+- Reading back a Word file where one column got a width in Word now ends with exit code 2, because of the TBL-06 warning, and one where cells of a table that spans the page were only split or joined can end with 0. It was the other way round.
 
 ## [4.15.0] - 2026-12-23
 

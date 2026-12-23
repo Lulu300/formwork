@@ -15,11 +15,11 @@ import type {
   TableBorders,
   TableWidth,
   TemplateState,
-} from "$lib/api/layout";
-import type { ProfileFamily, Variant, VariantOptions } from "$lib/api/profile";
-import type { Language, MessageKey } from "$lib/i18n";
-import { formatNumber, rounded } from "$lib/ui/number";
-import type { Change } from "$lib/profiles/changes";
+} from "#lib/api/layout.ts";
+import type { ProfileFamily, Variant, VariantOptions } from "#lib/api/profile.ts";
+import type { Language, MessageKey } from "#lib/i18n/index.ts";
+import { formatNumber, rounded } from "#lib/ui/number.ts";
+import type { Change } from "#lib/profiles/changes.ts";
 import type { AdvancedChange } from "./advanced";
 import type { ThemeChange } from "./theme";
 

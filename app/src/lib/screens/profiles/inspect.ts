@@ -3,12 +3,12 @@
 
 import { open } from "@tauri-apps/plugin-dialog";
 
-import type { Profile, StyleRole, Variant } from "$lib/api/profile";
-import type { Warning } from "$lib/api/results";
-import type { ProfilePlace } from "$lib/api/templates";
-import * as templatesApi from "$lib/api/templates";
-import { t } from "$lib/i18n/current.svelte";
-import { TEMPLATE_EXTENSIONS } from "$lib/profiles/files";
+import type { Profile, StyleRole, Variant } from "#lib/api/profile.ts";
+import type { Warning } from "#lib/api/results.ts";
+import type { ProfilePlace } from "#lib/api/templates.ts";
+import * as templatesApi from "#lib/api/templates.ts";
+import { t } from "#lib/i18n/current.svelte.ts";
+import { TEMPLATE_EXTENSIONS } from "#lib/profiles/files.ts";
 
 /** What inspecting a template file found: the profile `inspect` proposes, and its places. */
 export interface Inspection {

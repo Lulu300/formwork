@@ -7,27 +7,27 @@
      and Check under 01 File, and in the form the version history, "New version", the
      history editor and the front matter keys no field fills. -->
 <script lang="ts">
-  import LoadFailed from "$lib/ui/LoadFailed.svelte";
+  import LoadFailed from "#lib/ui/LoadFailed.svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
 
-  import type { ConvertRequest, Converted, OnExisting, PdfChoice, PdfEngine } from "$lib/api/convert";
-  import type { Form } from "$lib/api/documents";
-  import type { DocumentSummary } from "$lib/api/home";
-  import type { Warning } from "$lib/api/results";
-  import * as convertApi from "$lib/api/convert";
-  import * as documentsApi from "$lib/api/documents";
-  import * as eventsApi from "$lib/api/events";
-  import * as homeApi from "$lib/api/home";
-  import * as resultsApi from "$lib/api/results";
-  import DocumentToolDialog from "$lib/components/DocumentToolDialog.svelte";
-  import FieldsSection from "$lib/components/FieldsSection.svelte";
-  import FileSection from "$lib/components/FileSection.svelte";
-  import ConversionOptions from "$lib/components/ConversionOptions.svelte";
-  import OutputSection from "$lib/components/OutputSection.svelte";
-  import ProfileSection from "$lib/components/ProfileSection.svelte";
-  import ResultSection from "$lib/components/ResultSection.svelte";
+  import type { ConvertRequest, Converted, OnExisting, PdfChoice, PdfEngine } from "#lib/api/convert.ts";
+  import type { Form } from "#lib/api/documents.ts";
+  import type { DocumentSummary } from "#lib/api/home.ts";
+  import type { Warning } from "#lib/api/results.ts";
+  import * as convertApi from "#lib/api/convert.ts";
+  import * as documentsApi from "#lib/api/documents.ts";
+  import * as eventsApi from "#lib/api/events.ts";
+  import * as homeApi from "#lib/api/home.ts";
+  import * as resultsApi from "#lib/api/results.ts";
+  import DocumentToolDialog from "#lib/components/DocumentToolDialog.svelte";
+  import FieldsSection from "#lib/components/FieldsSection.svelte";
+  import FileSection from "#lib/components/FileSection.svelte";
+  import ConversionOptions from "#lib/components/ConversionOptions.svelte";
+  import OutputSection from "#lib/components/OutputSection.svelte";
+  import ProfileSection from "#lib/components/ProfileSection.svelte";
+  import ResultSection from "#lib/components/ResultSection.svelte";
   import {
     type ExistingAnswer,
     type Outcome,
@@ -78,24 +78,24 @@
     keyValues,
     readsKey,
     reloadedKeys,
-  } from "$lib/document-tools";
-  import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
-  import { familyParts, hasTheme, hasWord, languageParts, themeBase } from "$lib/parts";
-  import { findTheme } from "$lib/parts.svelte";
-  import { pdfEngines } from "$lib/probes";
-  import { exportPdfOf } from "$lib/pdf-export";
-  import { closePdfFailure, showPdfFailure, updatePdfFailure } from "$lib/pdf-failure.svelte";
+  } from "#lib/document-tools.ts";
+  import { fieldLabel, t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import { familyParts, hasTheme, hasWord, languageParts, themeBase } from "#lib/parts.ts";
+  import { findTheme } from "#lib/parts.svelte.ts";
+  import { pdfEngines } from "#lib/probes.ts";
+  import { exportPdfOf } from "#lib/pdf-export.ts";
+  import { closePdfFailure, showPdfFailure, updatePdfFailure } from "#lib/pdf-failure.svelte.ts";
   import { patternKeys } from "../profiles/files";
-  import { findProfile, languageInText } from "$lib/profiles.svelte";
-  import { newMarkdownDocument } from "$lib/screens/profiles/actions";
-  import { appSettings, changeSettings } from "$lib/settings.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import { debounced } from "$lib/ui/debounce";
-  import Icon from "$lib/ui/Icon.svelte";
-  import { windowOpen } from "$lib/ui/Modal.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import { findProfile, languageInText } from "#lib/profiles.svelte.ts";
+  import { newMarkdownDocument } from "#lib/screens/profiles/actions.ts";
+  import { appSettings, changeSettings } from "#lib/settings.svelte.ts";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import { debounced } from "#lib/ui/debounce.ts";
+  import Icon from "#lib/ui/Icon.svelte";
+  import { windowOpen } from "#lib/ui/Modal.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
   import {
     changeProfile,
     closeFile,
@@ -105,7 +105,7 @@
     useVariant,
     work,
     type WorkProfile,
-  } from "$lib/work.svelte";
+  } from "#lib/work.svelte.ts";
   import FilePicker from "./FilePicker.svelte";
 
   interface Props {
@@ -775,7 +775,7 @@
 </div>
 
 {#if asking}
-  {#await import("$lib/components/ExistingDialog.svelte")}
+  {#await import("#lib/components/ExistingDialog.svelte")}
     <Spinner label={t("editor.loading")} />
   {:then { default: ExistingDialog }}
     <ExistingDialog
@@ -807,7 +807,7 @@
 {/if}
 
 {#if zooming && family && session}
-  {#await import("$lib/screens/profiles/PreviewWindow.svelte")}
+  {#await import("#lib/screens/profiles/PreviewWindow.svelte")}
     <Spinner label={t("editor.loading")} />
   {:then { default: PreviewWindow }}
     <PreviewWindow profile={family} initialLang={session.profile.lang} onclose={() => (zooming = false)} />

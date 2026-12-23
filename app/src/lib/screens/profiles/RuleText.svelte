@@ -1,8 +1,8 @@
 <!-- The text of a setting in the profile editor: its title, a hint and, for a layout rule,
      what the template does and whether the rule has an effect. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import Badge from "$lib/ui/Badge.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Badge from "#lib/ui/Badge.svelte";
   import type { Chip } from "./layout";
 
   interface Props {

@@ -4,13 +4,13 @@
      app restarts. A refused or failed install says so in the banner. "Later" hides it until
      the next check. -->
 <script lang="ts">
-  import * as api from "$lib/api/app";
-  import { t, uiLanguage } from "$lib/i18n/current.svelte";
-  import { percentFormat } from "$lib/intl";
-  import LinkButton from "$lib/ui/LinkButton.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import { dismissUpdate, downloadedShare, installUpdate, updates } from "$lib/updates.svelte";
+  import * as api from "#lib/api/app.ts";
+  import { t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import { percentFormat } from "#lib/intl.ts";
+  import LinkButton from "#lib/ui/LinkButton.svelte";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import { dismissUpdate, downloadedShare, installUpdate, updates } from "#lib/updates.svelte.ts";
 
   const offer = $derived(updates.offer);
   const failure = $derived(updates.failure);

@@ -2,15 +2,15 @@
      its profile count, the profiles without one, and no filter. The choice filters the
      profile lists everywhere and is saved. -->
 <script lang="ts">
-  import * as api from "$lib/api/results";
-  import { plural } from "$lib/screens/profiles/shared";
-  import { t } from "$lib/i18n/current.svelte";
-  import { NO_ORGANIZATION, organizationCounts } from "$lib/organization";
-  import { chooseOrganization, chosenOrganization } from "$lib/organization.svelte";
-  import { profileList } from "$lib/profiles.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Menu from "$lib/ui/Menu.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import * as api from "#lib/api/results.ts";
+  import { plural } from "#lib/screens/profiles/shared.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { NO_ORGANIZATION, organizationCounts } from "#lib/organization.ts";
+  import { chooseOrganization, chosenOrganization } from "#lib/organization.svelte.ts";
+  import { profileList } from "#lib/profiles.svelte.ts";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Menu from "#lib/ui/Menu.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
 
   const chosen = $derived(chosenOrganization());
   /** The choices: no filter, then each organization, then the profiles without one. */

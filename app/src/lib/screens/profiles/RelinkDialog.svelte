@@ -2,10 +2,10 @@
      whose value changes, from the theme's own to Word's. Relink drops the theme's rules; the
      change is a draft until Save. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
 
   interface Props {
     /** The profile name. */

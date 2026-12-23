@@ -1,6 +1,6 @@
 <!-- The format of a file as a small mono tag: MD in jade, DOCX and PDF in grey. -->
 <script lang="ts">
-  import type { Format } from "$lib/convert";
+  import type { Format } from "#lib/convert.ts";
 
   interface Props {
     format: Format;

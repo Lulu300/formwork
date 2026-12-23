@@ -3,13 +3,13 @@
      at once. The window stays open while the preview is made again, and says when the
      retry failed the same way, with the likely fix, rather than open again as it was. -->
 <script lang="ts">
-  import TechnicalDetail from "$lib/components/TechnicalDetail.svelte";
-  import { t } from "$lib/i18n/current.svelte";
-  import { retryRender } from "$lib/profiles.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import TechnicalDetail from "#lib/components/TechnicalDetail.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { retryRender } from "#lib/profiles.svelte.ts";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
 
   interface Props {
     id: string;

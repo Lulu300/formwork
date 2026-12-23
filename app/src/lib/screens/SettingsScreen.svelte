@@ -41,9 +41,9 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
 
-  import { t } from "$lib/i18n/current.svelte";
-  import { appSettings, loadSettings } from "$lib/settings.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { appSettings, loadSettings } from "#lib/settings.svelte.ts";
+  import Banner from "#lib/ui/Banner.svelte";
   import { anchorId, helpRequest, settingsView } from "./settings/help.svelte";
   import { showFailure } from "./settings/save.svelte";
   import SectionRail from "./settings/SectionRail.svelte";

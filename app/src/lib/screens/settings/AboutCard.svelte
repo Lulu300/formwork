@@ -3,18 +3,18 @@
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
 
-  import * as api from "$lib/api/settings";
-  import { t } from "$lib/i18n/current.svelte";
-  import { appVersion } from "$lib/probes";
-  import { appSettings, useSettings } from "$lib/settings.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Card from "$lib/ui/Card.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
-  import { checkNow } from "$lib/updates.svelte";
+  import * as api from "#lib/api/settings.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { appVersion } from "#lib/probes.ts";
+  import { appSettings, useSettings } from "#lib/settings.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Card from "#lib/ui/Card.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
+  import { checkNow } from "#lib/updates.svelte.ts";
   import ActionBar from "./ActionBar.svelte";
   import { exportSettingsFile } from "./exports";
-  import LinkButton from "$lib/ui/LinkButton.svelte";
+  import LinkButton from "#lib/ui/LinkButton.svelte";
   import ResetDialog from "./ResetDialog.svelte";
   import { save, showFailure } from "./save.svelte";
   import SettingRow from "./SettingRow.svelte";

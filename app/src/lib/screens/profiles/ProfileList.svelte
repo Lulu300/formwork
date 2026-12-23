@@ -4,25 +4,25 @@
      banner. A profile file dropped here is imported. What it shows stays for the session
      (`listView`), across a visit to the editor too. -->
 <script lang="ts">
-  import LoadFailed from "$lib/ui/LoadFailed.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
-  import type { ProfileFamily } from "$lib/api/profile";
-  import * as resultsApi from "$lib/api/results";
-  import FilterBanner from "$lib/components/FilterBanner.svelte";
-  import FoldHeading from "$lib/components/FoldHeading.svelte";
-  import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
-  import ProfileFilters from "$lib/components/ProfileFilters.svelte";
-  import { t } from "$lib/i18n/current.svelte";
-  import { nav } from "$lib/nav.svelte";
-  import { groupProfiles, languageCounts, languageName } from "$lib/profiles/list";
-  import { shownProfiles } from "$lib/organization.svelte";
-  import { outputsFilter } from "$lib/parts.svelte";
-  import { importProfileFile, importProfiles, profileList } from "$lib/profiles.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import SearchField from "$lib/ui/SearchField.svelte";
-  import Select from "$lib/ui/Select.svelte";
+  import LoadFailed from "#lib/ui/LoadFailed.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
+  import type { ProfileFamily } from "#lib/api/profile.ts";
+  import * as resultsApi from "#lib/api/results.ts";
+  import FilterBanner from "#lib/components/FilterBanner.svelte";
+  import FoldHeading from "#lib/components/FoldHeading.svelte";
+  import OrganizationBanner from "#lib/components/OrganizationBanner.svelte";
+  import ProfileFilters from "#lib/components/ProfileFilters.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { nav } from "#lib/nav.svelte.ts";
+  import { groupProfiles, languageCounts, languageName } from "#lib/profiles/list.ts";
+  import { shownProfiles } from "#lib/organization.svelte.ts";
+  import { outputsFilter } from "#lib/parts.svelte.ts";
+  import { importProfileFile, importProfiles, profileList } from "#lib/profiles.svelte.ts";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import SearchField from "#lib/ui/SearchField.svelte";
+  import Select from "#lib/ui/Select.svelte";
   import { deleteProfile, exportProfileFile, isProfileFile } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
   import { listView } from "./list-view.svelte";

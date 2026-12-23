@@ -1,16 +1,16 @@
 <!-- Settings › Appearance: the theme cards, the dark theme of the automatic theme, the
      interface size, and the interface language, which applies at once. -->
 <script lang="ts">
-  import { type DarkVariant, type Theme, UI_SCALES, snapScale } from "$lib/appearance";
-  import { onMac } from "$lib/appearance.svelte";
-  import { type Language, type MessageKey, pickLanguage } from "$lib/i18n/format";
-  import { t } from "$lib/i18n/current.svelte";
-  import { locale } from "$lib/probes";
-  import { appSettings } from "$lib/settings.svelte";
-  import Card from "$lib/ui/Card.svelte";
-  import RadioCard from "$lib/ui/RadioCard.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Select from "$lib/ui/Select.svelte";
+  import { type DarkVariant, type Theme, UI_SCALES, snapScale } from "#lib/appearance.ts";
+  import { onMac } from "#lib/appearance.svelte.ts";
+  import { type Language, type MessageKey, pickLanguage } from "#lib/i18n/format.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { locale } from "#lib/probes.ts";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Card from "#lib/ui/Card.svelte";
+  import RadioCard from "#lib/ui/RadioCard.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import Select from "#lib/ui/Select.svelte";
   import { drawn, save } from "./save.svelte";
   import SettingRow from "./SettingRow.svelte";
 

@@ -1,9 +1,9 @@
 <!-- The values a field offers, one per line: each can be renamed in place, moved up or
      down, or removed, and a last line adds one (Enter). -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import { addTag, moveTag, removeTag } from "$lib/ui/tags";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import { addTag, moveTag, removeTag } from "#lib/ui/tags.ts";
 
   interface Props {
     values: string[];

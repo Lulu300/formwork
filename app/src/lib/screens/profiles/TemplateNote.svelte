@@ -3,10 +3,10 @@
      template has no place for them (TPL-20), with the way to the Fields section. Closing it
      closes both. A replaced template has its check instead (ReplaceCheck). -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
   import MatchedList from "./MatchedList.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import { plural } from "./shared";

@@ -1,14 +1,14 @@
 <!-- Settings › Home › Recent files › History: "Clear history…" asks first (08-15); the files
      themselves stay on disk. -->
 <script lang="ts">
-  import { clearHistory } from "$lib/history.svelte";
-  import { t } from "$lib/i18n/current.svelte";
-  import { reloadStates } from "$lib/pinned.svelte";
-  import SettingRow from "$lib/screens/settings/SettingRow.svelte";
-  import { showFailure } from "$lib/screens/settings/save.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import { confirm } from "$lib/ui/alerts.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import { clearHistory } from "#lib/history.svelte.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { reloadStates } from "#lib/pinned.svelte.ts";
+  import SettingRow from "#lib/screens/settings/SettingRow.svelte";
+  import { showFailure } from "#lib/screens/settings/save.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import { confirm } from "#lib/ui/alerts.svelte.ts";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
 
   async function clear() {
     const sure = await confirm({

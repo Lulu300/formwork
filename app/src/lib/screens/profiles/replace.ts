@@ -5,8 +5,8 @@
 // another language (TPL-36), the check of the new template until the user keeps it or goes
 // back (TPL-23).
 
-import type { Output, Warning } from "$lib/api/results";
-import type { ReplacedField, TemplateCheck, TemplateReport } from "$lib/api/templates";
+import type { Output, Warning } from "#lib/api/results.ts";
+import type { ReplacedField, TemplateCheck, TemplateReport } from "#lib/api/templates.ts";
 
 /** A field that took the place at the same position in the new template (TPL-22). */
 export interface MatchedField {

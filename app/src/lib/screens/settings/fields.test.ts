@@ -1,13 +1,13 @@
 import { render } from "svelte/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { loadLanguage } from "$lib/i18n/current.svelte";
-import { nav } from "$lib/nav.svelte";
-import FieldsTab from "$lib/screens/profiles/FieldsTab.svelte";
-import PlacePicker from "$lib/screens/profiles/PlacePicker.svelte";
-import type { ProfileEditor } from "$lib/screens/profiles/profile-editor.svelte";
-import { pendingCheck } from "$lib/screens/profiles/replace";
-import ReplaceCheck from "$lib/screens/profiles/ReplaceCheck.svelte";
+import { loadLanguage } from "#lib/i18n/current.svelte.ts";
+import { nav } from "#lib/nav.svelte.ts";
+import FieldsTab from "#lib/screens/profiles/FieldsTab.svelte";
+import PlacePicker from "#lib/screens/profiles/PlacePicker.svelte";
+import type { ProfileEditor } from "#lib/screens/profiles/profile-editor.svelte.ts";
+import { pendingCheck } from "#lib/screens/profiles/replace.ts";
+import ReplaceCheck from "#lib/screens/profiles/ReplaceCheck.svelte";
 import FieldsSection from "./FieldsSection.svelte";
 import { anchorId, helpRequest, openSettingsAt } from "./help.svelte";
 

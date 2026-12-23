@@ -3,12 +3,12 @@
      it (its language and where that comes from, the profile it names), with "Info" for the
      whole summary and, for a Markdown file, "Check". -->
 <script lang="ts">
-  import type { DocumentSummary } from "$lib/api/home";
+  import type { DocumentSummary } from "#lib/api/home.ts";
   import { fileName, folderOf } from "../convert";
-  import { languageSource } from "$lib/document-tools";
-  import { t } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import PathField from "$lib/ui/PathField.svelte";
+  import { languageSource } from "#lib/document-tools.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import PathField from "#lib/ui/PathField.svelte";
 
   interface Props {
     path: string;

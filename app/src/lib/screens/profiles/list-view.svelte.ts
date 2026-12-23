@@ -3,10 +3,10 @@
 // the editor, so that they stay for the session. The "Outputs" filter is the
 // session's one, shared with the picker and the pin window (`outputsFilter`).
 
-import type * as api from "$lib/api/profile";
-import { filterByParts } from "$lib/parts";
-import { outputsFilter } from "$lib/parts.svelte";
-import { type GroupBy, type ProfileGroup, filterProfiles, groupProfiles, languageCounts } from "$lib/profiles/list";
+import type * as api from "#lib/api/profile.ts";
+import { filterByParts } from "#lib/parts.ts";
+import { outputsFilter } from "#lib/parts.svelte.ts";
+import { type GroupBy, type ProfileGroup, filterProfiles, groupProfiles, languageCounts } from "#lib/profiles/list.ts";
 
 /** The state of the profile list, kept while the list is not on screen. */
 export class ListView {

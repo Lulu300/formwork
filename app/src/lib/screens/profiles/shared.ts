@@ -1,13 +1,13 @@
 // What several views of the Profiles tab show the same way: the kinds of template place,
 // date format examples, and texts that agree with a count.
 
-import * as api from "$lib/api/profiles";
-import type { MessageKey } from "$lib/i18n";
-import { t, uiLanguage } from "$lib/i18n/current.svelte";
-import { pluralRules } from "$lib/intl";
-import { FREE_TEXT } from "$lib/profiles/formats";
-import type { TargetKind } from "$lib/profiles/targets";
-import type { IconName } from "$lib/ui/Icon.svelte";
+import * as api from "#lib/api/profiles.ts";
+import type { MessageKey } from "#lib/i18n/index.ts";
+import { t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+import { pluralRules } from "#lib/intl.ts";
+import { FREE_TEXT } from "#lib/profiles/formats.ts";
+import type { TargetKind } from "#lib/profiles/targets.ts";
+import type { IconName } from "#lib/ui/Icon.svelte";
 
 /** The icon and name of each kind of template place. */
 export const PLACE_KINDS: Record<TargetKind, { icon: IconName; label: MessageKey }> = {

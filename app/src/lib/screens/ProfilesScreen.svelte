@@ -2,12 +2,12 @@
      tab (nav.svelte.ts). While the tab is shown, files dropped on the window go to the
      view on screen. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import LoadFailed from "$lib/ui/LoadFailed.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import LoadFailed from "#lib/ui/LoadFailed.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-  import { nav } from "$lib/nav.svelte";
+  import { nav } from "#lib/nav.svelte.ts";
   import { drops } from "./profiles/drops.svelte";
   import ProfileList from "./profiles/ProfileList.svelte";
 

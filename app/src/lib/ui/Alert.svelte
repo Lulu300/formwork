@@ -4,7 +4,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import { t } from "$lib/i18n/current.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
   import type { AlertRequest } from "./alerts.svelte";
   import Button from "./Button.svelte";
   import Icon from "./Icon.svelte";

@@ -6,17 +6,17 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import type { PdfEngine } from "$lib/api/convert";
-  import type { PdfEngines } from "$lib/api/settings";
-  import { ENGINE_NAMES } from "$lib/convert";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
-  import { pdfEngines } from "$lib/probes";
-  import { appSettings } from "$lib/settings.svelte";
-  import Badge from "$lib/ui/Badge.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Card from "$lib/ui/Card.svelte";
+  import type { PdfEngine } from "#lib/api/convert.ts";
+  import type { PdfEngines } from "#lib/api/settings.ts";
+  import { ENGINE_NAMES } from "#lib/convert.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { pdfEngines } from "#lib/probes.ts";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Badge from "#lib/ui/Badge.svelte";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import Card from "#lib/ui/Card.svelte";
   import RadioRow from "./RadioRow.svelte";
   import { drawn, save } from "./save.svelte";
 

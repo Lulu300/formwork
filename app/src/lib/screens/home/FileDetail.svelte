@@ -4,20 +4,20 @@
      open (Markdown, Word, PDF), "Retry the PDF" after a failed PDF, and "Convert again", or
      "Convert" for a file never converted. -->
 <script lang="ts">
-  import type { DocumentSummary, FolderItem, FolderProfile } from "$lib/api/home";
-  import * as convertApi from "$lib/api/convert";
-  import * as homeApi from "$lib/api/home";
-  import { inputFormat } from "$lib/convert";
-  import { pdfRetries, retryPdf } from "$lib/history.svelte";
-  import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
-  import { defaultProfileId, openFromHome, reconvertFromHome, themeLabel } from "$lib/pinned.svelte";
-  import { findProfile } from "$lib/profiles.svelte";
-  import { languageName } from "$lib/profiles/list";
-  import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
-  import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
-  import { showFailure } from "$lib/screens/settings/save.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
+  import type { DocumentSummary, FolderItem, FolderProfile } from "#lib/api/home.ts";
+  import * as convertApi from "#lib/api/convert.ts";
+  import * as homeApi from "#lib/api/home.ts";
+  import { inputFormat } from "#lib/convert.ts";
+  import { pdfRetries, retryPdf } from "#lib/history.svelte.ts";
+  import { fieldLabel, t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import { defaultProfileId, openFromHome, reconvertFromHome, themeLabel } from "#lib/pinned.svelte.ts";
+  import { findProfile } from "#lib/profiles.svelte.ts";
+  import { languageName } from "#lib/profiles/list.ts";
+  import ThemeCover from "#lib/screens/picker/ThemeCover.svelte";
+  import ProfileCover from "#lib/screens/profiles/ProfileCover.svelte";
+  import { showFailure } from "#lib/screens/settings/save.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
   import FormatTag from "./FormatTag.svelte";
   import { conversionFormatName, dayAndTime, documentDate, formatName, openTargets, pdfRetry, profileLabel } from "./home";
 

@@ -4,14 +4,14 @@
   import { untrack } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
 
-  import { fileName } from "$lib/convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import { defaultFontFolders } from "$lib/probes";
-  import { appSettings } from "$lib/settings.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Card from "$lib/ui/Card.svelte";
-  import PathField from "$lib/ui/PathField.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
+  import { fileName } from "#lib/convert.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { defaultFontFolders } from "#lib/probes.ts";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Card from "#lib/ui/Card.svelte";
+  import PathField from "#lib/ui/PathField.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
   import { drawn, save, showFailure } from "./save.svelte";
   import SettingRow from "./SettingRow.svelte";
 

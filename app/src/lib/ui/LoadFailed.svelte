@@ -3,8 +3,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import { t } from "$lib/i18n/current.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
 
   onMount(() => showToast({ message: t("ui.loadFailed"), tone: "error" }));
 </script>

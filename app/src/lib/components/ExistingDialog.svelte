@@ -2,13 +2,13 @@
      keep both (the new file gets a number) or replace, "Do the same for the PDF" when the
      PDF exists too (else the window asks again for it), and "Don't ask again". -->
 <script lang="ts">
-  import type { ExistingOutput } from "$lib/api/convert";
+  import type { ExistingOutput } from "#lib/api/convert.ts";
   import { type ExistingAnswer, type ExistingState, existingAnswer } from "../conversion-result";
   import { fileName, folderOf } from "../convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import { middleEllipsis } from "$lib/ui/text";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import { middleEllipsis } from "#lib/ui/text.ts";
 
   interface Props {
     /** The document and the PDF that exist. */

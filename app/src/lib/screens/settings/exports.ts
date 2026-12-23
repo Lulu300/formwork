@@ -4,9 +4,9 @@
 
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 
-import * as api from "$lib/api/settings";
-import { t } from "$lib/i18n/current.svelte";
-import { showToast } from "$lib/ui/toasts.svelte";
+import * as api from "#lib/api/settings.ts";
+import { t } from "#lib/i18n/current.svelte.ts";
+import { showToast } from "#lib/ui/toasts.svelte.ts";
 import { bundleName } from "./sections";
 
 /**
