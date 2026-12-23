@@ -289,8 +289,10 @@ fn a_new_profile_folder_in_config_json_moves_the_watch() {
     });
 
     settle(&new, &rx);
-    fs::write(package(&old, "cfg-old"), "1").expect("write in the old folder");
-    let write = || fs::write(package(&new, "cfg-new"), "1").expect("write in the new folder");
+    let write = || {
+        fs::write(package(&old, "cfg-old"), "1").expect("write in the old folder");
+        fs::write(package(&new, "cfg-new"), "1").expect("write in the new folder");
+    };
     let mut seen = Vec::new();
     repeat_until(&rx, write, |ids| {
         seen.extend(ids);
