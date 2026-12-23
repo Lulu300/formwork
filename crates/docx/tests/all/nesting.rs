@@ -2,12 +2,12 @@
 //! without a warning (HTM-01, FTN-01, FTN-02, INL-09, LST-03, QUO-01, QUO-03,
 //! MTH-01, TBL-09).
 
-use std::time::{Duration, Instant};
-
 use formwork_core::Warning;
 use formwork_core::warning::Location;
 use formwork_docx::model::{Block, Inline};
 use formwork_docx::{emit_markdown, parse_markdown};
+
+use crate::linear_time::assert_linear;
 
 /// The keys of `warnings`, in order.
 fn keys(warnings: &[Warning]) -> Vec<&str> {
@@ -132,27 +132,29 @@ fn tbl_09_thousands_of_tables_in_one_block_are_all_kept() {
     assert_eq!(paragraph(&parsed.value[count + 2..]), [text("b")]);
 }
 
-/// FTN-01: footnotes that reference the next one twice, 25 times over, would expand to
-/// 2²⁵ notes; the expansion stops with one warning.
+/// FTN-01: footnotes that reference the next one twice, 24 times over, would expand to
+/// 2²⁴ notes; the expansion stops with one warning, and costs no more than for 12.
 #[test]
-fn ftn_01_a_footnote_dag_is_cut_in_milliseconds() {
-    let mut markdown = String::from("Text[^1]\n\n");
-    for label in 1..=25 {
-        let next = label + 1;
-        markdown.push_str(&format!("[^{label}]: a[^{next}][^{next}]\n\n"));
+fn ftn_01_a_footnote_dag_is_cut_at_a_bounded_cost() {
+    let parse = |labels: usize| {
+        let mut markdown = String::from("Text[^1]\n\n");
+        for label in 1..=labels {
+            let next = label + 1;
+            markdown.push_str(&format!("[^{label}]: a[^{next}][^{next}]\n\n"));
+        }
+        parse_markdown(&markdown)
+    };
+    // The notes of 12 labels are already more than a document may expand.
+    for labels in [12, 24] {
+        let warnings = parse(labels).warnings;
+        let cut = keys(&warnings)
+            .into_iter()
+            .filter(|key| *key == "FTN-01.cut");
+        assert_eq!(cut.count(), 1, "{:?}", keys(&warnings));
     }
-    let start = Instant::now();
-    let parsed = parse_markdown(&markdown);
-    assert!(
-        start.elapsed() < Duration::from_secs(1),
-        "{:?}",
-        start.elapsed()
-    );
-    let cut = keys(&parsed.warnings)
-        .iter()
-        .filter(|key| **key == "FTN-01.cut")
-        .count();
-    assert_eq!(cut, 1, "{:?}", keys(&parsed.warnings));
+    assert_linear(12, |labels| {
+        parse(labels);
+    });
 }
 
 /// FTN-02: a label defined twice keeps its last definition and warns at the first.
