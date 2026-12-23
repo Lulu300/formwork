@@ -2,6 +2,13 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Reading back a Word file where one column got a width in Word now gives the TBL-06 warning, also when the other columns keep automatic widths.
+- A table that spans the page no longer gives the TBL-06 warning after a split of its cells or columns, or after two columns were joined in every row, in Word: nobody set a width.
+
 ## [4.15.0] - 2026-12-23
 
 ### Added
