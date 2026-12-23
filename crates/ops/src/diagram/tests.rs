@@ -141,6 +141,15 @@ fn a_missing_helper_refuses_every_diagram() {
     assert_refused_from(&results, 0, "cannot run the diagram helper");
 }
 
+/// A missing CLI tells that no start was tried: its reason would be another one.
+#[test]
+fn no_helper_starts_after_a_cancel() {
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let renderer = CliRenderer::new("/no/such/formwork").with_cancel(cancel);
+    assert_refused_from(&renderer.render(&requests()), 0, "was cancelled");
+}
+
 /// The results of a stand-in for the CLI, a shell script running `body`, within
 /// `per_diagram` and until `cancel`.
 #[cfg(unix)]
