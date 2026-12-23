@@ -28,19 +28,22 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    /// What `request` asks for; `default` when its `to` is empty.
+    /// What `request` asks for. When its `to` is empty, the extension of its `output`
+    /// chooses the format, else `default` applies.
     pub(super) fn of(request: &ConvertRequest, default: Format) -> Result<Plan, Error> {
         let from = format_of(&request.input)?;
-        if request.to.contains(&from) {
+        let named = request.output.as_deref().and_then(format_named);
+        let implied = named.unwrap_or(default);
+        let to = match request.to.as_slice() {
+            [] => std::slice::from_ref(&implied),
+            to => to,
+        };
+        if to.contains(&from) {
             return Err(Error::Usage(match from {
                 Format::Md => message::usage_already_markdown(request.input.display()),
                 _ => message::usage_already_docx(request.input.display()),
             }));
         }
-        let to = match request.to.as_slice() {
-            [] => std::slice::from_ref(&default),
-            to => to,
-        };
         Ok(Plan {
             from,
             document: to.iter().any(|to| matches!(to, Format::Docx | Format::Md)),
@@ -61,7 +64,14 @@ impl Plan {
         default_document: &Path,
     ) -> Result<Paths, Error> {
         let named = request.output.as_deref();
-        if let (true, Some(output)) = (self.pdf || self.html, named) {
+        // An extension Formwork does not know, or none, may name a document, never a PDF
+        // or a web page. `.docm` counts as known: Word refuses a DOCX under that name.
+        let checked = named.filter(|output| {
+            !self.document
+                || format_named(output).is_some()
+                || extension_of(output).as_deref() == Some("docm")
+        });
+        if let Some(output) = checked {
             let accepted: &[&str] = match (self.document, self.from, self.pdf) {
                 (true, Format::Md, _) => &["docx"],
                 (true, _, _) => &["md", "markdown"],
@@ -212,13 +222,27 @@ impl Paths {
     }
 }
 
+/// The extension of `path`, in lowercase.
+fn extension_of(path: &Path) -> Option<String> {
+    path.extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase())
+}
+
+/// The output format the extension of `path` names; `None` for another one.
+fn format_named(path: &Path) -> Option<Format> {
+    match extension_of(path)?.as_str() {
+        "docx" => Some(Format::Docx),
+        "md" | "markdown" => Some(Format::Md),
+        "pdf" => Some(Format::Pdf),
+        "html" | "htm" => Some(Format::Html),
+        _ => None,
+    }
+}
+
 /// Fails with [`Error::Usage`] unless `path` ends in one of the `accepted` extensions
 /// (the first is the one the message names).
 fn ensure_extension(path: &Path, accepted: &[&str]) -> Result<(), Error> {
-    let extension = path
-        .extension()
-        .map(|ext| ext.to_string_lossy().to_lowercase());
-    if extension.is_some_and(|ext| accepted.contains(&ext.as_str())) {
+    if extension_of(path).is_some_and(|ext| accepted.contains(&ext.as_str())) {
         return Ok(());
     }
     Err(Error::Usage(message::usage_output_extension(

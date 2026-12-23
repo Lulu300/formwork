@@ -38,15 +38,17 @@ pub struct ConvertRequest {
     pub input: PathBuf,
     /// Output file. By default it sits in `output_dir`, else next to the input; see
     /// [`output_paths`] for its name. It names the document (DOCX or Markdown) when one is
-    /// asked for, else the PDF, else the web page; the other outputs take its name. With a
-    /// PDF or a web page its extension must match ([`Error::Usage`]).
+    /// asked for, else the PDF, else the web page; the other outputs take its name. With
+    /// an empty `to`, an extension `.docx`, `.md`, `.markdown`, `.pdf`, `.html` or `.htm`
+    /// chooses the format. One of these, or `.docm`, must match the file it names, and a
+    /// PDF or a web page needs its own ([`Error::Usage`]).
     pub output: Option<PathBuf>,
     /// Folder for the outputs when `output` is not set, instead of the input's folder. The
     /// names stay the default ones, with their warnings (PRF-02). The app's Settings folder;
     /// the CLI and the MCP server do not set it.
     pub output_dir: Option<PathBuf>,
-    /// Output formats. Empty: for Markdown, DOCX when the variant has a Word template, else
-    /// PDF; for DOCX, Markdown. A format equal to the input's is an error; [`Format::Pdf`]
+    /// Output formats. Empty: the one the extension of `output` names; else, for Markdown,
+    /// DOCX when the variant has a Word template, else PDF, and for DOCX, Markdown. A format equal to the input's is an error; [`Format::Pdf`]
     /// comes from both input types, [`Format::Html`] from Markdown only.
     pub to: Vec<Format>,
     /// Profile id. By default it comes from the document, else [`DEFAULT_PROFILE_ID`](formwork_core::profile::DEFAULT_PROFILE_ID).
@@ -207,8 +209,8 @@ impl From<&Error> for PdfError {
 ///   several variants; a language the profile lacks gives its default variant and a
 ///   PRF-03 warning. A Word template that lacks where the variant's `body.start` puts the
 ///   body is an [`Error::Usage`] that names the variant's language (TPL-21).
-/// - **Outputs of a Markdown file** (SPEC §12), checked before anything is written. By
-///   default DOCX when the variant has a Word template, else PDF. DOCX needs a Word
+/// - **Outputs of a Markdown file** (SPEC §12), checked before anything is written. An
+///   empty `to` takes the format the extension of `output` names. By default DOCX when the variant has a Word template, else PDF. DOCX needs a Word
 ///   template; the web page needs a theme. One PDF: from the Word template (exported with
 ///   the engine chain), or from the theme with [`PdfEngine::Theme`] or when the variant
 ///   has no Word template (PRF-08 when a Word engine was asked for).
@@ -303,8 +305,8 @@ pub fn export_pdf(
 /// [`convert`] refuses before writing, such as a DOCX from a language without a Word
 /// template, fails the same way.
 ///
-/// `output` names the document when one is asked for, else the PDF, else the web page.
-/// Otherwise the files sit in `output_dir`, else next to the input: a document made from
+/// `output` names the document when one is asked for, else the PDF, else the web page;
+/// see [`ConvertRequest::output`] for its extension. Otherwise the files sit in `output_dir`, else next to the input: a document made from
 /// Markdown is named by the profile `output_name` pattern, filled from the front matter
 /// and the explicit values and cleaned, else after the input; Markdown is named
 /// after the input. A PDF and a web page take the name the document has, with `.pdf` and

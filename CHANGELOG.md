@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `convert -o report.pdf` without `--to` wrote Markdown or a DOCX into the `.pdf` file. The extension of `-o` (MCP `output` without `formats`) now chooses the format (`.docx`, `.md`, `.markdown`, `.pdf`, `.html`, `.htm`), and an extension that names another format than the file, or `.docm` for a DOCX, fails before anything is written. Any other extension, or none, still works for a DOCX or a Markdown.
+
 ## [4.15.0] - 2026-12-23
 
 ### Added

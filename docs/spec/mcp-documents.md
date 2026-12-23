@@ -11,7 +11,7 @@
 
 ## Both convert tools
 
-- `formats` lists the outputs. `pdf_engine` is `auto`, `word`, `libreoffice` or `onlyoffice`, never `theme`.
+- `formats` lists the outputs. Without it, the extension of `output` chooses the format, and `output` must match the file it names, as CLI [`-o`](cli-convert.md#outputs). `pdf_engine` is `auto`, `word`, `libreoffice` or `onlyoffice`, never `theme`.
 - `on_existing` is `fail`, `replace` or `keep_both` ([§12](cli-files.md#existing-files)). `force` stays as `replace`, and giving both is a tool error.
 - **Result.** `output` (the document, or the PDF or web page when no document is asked for), `profile`, `lang` (the variant used) and, with a PDF, `pdf` and `pdf_engine`.
 - **Failed PDF.** Next to a written document it is no tool error: the result has the document in `output` and the failure in `pdf_error` (`key`, `args`, `message`, `detail`, [§11](pdf.md#partial-result)), so the agent knows the document exists.
@@ -21,7 +21,7 @@
 
 The rules of CLI [`convert`](cli-convert.md) apply.
 
-- `formats` takes `docx`, `pdf` and `html`. Without it, the default is `["docx"]`, or `["pdf"]` for a language without a Word template.
+- `formats` takes `docx`, `pdf` and `html`. Without it and without an `output` that names a format, the default is `["docx"]`, or `["pdf"]` for a language without a Word template.
 - `pdf` (`word` or `theme`) picks the part that makes the PDF, as the front matter `formwork: pdf` does. `theme` cannot be given with `pdf_engine`.
 - `theme` names a built-in theme to convert with instead of a profile. It cannot be given with `profile`.
 - `typography: false` skips the typography of §7.1. `layout: false` skips the layout rules of §6.1, the table width included.
@@ -32,6 +32,6 @@ The rules of CLI [`convert`](cli-convert.md) apply.
 
 ## `convert_docx`
 
-- `formats` is `["md"]` by default, or `["pdf"]`, or `["md", "pdf"]`. `html` is a tool error, and a DOCX whose front matter asks for the theme PDF a PDF failure, that say to convert to Markdown first.
+- `formats` is `["md"]` by default (`["pdf"]` with an `output` in `.pdf`), or `["pdf"]`, or `["md", "pdf"]`. `html` is a tool error, and a DOCX whose front matter asks for the theme PDF a PDF failure, that say to convert to Markdown first.
 - It takes none of `math`, `mermaid`, `layout` and `typography`: a Word document converts as it is.
 - **Result.** Also `images`, and the `review` file when one is written ([§6.4](review-file.md)). It has no `input_updated`.
