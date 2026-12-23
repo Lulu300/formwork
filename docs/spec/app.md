@@ -32,9 +32,16 @@ Each warning and engine error has a message per language, chosen by its ID, with
 
 ## Conversions run in the CLI
 
-The app links neither the Mermaid renderer nor the conversion engines. Every conversion (work screen, "Convert again", a file of a pinned folder) and every Word preview render runs in the hidden `app-job` helper of the `formwork` CLI installed with the app. That helper sends the diagrams to its own `render-diagrams` helper, so the output is the CLI's.
+The app does not link the Mermaid renderer. Every conversion (work screen, "Convert again", a file of a pinned folder), every check and every Word preview render runs in the hidden `run-job` helper of the `formwork` CLI installed with the app, which keeps their memory out of the app. That helper sends the diagrams to its own `render-diagrams` helper, so the output is the CLI's.
 
 - The app looks for the CLI next to its own executable, never on `PATH`: `Contents/MacOS/formwork` in the macOS bundle, `/usr/bin/formwork` beside `/usr/bin/formwork-app` in the `.deb`, `bin\formwork.exe` in the Windows install folder, `target/<profile>/formwork` in development.
-- A CLI that is missing, fails or has another version stops the conversion or the preview with an error (`error.helper`). It never falls back to leaving the diagrams as code.
+- A CLI that is missing, fails or has another version stops the conversion, the check or the preview with an error (`error.helper`). It never falls back to leaving the diagrams as code.
 - A diagram helper that fails inside a running conversion leaves its diagrams as code, each with its MER-02 warning.
 - Previews draw no diagram.
+
+### The job helper
+
+The app and the MCP server ([§13](mcp.md#calls-and-cancel)) share the client and the protocol (`crates/ops/src/job.rs`): one process per job, one JSON request on stdin, a header and the result on stdout.
+
+- The caller keeps the helper's stdin open and closes it to cancel. It also closes when the caller quits or is killed. The helper then stops its PDF engine and its diagram helper, removes its temporary files and ends. A document already written stays; one with diagrams that is not written yet is not written.
+- When a helper crashes or is killed, the job fails with what the helper said on stderr. The caller stops the processes the helper started and removes its temporary files. Word is not one of them: the system starts it, so it can stay open after a crash, with the document it was exporting; on macOS the copy of that document stays in `word-export` until the next Word export. An empty file that held an output name goes with the next conversion to that name (ENC-06).

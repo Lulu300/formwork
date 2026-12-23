@@ -3,16 +3,18 @@
 
 use std::path::{Path, PathBuf};
 
+use formwork_ops::job::Job;
 use formwork_ops::{
     BumpRequest, DetectedLanguage, DocumentChoice, DocumentEdit, Error, Form, Output, ProfileStore,
     TemplateStyle, Warning,
 };
 use tauri::State;
 
-use crate::commands::job::DiagramCli;
+use crate::commands::job::{DiagramCli, JobCli, run_job};
 use crate::commands::open::OpenablePaths;
 use crate::commands::{CommandError, UiLanguage};
 use crate::memory::blocking;
+use crate::profiles::FormworkHome;
 
 /// The metadata form of a Markdown file: `profile`, else the document's one, in the
 /// variant `lang`, else the document's language.
@@ -51,23 +53,22 @@ pub(crate) async fn template_styles(
 }
 
 /// Lints a Markdown file as `formwork check` does: the warnings, each with its line when
-/// it has one, in the UI language. The app's CLI draws the Mermaid diagrams, as for a
-/// conversion (MER-02); nothing is written.
+/// it has one, in the UI language. The check runs in the app's CLI ([`run_job`]), which
+/// also draws the Mermaid diagrams, as for a conversion (MER-02); nothing is written.
 #[tauri::command]
 pub(crate) async fn check_file(
     ui: State<'_, UiLanguage>,
-    store: State<'_, ProfileStore>,
+    home: State<'_, FormworkHome>,
     cli: State<'_, DiagramCli>,
+    job_cli: State<'_, JobCli>,
     input: PathBuf,
 ) -> Result<Vec<Warning>, CommandError> {
-    let (ui, store, cli) = (ui.inner().clone(), store.inner().clone(), cli.0.clone());
+    let (ui, home) = (ui.inner().clone(), home.inner().clone());
+    let (diagram_cli, job_cli) = (cli.0.clone(), job_cli.0.clone());
     blocking(move || {
-        let warnings = formwork_ops::check_file(&store, &input, cli.as_deref());
-        let checked = warnings.map(|warnings| Output {
-            value: (),
-            warnings,
-        });
-        Ok(ui.output(checked)?.warnings)
+        let job = Job::CheckFile { input, diagram_cli };
+        let checked = run_job::<()>(job_cli.as_deref(), &home.0, &job);
+        Ok(ui.job(checked)?.warnings)
     })
     .await
 }

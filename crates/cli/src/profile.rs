@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use clap::{ArgGroup, Args, Subcommand, ValueEnum};
 use formwork_ops::{
-    Error, FamilyInfo, Output, Part, PdfEngine, ProfileFamily, ProfileFilter, ProfilePlace,
+    Cancel, Error, FamilyInfo, Output, Part, PdfEngine, ProfileFamily, ProfileFilter, ProfilePlace,
     ProfileStore, ProfileSummary, ThemeId,
 };
 use serde::Serialize;
@@ -491,7 +491,14 @@ fn run_preview(store: &ProfileStore, args: PreviewArgs, json: bool) -> Result<Ex
     }
     let home = formwork_ops::formwork_home();
     let engine = pdf_engine.map(PdfEngine::from);
-    let mut rendered = formwork_ops::render_preview(store, &home, &id, lang.as_deref(), engine)?;
+    let mut rendered = formwork_ops::render_preview(
+        store,
+        &home,
+        &id,
+        lang.as_deref(),
+        engine,
+        &Cancel::default(),
+    )?;
     if let Some(folder) = output {
         rendered.value.files = formwork_ops::export_previews(&rendered.value, &id, &folder, force)?;
     }

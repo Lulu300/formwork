@@ -9,11 +9,10 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use formwork_ops::job::{Failure, FailureKind};
 use formwork_ops::{Converted, Error, Language, Output, message};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::State;
-
-use crate::commands::job::JobFailure;
 
 pub(crate) mod app_settings;
 pub(crate) mod convert;
@@ -37,50 +36,35 @@ pub(crate) struct CommandError {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// What failed, so the window can ask before trying again.
-    pub kind: ErrorKind,
+    pub kind: FailureKind,
     /// The existing output file (`output_exists`) or profile id (`profile_exists`).
     pub subject: Option<String>,
-}
-
-/// The failures the window handles itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ErrorKind {
-    /// The output file exists: the window asks before converting again with `force`.
-    OutputExists,
-    /// The profile is installed: the window asks before importing again with `force`.
-    ProfileExists,
-    /// A newer request superseded this one: the window ignores it.
-    Cancelled,
-    /// Any other failure: the window shows its message.
-    Other,
 }
 
 impl CommandError {
     /// `error` with its message in `language`.
     fn new(error: &Error, language: Language) -> Self {
-        let (kind, subject) = match error {
-            Error::OutputExists(path) => {
-                (ErrorKind::OutputExists, Some(path.display().to_string()))
-            }
-            Error::ProfileExists(id) => (ErrorKind::ProfileExists, Some(id.clone())),
-            _ if formwork_ops::Cancel::caused(error) => (ErrorKind::Cancelled, None),
-            _ => (ErrorKind::Other, None),
-        };
-        Self::with_text(&error.text(), language, kind, subject)
+        Self::of_failure(error.into(), language)
+    }
+
+    /// `failure` with its message in `language`. The window asks before it tries again with
+    /// `force` for an existing file or profile, ignores a cancelled request, which a newer
+    /// one superseded, and shows the message of any other.
+    fn of_failure(failure: Failure, language: Language) -> Self {
+        Self::with_text(&failure.text, language, failure.kind, failure.subject)
     }
 
     /// A file that the OS could not open or reveal, with its message in `language`.
     fn open(error: tauri_plugin_opener::Error, language: Language) -> Self {
         let text = message::error_open(error);
-        Self::with_text(&text, language, ErrorKind::Other, None)
+        Self::with_text(&text, language, FailureKind::Other, None)
     }
 
     /// `text` in `language`, with its technical detail apart.
     fn with_text(
         text: &message::Text,
         language: Language,
-        kind: ErrorKind,
+        kind: FailureKind,
         subject: Option<String>,
     ) -> Self {
         let (summary, detail) = text.render_apart(language);
@@ -152,11 +136,9 @@ impl UiLanguage {
     /// warnings and error in the UI language, as [`UiLanguage::output`] gives them.
     pub(crate) fn job<T>(
         &self,
-        result: Result<Output<T>, JobFailure>,
+        result: Result<Output<T>, Failure>,
     ) -> Result<Output<T>, CommandError> {
-        let output = result.map_err(|failure| {
-            CommandError::with_text(&failure.text, self.get(), failure.kind, failure.subject)
-        })?;
+        let output = result.map_err(|failure| CommandError::of_failure(failure, self.get()))?;
         Ok(output.in_language(self.get()))
     }
 }

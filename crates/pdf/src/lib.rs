@@ -68,6 +68,17 @@ impl Engine {
 /// the TOC page numbers and leaves other page references as stored (PDF-15).
 const AUTO_ORDER: [Engine; 3] = [Engine::Word, Engine::LibreOffice, Engine::OnlyOffice];
 
+/// Removes the work folders that killed exports left in the temp folder, as the next export
+/// of the same engine does: for the caller of a process that was killed. An engine that
+/// another export uses now is left alone.
+pub fn remove_killed_exports() {
+    for engine in AUTO_ORDER {
+        if let Some(_turn) = process::lock_if_free(engine) {
+            let _ = workspace::remove_killed(&std::env::temp_dir(), engine);
+        }
+    }
+}
+
 /// The engines found on this computer, looked up now, so that an engine installed or
 /// removed since the last call is seen. Exports reuse the answer.
 pub fn available() -> Vec<Engine> {

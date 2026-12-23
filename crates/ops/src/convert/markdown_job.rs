@@ -18,7 +18,7 @@ use crate::convert::{ConvertRequest, load_chosen};
 use crate::document::default_dates;
 use crate::files::folder_of;
 use crate::naming::docx_name;
-use crate::{Format, chosen_profile};
+use crate::{Cancel, Format, chosen_profile};
 
 /// A conversion of Markdown before it runs: what [`output_paths`](super::output_paths) and [`convert`](super::convert) share.
 pub(super) struct MarkdownJob<'m> {
@@ -165,14 +165,15 @@ pub(super) fn markdown_job<'m>(
 /// fields allowed to be missing; it reads its images next to `input`. Text with no file
 /// (`input` is `None`) has no folder: the warnings about its local images are left out. A
 /// document whose profile or theme cannot be chosen gets the first warnings only: the
-/// conversion reports why.
+/// conversion reports why. `cancel` stops the drawing of the diagrams, and the check fails.
 pub(crate) fn check(
     store: &ProfileStore,
     markdown: &str,
     input: Option<&Path>,
     diagram_cli: Option<&Path>,
+    cancel: &Cancel,
 ) -> Result<Vec<Warning>, Error> {
-    let helper = crate::diagram::renderer(diagram_cli);
+    let helper = crate::diagram::renderer(diagram_cli, cancel);
     // A diagram the check and the conversion draw in the same font is drawn once (MER-01).
     let renderer = crate::diagram::Shared::new(helper.as_ref());
     let request = ConvertRequest {
@@ -182,11 +183,10 @@ pub(crate) fn check(
     };
     // A document whose profile or theme cannot be chosen is linted with default options.
     let Some(mut job) = markdown_job(store, &request, markdown, true).ok() else {
-        return formwork_docx::check(
-            markdown,
-            &formwork_core::profile::Options::default(),
-            &renderer,
-        );
+        let options = formwork_core::profile::Options::default();
+        let warnings = formwork_docx::check(markdown, &options, &renderer)?;
+        renderer.finished(cancel)?;
+        return Ok(warnings);
     };
     let prepared = job.prepared(markdown)?;
     let mut warnings = prepared.check(&renderer)?;
@@ -215,6 +215,7 @@ pub(crate) fn check(
             .warnings
         }
     };
+    renderer.finished(cancel)?;
     let linted = warnings.len();
     for warning in converted {
         // The check gave it already, with its line.

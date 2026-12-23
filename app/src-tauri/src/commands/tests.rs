@@ -1,20 +1,12 @@
 //! Tests of the app commands, their CLI jobs and the openable files.
 
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
-use std::process::Stdio;
 
-#[cfg(unix)]
-use formwork_ops::ConvertRequest;
-#[cfg(unix)]
-use formwork_ops::app_job::PROTOCOL;
 use formwork_ops::{Converted, Error, Language, ProfileStore, message};
 
 use super::app_settings::{FoundEngine, PdfEngines};
 use super::document::write_starter;
 use super::job::{DiagramCli, JobCli};
-#[cfg(unix)]
-use super::job::{Job, RUNNING_JOBS, VERSION, run_job, stop};
 use super::open::{MAX_LISTED, OpenablePaths};
 use super::*;
 use crate::FormworkHome;
@@ -260,8 +252,8 @@ fn a_conversion_and_a_preview_in_the_cli_fail_as_they_did_in_process() {
     assert_eq!(missing["message"], "Profil introuvable : nosuch");
 }
 
-/// A CLI that is missing, or that cannot answer, fails the conversion with a message
-/// that names it; nothing runs in its place.
+/// A CLI that is missing, or that cannot answer, fails the conversion and the check with a
+/// message that names it; nothing runs in its place.
 #[test]
 fn a_missing_or_broken_cli_fails_with_a_clear_message() {
     let home = tempfile::tempdir().expect("home");
@@ -272,12 +264,14 @@ fn a_missing_or_broken_cli_fails_with_a_clear_message() {
         let app = MockApp::with_cli(home.path(), cli);
         let error = app.call("convert", request.clone()).expect_err("no CLI");
         assert_eq!(error["kind"], "other", "{error}");
+        let unchecked = app.call("check_file", json!({ "input": input }));
+        assert_eq!(unchecked, Err(error.clone()));
         error["message"].as_str().expect("message").to_owned()
     };
 
     let unknown = refused(None);
     assert!(
-        unknown.contains("command line installed with the app"),
+        unknown.contains("Formwork command line did not answer"),
         "{unknown}"
     );
     let gone = home.path().join("no-formwork");
@@ -293,7 +287,7 @@ fn a_missing_or_broken_cli_fails_with_a_clear_message() {
         use std::os::unix::fs::PermissionsExt;
         let script = |name: &str, body: &str| {
             let path = home.path().join(name);
-            std::fs::write(&path, format!("#!/bin/sh\ncat >/dev/null\n{body}\n")).expect("script");
+            std::fs::write(&path, format!("#!/bin/sh\nread -r request\n{body}\n")).expect("script");
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
             path
         };
@@ -303,10 +297,6 @@ fn a_missing_or_broken_cli_fails_with_a_clear_message() {
         let old = script("old", r#"echo '{"protocol":1,"version":"0.1.0"}'"#);
         let old = refused(Some(old));
         assert!(old.contains("is Formwork 0.1.0 (protocol 1)"), "{old}");
-        let header = format!(r#"{{"protocol":{PROTOCOL},"version":"{VERSION}"}}"#);
-        let garbled = script("garbled", &format!("echo '{header}'; echo 'not JSON'"));
-        let garbled = refused(Some(garbled));
-        assert!(garbled.contains("gave an unreadable answer"), "{garbled}");
     }
 }
 
@@ -354,103 +344,6 @@ fn a_large_answer_comes_back_whole() {
     let missing: Vec<&Value> = warnings.iter().filter(|w| w["id"] == "IMG-01").collect();
     assert_eq!(missing.len(), 3000);
     assert_eq!(missing[2999]["args"]["src"], "missing-2999.png");
-}
-
-/// A path JSON cannot hold, one that is not UTF-8, fails the job with `error.helper`
-/// instead of stopping the app.
-#[cfg(unix)]
-#[test]
-fn a_request_that_cannot_be_written_fails_with_a_clear_message() {
-    use std::os::unix::ffi::OsStrExt;
-    let home = tempfile::tempdir().expect("home");
-    let request = ConvertRequest {
-        input: home.path().join("doc.md"),
-        ..ConvertRequest::default()
-    };
-    let odd = Path::new(std::ffi::OsStr::from_bytes(b"/opt/\xff/formwork"));
-    let job = Job::Convert {
-        request: &request,
-        diagram_cli: Some(odd),
-    };
-    let failure = run_job::<Converted>(Some(&built_cli()), home.path(), job).expect_err("no JSON");
-    assert_eq!(failure.kind, ErrorKind::Other);
-    assert_eq!(failure.text.key(), "error.helper");
-    let detail = failure.text.arg("detail").expect("detail");
-    assert!(detail.contains("cannot write the request"), "{detail}");
-}
-
-/// The helper of a job that runs when the app quits is listed, and stopping it stops
-/// the processes it started too, as an engine would be; the job then fails.
-#[cfg(unix)]
-#[test]
-fn a_running_job_stops_with_the_processes_it_started() {
-    use std::os::unix::fs::PermissionsExt;
-    let home = tempfile::tempdir().expect("home");
-    let pids = home.path().join("pids");
-    let cli = home.path().join("formwork");
-    let script = format!(
-        "#!/bin/sh\ncat >/dev/null\nsleep 60 &\necho $$ $! > {}.tmp\nmv {0}.tmp {0}\nwait\n",
-        pids.display()
-    );
-    std::fs::write(&cli, script).expect("script");
-    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).expect("mode");
-    let request = ConvertRequest::default();
-    let (job_home, job_cli) = (home.path().to_path_buf(), cli.clone());
-    let job = std::thread::spawn(move || {
-        let job = Job::Convert {
-            request: &request,
-            diagram_cli: None,
-        };
-        run_job::<Converted>(Some(&job_cli), &job_home, job)
-    });
-    let started = std::time::Instant::now();
-    while !pids.is_file() {
-        assert!(started.elapsed().as_secs() < 30, "the helper did not start");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    let text = std::fs::read_to_string(&pids).expect("pids");
-    let ids: Vec<u32> = text
-        .split_whitespace()
-        .map(|id| id.parse().expect("pid"))
-        .collect();
-    let (helper, engine) = (ids[0], ids[1]);
-    assert!(RUNNING_JOBS.lock().unwrap().contains(&helper));
-
-    // Only this test's helper: the other tests' jobs run beside it.
-    stop(&[helper]);
-    let failure = job.join().expect("job").expect_err("stopped");
-    assert!(
-        failure
-            .text
-            .arg("detail")
-            .unwrap()
-            .contains("stopped without an answer")
-    );
-    assert!(!RUNNING_JOBS.lock().unwrap().contains(&helper));
-    // The kill reaches the engine a moment later, and a container without an init leaves
-    // it a zombie, which `kill -0` still finds: wait for it to be gone or a zombie.
-    let started = std::time::Instant::now();
-    while process_is_running(engine) {
-        assert!(
-            started.elapsed().as_secs() < 5,
-            "the engine {engine} outlived its helper"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-}
-
-/// Whether the process `pid` runs: a process that is gone, or a zombie that only waits
-/// for its parent to reap it, does not.
-#[cfg(unix)]
-fn process_is_running(pid: u32) -> bool {
-    let state = std::process::Command::new("ps")
-        .args(["-o", "stat=", "-p", &pid.to_string()])
-        .stderr(Stdio::null())
-        .output()
-        .expect("ps");
-    let state = String::from_utf8_lossy(&state.stdout);
-    let state = state.trim();
-    !state.is_empty() && !state.starts_with('Z')
 }
 
 #[test]

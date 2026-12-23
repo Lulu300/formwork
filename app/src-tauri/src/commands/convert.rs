@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use formwork_ops::job::Job;
 use formwork_ops::{
     BUILT_IN_THEMES, ConvertRequest, Converted, Error, Format, Language, OnExisting, Output,
     PdfEngine, ProfileStore,
@@ -10,7 +11,7 @@ use formwork_ops::{
 use serde::Serialize;
 use tauri::State;
 
-use crate::commands::job::{DiagramCli, Job, JobCli, run_job};
+use crate::commands::job::{DiagramCli, JobCli, run_job};
 use crate::commands::open::OpenablePaths;
 use crate::commands::{CommandError, UiLanguage};
 use crate::history;
@@ -94,10 +95,10 @@ pub(crate) async fn convert(
         let _own = crate::watch::own_write(crate::watch::Writes::files(written));
         let _job = crate::memory::track_job(true);
         let job = Job::Convert {
-            request: &request,
-            diagram_cli: cli.as_deref(),
+            request: Box::new(request.clone()),
+            diagram_cli: cli,
         };
-        let converted = run_job(job_cli.as_deref(), file.home(), job);
+        let converted = run_job(job_cli.as_deref(), file.home(), &job);
         let converted = ui.pdf_failure(ui.job(converted)?);
         // The history is a convenience of the home page: the files are written either way.
         let _ = history::record(file.home(), &request, &converted.value);

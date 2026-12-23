@@ -13,15 +13,26 @@ use common::{
 };
 use formwork_core::FamilyPackage;
 use formwork_ops::{
-    DEFAULT_PROFILE_ID, Error, ImportChoice, Mapping, PdfEngine, PreviewRecord, Previews,
-    ProfileStore, Warning, add_variant, check_preview_outputs, current_previews, export_previews,
-    export_profile, export_profiles, import_profiles, list_profiles, preview_files,
-    prune_stale_previews, remove_profile, remove_variant, render_preview, replace_template,
-    save_mapping, set_default_lang,
+    Cancel, DEFAULT_PROFILE_ID, Error, ImportChoice, Mapping, Output, PdfEngine, Preview,
+    PreviewRecord, Previews, ProfileStore, Warning, add_variant, check_preview_outputs,
+    current_previews, export_previews, export_profile, export_profiles, import_profiles,
+    list_profiles, preview_files, prune_stale_previews, remove_profile, remove_variant,
+    replace_template, save_mapping, set_default_lang,
 };
 
 /// The first bytes of every PNG file.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// [`formwork_ops::render_preview`], never cancelled.
+fn render_preview(
+    store: &ProfileStore,
+    home: &Path,
+    id: &str,
+    lang: Option<&str>,
+    engine: Option<PdfEngine>,
+) -> Result<Output<Preview>, Error> {
+    formwork_ops::render_preview(store, home, id, lang, engine, &Cancel::default())
+}
 
 /// Fake previews of `pages` pages; `tag` makes the images differ.
 fn previews(pages: usize, tag: &str) -> Previews {

@@ -329,14 +329,16 @@ impl Formwork {
     fn check_markdown(
         &self,
         Parameters(args): Parameters<CheckMarkdownArgs>,
+        Extension(cancel): Extension<Cancel>,
     ) -> Result<CallToolResult, String> {
+        let store = profile_store();
         let helper = crate::diagrams::helper();
         let warnings = match (args.path, args.markdown) {
             (Some(path), None) => {
-                formwork_ops::check_file(&profile_store(), &absolute(&path)?, helper.as_deref())
+                formwork_ops::check_file(&store, &absolute(&path)?, helper.as_deref(), &cancel)
             }
             (None, Some(markdown)) => {
-                formwork_ops::check_markdown(&profile_store(), &markdown, helper.as_deref())
+                formwork_ops::check_markdown(&store, &markdown, helper.as_deref(), &cancel)
             }
             _ => return Err("give exactly one of `path` and `markdown`".into()),
         }

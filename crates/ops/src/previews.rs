@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::convert::{add_once, damaged_template, export_docx, local_time};
 use crate::document::today;
 use crate::files::{ensure_absent, read, write};
+use crate::helper::Cancel;
 use crate::previews::theme::THEME_PREVIEWS;
 use crate::profiles::variant_key;
 
@@ -64,13 +65,15 @@ pub struct Preview {
 /// (`scripts/default-previews.sh` copies them into the repository). A failure changes
 /// nothing: the earlier images, if any, stay, and the error is the engine's. A retry is a
 /// new call. Previews of the package that cannot be read are left out at the save, each
-/// with a PRF-05 warning.
+/// with a PRF-05 warning. Once `cancel` is cancelled, the engine is stopped, and the render
+/// fails with the error [`Cancel::caused`] tells apart.
 pub fn render_preview(
     store: &ProfileStore,
     home: &Path,
     id: &str,
     lang: Option<&str>,
     engine: Option<PdfEngine>,
+    cancel: &Cancel,
 ) -> Result<Output<Preview>, Error> {
     let built_in = is_built_in(store, id)?;
     // The bytes as read, to tell after the render whether the profile changed meanwhile.
@@ -108,7 +111,7 @@ pub fn render_preview(
         .or(variant.profile.options.pdf_engine)
         .unwrap_or(PdfEngine::Auto);
     // As a conversion exports a document: the same copies for the engines.
-    let exported = export_docx(&source, &pdf, engine, &mut warnings)?;
+    let exported = export_docx(&source, &pdf, engine, &mut warnings, cancel)?;
     for warning in exported.warnings {
         add_once(&mut warnings, warning);
     }

@@ -3,7 +3,7 @@
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -15,19 +15,24 @@ use formwork_core::Error;
 use crate::diagram::cli_command;
 
 /// Starts `cli` with the helper subcommand `command`, its stdin and stdout piped, with no
-/// console window on Windows ([`cli_command`]). On Linux, a just-written executable can
-/// fail to start with "Text file busy" while another thread's fork still holds it open, so
-/// that error is retried a few times.
+/// console window on Windows ([`cli_command`]).
 pub(crate) fn spawn(cli: &Path, command: &str) -> io::Result<Child> {
-    let mut attempt = 0;
-    loop {
-        let started = cli_command(cli)
+    start(
+        cli_command(cli)
             .arg(command)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
-        match started {
+            .stderr(Stdio::null()),
+    )
+}
+
+/// Starts `command`. On Linux, a just-written executable can fail to start with "Text file
+/// busy" while another thread's fork still holds it open, so that error is retried a few
+/// times.
+pub(crate) fn start(command: &mut Command) -> io::Result<Child> {
+    let mut attempt = 0;
+    loop {
+        match command.spawn() {
             Err(e) if e.kind() == io::ErrorKind::ExecutableFileBusy && attempt < 5 => {
                 attempt += 1;
                 thread::sleep(Duration::from_millis(20 * attempt));
@@ -85,7 +90,7 @@ pub(crate) fn read_lines(child: &mut Child) -> mpsc::Receiver<String> {
 }
 
 /// How often a client waiting for its helper looks at its [`Cancel`].
-const CANCEL_POLL: Duration = Duration::from_millis(25);
+pub(crate) const CANCEL_POLL: Duration = Duration::from_millis(25);
 
 /// A request to give up a render, e.g. a preview that a newer edit supersedes. Clones
 /// share the flag; a fresh [`Cancel::default`] is never cancelled unless someone calls

@@ -28,5 +28,9 @@ tempfile.workspace = true
 whatlang.workspace = true
 zip.workspace = true
 
+# The job object that holds the processes of a helper (`job/tree.rs`); already in the tree.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
+
 [dev-dependencies]
 regex.workspace = true

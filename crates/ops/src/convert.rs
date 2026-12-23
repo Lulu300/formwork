@@ -99,13 +99,13 @@ pub struct ConvertRequest {
     /// through [`crate::theme_pdf::HELPER_COMMAND`]: the CLI and the MCP server set their
     /// own executable, the app the CLI installed with it. Without one, each diagram stays
     /// a code block with a warning (MER-02) and a theme PDF fails. Never read from JSON, so
-    /// that a front end cannot name a program to run: only the app's `app-job` helper takes
-    /// it, as its own field of the job, from the app that runs it. Markdown input only.
+    /// that a front end cannot name a program to run: only the job helper takes
+    /// it, as its own field of the [`Job`](crate::job::Job). Markdown input only.
     #[serde(skip)]
     pub diagram_cli: Option<PathBuf>,
-    /// Gives up the helper runs of the theme PDF and the web page, and a Word, LibreOffice
-    /// or ONLYOFFICE PDF export, when cancelled, e.g. a preview that a newer edit
-    /// supersedes or a cancelled MCP call: the conversion then ends with the failure
+    /// Gives up the helper runs of the diagrams, the theme PDF and the web page, and a Word,
+    /// LibreOffice or ONLYOFFICE PDF export, when cancelled, e.g. a preview that a newer
+    /// edit supersedes or a cancelled MCP call: the conversion then ends with the failure
     /// [`Cancel::caused`](crate::Cancel::caused) tells apart. Never read from JSON.
     #[serde(skip)]
     pub cancel: crate::Cancel,

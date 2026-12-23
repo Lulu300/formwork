@@ -249,10 +249,5 @@ pub fn run() {
         .invoke_handler(handler())
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|_, event| {
-            // A conversion or a preview render still running stops with the app.
-            if let tauri::RunEvent::Exit = event {
-                commands::job::stop_jobs();
-            }
-        });
+        .run(|_, _| {});
 }

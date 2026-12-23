@@ -4,7 +4,7 @@ The theme PDF is made from the Markdown, read by the same code as for a DOCX (`r
 
 ## The helper
 
-Only the `formwork` CLI links Typst. The CLI and the MCP server compile through their own executable's hidden `render-theme` helper. The app's conversions run in the installed CLI's `app-job` helper, which starts `render-theme`. There is one process per PDF, with a versioned JSON protocol and a 60 s limit (SMP-07). The job's files and the PDF or PNG pages travel as they are through a `formwork-` temporary folder the request names, never in base64, and the folder is removed after.
+Only the `formwork` CLI links Typst. The CLI compiles through its own executable's hidden `render-theme` helper. So does its `run-job` helper ([§14](app.md#the-job-helper)), where the conversions of the app and the MCP calls run. There is one process per PDF, with a versioned JSON protocol and a 60 s limit (SMP-07). The job's files and the PDF or PNG pages travel as they are through a `formwork-` temporary folder the request names, never in base64, and the folder is removed after.
 
 **Sandbox.** The compiler sees the job's files only: no file of the disk, no package (`@preview/…` is refused, nothing downloads), no current date.
 

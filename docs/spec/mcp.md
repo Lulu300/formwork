@@ -24,14 +24,18 @@ Server instructions point to the resource `formwork://guide`: a short Markdown g
 
 ## Calls and cancel
 
-The protocol runs on one thread and each tool call on a small blocking pool, two calls at once (a third waits for one to end): `ping`, `resources/read` and `notifications/cancelled` are answered while a conversion or a PDF export runs. A call that still runs when the client disconnects ends before the server exits.
+The protocol runs on one thread and each tool call holds a thread of a small pool, two calls at once (a third waits for one to end): `ping`, `resources/read` and `notifications/cancelled` are answered while a conversion or a PDF export runs. A call that still runs when the client disconnects ends before the server exits.
+
+**Helper process.** Each call runs in a [job helper](app.md#the-job-helper) of the server's own executable, whose memory goes with it ([§15](quality.md#what-keeps-the-mcp-server-light)). `list_profiles`, `list_themes` and `profile_folder`, which read no document and no whole profile, run in the server.
+
+- A helper that crashes or is killed gives a tool error that says so, and the server goes on.
+- When no helper can start or it has another version, as after an update that replaced the executable, the server runs the call itself and says why on stderr, the first time. Diagrams, the theme PDF and the fonts of a web page need the executable too: until the server restarts, they fail as with a missing helper (MER-02, SMP-07).
 
 A cancelled call ends at once, and MCP lets the server send no reply for it. `formwork_ops::Cancel` tells its conversion, which:
 
-- stops the theme PDF compile (nothing is written when it was the only output) and a theme preview render;
+- stops the drawing of its diagrams, and then writes nothing;
+- stops the theme PDF compile (nothing is written when it was the only output) and a theme or Word preview render;
 - makes the web page without its fonts (SMP-07);
 - stops its Word, LibreOffice or ONLYOFFICE export ([§11](pdf.md#time-limit-and-cancel)): the export looks at the cancel every 50 ms, also while it waits for another export of its engine, then kills the engine and every process it started, and writes no PDF. On macOS, Word is asked to close the document instead, which it does once the step it is in ends. Only when the user's own Word keeps the document does the conversion's result say so, as a PDF error (`pdf.failed`, "Word could not be cleaned up").
 
-A document or web page already written stays.
-
-**Idle.** Twenty seconds after the last call ends with none running, the server releases the engine caches (`syntect`, the system font index) and trims its heap on Linux and Windows, as the app does (§15). Calls in a row keep the caches.
+A document or web page already written stays. A server that is killed cancels its calls the same way.

@@ -80,17 +80,17 @@ pub(super) fn export_claimed(
 
 /// Exports the DOCX `input` to the PDF `pdf`, as [`export_claimed`] does. The copy's
 /// repair warnings go to `warnings`, those the Markdown conversion of the same file gave
-/// already left out. The input itself is never changed.
+/// already left out. The input itself is never changed. `cancel` stops the engine.
 pub(crate) fn export_docx(
     input: &Path,
     pdf: &Path,
     choice: PdfEngine,
     warnings: &mut Vec<Warning>,
+    cancel: &crate::Cancel,
 ) -> Result<Output<Engine>, Error> {
     let mut claim = Claim::new(false);
     let source = ExportSource::File(input);
-    let never = crate::Cancel::default();
-    let mut exported = export_claimed(source, pdf, choice, warnings, &mut claim, &never)?;
+    let mut exported = export_claimed(source, pdf, choice, warnings, &mut claim, cancel)?;
     exported.warnings.extend(claim.take_warnings());
     Ok(exported)
 }

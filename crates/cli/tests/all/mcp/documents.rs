@@ -334,6 +334,88 @@ async fn checks_a_file_or_a_string() {
     assert!(both.contains("exactly one"), "{both}");
 }
 
+/// A conversion and a check that run in a helper process answer what `formwork_ops` answers
+/// in this one: the values, the warnings in their order, and the error.
+#[tokio::test]
+async fn a_helper_answers_as_the_engine_in_process() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let text = "---\nprofile: corp\nlang: xx\nauthor: Ann\n---\n# 1. Été\n\n![A](gone.png)\n\n<div>raw</div>\n\n$\\nosuch{x}$\n\n```mermaid\nnosuch\n```\n";
+    let input = home.write("spec.md", text);
+    let cli = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_formwork")));
+
+    let reply = ok(&client, "check_markdown", json!({ "path": path(&input) })).await;
+    let warnings = formwork_ops::check_file(
+        &home.store(),
+        &input,
+        cli.as_deref(),
+        &formwork_ops::Cancel::default(),
+    )
+    .expect("check");
+    assert!(warnings.len() > 3, "{warnings:?}");
+    assert_eq!(reply, json!({ "warnings": warnings }));
+
+    let args = json!({ "path": path(&input), "on_existing": "replace" });
+    let reply = ok(&client, "convert_markdown", args).await;
+    let mut request = formwork_ops::ConvertRequest {
+        input: input.clone(),
+        on_existing: formwork_ops::OnExisting::Replace,
+        diagram_cli: cli,
+        ..Default::default()
+    };
+    let converted = formwork_ops::convert(&home.store(), &request).expect("convert");
+    let mut expected = json!(converted.value);
+    expected["warnings"] = json!(converted.warnings);
+    assert_eq!(reply, expected);
+
+    let reply = error(&client, "convert_markdown", json!({ "path": path(&input) })).await;
+    request.on_existing = formwork_ops::OnExisting::Fail;
+    let refused = formwork_ops::convert(&home.store(), &request).expect_err("existing file");
+    let hint = "(set force to overwrite, or on_existing to keep_both)";
+    assert_eq!(reply, format!("{refused} {hint}"));
+}
+
+/// The deepest documents the engine accepts do not overflow the stack of a helper, also on
+/// Windows, where the main thread has 1 MiB: 64 quotes in each other (QUO-01), and elements
+/// just under the 512 levels of a DOCX.
+#[tokio::test]
+async fn a_helper_reads_the_deepest_documents() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let quotes = home.write("quotes.md", format!("{}inside\n", "> ".repeat(64)));
+    for tool in ["check_markdown", "convert_markdown"] {
+        ok(&client, tool, json!({ "path": path(&quotes) })).await;
+    }
+
+    let nested = |open: &str, close: &str, depth: usize, word: &str| {
+        let inner = format!("<w:p><w:r><w:t>{word}</w:t></w:r></w:p>");
+        format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
+    };
+    let body = [
+        nested("<w:customXml>", "</w:customXml>", 500, "alpha"),
+        nested(
+            "<w:sdt><w:sdtContent>",
+            "</w:sdtContent></w:sdt>",
+            250,
+            "beta",
+        ),
+        nested(
+            "<w:tbl><w:tr><w:tc>",
+            "</w:tc></w:tr></w:tbl>",
+            166,
+            "gamma",
+        ),
+    ];
+    let deep = home.write("deep.docx", common::minimal_docx(&body.concat()));
+    let back = home.work().join("deep.md");
+    let args = json!({ "path": path(&deep), "output": path(&back) });
+    ok(&client, "convert_docx", args).await;
+    let markdown = std::fs::read_to_string(back).expect("the Markdown");
+    for word in ["alpha", "beta", "gamma"] {
+        assert!(markdown.contains(word), "{word}: {markdown}");
+    }
+}
+
 #[tokio::test]
 async fn bumps_the_version() {
     let home = Home::new();

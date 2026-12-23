@@ -136,7 +136,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             error_helper("it stopped"),
-            "the Formwork command line installed with the app did not answer: it stopped",
+            "the Formwork command line did not answer: it stopped",
         ),
         (
             error_with_detail("invalid DOCX", "bad zip"),
@@ -1494,7 +1494,7 @@ fn engine_and_io_texts_are_in_french() {
         ),
         (
             error_helper("it stopped"),
-            "La ligne de commande Formwork installée avec l’application n’a pas répondu : it stopped",
+            "La ligne de commande Formwork n’a pas répondu : it stopped",
         ),
         (
             error_with_detail("Fichier DOCX non valide", "bad zip"),

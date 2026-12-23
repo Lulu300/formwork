@@ -32,14 +32,9 @@ impl Workspace {
     /// A new, empty folder in `parent`. The caller holds the engine's lock, so the folders
     /// of `engine` already in `parent` belong to a run that was killed: they are removed.
     pub(crate) fn new(parent: &Path, engine: Engine) -> io::Result<Self> {
-        let prefix = format!("formwork-pdf-{}-", engine.id());
-        for entry in fs::read_dir(parent)?.flatten() {
-            if entry.file_name().to_string_lossy().starts_with(&prefix) {
-                let _ = fs::remove_dir_all(entry.path());
-            }
-        }
+        remove_killed(parent, engine)?;
         let dir = tempfile::Builder::new()
-            .prefix(&prefix)
+            .prefix(&prefix(engine))
             .tempdir_in(parent)?;
         Ok(Self {
             dir: Dir::Temp(dir),
@@ -112,6 +107,23 @@ impl Drop for Workspace {
             empty(path);
         }
     }
+}
+
+/// The start of the names of the folders of `engine`.
+fn prefix(engine: Engine) -> String {
+    format!("formwork-pdf-{}-", engine.id())
+}
+
+/// Removes the folders of `engine` that killed runs left in `parent`. The caller holds the
+/// engine's lock, so no running export uses them.
+pub(crate) fn remove_killed(parent: &Path, engine: Engine) -> io::Result<()> {
+    let prefix = prefix(engine);
+    for entry in fs::read_dir(parent)?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    Ok(())
 }
 
 /// Removes everything in `folder`, keeping the folder. Best effort.

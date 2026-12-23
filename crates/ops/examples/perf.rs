@@ -23,7 +23,7 @@ use std::{fs, iter};
 use formwork_core::family::built_in_default;
 use formwork_core::profile::PdfEngine;
 use formwork_core::theme::Theme;
-use formwork_ops::{ConvertRequest, Format, ProfileStore, check_file, convert};
+use formwork_ops::{Cancel, ConvertRequest, Format, ProfileStore, check_file, convert};
 
 /// SPEC §15: the longest a 100-page conversion may take, in each direction.
 const LIMIT: Duration = Duration::from_secs(2);
@@ -135,7 +135,8 @@ fn rich_document(work: &Path, dir: &Path) {
 /// Lints the 100-page document, with the conversion's own warnings, as `formwork check` does.
 fn check_document(store: &ProfileStore, dir: &Path) {
     let start = Instant::now();
-    let warnings = check_file(store, &dir.join("perf.md"), None).expect("check");
+    let warnings =
+        check_file(store, &dir.join("perf.md"), None, &Cancel::default()).expect("check");
     println!(
         "  check, 100 pages: {:.3} s ({} warnings)",
         start.elapsed().as_secs_f64(),

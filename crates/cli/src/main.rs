@@ -4,7 +4,6 @@
 //! This file holds the top commands; each group of commands has its own. Every command calls
 //! `formwork-ops`. Exit codes: `0` ok, `1` error, `2` ok with warnings.
 
-mod app_job;
 mod bake;
 mod bundles;
 mod convert;
@@ -20,11 +19,11 @@ mod web_page;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::{io, thread};
 
 use clap::{Parser, Subcommand};
-use formwork_ops::{BumpRequest, Error, Output, ProfileStore, profile_store};
+use formwork_ops::{BumpRequest, Cancel, Error, Output, ProfileStore, profile_store};
 
-use crate::app_job::serve_app_job;
 use crate::convert::ConvertArgs;
 use crate::layout_report::layout_text;
 use crate::output::{fail, plain, report, summary_text, written, yaml};
@@ -103,9 +102,9 @@ enum Command {
     /// Embed the fonts of a web page for another Formwork process: JSON on stdin and stdout.
     #[command(name = formwork_ops::web_page::HELPER_COMMAND, hide = true)]
     RenderPage,
-    /// Run a conversion or a preview render for the app: JSON on stdin and stdout.
-    #[command(name = formwork_ops::app_job::HELPER_COMMAND, hide = true)]
-    AppJob,
+    /// Run a job of the app or the MCP server, e.g. a conversion: JSON on stdin and stdout.
+    #[command(name = formwork_ops::job::HELPER_COMMAND, hide = true)]
+    RunJob,
 }
 
 #[derive(Subcommand)]
@@ -160,6 +159,22 @@ fn main() -> ExitCode {
     run(cli.command, cli.json).unwrap_or_else(|e| fail(&e, cli.json, on_existing))
 }
 
+/// The stack of a helper that reads documents: nested ones recurse deeply, Typst's compiler
+/// first, which overflows the 1 MiB main-thread stack on Windows and kills the helper before
+/// it can report an error (SMP-10).
+const STACK_SIZE: usize = 64 * 1024 * 1024;
+
+/// Runs `work`, a helper's job, on a thread with a [`STACK_SIZE`] stack.
+fn on_large_stack(work: impl FnOnce() -> io::Result<()> + Send) -> io::Result<()> {
+    thread::scope(|scope| {
+        thread::Builder::new()
+            .stack_size(STACK_SIZE)
+            .spawn_scoped(scope, work)?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 /// Runs one command and prints its result.
 fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
     let store = profile_store();
@@ -181,8 +196,8 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             web_page::serve()?;
             ExitCode::SUCCESS
         }
-        Command::AppJob => {
-            serve_app_job(&store)?;
+        Command::RunJob => {
+            on_large_stack(|| formwork_ops::job::serve(&store, mcp::helper::serve_call))?;
             ExitCode::SUCCESS
         }
         Command::Convert(args) => {
@@ -218,7 +233,9 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             summary_text,
         ),
         Command::Check { file } => {
-            let warnings = formwork_ops::check_file(&store, &file, diagrams::helper().as_deref())?;
+            let cli = diagrams::helper();
+            let warnings =
+                formwork_ops::check_file(&store, &file, cli.as_deref(), &Cancel::default())?;
             report(
                 json,
                 Output {

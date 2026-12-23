@@ -8,19 +8,10 @@ use std::io;
 
 use formwork_typst_engine::TypstEngine;
 
-/// The helper's stack: Typst recurses deeply on nested documents, which overflows the
-/// 1 MiB main-thread stack on Windows and kills the helper before it can report Typst's
-/// own error (SMP-10).
-const STACK_SIZE: usize = 64 * 1024 * 1024;
-
-/// Answers the request on stdin, on a thread with a [`STACK_SIZE`] stack. Only an I/O
-/// failure is an error: a request the helper cannot read still gets an answer.
+/// Answers the request on stdin. Only an I/O failure is an error: a request the helper
+/// cannot read still gets an answer.
 pub(crate) fn serve() -> io::Result<()> {
-    std::thread::Builder::new()
-        .stack_size(STACK_SIZE)
-        .spawn(|| {
-            formwork_ops::theme_pdf::serve(&TypstEngine, io::stdin().lock(), io::stdout().lock())
-        })?
-        .join()
-        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    crate::on_large_stack(|| {
+        formwork_ops::theme_pdf::serve(&TypstEngine, io::stdin().lock(), io::stdout().lock())
+    })
 }

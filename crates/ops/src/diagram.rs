@@ -14,16 +14,17 @@ use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use formwork_core::Error;
 use formwork_core::archive::MEGABYTE;
 pub use formwork_core::diagram::{
     DiagramFont, DiagramRenderer, DiagramRequest, DiagramResult, NoRenderer,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::helper;
+use crate::helper::{self, Cancel, NoLine};
 
 /// The hidden CLI subcommand that draws diagrams for another process.
 pub const HELPER_COMMAND: &str = "render-diagrams";
@@ -225,11 +226,12 @@ pub fn cli_command(cli: &Path) -> Command {
     command
 }
 
-/// The renderer of one conversion or check: the `formwork` CLI at `cli`, or without one a
-/// renderer that refuses every diagram, which then stays code with a warning (MER-02).
-pub(crate) fn renderer(cli: Option<&Path>) -> Box<dyn DiagramRenderer> {
+/// The renderer of one conversion or check: the `formwork` CLI at `cli`, which `cancel`
+/// stops, or without one a renderer that refuses every diagram, which then stays code with
+/// a warning (MER-02).
+pub(crate) fn renderer(cli: Option<&Path>, cancel: &Cancel) -> Box<dyn DiagramRenderer> {
     match cli {
-        Some(cli) => Box::new(CliRenderer::new(cli)),
+        Some(cli) => Box::new(CliRenderer::new(cli).with_cancel(cancel.clone())),
         None => Box::new(NoRenderer),
     }
 }
@@ -250,6 +252,15 @@ impl<'r> Shared<'r> {
             renderer,
             drawn: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// Fails once `cancel` is cancelled when the document has diagrams: those not drawn yet
+    /// would stay code.
+    pub(crate) fn finished(&self, cancel: &Cancel) -> Result<(), Error> {
+        if cancel.is_cancelled() && !self.drawn.borrow().is_empty() {
+            return Err(Cancel::error());
+        }
+        Ok(())
     }
 
     /// What `look` reads from the result of `request`, when drawn already.
@@ -297,14 +308,18 @@ impl DiagramRenderer for Shared<'_> {
 }
 
 /// Draws diagrams by running a `formwork` CLI with [`HELPER_COMMAND`]. When the helper
-/// fails (missing, another version, a crash, too slow), each diagram it did not draw is
+/// fails (missing, another version, a crash, too slow, cancelled), each diagram it did not draw is
 /// refused with the reason, so that the caller keeps their sources.
 #[derive(Debug, Clone)]
 pub struct CliRenderer {
     cli: PathBuf,
     /// A batch of `n` diagrams may take [`TIME_TO_START`] plus `n` times this.
     time_per_diagram: Duration,
+    cancel: Cancel,
 }
+
+/// Why diagrams are missing after a cancel.
+const CANCELLED: &str = "the diagram helper was cancelled";
 
 impl CliRenderer {
     /// A renderer that runs the `formwork` CLI at `cli`.
@@ -312,12 +327,22 @@ impl CliRenderer {
         Self {
             cli: cli.into(),
             time_per_diagram: TIME_PER_DIAGRAM,
+            cancel: Cancel::default(),
         }
+    }
+
+    /// The same renderer, which gives up when `cancel` is cancelled: the helper is killed.
+    pub fn with_cancel(mut self, cancel: Cancel) -> Self {
+        self.cancel = cancel;
+        self
     }
 
     /// Runs the helper on `requests`: its results, and why the rest are missing when
     /// fewer came back.
     fn ask(&self, requests: &[DiagramRequest]) -> (Vec<DiagramResult>, String) {
+        if self.cancel.is_cancelled() {
+            return (Vec::new(), CANCELLED.to_string());
+        }
         let mut child = match helper::spawn(&self.cli, HELPER_COMMAND) {
             Ok(child) => child,
             Err(e) => {
@@ -329,7 +354,7 @@ impl CliRenderer {
         let lines = helper::read_lines(&mut child);
         let count = u32::try_from(requests.len()).unwrap_or(u32::MAX);
         let deadline = Instant::now() + TIME_TO_START + self.time_per_diagram.saturating_mul(count);
-        let (results, reason) = receive(&lines, deadline, requests.len());
+        let (results, reason) = receive(&lines, deadline, &self.cancel, requests.len());
         helper::stop(&mut child, reason.is_empty());
         (results, reason)
     }
@@ -355,17 +380,23 @@ fn send(child: &mut Child, requests: &[DiagramRequest]) {
     helper::send(child, input);
 }
 
-/// Reads the header, then up to `expected` results, until `deadline`: the results, and
-/// why the rest are missing.
+/// Reads the header, then up to `expected` results, until `deadline` or `cancel`: the
+/// results, and why the rest are missing.
 fn receive(
     lines: &mpsc::Receiver<String>,
     deadline: Instant,
+    cancel: &Cancel,
     expected: usize,
 ) -> (Vec<DiagramResult>, String) {
-    let next = || match lines.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-        Ok(line) => Ok(line),
-        Err(RecvTimeoutError::Timeout) => Err("the diagram helper took too long".to_string()),
-        Err(RecvTimeoutError::Disconnected) => Err("the diagram helper stopped early".to_string()),
+    let next = || {
+        helper::next_line(lines, deadline, cancel).map_err(|none| {
+            match none {
+                NoLine::TimedOut => "the diagram helper took too long",
+                NoLine::Closed => "the diagram helper stopped early",
+                NoLine::Cancelled => CANCELLED,
+            }
+            .to_string()
+        })
     };
     let header = match next().and_then(|line| {
         serde_json::from_str::<WireHeader>(&line)

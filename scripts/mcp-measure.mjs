@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Measures the `formwork mcp` server (SPEC §13): idle memory, memory after conversions that
-// use syntax highlighting and an SVG, and how fast it answers `ping` (and a cancel) while a
-// multi-second PDF export runs.
+// use syntax highlighting and an SVG, how fast it answers `ping` (and a cancel) while a
+// multi-second PDF export runs, and memory and time per call over 100 conversions of a
+// document with 10 pictures. The memory is the server's own, without its helper processes.
 //
 // Runs on macOS and Linux only, not on Windows: it starts the server in its own process
 // group and kills the whole group at the end (`detached`, a negative pid), reads the memory
@@ -13,17 +14,16 @@
 //   --json   print one JSON record instead of the tables
 //   --verbose  log each step to stderr
 //   --timeout  seconds before the run gives up and cleans up (default 150)
-//   --idle     seconds to wait with no call before the last memory measure (default 25,
-//              past the server's 20 s idle grace)
 //
 // It starts `formwork mcp` on stdio, in a process group of its own, with a temporary
 // `FORMWORK_HOME` (empty: the built-in default profile, no network, no real profile) and
 // synthetic files in a temporary folder, both removed at the end, also after an error, a
-// timeout or an interrupt; the whole process group is killed then, so no `soffice` the
-// server started outlives the run. The PDF export uses LibreOffice (`pdf_engine:
-// libreoffice`), never Word. The memory is the server's RSS from `ps` and, on macOS, its
-// physical footprint from `footprint` and its live heap from `heap` (what malloc holds for
-// the program; the freed pages malloc keeps count in the footprint), in MB (10^6 bytes).
+// timeout or an interrupt; the server's process group is killed then, and a helper process
+// that still runs sees it and stops its `soffice`, so none outlives the run. The PDF export
+// uses LibreOffice (`pdf_engine: libreoffice`), never Word. The memory is the
+// server's RSS from `ps` and, on macOS, its physical footprint from `footprint` and its live
+// heap from `heap` (what malloc holds for the program; the freed pages malloc keeps count in
+// the footprint), in MB (10^6 bytes).
 // The documents are fixed, so runs compare; the times vary with the machine and its load,
 // which the record names (`loadBefore` and `loadAfter`: the 1, 5 and 15 minute load
 // averages; `loadOk` is false when the 1 minute average ended above the core count, a run to
@@ -36,14 +36,15 @@
 // `notifications/cancelled` sent 1 s into a second export; `replyMs` is the time from the
 // cancel to the export's own reply, and `reply` is `none` when no reply came, which the
 // protocol allows; `stopMs` is the time from the cancel until the server has no child
-// process left, the end of the export's engine); `afterIdle` (memory after `--idle` s with
-// no call).
+// process left, the end of the export's engine); `pictures` (the 100 conversions: their
+// median time, `medianMs`, and the memory after the last).
 
 import { spawn, execFile, execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir, loadavg, cpus, platform } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -54,7 +55,6 @@ const option = (name, fallback) => {
 const cli = resolve(option("--cli", join(root, "target/release/formwork")));
 const sections = Number(option("--pages", "80"));
 const limit = Number(option("--timeout", "150"));
-const idleWait = Number(option("--idle", "25"));
 const asJson = args.includes("--json");
 const verbose = args.includes("--verbose");
 let step = "start";
@@ -135,6 +135,30 @@ function bigDocument(count) {
     text += `\n\`\`\`rust\nfn section_${n}() -> u32 {\n    ${n} * 2\n}\n\`\`\`\n\n${paragraph}\n\n`;
   }
   return text;
+}
+
+/** A PNG picture of 800x600 noisy pixels, about 700 KB, the same at each run for a `seed`. */
+function picture(seed) {
+  const [width, height] = [800, 600];
+  const row = width * 3 + 1; // a filter byte, then RGB
+  const pixels = Buffer.alloc(row * height);
+  for (let at = 0; at < pixels.length; at++) {
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    if (at % row) pixels[at] = (seed >> 8) % 11;
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  const header = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0]); // 8 bits, RGB
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  const signature = Buffer.from("89504e470d0a1a0a", "hex");
+  const end = chunk("IEND", Buffer.alloc(0));
+  return Buffer.concat([signature, chunk("IHDR", header), chunk("IDAT", deflateSync(pixels)), end]);
 }
 
 /** Whether the process `pid` has a child process, such as the `soffice` of an export;
@@ -256,6 +280,10 @@ async function main() {
     writeFileSync(join(docs, "small.md"), smallDocument());
     writeFileSync(join(docs, "figure.svg"), SVG);
     writeFileSync(join(docs, "big.md"), bigDocument(sections));
+    const shown = Array.from({ length: 10 }, (_, n) => `picture-${n}.png`);
+    shown.forEach((name, n) => writeFileSync(join(docs, name), picture(n + 1)));
+    const pictures = shown.map((name) => `![Noise](${name})\n\n`).join("");
+    writeFileSync(join(docs, "pictures.md"), `---\ntitle: Pictures\nlang: en\n---\n\n${pictures}`);
     const record = { cli, sections, cores: cpus().length, loadBefore: load() };
 
     client = new Client(home);
@@ -273,9 +301,9 @@ async function main() {
     record.idle = memory(client.pid);
     log("idle measured");
 
-    const convert = async (name) => {
+    const convert = async (name, input = "small.md") => {
       log(`conversion ${name}`);
-      const reply = await client.call("convert_markdown", { path: join(docs, "small.md"), output: join(docs, `${name}.docx`), force: true }).reply;
+      const reply = await client.call("convert_markdown", { path: join(docs, input), output: join(docs, `${name}.docx`), force: true }).reply;
       if (reply.message.error || reply.message.result?.isError) throw new Error(`conversion failed: ${JSON.stringify(reply.message)}`);
       return reply.ms;
     };
@@ -332,9 +360,9 @@ async function main() {
       stopMs: stoppedAt ? Math.round(stoppedAt - cancelledAt) : null,
       ...summary(cancelLatencies),
     };
-    log(`waiting ${idleWait} s with no call`);
-    await sleep(idleWait * 1000);
-    record.afterIdle = memory(client.pid);
+    const times = [];
+    for (let n = 1; n <= 100; n++) times.push(await convert("pictures", "pictures.md"));
+    record.pictures = { medianMs: Math.round(median(times)), ...memory(client.pid) };
     record.loadAfter = load();
     record.loadOk = Number(record.loadAfter[0]) <= record.cores;
     client.close();
@@ -358,7 +386,8 @@ main().then(
     row("+2 s", record.settled);
     row("after 5 conversions", record.afterFive);
     row("after PDF export", record.afterExport);
-    row(`after ${idleWait} s idle`, record.afterIdle);
+    row("after 100 with pictures", record.pictures);
+    console.log(`document with 10 pictures: median ${record.pictures.medianMs} ms per conversion`);
     const p = record.ping;
     console.log(`PDF export ${p.exportMs} ms; ping during it: ${p.count} sent, min ${p.min} / median ${p.median} / max ${p.max} ms`);
     const c = record.cancel;

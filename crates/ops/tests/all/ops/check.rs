@@ -1,7 +1,7 @@
 //! `check_file` and `check_markdown`: the pitfalls of a source, which they never change.
 
 use formwork_core::FamilyPackage;
-use formwork_ops::{Error, check_file};
+use formwork_ops::{Cancel, ConvertRequest, Error, check_file, convert};
 
 use crate::common::{self, Home, template};
 
@@ -9,7 +9,7 @@ use crate::common::{self, Home, template};
 fn check_file_reports_pitfalls_and_missing_files() {
     let home = Home::new();
     let input = home.write("doc.md", "\n---\ntitle: A\n---\nBody\n");
-    let ids: Vec<_> = check_file(&home.store(), &input, None)
+    let ids: Vec<_> = check_file(&home.store(), &input, None, &Cancel::default())
         .unwrap()
         .iter()
         .map(|w| w.id)
@@ -17,7 +17,7 @@ fn check_file_reports_pitfalls_and_missing_files() {
     assert_eq!(ids, ["FMT-03"]);
 
     let missing = home.work().join("missing.md");
-    match check_file(&home.store(), &missing, None) {
+    match check_file(&home.store(), &missing, None, &Cancel::default()) {
         Err(Error::Io(e)) => assert!(e.to_string().contains("missing.md"), "{e}"),
         other => panic!("expected an I/O error, got {other:?}"),
     }
@@ -26,12 +26,16 @@ fn check_file_reports_pitfalls_and_missing_files() {
 #[test]
 fn check_markdown_lints_text_like_check_file() {
     let home = Home::new();
-    let ids: Vec<_> =
-        formwork_ops::check_markdown(&home.store(), "\n---\ntitle: A\n---\nBody\n", None)
-            .unwrap()
-            .iter()
-            .map(|w| w.id)
-            .collect();
+    let ids: Vec<_> = formwork_ops::check_markdown(
+        &home.store(),
+        "\n---\ntitle: A\n---\nBody\n",
+        None,
+        &Cancel::default(),
+    )
+    .unwrap()
+    .iter()
+    .map(|w| w.id)
+    .collect();
     assert_eq!(ids, ["FMT-03"]);
 }
 
@@ -54,17 +58,47 @@ fn img_01_check_markdown_skips_local_images_and_check_file_checks_each() {
             .filter(|id| *id != "TPL-15")
             .collect()
     };
-    let text = formwork_ops::check_markdown(&home.store(), &markdown, None).unwrap();
+    let text =
+        formwork_ops::check_markdown(&home.store(), &markdown, None, &Cancel::default()).unwrap();
     assert_eq!(ids(text), ["IMG-08"]);
     let file = home.write("doc.md", &markdown);
-    let file = check_file(&home.store(), &file, None).unwrap();
+    let file = check_file(&home.store(), &file, None, &Cancel::default()).unwrap();
     assert_eq!(ids(file), ["IMG-01", "IMG-01", "IMG-04", "IMG-08"]);
+}
+
+/// MER-02: once cancelled, a check or a conversion whose diagrams were not drawn fails: it
+/// neither reports nor writes them as code. Without a diagram, the document is made.
+#[test]
+fn mer_02_a_cancel_fails_a_check_and_a_conversion_with_diagrams() {
+    let home = Home::new();
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let run = |markdown: &str| {
+        let input = home.write("doc.md", markdown);
+        let checked = check_file(&home.store(), &input, None, &cancel).map(drop);
+        let request = ConvertRequest {
+            input,
+            cancel: cancel.clone(),
+            ..ConvertRequest::default()
+        };
+        [checked, convert(&home.store(), &request).map(drop)]
+    };
+    let docx = home.work().join("doc.docx");
+    for result in run("```mermaid\nflowchart LR\n  A --> B\n```\n") {
+        let error = result.expect_err("cancelled");
+        assert!(Cancel::caused(&error), "{error}");
+    }
+    assert!(!docx.exists(), "a document without its diagrams");
+    for result in run("Body\n") {
+        result.expect("no diagram");
+    }
+    assert!(docx.is_file());
 }
 
 /// The warnings `check` gives for `markdown`, as `ID@line`, but those of the test
 /// template, which lacks heading styles (TPL-15).
 fn checked(home: &Home, markdown: &str) -> Vec<String> {
-    formwork_ops::check_markdown(&home.store(), markdown, None)
+    formwork_ops::check_markdown(&home.store(), markdown, None, &Cancel::default())
         .unwrap()
         .iter()
         .filter(|w| w.id != "TPL-15")
