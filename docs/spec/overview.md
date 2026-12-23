@@ -25,7 +25,7 @@ All three call the same core library and offer the same features, unless noted o
 2. **Markdown is the source of truth.** The DOCX is an output that can come back.
 3. **The template wins.** DOCX → MD keeps what Markdown can express and drops the rest.
 4. **The round trip preserves meaning, not bytes.** MD → DOCX → MD gives an equivalent document. Unchanged blocks keep their original source.
-5. **No silent loss.** A drop, a fallback or a guess gives a warning with its pitfall ID. It stays silent only when the content survives and the template sets the look, as [§8](docx-to-md.md) lists, or when the rule of the [pitfall](../pitfalls/README.md) says why.
+5. **No silent loss.** A drop, a fallback or a guess gives a warning with its pitfall ID. It stays silent only when the content survives and the profile sets the look, as [§8](docx-to-md.md) lists, or when the rule of the [pitfall](../pitfalls/README.md) says why.
 6. **Cross-platform.** macOS, Windows, Linux from one codebase. OS-specific code only where needed (PDF via Word).
 7. **Light.** Fast startup, low memory, low battery use: see the [targets](quality.md#targets).
 

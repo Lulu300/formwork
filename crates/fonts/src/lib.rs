@@ -4,8 +4,9 @@
 //! They are the files of `assets/fonts`, under the SIL Open Font License
 //! (`assets/fonts/SOURCES.md`).
 
-/// The font files, each one face: OpenType or TrueType.
-pub const SHIPPED: [&[u8]; 32] = [
+/// The font files, each one face: OpenType or TrueType. A `static`, so that a binary
+/// holds them once.
+pub static SHIPPED: [&[u8]; 32] = [
     include_bytes!("../../../assets/fonts/cmu/cmunbi.otf"),
     include_bytes!("../../../assets/fonts/cmu/cmunbx.otf"),
     include_bytes!("../../../assets/fonts/cmu/cmunit.otf"),

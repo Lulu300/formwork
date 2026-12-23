@@ -299,7 +299,8 @@ fn leave_reservation(name: &Path) {
             .as_os_str()
             .as_encoded_bytes(),
     );
-    let record = std::env::temp_dir().join(format!("formwork-hold-{user}-{digest:x}"));
+    let digest = hex::encode(digest);
+    let record = std::env::temp_dir().join(format!("formwork-hold-{user}-{digest}"));
     fs::write(record, nanos.to_string()).unwrap();
 }
 

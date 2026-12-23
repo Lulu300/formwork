@@ -80,7 +80,7 @@ impl FamilyPackage {
             hash_header(&mut hasher, path, data.len() as u64);
             hasher.update(data);
         }
-        Ok(format!("{:x}", hasher.finalize()))
+        Ok(hex::encode(hasher.finalize()))
     }
 
     /// [`FamilyPackage::hash`] or [`FamilyPackage::word_hash`] of a package read from
@@ -130,6 +130,6 @@ impl FamilyPackage {
                 hasher.update(data);
             }
         }
-        Ok(format!("{:x}", hasher.finalize()))
+        Ok(hex::encode(hasher.finalize()))
     }
 }
