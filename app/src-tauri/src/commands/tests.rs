@@ -271,7 +271,7 @@ fn a_missing_or_broken_cli_fails_with_a_clear_message() {
 
     let unknown = refused(None);
     assert!(
-        unknown.contains("command line installed with the app"),
+        unknown.contains("Formwork command line did not answer"),
         "{unknown}"
     );
     let gone = home.path().join("no-formwork");

@@ -261,11 +261,11 @@ catalog! {
         en: "a file is in use by another app; close it, then try again: {detail}",
         fr: "Un fichier est utilisé par une autre application ; fermez-le, puis réessayez : {detail}",
     }
-    // The app's conversions and preview renders run in the CLI installed with it: one that
-    // is missing, crashed or gave no usable answer.
+    // The jobs of the app and the MCP server run in the CLI: one that is missing, crashed
+    // or gave no usable answer. The detail names it.
     error_helper(detail) "error.helper" {
-        en: "the Formwork command line installed with the app did not answer: {detail}",
-        fr: "La ligne de commande Formwork installée avec l’application n’a pas répondu : {detail}",
+        en: "the Formwork command line did not answer: {detail}",
+        fr: "La ligne de commande Formwork n’a pas répondu : {detail}",
     }
     // A message with its technical detail apart, for a front end that shows it on one line.
     error_with_detail(message, detail) "error.with-detail" {
