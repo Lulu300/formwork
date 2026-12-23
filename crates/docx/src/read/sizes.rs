@@ -22,7 +22,7 @@ use crate::write::xml::HANGING;
 /// Widths this close are the same, in twips: one point, which nobody sets on purpose.
 const SAME_WIDTH: u32 = 20;
 /// How far from a share of the room Word writes a column it has split or joined, in twips.
-const ROUNDING: f64 = 4.0;
+const ROUNDING: u32 = 4;
 /// The most shares of the room a width that far from one is still taken for, which covers
 /// a column split in two among up to six: with more, widths people type in whole
 /// centimetres would pass too.
@@ -245,7 +245,22 @@ fn has_own_widths(table: &Node, rows: &[&Node], text_width: u32) -> bool {
     let uneven = shares > columns || room % share.max(1) >= columns;
     // Word writes what it has split or joined in twips; a percentage is somebody's.
     let percent = cells().any(|cell| width_of(cell).and_then(|w| w.attr("w:type")) == Some("pct"));
-    uneven && (percent || !rounded_shares(&widths, room))
+    uneven && (percent || !(rows_fill(rows, room) && rounded_shares(&widths, room)))
+}
+
+/// Whether every row that has widths still adds up to the `room`, within the rounding of
+/// its cells: a split or a join keeps the width of a row, setting one column changes it.
+fn rows_fill(rows: &[&Node], room: u32) -> bool {
+    rows.iter().all(|row| {
+        let (mut total, mut cells) = (0, 0);
+        for cell in row.elements().filter(|c| c.name == "w:tc") {
+            if let Some(width) = preferred_width(cell, room) {
+                total += u64::from(width);
+                cells += 1;
+            }
+        }
+        cells == 0 || total.abs_diff(u64::from(room)) <= u64::from(ROUNDING) * cells
+    })
 }
 
 /// Whether every width is a whole number of one share of the `room`, as Word rounds them.
@@ -254,7 +269,7 @@ fn rounded_shares(widths: &[(u32, u32)], room: u32) -> bool {
         let share = f64::from(room) / f64::from(shares);
         widths.iter().all(|(width, _)| {
             let whole = (f64::from(*width) / share).round();
-            whole >= 1.0 && (f64::from(*width) - whole * share).abs() <= ROUNDING
+            whole >= 1.0 && (f64::from(*width) - whole * share).abs() <= f64::from(ROUNDING)
         })
     })
 }

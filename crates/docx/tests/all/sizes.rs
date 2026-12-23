@@ -248,6 +248,16 @@ fn tbl_06_widths_in_whole_centimetres_warn() {
 }
 
 #[test]
+fn tbl_06_rounded_shares_that_change_the_width_of_a_row_warn() {
+    // One column narrowed to about an eighteenth, then a sixth, of the page.
+    for width in [500, 1502] {
+        let row: &[(u32, u32)] = &[(width, 1), (3008, 1), (3008, 1)];
+        let docx = saved(r#"w:w="5000" w:type="pct""#, &[row, row]);
+        assert_eq!(keys(&size_warnings(&docx)), ["TBL-06.widths"], "{width}");
+    }
+}
+
+#[test]
 fn tbl_06_a_table_word_only_saved_gives_no_warning() {
     let auto: &[(u32, u32)] = &[(0, 1), (0, 1), (0, 1)];
     let page: &[(u32, u32)] = &[(3008, 1), (3008, 1), (3008, 1)];

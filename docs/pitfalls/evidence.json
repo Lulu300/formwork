@@ -203,6 +203,10 @@
         },
         {
           "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_rounded_shares_that_change_the_width_of_a_row_warn"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
           "name": "tbl_06_a_table_word_only_saved_gives_no_warning"
         },
         {
