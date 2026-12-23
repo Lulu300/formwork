@@ -39,8 +39,10 @@ struct ConvertMarkdownArgs {
     /// list of more than one value for any other field is refused (TPL-41).
     values: Option<BTreeMap<String, FieldValue>>,
     /// Absolute path of the first file to write: the DOCX, else the PDF, else the web page.
-    /// The other files take its name. With a PDF or a web page the extension must match
-    /// (`.docx`, `.pdf` or `.html`). Default: next to the Markdown, named by the profile.
+    /// The other files take its name. Without `formats`, its extension (`.docx`, `.pdf`,
+    /// `.html` or `.htm`) chooses the format. The extension must match the file it names; a
+    /// DOCX written alone may have none or an unknown one, never `.docm`. Default: next to the
+    /// Markdown, named by the profile.
     output: Option<String>,
     /// Convert even when required fields are empty.
     allow_missing: Option<bool>,
@@ -49,7 +51,8 @@ struct ConvertMarkdownArgs {
     /// What to do when an output file exists. Default: `fail`.
     on_existing: Option<ExistingName>,
     /// Files to write, any of `docx`, `pdf` and `html` (a web page, from a theme). Default:
-    /// `["docx"]`, or `["pdf"]` for a language without a Word template. One PDF at most.
+    /// the format `output` names by its extension, else `["docx"]`,
+    /// or `["pdf"]` for a language without a Word template. One PDF at most.
     formats: Option<Vec<MarkdownFormat>>,
     /// PDF engine of a PDF made from the Word template; it makes the PDF from the Word
     /// template even when the document or the language asks for the theme, as
@@ -182,14 +185,16 @@ struct ConvertDocxArgs {
     /// DOCX, else the profile's default language.
     lang: Option<String>,
     /// Absolute path of the Markdown to write, or of the PDF when `formats` is `["pdf"]`. A PDF next
-    /// to the Markdown takes its name. With a PDF the extension must match (`.md` or `.pdf`).
-    /// Default: next to the DOCX.
+    /// to the Markdown takes its name. Without `formats`, an extension `.pdf` asks for the
+    /// PDF. The extension must match the file it names (`.md`, `.markdown` or `.pdf`); a
+    /// Markdown written alone may have none or an unknown one. Default: next to the DOCX.
     output: Option<String>,
     /// Overwrite existing output files; the same as `on_existing: replace`.
     force: Option<bool>,
     /// What to do when an output file exists. Default: `fail`.
     on_existing: Option<ExistingName>,
-    /// Files to write: `["md"]` (default), `["pdf"]` or `["md", "pdf"]`. `html` is an
+    /// Files to write: `["md"]` (default, unless `output` ends in `.pdf`), `["pdf"]`
+    /// or `["md", "pdf"]`. `html` is an
     /// error: convert to Markdown first.
     formats: Option<Vec<DocxFormat>>,
     /// PDF engine. Default: the `formwork: pdf_engine` option embedded in the DOCX, else the

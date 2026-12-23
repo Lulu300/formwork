@@ -16,13 +16,16 @@ pub(crate) struct ConvertArgs {
     /// Input file: .md gives DOCX, PDF or a web page, .docx gives Markdown or PDF.
     file: PathBuf,
     /// Output file. It names the document when one is asked for, else the PDF, else the web
-    /// page; the other outputs take its name. With a PDF or a web page the extension must
-    /// match (.docx, .md, .pdf or .html). Default: next to the input, named by the profile.
+    /// page; the other outputs take its name. Without --to, its extension (.docx, .md,
+    /// .markdown, .pdf, .html or .htm) chooses the format. The extension must match the
+    /// file it names; only a DOCX or Markdown written alone may have none or an unknown one,
+    /// and a DOCX never .docm.
+    /// Default: next to the input, named by the profile.
     #[arg(short, long)]
     output: Option<PathBuf>,
     /// Output formats, comma separated: docx, md, pdf, html (a web page, from a theme).
-    /// Default: md for a Word file; for Markdown, docx, or pdf for a language without a Word
-    /// template.
+    /// Default: the format --output names by its extension; else md for a Word file, and
+    /// for Markdown docx, or pdf for a language without a Word template.
     #[arg(long, value_enum, value_delimiter = ',')]
     to: Vec<To>,
     /// PDF engine; theme makes the PDF from the theme. Default: the document's choice

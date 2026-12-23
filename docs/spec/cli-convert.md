@@ -2,7 +2,7 @@
 
 ## Outputs
 
-`--to` defaults from the input type. A `.docx` gives `md`. A `.md` gives `docx` when the variant has a Word template, else `pdf`. A `--to` equal to the input type fails. `pdf` is accepted from both input types, and `--to docx,pdf` writes both from a Markdown file ([§11](pdf.md)).
+Without `--to`, an `-o` ending in `.docx`, `.md`, `.markdown`, `.pdf`, `.html` or `.htm`, in any case, chooses the format, which then follows the rules of the same `--to`. Otherwise the default comes from the input type: a `.docx` gives `md`; a `.md` gives `docx` when the variant has a Word template, else `pdf`. A `--to` equal to the input type fails. `pdf` is accepted from both input types, and `--to docx,pdf` writes both from a Markdown file ([§11](pdf.md)).
 
 What a Markdown conversion may write depends on the parts of the variant used (§6.1). It is checked before anything is written:
 
@@ -13,7 +13,7 @@ What a Markdown conversion may write depends on the parts of the variant used (�
 
 **Built-in theme.** `--theme <id>` converts with a [built-in theme](themes.md) instead of a profile: no Word template, and the fields come from the front matter only. It cannot be given with `--profile`. Without either, the front matter `formwork: theme` acts as `--theme`; a front matter `profile` that a theme overrides gives a warning (SMP-05). The front matter asks for the theme PDF with `formwork: pdf: theme` (`word`: from the Word template), never with `pdf_engine` (FMT-12).
 
-**`-o`** names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, else the PDF, else the web page. The PDF next to a document takes its name with `.pdf`, the web page with `.html`. With a PDF or a web page, the extension of `-o` must match the file it names (`.docx`, `.md`, `.pdf` or `.html`), else the command fails before writing anything. [Files](cli-files.md) has the default names.
+**`-o`** names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, else the PDF, else the web page. The PDF next to a document takes its name with `.pdf`, the web page with `.html`. The extension of `-o` must match the file it names (`.docx`; `.md` or `.markdown`; `.pdf`; `.html` or `.htm`), else the command fails before writing anything: an output never holds another format than its extension says. `.docm` is refused too, as Word refuses a DOCX under that name. No extension, or another one (`notes.txt`), is accepted only for a DOCX or a Markdown that is the only output: not for a PDF or a web page, nor for a document written with one. [Files](cli-files.md) has the default names.
 
 DOCX → MD also writes `<name>.review.md` when the DOCX has comments or tracked changes ([§6.4](review-file.md)).
 

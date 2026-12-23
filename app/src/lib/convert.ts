@@ -237,23 +237,28 @@ export function choicesSet(choices: ConversionChoices): number {
   ].filter(Boolean).length;
 }
 
+/** The extensions that name a format: a document may not take another format's. */
+const FORMAT_EXTENSIONS = ["docx", "docm", "md", "markdown", "pdf", "html", "htm"];
+
 /**
- * The extensions the output name may have with these outputs, as the conversion checks
- * them (`ensure_extension`): only with a PDF or a web page the name is checked, against
- * the first output it names (the document, else the PDF, else the page). `null`: any.
+ * The extensions that fit the first output the name names (the document, else the PDF,
+ * else the page), as the conversion checks them (`Plan::paths`).
  */
-function outputExtensions(format: DocumentFormat, outputs: Outputs): string[] | null {
-  if (!outputs.pdf && !outputs.html) return null;
+function outputExtensions(format: DocumentFormat, outputs: Outputs): string[] {
   if (outputs.document) return format === "md" ? ["docx"] : ["md", "markdown"];
   return outputs.pdf ? ["pdf"] : ["html", "htm"];
 }
 
-/** The extensions that fit when the output name has another one, else `null`. */
+/**
+ * The extensions that fit when the output name has another one, else `null`. With only a
+ * document asked for, no extension or one that names no format fits too.
+ */
 export function wrongExtension(name: string, format: DocumentFormat, outputs: Outputs): string[] | null {
   const accepted = outputExtensions(format, outputs);
   const trimmed = name.trim();
-  if (!accepted || !trimmed) return null;
-  return accepted.includes(extensionOf(trimmed).toLowerCase()) ? null : accepted;
+  const extension = extensionOf(trimmed);
+  const free = !outputs.pdf && !outputs.html && !FORMAT_EXTENSIONS.includes(extension);
+  return !trimmed || free || accepted.includes(extension) ? null : accepted;
 }
 
 /** A name with no folder part is written in the output folder, not where the app runs. */

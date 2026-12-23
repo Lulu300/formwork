@@ -79,16 +79,19 @@ pub(crate) fn ensure_absent(path: &Path, force: bool) -> Result<(), Error> {
 /// The format of a file, from its extension: `.md` or `.markdown` is Markdown, `.docx` or
 /// `.docm` is a Word document (WRD-10). Any other file is [`Error::Unsupported`].
 pub fn format_of(path: &Path) -> Result<Format, Error> {
-    let extension = path
-        .extension()
-        .map(|ext| ext.to_string_lossy().to_lowercase());
-    match extension.as_deref() {
+    match extension_of(path).as_deref() {
         Some("md" | "markdown") => Ok(Format::Md),
         Some("docx" | "docm") => Ok(Format::Docx),
         _ => Err(Error::Unsupported(message::unsupported_extension(
             path.display(),
         ))),
     }
+}
+
+/// The extension of `path`, in lowercase.
+pub(crate) fn extension_of(path: &Path) -> Option<String> {
+    path.extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase())
 }
 
 /// The folder of `path`, `.` for a bare file name.

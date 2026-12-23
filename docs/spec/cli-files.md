@@ -19,7 +19,7 @@ An output goes next to the input by default. A DOCX is named by the profile `out
 - `replace`. `--force` is the older spelling. An output replaced keeps its permissions and extended attributes as a [write-back](#write-back) does.
 - `keep-both` adds the first suffix `_2`, `_3`… under which the document, the PDF and the review file are all free, so they keep one base name (`report_2.md`, `report_2.pdf`, `report_2.review.md`).
 
-The input file is never an output: with `replace` it is an error, with `keep-both` the name moves on. An existing image with different content is never replaced ([§9](images.md)).
+The input file is never an output: naming it in `-o` is an error, whatever `--to` and the rule for existing files. An existing image with different content is never replaced ([§9](images.md)).
 
 **Reservation.** Unless replacing, the names are held with empty files before anything is written, so two conversions running at once never take the same one: under `fail` the later one fails, under `keep-both` it takes the next suffix. Suffixes advance from the first free set found before rendering, even if an earlier name becomes free. Formwork only fills or removes a reservation if it still finds the same empty file. A replacement or an edit detected before writing fails that output.
 

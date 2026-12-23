@@ -265,19 +265,6 @@ fn keep_both_gives_every_output_the_same_free_suffix() {
         ..request(&input)
     };
     convert(&store, &forced).unwrap();
-
-    // The input is never an output: keep both moves the name on.
-    let source = fs::read(&input).unwrap();
-    let same = ConvertRequest {
-        output: Some(input.clone()),
-        on_existing: OnExisting::KeepBoth,
-        ..request(&input)
-    };
-    assert_eq!(
-        convert(&store, &same).unwrap().value.output,
-        home.work().join("spec_2.md")
-    );
-    assert_eq!(fs::read(&input).unwrap(), source);
 }
 
 /// What a killed job leaves for `name`: the empty file and the record of its reservation

@@ -65,6 +65,23 @@ async fn on_existing_and_a_partial_result_are_no_tool_errors() {
 }
 
 #[tokio::test]
+async fn the_extension_of_output_chooses_the_format() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("doc.docx", template());
+    let output = home.work().join("out.docx");
+    let args = json!({ "path": path(&input), "output": path(&output) });
+    let message = error(&client, "convert_docx", args).await;
+    assert!(message.contains("already a Word document"), "{message}");
+    let markdown = home.write("doc.md", "Body\n");
+    let output = home.work().join("out.pdf");
+    let args = json!({ "path": path(&markdown), "output": path(&output), "formats": ["docx"] });
+    let message = error(&client, "convert_markdown", args).await;
+    assert!(message.contains("must end in .docx"), "{message}");
+    assert!(!output.exists() && !home.work().join("out.docx").exists());
+}
+
+#[tokio::test]
 async fn document_info_reads_a_summary() {
     let home = Home::new();
     let client = connect(&home).await;

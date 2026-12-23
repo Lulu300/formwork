@@ -7,12 +7,13 @@ use std::path::Path;
 use formwork_core::FamilyPackage;
 use formwork_core::profile::ProfileStore;
 use formwork_ops::{
-    ConvertRequest, DocumentChoice, Error, Format, Part, PdfEngine, convert, document_choice,
-    document_profile, import_profiles, output_paths,
+    ConvertRequest, DocumentChoice, Error, Format, OnExisting, Part, PdfEngine, convert,
+    document_choice, document_profile, import_profiles, output_paths,
 };
 
 use crate::common::{self, CORP, Home, pixel_png, plain_docx, reviewed_docx, template};
 use crate::ops::{SPEC_FR, already_exists, converted, ids, install_bilingual, request, usage};
+use crate::pdf::install_themed_profile;
 
 #[test]
 fn markdown_output_is_named_from_the_output_name_pattern() {
@@ -217,22 +218,27 @@ fn an_older_review_file_is_left_alone_when_the_docx_has_no_review() {
 fn the_input_is_never_an_output_even_with_force() {
     let home = Home::new();
     let original = "---\ntitle: T\n---\nBody\n";
-    let input = home.write("same.md", original);
-    for output in [input.clone(), home.work().join("./same.md")] {
-        let mut same = request(&input);
-        same.output = Some(output);
-        same.force = true;
-        same.to = vec![Format::Docx];
-        usage(convert(&home.store(), &same), "same.md is the input file");
-    }
-    assert_eq!(fs::read_to_string(&input).unwrap(), original);
-
+    let markdown = home.write("same.md", original);
     let docx = home.write("same.docx", template());
-    let mut same = request(&docx);
-    same.output = Some(docx.clone());
-    same.force = true;
-    same.to = vec![Format::Md];
-    usage(convert(&home.store(), &same), "is the input file");
+    // Under its own name, another spelling of it, or a hard link with any extension.
+    fs::hard_link(&markdown, home.work().join("link.docx")).unwrap();
+    for (input, name, other) in [
+        (&markdown, "same.md", Format::Docx),
+        (&markdown, "./same.md", Format::Docx),
+        (&markdown, "link.docx", Format::Docx),
+        (&docx, "same.docx", Format::Md),
+    ] {
+        for to in [vec![], vec![other], vec![Format::Pdf]] {
+            for on_existing in [OnExisting::Replace, OnExisting::KeepBoth] {
+                let mut same = request(input);
+                same.output = Some(home.work().join(name));
+                same.on_existing = on_existing;
+                same.to.clone_from(&to);
+                usage(convert(&home.store(), &same), "is the input file");
+            }
+        }
+    }
+    assert_eq!(fs::read_to_string(&markdown).unwrap(), original);
     assert_eq!(fs::read(&docx).unwrap(), template());
 }
 
@@ -602,4 +608,136 @@ fn document_choice_tells_the_theme_and_the_pdf_source_the_front_matter_asks_for(
     assert_eq!(office.pdf_engine, Some(PdfEngine::Libreoffice));
     let plain = home.write("plain.md", "Body\n");
     assert_eq!(document_choice(&plain).unwrap(), DocumentChoice::default());
+}
+
+/// Without `to`, the extension of `output` chooses the format, in any case of letters.
+#[test]
+fn the_extension_of_the_output_chooses_the_format() {
+    let home = Home::new();
+    let markdown = home.write("doc.md", "Body\n");
+    let docx = home.write("word.docx", template());
+    let cases: [(&Path, &str, &[u8]); 7] = [
+        (&markdown, "a.DOCX", b"PK"),
+        (&markdown, "b.pdf", b"%PDF"),
+        (&markdown, "c.html", b"<!DOCTYPE"),
+        (&markdown, "d.Htm", b"<!DOCTYPE"),
+        (&docx, "e.md", b""),
+        (&docx, "f.Markdown", b""),
+        // No Word here: the theme refusal below tells the PDF was chosen.
+        (&docx, "g.pdf", b""),
+    ];
+    for (input, name, start) in cases {
+        let mut asked = request(input);
+        asked.output = Some(home.work().join(name));
+        // The built-in profile has no theme: the PDF and the web page use a built-in one.
+        if input == markdown && !name.ends_with("DOCX") {
+            asked.theme = Some("paper".parse().unwrap());
+            asked.pdf_engine = Some(PdfEngine::Theme);
+        }
+        assert_eq!(
+            output_paths(&home.store(), &asked).unwrap(),
+            [home.work().join(name)]
+        );
+        if name.ends_with("pdf") {
+            continue;
+        }
+        let out = converted(&home, &asked);
+        assert_eq!(out.value.output, home.work().join(name));
+        let written = fs::read(&out.value.output).unwrap();
+        assert!(
+            written
+                .to_ascii_uppercase()
+                .starts_with(&start.to_ascii_uppercase()),
+            "{name}"
+        );
+    }
+}
+
+/// An output never holds another format than its extension says; a refusal writes nothing.
+#[test]
+fn an_output_whose_extension_names_another_format_is_refused() {
+    use Format::{Docx, Html, Md, Pdf};
+    let home = Home::new();
+    let markdown = home.write("doc.md", "Body\n");
+    let docx = home.write("word.docx", template());
+    let cases: [(&Path, &[Format], &str, &str); 16] = [
+        // Without `to`, as the same `to` does.
+        (&markdown, &[], "x.md", "already Markdown"),
+        (&docx, &[], "x.docx", "already a Word document"),
+        (&docx, &[], "x.html", "convert it to Markdown first"),
+        (&markdown, &[], "x.docm", "end in .docx"),
+        (&docx, &[], "x.docm", "end in .md"),
+        // With `to`.
+        (&markdown, &[Docx], "x.pdf", "end in .docx"),
+        (&markdown, &[Docx], "x.md", "end in .docx"),
+        (&markdown, &[Docx], "x.DOCM", "end in .docx"),
+        (&markdown, &[Docx, Pdf], "x.pdf", "end in .docx"),
+        (&docx, &[Md], "x.pdf", "end in .md"),
+        (&docx, &[Md], "x.htm", "end in .md"),
+        (&markdown, &[Pdf], "x.docx", "end in .pdf"),
+        (&markdown, &[Html], "x.pdf", "end in .html"),
+        // A PDF or a web page needs its own extension.
+        (&markdown, &[Pdf], "x.txt", "end in .pdf"),
+        (&markdown, &[Html], "x", "end in .html"),
+        (&docx, &[Pdf], "x", "end in .pdf"),
+    ];
+    for (input, to, name, needle) in cases {
+        let mut asked = request(input);
+        asked.to = to.to_vec();
+        // A web page needs a theme, which the built-in profile does not have.
+        if to == [Html] {
+            asked.theme = Some("paper".parse().unwrap());
+        }
+        asked.output = Some(home.work().join("out").join(name));
+        usage(convert(&home.store(), &asked), needle);
+        usage(output_paths(&home.store(), &asked), needle);
+    }
+    assert!(!home.work().join("out").exists());
+
+    // Nor does a document written with a PDF or a web page.
+    install_themed_profile(&home, "themed", false);
+    for (input, to, accepted) in [
+        (&markdown, [Docx, Pdf], "end in .docx"),
+        (&markdown, [Docx, Html], "end in .docx"),
+        (&docx, [Md, Pdf], "end in .md"),
+    ] {
+        for name in ["notes.txt", "notes"] {
+            let mut asked = request(input);
+            asked.to = to.to_vec();
+            // A Word document and a web page need a profile with both parts.
+            if to.contains(&Html) {
+                asked.profile = Some("themed".into());
+            }
+            asked.output = Some(home.work().join("out").join(name));
+            usage(convert(&home.store(), &asked), accepted);
+            usage(output_paths(&home.store(), &asked), accepted);
+        }
+    }
+    assert!(!home.work().join("out").exists());
+
+    // For a document alone, another extension or none stays accepted.
+    for (input, name) in [
+        (&markdown, "notes.txt"),
+        (&markdown, "notes"),
+        (&docx, "read.me"),
+    ] {
+        let mut asked = request(input);
+        asked.output = Some(home.work().join(name));
+        assert_eq!(
+            converted(&home, &asked).value.output,
+            home.work().join(name)
+        );
+    }
+}
+
+/// `formwork: theme` and a language without a Word template: the extension still chooses,
+/// and a DOCX asked that way fails as `to` does (PRF-08).
+#[test]
+fn a_docx_output_needs_a_word_template() {
+    let home = Home::new();
+    let input = home.write("doc.md", "---\nformwork:\n  theme: paper\n---\nBody\n");
+    let mut asked = request(&input);
+    asked.output = Some(home.work().join("x.docx"));
+    usage(convert(&home.store(), &asked), "paper");
+    assert!(!asked.output.unwrap().exists());
 }

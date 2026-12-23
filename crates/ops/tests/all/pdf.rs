@@ -58,7 +58,7 @@ fn no_theme_helper(result: Result<Output<Converted>, Error>) {
 
 /// An installed profile `id`: the default profile with a theme part. With `pdf_default`,
 /// its language makes its PDF from the theme by default.
-fn install_themed_profile(home: &Home, id: &str, pdf_default: bool) {
+pub(crate) fn install_themed_profile(home: &Home, id: &str, pdf_default: bool) {
     let mut profile = default_profile();
     profile.id = id.into();
     let mut package = common::package(profile);
@@ -574,19 +574,21 @@ fn diagram_input(home: &Home) -> PathBuf {
 
 #[cfg(unix)]
 #[test]
-fn keep_both_never_goes_back_to_a_deleted_input_or_earlier_suffix() {
+fn keep_both_never_goes_back_to_an_earlier_suffix() {
     let home = Home::new();
     let input = diagram_input(&home);
-    let earlier = home.write("doc_2.md", "old");
-    let taken = home.work().join("doc_3.md");
+    let first = home.write("doc.out", "mine");
+    let earlier = home.write("doc_2.out", "old");
+    let taken = home.work().join("doc_3.out");
     let script = format!(
-        "rm '{}' '{}'; printf theirs > '{}'",
+        "rm '{}' '{}' '{}'; printf theirs > '{}'",
         input.display(),
+        first.display(),
         earlier.display(),
         taken.display()
     );
     let mut asked = request(&input, &[Format::Docx]);
-    asked.output = Some(input.clone());
+    asked.output = Some(first.clone());
     asked.diagram_cli = Some(meddling_cli(&home, &script));
     asked.on_existing = OnExisting::KeepBoth;
     asked.write_back = true;
@@ -598,11 +600,11 @@ fn keep_both_never_goes_back_to_a_deleted_input_or_earlier_suffix() {
         std::slice::from_ref(&taken)
     );
     let out = convert(&store, &asked).unwrap();
-    assert_eq!(out.value.output, home.work().join("doc_4.md"));
+    assert_eq!(out.value.output, home.work().join("doc_4.out"));
     assert!(!out.value.input_updated);
     assert!(out.warnings.iter().any(|w| w.id == "ENC-06"));
     assert_eq!(fs::read(taken).unwrap(), b"theirs");
-    assert_eq!(files(&home), ["doc_3.md", "doc_4.md"]);
+    assert_eq!(files(&home), ["doc_3.out", "doc_4.out"]);
 }
 
 #[cfg(unix)]

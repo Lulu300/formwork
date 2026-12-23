@@ -37,6 +37,28 @@ fn convert_writes_the_named_output_and_reports_it() {
 }
 
 #[test]
+fn convert_takes_the_format_from_the_extension_of_the_output() {
+    let home = Home::new();
+    home.write("word.docx", template());
+    let run = formwork(&home, &["convert", "word.docx", "-o", "out.html"]);
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.contains("convert it to Markdown first"),
+        "{}",
+        run.stderr
+    );
+    home.write("doc.md", "Body\n");
+    let run = formwork(
+        &home,
+        &["convert", "doc.md", "--to", "docx", "-o", "out.pdf"],
+    );
+    assert_eq!(run.code, 1);
+    assert!(run.stderr.contains("must end in .docx"), "{}", run.stderr);
+    assert!(!home.work().join("out.pdf").exists());
+    assert!(!home.work().join("out.html").exists());
+}
+
+#[test]
 fn convert_never_writes_over_its_input() {
     let home = Home::new();
     let input = home.write("same.md", SPEC);

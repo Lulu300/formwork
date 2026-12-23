@@ -10,11 +10,13 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- `convert -o report.pdf` without `--to` wrote Markdown or a DOCX into the `.pdf` file. The extension of `-o` (MCP `output` without `formats`) now chooses the format (`.docx`, `.md`, `.markdown`, `.pdf`, `.html`, `.htm`), and an extension that names another format than the file, or `.docm` for a DOCX, fails before anything is written. Any other extension, or none, still works for a DOCX or a Markdown written alone; with a PDF or a web page it is refused, as before.
 - Reading back a Word file where one column got a width in Word now gives the TBL-06 warning, also when the other columns keep automatic widths.
 - A table that spans the page no longer gives the TBL-06 warning after a split of its cells or columns, or after two columns were joined in every row, in Word: nobody set a width. Widths set by hand that still fill the page, within 4 twips of multiples of a share of up to twelve, go unseen, and a split or a join that needs more than twelve equal shares of the page may still warn, as may one after a column was added or deleted.
 
 ### Compatibility
 
+- An `-o` whose extension cannot hold what is written (another format than `--to`, the input's own, a web page from Word, `.docm` for a DOCX) now exits with 1 instead of 0, and so does `keep-both` with an `-o` that names the input file, which moved to `_2`. Without `--to`, an `-o` in `.pdf` or `.html` now makes that format: a PDF needs a PDF engine or a theme.
 - Reading back a Word file where one column got a width in Word now ends with exit code 2, because of the TBL-06 warning, and one where cells of a table that spans the page were only split or joined can end with 0. It was the other way round.
 
 ## [4.15.0] - 2026-12-23

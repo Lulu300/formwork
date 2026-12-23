@@ -73,6 +73,15 @@ describe("output check boxes", () => {
     expect(allowedOnly(wantedOutputs([]), BOTH)).toEqual({ document: false, pdf: true, html: false });
   });
 
+  it("always name a format, so an output name never chooses one", () => {
+    const wishes = [[], ["docx"], ["pdf"], ["html"], ["docx", "pdf", "html"]] as const;
+    for (const allowed of [WORD, BOTH, THEME]) {
+      for (const formats of wishes) {
+        expect(outputFormats("md", allowedOnly(wantedOutputs([...formats]), allowed))).not.toEqual([]);
+      }
+    }
+  });
+
   it("list the document first, then the PDF, then the web page", () => {
     const both = toggleOutput(DOCUMENT_ONLY, "pdf", true);
     expect(outputFormats("md", both)).toEqual(["docx", "pdf"]);
@@ -384,7 +393,12 @@ describe("options of one conversion", () => {
 
   it("names the extensions that fit the formats when the output name has another one", () => {
     const word = { document: true, pdf: false, html: false };
-    expect(wrongExtension("a.txt", "md", word)).toBeNull(); // a document alone is not checked
+    // A document alone takes no extension or an unknown one, never another format's.
+    for (const name of ["a.txt", "a", "A.DOCX"]) expect(wrongExtension(name, "md", word)).toBeNull();
+    for (const name of ["a.pdf", "a.md", "a.Docm", "a.html"]) expect(wrongExtension(name, "md", word)).toEqual(["docx"]);
+    expect(wrongExtension("a.markdown", "docx", word)).toBeNull();
+    for (const name of ["a.pdf", "a.docx", "a.docm"]) expect(wrongExtension(name, "docx", word)).toEqual(["md", "markdown"]);
+    expect(wrongExtension("a", "md", { ...word, pdf: true })).toEqual(["docx"]);
     expect(wrongExtension("a.pdf", "md", { ...word, pdf: true })).toEqual(["docx"]);
     expect(wrongExtension("A.DOCX", "md", { ...word, pdf: true })).toBeNull();
     expect(wrongExtension("a.docx", "md", { document: false, pdf: true, html: true })).toEqual(["pdf"]);

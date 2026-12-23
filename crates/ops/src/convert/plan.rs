@@ -12,7 +12,7 @@ use formwork_core::{Error, ProfilePackage, Warning};
 use crate::Format;
 use crate::convert::pdf::engine_id;
 use crate::convert::{ConvertRequest, Converted, OnExisting};
-use crate::files::{Claim, ensure_absent, format_of, remove_stale};
+use crate::files::{Claim, ensure_absent, extension_of, format_of, remove_stale};
 use crate::naming::with_suffix;
 
 /// What a request asks for, given the input type.
@@ -28,19 +28,26 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    /// What `request` asks for; `default` when its `to` is empty.
+    /// What `request` asks for. When its `to` is empty, the extension of its `output`
+    /// chooses the format, else `default` applies.
     pub(super) fn of(request: &ConvertRequest, default: Format) -> Result<Plan, Error> {
         let from = format_of(&request.input)?;
-        if request.to.contains(&from) {
+        // Before the rules on formats: an output that is the input is the clearer error.
+        if let Some(output) = &request.output {
+            ensure_not_input(&request.input, output)?;
+        }
+        let named = request.output.as_deref().and_then(format_named);
+        let implied = named.unwrap_or(default);
+        let to = match request.to.as_slice() {
+            [] => std::slice::from_ref(&implied),
+            to => to,
+        };
+        if to.contains(&from) {
             return Err(Error::Usage(match from {
                 Format::Md => message::usage_already_markdown(request.input.display()),
                 _ => message::usage_already_docx(request.input.display()),
             }));
         }
-        let to = match request.to.as_slice() {
-            [] => std::slice::from_ref(&default),
-            to => to,
-        };
         Ok(Plan {
             from,
             document: to.iter().any(|to| matches!(to, Format::Docx | Format::Md)),
@@ -52,16 +59,25 @@ impl Plan {
     /// The paths of the outputs, given the path the document has when `output` is not set.
     ///
     /// `output` names the document when one is asked for, else the PDF, else the web page;
-    /// with a PDF or a web page, its extension must match the format it names. The other
-    /// outputs take the name of the first, and so does the review file of a Markdown
-    /// document.
+    /// its extension must match the format it names, and only a document that is the only
+    /// output may have none or an unknown one. The other outputs take the name of the
+    /// first, and so does the review file of a Markdown document.
     pub(super) fn paths(
         &self,
         request: &ConvertRequest,
         default_document: &Path,
     ) -> Result<Paths, Error> {
         let named = request.output.as_deref();
-        if let (true, Some(output)) = (self.pdf || self.html, named) {
+        // An extension Formwork does not know, or none, may name a document that is the
+        // only output. `.docm` counts as known: Word refuses a DOCX under that name.
+        let checked = named.filter(|output| {
+            !self.document
+                || self.pdf
+                || self.html
+                || format_named(output).is_some()
+                || extension_of(output).as_deref() == Some("docm")
+        });
+        if let Some(output) = checked {
             let accepted: &[&str] = match (self.document, self.from, self.pdf) {
                 (true, Format::Md, _) => &["docx"],
                 (true, _, _) => &["md", "markdown"],
@@ -119,8 +135,8 @@ impl Paths {
     }
 
     /// Under keep-both every output moves together, including the review file.
-    /// Even a dangling link takes its name, and a vanished input keeps its own. An empty
-    /// reservation a killed job left is removed first: its name is free (ENC-06).
+    /// Even a dangling link takes its name. An empty reservation a killed job left is
+    /// removed first: its name is free (ENC-06).
     pub(super) fn candidates<'a>(
         &'a self,
         request: &'a ConvertRequest,
@@ -145,7 +161,7 @@ impl Paths {
                 !keep_both
                     || paths.all().all(|path| {
                         remove_stale(path);
-                        path != &request.input && path.symlink_metadata().is_err()
+                        path.symlink_metadata().is_err()
                     })
             })
     }
@@ -212,13 +228,21 @@ impl Paths {
     }
 }
 
+/// The output format the extension of `path` names; `None` for another one.
+fn format_named(path: &Path) -> Option<Format> {
+    match extension_of(path)?.as_str() {
+        "docx" => Some(Format::Docx),
+        "md" | "markdown" => Some(Format::Md),
+        "pdf" => Some(Format::Pdf),
+        "html" | "htm" => Some(Format::Html),
+        _ => None,
+    }
+}
+
 /// Fails with [`Error::Usage`] unless `path` ends in one of the `accepted` extensions
 /// (the first is the one the message names).
 fn ensure_extension(path: &Path, accepted: &[&str]) -> Result<(), Error> {
-    let extension = path
-        .extension()
-        .map(|ext| ext.to_string_lossy().to_lowercase());
-    if extension.is_some_and(|ext| accepted.contains(&ext.as_str())) {
+    if extension_of(path).is_some_and(|ext| accepted.contains(&ext.as_str())) {
         return Ok(());
     }
     Err(Error::Usage(message::usage_output_extension(
@@ -311,14 +335,20 @@ pub(super) fn pdf_source(
     }))
 }
 
-/// Checks that `output` may be written: never the input file, whatever the policy
-/// ([`Error::Usage`]), and not an existing file when the policy is to fail.
-fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), Error> {
+/// Fails with [`Error::Usage`] when `output` is the input file.
+fn ensure_not_input(input: &Path, output: &Path) -> Result<(), Error> {
     // A vanished input keeps its name even when its file identity is unavailable.
     if input == output || same_file::is_same_file(input, output).unwrap_or(false) {
         return Err(Error::Usage(message::usage_output_is_input(
             output.display(),
         )));
     }
+    Ok(())
+}
+
+/// Checks that `output` may be written: never the input file, whatever the policy, and
+/// not an existing file when the policy is to fail.
+fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), Error> {
+    ensure_not_input(input, output)?;
     ensure_absent(output, policy != OnExisting::Fail)
 }
