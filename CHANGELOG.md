@@ -26,14 +26,20 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Write-back and `version bump` on macOS (APFS) and Linux: a save made by another program in the instant before the Markdown is replaced is put back instead of lost, and when that is not possible every version stays on disk and is named (ENC-06).
 - Windows: replacing a file (write-back, `version bump`, `--force`, profiles, settings) no longer fails as "read-only" while another program, or another Formwork job, reads it. When a program shares writing but not deletion, the replacement is tried again for half a second, then the file is reported as held (ENC-06).
 - In a table cell, amounts (`5 M$`) after an escaped backslash and a pipe (`\\|`) stay text, as they do outside a table, instead of becoming a formula (MTH-01).
+- When two other names of a field's options differ only by case, a value now takes the option of the one written the same way, not the first of the two (TPL-22).
+- App: a long organization menu stays in the window and scrolls. It ran off the bottom.
+- App, Settings: when the look-up of the system's font folders fails, a message says so, and the next visit looks again. The list stayed empty without a message.
 
 ### Compatibility
 
 - The hidden CLI command `app-job` is now `run-job`, with protocol 2. The app needs the CLI of its own version, as before.
+- Reading back a Word file with pictures resized or cropped in Word, or columns resized there, now ends with exit code 2, because of the new warnings (IMG-02, TBL-06, MER-01). It was 0 when nothing else warned.
 
 ### Library API
 
-- `formwork-ops`: the `job` module (`Job`, `Failure`, `FailureKind`, `NoHelper`, `run`, `serve`, `HELPER_COMMAND`, `PROTOCOL`) replaces `app_job`; `render_preview`, `check_file` and `check_markdown` take a `Cancel`; `CliRenderer::with_cancel`.
+- `formwork-core`: `home::write_keeping_flushed` takes an `Option<&Unchanged>` instead of the `ready` check; new type `home::Unchanged` and new field `home::Written::left`, the replaced file that could not be removed. Removed: `home::write_keeping` (use `write_keeping_flushed`) and `FamilyPackage::family_from_bytes` (use `family_from_reader`).
+- `formwork-ops`: the `job` module (`Job`, `Failure`, `FailureKind`, `NoHelper`, `run`, `serve`, `HELPER_COMMAND`, `PROTOCOL`) replaces `app_job`; `render_preview`, `check_file` and `check_markdown` take a `Cancel`; new `CliRenderer::with_cancel`. Removed: `with_time_limit` of `CliRenderer` and `CliCompiler`.
+- `formwork-docx`: new `Inline::children`.
 - `formwork-pdf`: `remove_killed_exports`.
 
 ## [4.14.0] - 2026-12-18

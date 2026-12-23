@@ -40,6 +40,20 @@ fn tpl_41_multiple_on_a_single_value_source_is_kept_but_has_no_effect() {
     );
 }
 
+#[test]
+fn tpl_22_the_alias_in_the_case_of_the_value_wins() {
+    let mut profile = serde_saphyr::from_str::<Profile>(SPEC_YAML).unwrap();
+    let aliases = [("OPEN", "Groupe"), ("Open", "Libre")];
+    let aliases = aliases.map(|(alias, option)| (alias.to_owned(), option.to_owned()));
+    profile
+        .option_aliases
+        .insert("access".to_owned(), aliases.into());
+    assert_eq!(profile.option_for("access", "Open"), "Libre");
+    assert_eq!(profile.option_for("access", " OPEN "), "Groupe");
+    // No alias in this case: the first one that differs by its case.
+    assert_eq!(profile.option_for("access", "open"), "Groupe");
+}
+
 /// The format 1 example of SPEC §6.1, verbatim apart from comments.
 pub(crate) const SPEC_YAML: &str = r#"
 id: corp-fr

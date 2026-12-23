@@ -16,6 +16,9 @@ use super::places::{Place, Places, Targets, WatchList};
 use super::thread::{Msg, QUIET, Watch, Watcher, stamp};
 use super::*;
 
+/// The longest the OS may take to report a change.
+const OS_DELAY: Duration = Duration::from_secs(60);
+
 /// Places whose paths are already resolved.
 fn places(root: &Path) -> Places {
     let place = |path: PathBuf| Place {
@@ -58,7 +61,7 @@ fn a_folder_already_watched_is_kept_without_a_probe_and_the_others_must_answer()
 }
 
 /// A watch thread on `targets`, stopped with `suspended`, whose changes come out of the
-/// returned receiver, once what the OS reports while it starts is forgotten.
+/// returned receiver.
 fn watcher(
     targets: impl Fn(&[PathBuf]) -> Targets + Send + 'static,
     suspended: bool,
@@ -72,8 +75,37 @@ fn watcher(
         suspended,
     )
     .expect("watch thread");
-    while rx.recv_timeout(Duration::from_millis(500)).is_ok() {}
     (watcher, rx)
+}
+
+/// The ids of the profile changes up to the one of `id`. The OS may take seconds to report
+/// a change on a busy machine, and may split a batch.
+fn ids_until(rx: &Receiver<Changes>, id: &str) -> Vec<String> {
+    let mut seen = Vec::new();
+    while !seen.iter().any(|other| other == id) {
+        let changes = rx.recv_timeout(OS_DELAY).expect("an event");
+        seen.extend(changes.profiles.into_iter().flat_map(|p| p.ids));
+    }
+    seen
+}
+
+/// Waits until the watch runs and the OS reported everything done so far in the watched
+/// profile folder `profiles`, such as its own creation, which counts as a change of every
+/// profile. Events come in order: once one names the probe alone, nothing older is left.
+/// Later probes may still be on their way.
+fn settle(profiles: &Path, rx: &Receiver<Changes>) {
+    let start = Instant::now();
+    while start.elapsed() < OS_DELAY {
+        let content = start.elapsed().as_nanos().to_string();
+        fs::write(package(profiles, "probe"), content).expect("probe");
+        // A probe written before the watch runs gives no event.
+        if let Ok(changes) = rx.recv_timeout(Duration::from_secs(1))
+            && changes.profiles.is_some_and(|p| p.ids == ["probe"])
+        {
+            return;
+        }
+    }
+    panic!("no event names the probe alone");
 }
 
 /// The file of the profile package `id` in `folder`.
@@ -183,38 +215,49 @@ fn an_own_write_covers_only_what_it_names() {
     assert!(!files.covers(&hit("config.json")));
 }
 
+/// The OS events are made here, on a folder nothing changes, so that no delay of the OS
+/// counts.
 #[test]
 fn a_write_gives_one_debounced_event_and_an_own_write_only_hides_its_own() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let profiles = dir.path().join("profiles");
-    fs::create_dir(&profiles).expect("profile folder");
+    // The OS names a changed file by its resolved path.
+    let profiles = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("icons"));
+    let profiles = profiles.expect("icons");
     let targets = Targets {
         profiles: Some(profiles.clone()),
         ..Targets::default()
     };
-    let (_watcher, rx) = watcher(move |_: &[PathBuf]| targets.clone(), false);
-    let ids = |rx: &Receiver<Changes>| {
-        let changes = rx.recv_timeout(Duration::from_secs(5)).expect("an event");
+    let (watcher, rx) = watcher(move |_: &[PathBuf]| targets.clone(), false);
+    let written = |id: &str| {
+        let event = notify::Event::new(EventKind::Any).add_path(package(&profiles, id));
+        watcher
+            .tx
+            .send(Msg::Event(Ok(event)))
+            .expect("watch thread");
+    };
+    let ids = || {
+        let changes = rx.recv_timeout(OS_DELAY).expect("an event");
         changes.profiles.expect("profiles").ids
     };
 
-    fs::write(package(&profiles, "own-a"), "1").expect("write");
-    fs::write(package(&profiles, "own-a"), "2").expect("write again");
-    fs::write(package(&profiles, "own-b"), "1").expect("write another");
-    assert_eq!(ids(&rx), ["own-a", "own-b"]);
+    let sent = Instant::now();
+    for id in ["own-a", "own-a", "own-b"] {
+        written(id);
+    }
+    assert_eq!(ids(), ["own-a", "own-b"]);
+    assert!(sent.elapsed() >= QUIET, "the watch waits for a calm moment");
     assert!(rx.recv_timeout(QUIET * 3).is_err(), "a second event");
 
     // An outside write of another profile while the app writes one: only it shows.
     {
         let _own = own_write(Writes::profile("own-a"));
-        fs::write(package(&profiles, "own-a"), "3").expect("own write");
-        fs::write(package(&profiles, "own-b"), "2").expect("outside write");
-        assert_eq!(ids(&rx), ["own-b"]);
+        written("own-a");
+        written("own-b");
+        assert_eq!(ids(), ["own-b"]);
     }
     // Once the grace is over, the written profile's events pass again.
     thread::sleep(GRACE);
-    fs::write(package(&profiles, "own-a"), "4").expect("outside write after");
-    assert_eq!(ids(&rx), ["own-a"]);
+    written("own-a");
+    assert_eq!(ids(), ["own-a"]);
 }
 
 #[test]
@@ -233,22 +276,28 @@ fn a_new_profile_folder_in_config_json_moves_the_watch() {
         }
     };
     let (_watcher, rx) = watcher(targets, false);
+    settle(&old, &rx);
 
     let config = Config {
         profiles_dir: Some(new.clone()),
         ..Config::default()
     };
     config.save(&home).expect("config");
-    let changes = rx.recv_timeout(Duration::from_secs(5)).expect("an event");
-    assert_eq!(
-        changes.profiles.expect("profiles").ids,
-        Vec::<String>::new()
-    );
+    // The move counts as a change of every profile. The last probe may come first.
+    loop {
+        let changes = rx.recv_timeout(OS_DELAY).expect("an event");
+        let ids = changes.profiles.expect("profiles").ids;
+        if ids.is_empty() {
+            break;
+        }
+        assert_eq!(ids, ["probe"]);
+    }
 
+    settle(&new, &rx);
     fs::write(package(&old, "cfg-old"), "1").expect("write in the old folder");
     fs::write(package(&new, "cfg-new"), "1").expect("write in the new folder");
-    let changes = rx.recv_timeout(Duration::from_secs(5)).expect("an event");
-    assert_eq!(changes.profiles.expect("profiles").ids, ["cfg-new"]);
+    let seen = ids_until(&rx, "cfg-new");
+    assert!(!seen.contains(&"cfg-old".to_owned()), "{seen:?}");
 }
 
 #[test]
@@ -355,9 +404,8 @@ fn a_watch_started_suspended_gives_no_event_until_resumed() {
     );
 
     watcher.suspend(false);
-    let changes = rx.recv_timeout(Duration::from_secs(5)).expect("resumed");
+    let changes = rx.recv_timeout(OS_DELAY).expect("resumed");
     assert!(changes.resumed);
     fs::write(package(&profiles, "shown"), "1").expect("write once shown");
-    let changes = rx.recv_timeout(Duration::from_secs(5)).expect("an event");
-    assert_eq!(changes.profiles.expect("profiles").ids, ["shown"]);
+    ids_until(&rx, "shown");
 }

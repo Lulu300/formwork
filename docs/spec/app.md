@@ -32,12 +32,13 @@ Each warning and engine error has a message per language, chosen by its ID, with
 
 ## Conversions run in the CLI
 
-The app does not link the Mermaid renderer. Every conversion (work screen, "Convert again", a file of a pinned folder), every check and every Word preview render runs in the hidden `run-job` helper of the `formwork` CLI installed with the app, which keeps their memory out of the app. That helper sends the diagrams to its own `render-diagrams` helper, so the output is the CLI's.
+The app does not link the Mermaid renderer. Every conversion (work screen, "Convert again", a file of a pinned folder), every check and every Word preview render, but not a PDF made again (below), runs in the hidden `run-job` helper of the `formwork` CLI installed with the app, which keeps their memory out of the app. That helper sends the diagrams to its own `render-diagrams` helper, so the output is the CLI's.
 
 - The app looks for the CLI next to its own executable, never on `PATH`: `Contents/MacOS/formwork` in the macOS bundle, `/usr/bin/formwork` beside `/usr/bin/formwork-app` in the `.deb`, `bin\formwork.exe` in the Windows install folder, `target/<profile>/formwork` in development.
 - A CLI that is missing, fails or has another version stops the conversion, the check or the preview with an error (`error.helper`). It never falls back to leaving the diagrams as code.
 - A diagram helper that fails inside a running conversion leaves its diagrams as code, each with its MER-02 warning.
 - Previews draw no diagram.
+- A PDF made again on its own runs in the app process: "Retry the PDF", or the PDF of a document whose existing PDF got another choice than the document (`export_pdf`, `export_theme_pdf`). Word, LibreOffice or ONLYOFFICE is started from there. For a theme PDF, the app reads the Markdown and the CLI draws the diagrams and the pages.
 
 ### The job helper
 

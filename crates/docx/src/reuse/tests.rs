@@ -672,23 +672,31 @@ fn lst_04_an_item_that_starts_with_a_heading_comes_back_once_from_an_older_file(
 }
 
 #[test]
-fn edited_blocks_after_many_lists_are_joined_fast() {
-    // A global edit ("Replace all") leaves no block unchanged after 400 lists. This
-    // takes under half a second in a debug build; the bound leaves room for a busy
-    // CI runner and still catches a cost that grows out of hand.
-    let source: String = (0..400)
-        .map(|i| {
-            format!(
-                "- item{i} wordy\n- second{i} wordy\n\n{}",
-                "Some wordy text.\n\n".repeat(4)
-            )
-        })
-        .collect();
-    let edited = source.replace("wordy", "wordz");
-    let started = std::time::Instant::now();
-    let out = reused_after(&source, &source, &edited);
-    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+fn edited_blocks_after_many_lists_are_joined_in_linear_time() {
+    // A global edit ("Replace all") leaves no block unchanged after the lists.
+    let source = |lists: usize| -> String {
+        (0..lists)
+            .map(|i| {
+                format!(
+                    "- item{i} wordy\n- second{i} wordy\n\n{}",
+                    "Some wordy text.\n\n".repeat(4)
+                )
+            })
+            .collect()
+    };
+    let edit = |source: &str| source.replace("wordy", "wordz");
+    let short = source(20);
+    let edited = edit(&short);
+    let out = reused_after(&short, &short, &edited);
     assert_eq!(out.value, edited.trim_end().to_owned() + "\n");
+    crate::linear_time::assert_linear(200, |lists| {
+        let source = source(lists);
+        let stored = hashes(&parse(&source).value);
+        let read = parse(&edit(&source)).value;
+        let expected = hashes(&read);
+        let (_, joined) = join_groups(&Source::new(&source, true), &stored, read);
+        assert_eq!(joined, expected);
+    });
 }
 
 #[test]
