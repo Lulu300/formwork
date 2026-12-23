@@ -589,7 +589,9 @@ Starts the MCP server on stdin and stdout, for AI agents. You do not run it by h
 
 The convert tools return `lang`, the variant used, and `pdf_error` when the document is written but its PDF fails. A tool replaces an existing output or profile only when the agent passes `force` (or `on_existing` for outputs). All paths must be absolute.
 
-Since 4.13 the server answers `ping`, resource reads and a cancel while a conversion or an export runs (two tool calls at once, a third waits), a cancel ends the call at once, and after 20 s with no call it releases its caches and returns memory to the system. Since 4.14 a cancel also stops the PDF export: the LibreOffice, Word or ONLYOFFICE process and everything it started are ended at once, and no PDF is written (a document already written stays).
+Since 4.13 the server answers `ping`, resource reads and a cancel while a conversion or an export runs (two tool calls at once, a third waits), and a cancel ends the call at once. Since 4.14 a cancel also stops the PDF export: the LibreOffice, Word or ONLYOFFICE process and everything it started are ended at once, and no PDF is written (a document already written stays). Since 4.15 it also stops the render of a Word preview and the drawing of Mermaid diagrams; a document with diagrams that is not written yet is then not written.
+
+Since 4.15 each call that reads a document, a template or a whole profile runs in a helper process, whose memory goes back to the system when the call ends.
 
 ## Desktop app
 
@@ -1121,13 +1123,24 @@ The warnings of the 4.0 features:
 | PRF-06 | A profile needs a later Formwork (format 3, written by Formwork 4.1 or later): `profile list` and a bundle import skip it; importing it alone is an error. |
 | PRF-07 | A file of a profile package that this version does not know has an unsafe name, or would take those files past 64 MB in all: it is left out. |
 
+The warnings of 4.15:
+
+| ID | When |
+|---|---|
+| TBL-06 | DOCX → Markdown: column widths set in Word are dropped (`widths`), once per document, with the number of tables. |
+| IMG-02 | DOCX → Markdown: the size (`size`) or the crop (`crop`) that pictures have in Word is dropped, each once per document, with the number of pictures. |
+| MER-01 | DOCX → Markdown: a diagram was resized in Word (`resized`): its size is lost, its whole source comes back. |
+| TBL-09 | A table asks for far more cells than it holds. Its merged cells are split, and their neighbours may change column (`unmerged`). If it is still far too wide, only its first 63 columns are kept, and the text of the others is dropped (`columns`). A row of a Word table that skips more than 1,000 columns starts at the first one (`skipped`). |
+| LST-03 | Lists nested more than 64 levels deep in Markdown are flattened, and their text is kept (`flattened`). |
+| ENC-06 | The version of the Markdown before a write-back or a `version bump` could not be removed: it stays in the `.formwork-*.tmp` file that the warning names (`replaced-left`, macOS and Linux). |
+
 The warnings of 4.14:
 
 | ID | When |
 |---|---|
 | WRD-11 | Two places of one field were edited differently in Word: the first place that differs wins, and the warning names both values. The table of contents was deleted in Word: `toc: true` is removed. A list joined by punctuation comes back with more values than were stored. |
 | WRD-09 | Plain mode (a DOCX without Formwork's data) leaves out or guesses a value: a `text:` field that cannot be found, a date that does not parse, several boxes checked for one value, a list split at `, `, places showing different values, a version table row that cannot be read. |
-| ENC-06 | A program wrote into the Markdown after the last comparison (`source-overwritten`, macOS and Linux); a history or document edit made from an older reading is refused (`edit-refused`, nothing is written); a file system that cannot confirm a full flush to disk, such as an SMB share on macOS, got a plain flush (`flush-weakened`); the version before could not be removed once replaced, and stays in the `.formwork-*.tmp` file that the warning names (`replaced-left`). |
+| ENC-06 | A program wrote into the Markdown after the last comparison (`source-overwritten`, macOS and Linux); a history or document edit made from an older reading is refused (`edit-refused`, nothing is written); a file system that cannot confirm a full flush to disk, such as an SMB share on macOS, got a plain flush (`flush-weakened`). |
 | FMT-06 | An empty value (`--set key=`, MCP `values`) for a key no field of the profile reads removes that key from the front matter, with no warning; when a field of another variant of the profile reads it, the key is kept and the warning says so. |
 | PDF-10 | `--math`, `--mermaid`, layout off or typography off given for a Word document: they have no effect (`options-unused`). |
 | PRF-02 | An `output_name` with an unclosed `{` or an empty `{}` is saved with a warning; `profile set` refuses it. |
