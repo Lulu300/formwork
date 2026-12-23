@@ -144,5 +144,5 @@ jobs:
             target/package/*.app.tar.gz
             target/package/*.app.tar.gz.sig
           if-no-files-found: error
-          # Kept only long enough to test it: releases carry their own files (AGENTS.md, disk hygiene).
+          # Kept only long enough to test and publish it: a release has its own files (docs/release/publish.md).
           retention-days: 14

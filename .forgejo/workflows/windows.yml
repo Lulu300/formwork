@@ -83,7 +83,8 @@ jobs:
       github.event_name != 'workflow_dispatch'
       || contains(fromJSON('["all", "lint", "tests"]'), github.event.inputs.jobs)
     runs-on: windows
-    # Cold builds of the engine and the Tauri app: 40 min alone, less with sccache.
+    # 9 minutes with the kept dependencies, 13 when it builds from nothing (docs/ci.md). The
+    # limit leaves room for an empty sccache and a busy host.
     timeout-minutes: 120
     outputs:
       checked: ${{ steps.checked.outputs.checked }}
@@ -203,7 +204,7 @@ jobs:
             target/package/*-setup.exe.sha256
             target/package/*-setup.exe.sig
           if-no-files-found: error
-          # Kept only long enough to test it: releases carry their own files (AGENTS.md, disk hygiene).
+          # Kept only long enough to test and publish it: a release has its own files (docs/release/publish.md).
           retention-days: 14
       # Uninstalls in `finally`, so a failed check leaves nothing installed. The conversion
       # uses a temporary FORMWORK_HOME: the runner account's own profiles stay untouched.
