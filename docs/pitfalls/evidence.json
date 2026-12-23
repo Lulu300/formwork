@@ -195,6 +195,34 @@
       "tests": [
         {
           "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_one_column_set_in_word_warns"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_widths_in_whole_centimetres_warn"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_rounded_shares_that_change_the_width_of_a_row_warn"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_a_table_word_only_saved_gives_no_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_cells_joined_in_word_give_no_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_cells_split_in_word_give_no_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
+          "name": "tbl_06_columns_added_in_word_give_no_warning"
+        },
+        {
+          "file": "crates/docx/tests/all/sizes.rs",
           "name": "tbl_06_column_widths_set_in_word_give_one_warning"
         },
         {
