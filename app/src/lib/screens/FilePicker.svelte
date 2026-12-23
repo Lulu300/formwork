@@ -2,10 +2,10 @@
      on the file of the work screen to change its profile. What it picks starts the work screen. -->
 <script lang="ts">
   import { inputFormat } from "../convert";
-  import { builtInThemes } from "$lib/parts.svelte";
-  import { profileList } from "$lib/profiles.svelte";
-  import { appSettings } from "$lib/settings.svelte";
-  import { closePicker, pickerHooks, useProfile, work, type OpenedFile } from "$lib/work.svelte";
+  import { builtInThemes } from "#lib/parts.svelte.ts";
+  import { profileList } from "#lib/profiles.svelte.ts";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import { closePicker, pickerHooks, useProfile, work, type OpenedFile } from "#lib/work.svelte.ts";
   import ProfilePicker from "./picker/ProfilePicker.svelte";
   import { preselect } from "./picker/picker";
 

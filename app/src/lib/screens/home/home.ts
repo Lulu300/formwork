@@ -2,12 +2,12 @@
 // of the lists, the files a conversion lets the user open, the pinned folder holding a
 // file and its profile, and the choices of the pin dialog.
 
-import type { ConvertRequest, Converted, ExistingOutput, OnExisting, PdfMaker } from "$lib/api/convert";
-import type { Conversion, FolderOutput, FolderProfile, PinnedFolder } from "$lib/api/home";
-import type { ProfileFamily } from "$lib/api/profile";
-import type { Output } from "$lib/api/results";
-import { clockTime, dayMonthShort, dayMonthYearShort, listFormat, numericDate, numericDayMonth, relativeTime } from "$lib/intl";
-import { type ExistingAnswer, type ExistingChoice, existingByKind } from "$lib/conversion-result";
+import type { ConvertRequest, Converted, ExistingOutput, OnExisting, PdfMaker } from "#lib/api/convert.ts";
+import type { Conversion, FolderOutput, FolderProfile, PinnedFolder } from "#lib/api/home.ts";
+import type { ProfileFamily } from "#lib/api/profile.ts";
+import type { Output } from "#lib/api/results.ts";
+import { clockTime, dayMonthShort, dayMonthYearShort, listFormat, numericDate, numericDayMonth, relativeTime } from "#lib/intl.ts";
+import { type ExistingAnswer, type ExistingChoice, existingByKind } from "#lib/conversion-result.ts";
 import {
   type Format,
   type OpenOptions,
@@ -19,10 +19,10 @@ import {
   outputFormats,
   wantedOutputs,
   withExtension,
-} from "$lib/convert";
-import { type Language, type MessageKey, pickLanguage } from "$lib/i18n/format";
-import { type Parts, languageParts } from "$lib/parts";
-import { knownLanguage, profileTitle } from "$lib/profiles/list";
+} from "#lib/convert.ts";
+import { type Language, type MessageKey, pickLanguage } from "#lib/i18n/format.ts";
+import { type Parts, languageParts } from "#lib/parts.ts";
+import { knownLanguage, profileTitle } from "#lib/profiles/list.ts";
 
 /** A UI string by key, with its values, so it follows the UI language. */
 export interface Text {

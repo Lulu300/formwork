@@ -3,8 +3,8 @@
      between its arguments; any other text (a path, JSON, TOML) never wraps and scrolls
      instead. Copying only fills the clipboard. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import { CopyFeedback } from "$lib/ui/copy.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { CopyFeedback } from "#lib/ui/copy.svelte.ts";
   import { commandArgs } from "./agents";
 
   interface Props {

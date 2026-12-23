@@ -16,7 +16,7 @@
 <script lang="ts">
   import { onDestroy, type Snippet } from "svelte";
 
-  import { t } from "$lib/i18n/current.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
   import IconButton from "./IconButton.svelte";
 
   interface Props {

@@ -1,10 +1,10 @@
 <!-- Leaving the editor with unsaved changes (08-08): what changed, then save, discard or stay. -->
 <script lang="ts">
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
-  import type { FieldPart } from "$lib/profiles/changes";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import type { FieldPart } from "#lib/profiles/changes.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
   import type { EditorChange } from "./layout";
 
   interface Props {

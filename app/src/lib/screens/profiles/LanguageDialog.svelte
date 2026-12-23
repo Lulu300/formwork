@@ -1,13 +1,13 @@
 <!-- Adding a language from a Word template: its language, detected from the template and
      editable, among those the profile does not have yet. The language is saved at once. -->
 <script lang="ts">
-  import { fileName } from "$lib/convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import { LANGUAGES, languageName } from "$lib/profiles/list";
-  import { languageInText } from "$lib/profiles.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import Select from "$lib/ui/Select.svelte";
+  import { fileName } from "#lib/convert.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { LANGUAGES, languageName } from "#lib/profiles/list.ts";
+  import { languageInText } from "#lib/profiles.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import Select from "#lib/ui/Select.svelte";
 
   interface Props {
     file: string;

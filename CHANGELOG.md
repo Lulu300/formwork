@@ -4,6 +4,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- App: the front end is built with SvelteKit 3, which clears the three `npm audit` findings of SvelteKit 2.
+
 ### Fixed
 
 - `convert -o report.pdf` without `--to` wrote Markdown or a DOCX into the `.pdf` file. The extension of `-o` (MCP `output` without `formats`) now chooses the format (`.docx`, `.md`, `.markdown`, `.pdf`, `.html`, `.htm`), and an extension that names another format than the file, or `.docm` for a DOCX, fails before anything is written. Any other extension, or none, still works for a DOCX or a Markdown written alone; with a PDF or a web page it is refused, as before. `keep-both` no longer moves an `-o` that names the input file to `_2`: it is an error.

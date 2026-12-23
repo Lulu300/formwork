@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { Converted, ExistingOutput } from "$lib/api/convert";
-import type { Conversion, FolderItem, PinnedFolder } from "$lib/api/home";
-import type { ProfileFamily, Variant } from "$lib/api/profile";
-import type { Output } from "$lib/api/results";
+import type { Converted, ExistingOutput } from "#lib/api/convert.ts";
+import type { Conversion, FolderItem, PinnedFolder } from "#lib/api/home.ts";
+import type { ProfileFamily, Variant } from "#lib/api/profile.ts";
+import type { Output } from "#lib/api/results.ts";
 import {
   folderHolding,
   documentDate,
@@ -30,9 +30,9 @@ import {
   withPinned,
 } from "./home";
 import { FolderTree } from "./tree.svelte";
-import type { ExistingAnswer } from "$lib/conversion-result";
-import { type Format, folderOutputDir } from "$lib/convert";
-import { mostUsed } from "$lib/history.svelte";
+import type { ExistingAnswer } from "#lib/conversion-result.ts";
+import { type Format, folderOutputDir } from "#lib/convert.ts";
+import { mostUsed } from "#lib/history.svelte.ts";
 
 function conversion(input: string, change: Partial<Conversion> = {}): Conversion {
   return {

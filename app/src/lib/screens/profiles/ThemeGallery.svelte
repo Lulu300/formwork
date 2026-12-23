@@ -1,11 +1,11 @@
 <!-- The gallery of the 7 built-in themes: the first page of each, its name and,
      with `purposes`, what it is for. The chosen one has a tick. -->
 <script lang="ts">
-  import type * as api from "$lib/api/themes";
-  import { isMessageKey, t, uiLanguage } from "$lib/i18n/current.svelte";
-  import { imageUrl } from "$lib/profiles.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import { picture } from "$lib/ui/picture.svelte";
+  import type * as api from "#lib/api/themes.ts";
+  import { isMessageKey, t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import { imageUrl } from "#lib/profiles.svelte.ts";
+  import Icon from "#lib/ui/Icon.svelte";
+  import { picture } from "#lib/ui/picture.svelte.ts";
   import { loadCatalog, loadGallery, themes } from "./theme-catalog.svelte";
 
   interface Props {

@@ -6,16 +6,16 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import * as api from "$lib/api/home";
-  import { fileName, inputFormat } from "$lib/convert";
-  import { t, uiLanguage } from "$lib/i18n/current.svelte";
-  import { findProfile } from "$lib/profiles.svelte";
-  import { defaultProfileId, folderName, openFromHome, profileOf, themeLabel } from "$lib/pinned.svelte";
-  import { appSettings } from "$lib/settings.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import * as api from "#lib/api/home.ts";
+  import { fileName, inputFormat } from "#lib/convert.ts";
+  import { t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import { findProfile } from "#lib/profiles.svelte.ts";
+  import { defaultProfileId, folderName, openFromHome, profileOf, themeLabel } from "#lib/pinned.svelte.ts";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
   import FileDetail from "./FileDetail.svelte";
   import FileState from "./FileState.svelte";
   import FormatTag from "./FormatTag.svelte";

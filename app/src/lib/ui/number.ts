@@ -1,7 +1,7 @@
 // Decimal numbers as a person types and reads them: with the decimal sign of the UI
 // language (`1,25` in French), for the number fields.
 
-import { decimalFormat } from "$lib/intl";
+import { decimalFormat } from "#lib/intl.ts";
 
 /** `value` with at most two decimals and the decimal sign of `locale`, without grouping. */
 export const formatNumber = (value: number, locale: string) => decimalFormat(locale).format(value);

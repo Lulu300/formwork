@@ -6,8 +6,8 @@
      The profile pages link to its anchors (`help.svelte.ts`). It only shows and copies
      text, and links to no web page. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import Card from "$lib/ui/Card.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Card from "#lib/ui/Card.svelte";
   import CopyBlock from "./CopyBlock.svelte";
   import { anchorId } from "./help.svelte";
 

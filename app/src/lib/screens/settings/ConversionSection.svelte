@@ -4,19 +4,19 @@
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
 
-  import type { OnExisting } from "$lib/api/convert";
-  import type { AfterConversion } from "$lib/api/settings";
-  import { fileName } from "$lib/convert";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
-  import { appSettings } from "$lib/settings.svelte";
-  import Badge from "$lib/ui/Badge.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Card from "$lib/ui/Card.svelte";
-  import ChoiceChip from "$lib/ui/ChoiceChip.svelte";
-  import PathField from "$lib/ui/PathField.svelte";
-  import Select from "$lib/ui/Select.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
+  import type { OnExisting } from "#lib/api/convert.ts";
+  import type { AfterConversion } from "#lib/api/settings.ts";
+  import { fileName } from "#lib/convert.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Badge from "#lib/ui/Badge.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import Card from "#lib/ui/Card.svelte";
+  import ChoiceChip from "#lib/ui/ChoiceChip.svelte";
+  import PathField from "#lib/ui/PathField.svelte";
+  import Select from "#lib/ui/Select.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
   import DefaultProfile from "./DefaultProfile.svelte";
   import { drawn, save } from "./save.svelte";
   import { DEFAULT_FORMAT_CHOICES, withFormat } from "./sections";

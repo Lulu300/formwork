@@ -1,14 +1,14 @@
 <!-- The document tool window open over the work screen, each loaded on demand:
      "New version", the history editor, Check or the file's information. -->
 <script lang="ts">
-  import type { Form } from "$lib/api/documents";
-  import type { DocumentSummary } from "$lib/api/home";
-  import type { VersionTable } from "$lib/api/profile";
-  import type { Warning } from "$lib/api/results";
-  import { type DocumentTool, nextAuthor } from "$lib/document-tools";
-  import { t } from "$lib/i18n/current.svelte";
-  import LoadFailed from "$lib/ui/LoadFailed.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import type { Form } from "#lib/api/documents.ts";
+  import type { DocumentSummary } from "#lib/api/home.ts";
+  import type { VersionTable } from "#lib/api/profile.ts";
+  import type { Warning } from "#lib/api/results.ts";
+  import { type DocumentTool, nextAuthor } from "#lib/document-tools.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import LoadFailed from "#lib/ui/LoadFailed.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
 
   interface Props {
     tool: DocumentTool;

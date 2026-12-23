@@ -7,24 +7,24 @@
 <script lang="ts">
   import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
 
-  import type * as api from "$lib/api/home";
-  import PartsChip from "$lib/components/PartsChip.svelte";
-  import { t } from "$lib/i18n/current.svelte";
-  import { type Parts, familyParts, filterByParts } from "$lib/parts";
-  import { builtInThemes, findTheme, outputsFilter } from "$lib/parts.svelte";
-  import { defaultProfileId, folderName, pinFolder, unpinFolder } from "$lib/pinned.svelte";
-  import { findProfile, profileList } from "$lib/profiles.svelte";
-  import { languageName, profileDetails } from "$lib/profiles/list";
-  import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
-  import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
-  import LinkButton from "$lib/ui/LinkButton.svelte";
-  import RadioRow from "$lib/screens/settings/RadioRow.svelte";
-  import { showFailure } from "$lib/screens/settings/save.svelte";
-  import { appSettings } from "$lib/settings.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Select from "$lib/ui/Select.svelte";
+  import type * as api from "#lib/api/home.ts";
+  import PartsChip from "#lib/components/PartsChip.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { type Parts, familyParts, filterByParts } from "#lib/parts.ts";
+  import { builtInThemes, findTheme, outputsFilter } from "#lib/parts.svelte.ts";
+  import { defaultProfileId, folderName, pinFolder, unpinFolder } from "#lib/pinned.svelte.ts";
+  import { findProfile, profileList } from "#lib/profiles.svelte.ts";
+  import { languageName, profileDetails } from "#lib/profiles/list.ts";
+  import ThemeCover from "#lib/screens/picker/ThemeCover.svelte";
+  import ProfileCover from "#lib/screens/profiles/ProfileCover.svelte";
+  import LinkButton from "#lib/ui/LinkButton.svelte";
+  import RadioRow from "#lib/screens/settings/RadioRow.svelte";
+  import { showFailure } from "#lib/screens/settings/save.svelte.ts";
+  import { appSettings } from "#lib/settings.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import Select from "#lib/ui/Select.svelte";
   import { type PinChoices, pinChoices, pinnedFrom, profileLabel } from "./home";
 
   interface Props {

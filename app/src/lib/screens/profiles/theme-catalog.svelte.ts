@@ -7,10 +7,10 @@
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 
-import type { ProfileFamily } from "$lib/api/profile";
-import type { ThemeCatalog, WordRow } from "$lib/api/themes";
-import * as themesApi from "$lib/api/themes";
-import type { Language } from "$lib/i18n";
+import type { ProfileFamily } from "#lib/api/profile.ts";
+import type { ThemeCatalog, WordRow } from "#lib/api/themes.ts";
+import * as themesApi from "#lib/api/themes.ts";
+import type { Language } from "#lib/i18n/index.ts";
 
 /** The theme data read so far. Each read replaces a field whole: no deep proxy over the lists. */
 export const themes = new (class {

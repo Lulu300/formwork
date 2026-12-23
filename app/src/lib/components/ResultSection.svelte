@@ -3,15 +3,15 @@
      comes from, what else happened, and the warnings by ID. A partial result says that the PDF
      was not written, with its error and "Retry the PDF": it never looks like a success. -->
 <script lang="ts">
-  import type { Converted } from "$lib/api/convert";
-  import type { Output } from "$lib/api/results";
+  import type { Converted } from "#lib/api/convert.ts";
+  import type { Output } from "#lib/api/results.ts";
   import { type ResultFile, fileName, resultFiles } from "../convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
-  import { pdfMadeBy, pdfSourceTag, revealLabel } from "$lib/work.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
+  import { pdfMadeBy, pdfSourceTag, revealLabel } from "#lib/work.svelte.ts";
   import WarningList from "./WarningList.svelte";
 
   interface Props {

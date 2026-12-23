@@ -8,19 +8,19 @@
      theme gets a copy it then edits, each rule that differs naming the other part's value,
      and relinking asks first (4.2). -->
 <script lang="ts">
-  import LoadFailed from "$lib/ui/LoadFailed.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
-  import type { EmDash, Numbers, Quotes, SpaceBefore } from "$lib/api/profile";
-  import type * as profileApi from "$lib/api/profile";
-  import * as profilesApi from "$lib/api/profiles";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
-  import { DATE_FORMATS, fromLdml, isOn, setOn } from "$lib/profiles/formats";
-  import { languageInText } from "$lib/profiles.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import Select, { type SelectOption } from "$lib/ui/Select.svelte";
-  import Switch from "$lib/ui/Switch.svelte";
+  import LoadFailed from "#lib/ui/LoadFailed.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
+  import type { EmDash, Numbers, Quotes, SpaceBefore } from "#lib/api/profile.ts";
+  import type * as profileApi from "#lib/api/profile.ts";
+  import * as profilesApi from "#lib/api/profiles.ts";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { DATE_FORMATS, fromLdml, isOn, setOn } from "#lib/profiles/formats.ts";
+  import { languageInText } from "#lib/profiles.svelte.ts";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import Select, { type SelectOption } from "#lib/ui/Select.svelte";
+  import Switch from "#lib/ui/Switch.svelte";
   import type { PreviewPart } from "./preview-state";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import SectionHeading from "./SectionHeading.svelte";

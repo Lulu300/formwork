@@ -1,11 +1,11 @@
 // The types of the profile editor, and what it computes without its state: the family as
 // saved or previewed, and a row as its installed field.
 
-import type { ProfileFamily, ProfileField } from "$lib/api/profile";
-import type { Warning } from "$lib/api/results";
-import type { MessageKey } from "$lib/i18n";
-import { type FieldRow, rekeyedAliases, renamedAliases, toField, toRows } from "$lib/profiles/rows";
-import { keptLinks } from "$lib/profiles/targets";
+import type { ProfileFamily, ProfileField } from "#lib/api/profile.ts";
+import type { Warning } from "#lib/api/results.ts";
+import type { MessageKey } from "#lib/i18n/index.ts";
+import { type FieldRow, rekeyedAliases, renamedAliases, toField, toRows } from "#lib/profiles/rows.ts";
+import { keptLinks } from "#lib/profiles/targets.ts";
 import { clearedTexts, pruned } from "./theme";
 
 /** The template file of a profile not installed yet. */

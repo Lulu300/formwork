@@ -2,7 +2,7 @@
 // shown (the simplified view hides it), whether the home page is on screen, which the
 // column button of the top bar needs, and when its lists must be read again.
 
-import { appSettings } from "$lib/settings.svelte";
+import { appSettings } from "#lib/settings.svelte.ts";
 
 /** The state of the home page. */
 export const homeView = $state<{

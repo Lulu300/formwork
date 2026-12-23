@@ -2,8 +2,8 @@
      below the large layout for a long name), with a short summary from the large layout
      (1440) up. The arrow keys, Home and End move between the sections and show them. -->
 <script lang="ts">
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
+  import type { MessageKey } from "#lib/i18n/index.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
   import { SECTIONS, type Section, sectionForKey } from "./sections";
 
   interface Props {

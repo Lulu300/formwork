@@ -3,7 +3,7 @@
 <script lang="ts">
   import { tick } from "svelte";
 
-  import { t } from "$lib/i18n/current.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
   import { toggleChoice } from "./choices";
   import Icon from "./Icon.svelte";
   import { placePopup, watchPopup } from "./popover";

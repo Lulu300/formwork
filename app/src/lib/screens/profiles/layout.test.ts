@@ -8,9 +8,9 @@ import type {
   RuleReport,
   RuleSource,
   TemplatePageNumber,
-} from "$lib/api/layout";
-import type { ProfileFamily, Variant, VariantOptions } from "$lib/api/profile";
-import { type Language, type MessageKey, translate } from "$lib/i18n";
+} from "#lib/api/layout.ts";
+import type { ProfileFamily, Variant, VariantOptions } from "#lib/api/profile.ts";
+import { type Language, type MessageKey, translate } from "#lib/i18n/index.ts";
 import {
   captionSample,
   chips47,

@@ -29,15 +29,15 @@
 </script>
 
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import { LANGUAGES, languageName } from "$lib/profiles/list";
-  import { languageInText, renderOf } from "$lib/profiles.svelte";
-  import { type Parts, hasTheme, hasWord } from "$lib/parts";
-  import Button from "$lib/ui/Button.svelte";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Menu, { type MenuItem } from "$lib/ui/Menu.svelte";
-  import Select from "$lib/ui/Select.svelte";
-  import Spinner from "$lib/ui/Spinner.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { LANGUAGES, languageName } from "#lib/profiles/list.ts";
+  import { languageInText, renderOf } from "#lib/profiles.svelte.ts";
+  import { type Parts, hasTheme, hasWord } from "#lib/parts.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/ui/Icon.svelte";
+  import Menu, { type MenuItem } from "#lib/ui/Menu.svelte";
+  import Select from "#lib/ui/Select.svelte";
+  import Spinner from "#lib/ui/Spinner.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import { hasBuiltInWords, loadBuiltInWords } from "./theme-catalog.svelte";
   import { ownTexts, resetTexts, themeLine } from "./theme";

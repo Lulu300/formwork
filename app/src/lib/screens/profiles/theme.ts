@@ -3,12 +3,12 @@
 // between each language's Word and theme typography (4.2), and the summary of unsaved
 // theme changes.
 
-import type { ProfileFamily, ThemeRecord, Typography, Variant, VariantTheme } from "$lib/api/profile";
-import type { CatalogTheme, ThemeCatalog } from "$lib/api/themes";
-import type { MessageKey } from "$lib/i18n";
-import { isMessageKey, t } from "$lib/i18n/current.svelte";
-import { DEFAULT_THEME } from "$lib/parts";
-import type { SelectOption } from "$lib/ui/Select.svelte";
+import type { ProfileFamily, ThemeRecord, Typography, Variant, VariantTheme } from "#lib/api/profile.ts";
+import type { CatalogTheme, ThemeCatalog } from "#lib/api/themes.ts";
+import type { MessageKey } from "#lib/i18n/index.ts";
+import { isMessageKey, t } from "#lib/i18n/current.svelte.ts";
+import { DEFAULT_THEME } from "#lib/parts.ts";
+import type { SelectOption } from "#lib/ui/Select.svelte";
 import { plural } from "./shared";
 
 /** The accent swatches offered besides the base theme's own colour. */

@@ -4,21 +4,21 @@
      with a note to import it only from someone trusted. The imported profiles get their
      missing previews in the background. -->
 <script lang="ts">
-  import type { BundleEntry, ImportChoice } from "$lib/api/profiles";
-  import * as profilesApi from "$lib/api/profiles";
-  import * as resultsApi from "$lib/api/results";
-  import { fileName } from "$lib/convert";
-  import { t } from "$lib/i18n/current.svelte";
-  import PartsChip from "$lib/components/PartsChip.svelte";
-  import { importChoices, importCount } from "$lib/profiles/files";
-  import { noteWarnings, reloadProfiles, renderMissingPreviews } from "$lib/profiles.svelte";
-  import Badge from "$lib/ui/Badge.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import LangPills from "$lib/ui/LangPills.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
-  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
+  import type { BundleEntry, ImportChoice } from "#lib/api/profiles.ts";
+  import * as profilesApi from "#lib/api/profiles.ts";
+  import * as resultsApi from "#lib/api/results.ts";
+  import { fileName } from "#lib/convert.ts";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import PartsChip from "#lib/components/PartsChip.svelte";
+  import { importChoices, importCount } from "#lib/profiles/files.ts";
+  import { noteWarnings, reloadProfiles, renderMissingPreviews } from "#lib/profiles.svelte.ts";
+  import Badge from "#lib/ui/Badge.svelte";
+  import Banner from "#lib/ui/Banner.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import LangPills from "#lib/ui/LangPills.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
+  import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+  import { showToast } from "#lib/ui/toasts.svelte.ts";
   import { plural } from "./shared";
 
   interface Props {

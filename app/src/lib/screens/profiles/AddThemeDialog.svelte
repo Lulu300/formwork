@@ -2,10 +2,10 @@
      starts from, chosen in the gallery. The theme is saved at once; its look is then set in
      Appearance. The same gallery starts a new profile from a theme (4.2), as a draft. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
-  import { DEFAULT_THEME } from "$lib/parts";
-  import Button from "$lib/ui/Button.svelte";
-  import Modal from "$lib/ui/Modal.svelte";
+  import { t } from "#lib/i18n/current.svelte.ts";
+  import { DEFAULT_THEME } from "#lib/parts.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import Modal from "#lib/ui/Modal.svelte";
   import ThemeGallery from "./ThemeGallery.svelte";
 
   interface Props {

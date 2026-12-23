@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { Warning } from "$lib/api/results";
-import type { TemplateText, TextPart } from "$lib/api/templates";
-import { type MessageKey, translate } from "$lib/i18n";
+import type { Warning } from "#lib/api/results.ts";
+import type { TemplateText, TextPart } from "#lib/api/templates.ts";
+import { type MessageKey, translate } from "#lib/i18n/index.ts";
 import {
   canRevert,
   editsOf,

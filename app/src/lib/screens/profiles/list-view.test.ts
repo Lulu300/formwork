@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type * as api from "$lib/api/profile";
+import type * as api from "#lib/api/profile.ts";
 import { ListView } from "./list-view.svelte";
 
 function family(id: string, organization: string, langs: string[]): api.ProfileFamily {

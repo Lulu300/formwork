@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { nav } from "$lib/nav.svelte";
+import { nav } from "#lib/nav.svelte.ts";
 import { picture } from "./picture.svelte";
 
 /** An image in the panel `panel` of the top bar, or outside the tabs; only what `picture` uses. */

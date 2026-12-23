@@ -3,7 +3,7 @@
      an in-app window closes the window first (`openSettingsAt`). -->
 <script lang="ts">
   import { type FieldsAnchor, openSettingsAt } from "./help.svelte";
-  import LinkButton from "$lib/ui/LinkButton.svelte";
+  import LinkButton from "#lib/ui/LinkButton.svelte";
 
   interface Props {
     /** The text before the links, if any. */

@@ -3,19 +3,19 @@
      PDF, a button to convert again, and the "Last N" menu, which the Settings count
      follows. -->
 <script lang="ts">
-  import type { Conversion } from "$lib/api/home";
-  import * as convertApi from "$lib/api/convert";
-  import { fileName, inputFormat } from "$lib/convert";
-  import { history, pdfRetries, retryPdf } from "$lib/history.svelte";
-  import { t, uiLanguage } from "$lib/i18n/current.svelte";
-  import { reconvertFromHome, themeLabel } from "$lib/pinned.svelte";
-  import { findProfile } from "$lib/profiles.svelte";
-  import { showFailure } from "$lib/screens/settings/save.svelte";
-  import { recentCountChoices } from "$lib/screens/settings/sections";
-  import { changeSettings, appSettings } from "$lib/settings.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import IconButton from "$lib/ui/IconButton.svelte";
-  import Select from "$lib/ui/Select.svelte";
+  import type { Conversion } from "#lib/api/home.ts";
+  import * as convertApi from "#lib/api/convert.ts";
+  import { fileName, inputFormat } from "#lib/convert.ts";
+  import { history, pdfRetries, retryPdf } from "#lib/history.svelte.ts";
+  import { t, uiLanguage } from "#lib/i18n/current.svelte.ts";
+  import { reconvertFromHome, themeLabel } from "#lib/pinned.svelte.ts";
+  import { findProfile } from "#lib/profiles.svelte.ts";
+  import { showFailure } from "#lib/screens/settings/save.svelte.ts";
+  import { recentCountChoices } from "#lib/screens/settings/sections.ts";
+  import { changeSettings, appSettings } from "#lib/settings.svelte.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import IconButton from "#lib/ui/IconButton.svelte";
+  import Select from "#lib/ui/Select.svelte";
   import FileState from "./FileState.svelte";
   import FormatTag from "./FormatTag.svelte";
   import {
