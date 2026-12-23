@@ -741,3 +741,42 @@ fn a_docx_output_needs_a_word_template() {
     usage(convert(&home.store(), &asked), "paper");
     assert!(!asked.output.unwrap().exists());
 }
+
+/// The review file is an output too: a link to the input under its name stops the
+/// conversion before anything is written.
+#[test]
+fn a_review_file_that_is_the_input_is_never_written() {
+    let home = Home::new();
+    let input = home.write("report.docx", reviewed_docx());
+    let review = home.work().join("report.review.md");
+    let refused = || {
+        for on_existing in [OnExisting::Replace, OnExisting::Fail] {
+            let mut asked = request(&input);
+            asked.on_existing = on_existing;
+            usage(convert(&home.store(), &asked), "is the input file");
+        }
+        assert_eq!(fs::read(&input).unwrap(), reviewed_docx());
+        let mut left: Vec<_> = fs::read_dir(home.work())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["report.docx", "report.review.md"]);
+    };
+    fs::hard_link(&input, &review).unwrap();
+    refused();
+    #[cfg(unix)]
+    {
+        fs::remove_file(&review).unwrap();
+        std::os::unix::fs::symlink(&input, &review).unwrap();
+        refused();
+    }
+
+    // Without comments or changes no review file is written: the link is left alone.
+    let plain = home.write("plain.docx", plain_docx());
+    fs::hard_link(&plain, home.work().join("plain.review.md")).unwrap();
+    let mut asked = request(&plain);
+    asked.on_existing = OnExisting::Replace;
+    assert_eq!(converted(&home, &asked).value.review, None);
+    assert_eq!(fs::read(&plain).unwrap(), plain_docx());
+}

@@ -8,7 +8,7 @@ use formwork_core::{EmbeddedMetadata, Error, Output, ProfilePackage, Warning};
 
 use crate::convert::markdown_job::markdown_output;
 use crate::convert::pdf::{ExportSource, export_claimed, named, record_pdf};
-use crate::convert::plan::{Paths, Plan, document_engine};
+use crate::convert::plan::{Paths, Plan, document_engine, ensure_not_input};
 use crate::convert::{
     ConvertRequest, Converted, embedded_choice, embedded_front_matter, load_chosen, local_time,
 };
@@ -74,6 +74,8 @@ pub(super) fn docx_to_markdown(
             &mut warnings,
         )?;
         if let Some((review, _)) = &markdown.review {
+            // Whether there is a review file is only known now: nothing is written yet.
+            ensure_not_input(&request.input, review)?;
             claim.hold(review)?;
         }
         write_markdown(&markdown, path, &mut claim, &mut converted)?;

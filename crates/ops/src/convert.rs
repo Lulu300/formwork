@@ -226,13 +226,13 @@ impl From<&Error> for PdfError {
 ///   checked before anything is written: fail with [`Error::OutputExists`], replace, or
 ///   keep both with one `_2`, `_3`… suffix for the document, the PDF, the web page and the
 ///   review file. An `output` that is the input file fails with [`Error::Usage`], whatever
-///   `to` and the policy. Another output that is the input file, through a link, fails the
-///   same way, except under keep-both, which moves every output to the next suffix. Unless
-///   replacing, the names are held with empty files before anything is written, so that
-///   another conversion cannot take them. Only an unchanged reservation can be filled or
-///   removed. Images are never replaced (SPEC §9): an image whose name
-///   is taken gets a new name; a name taken while this conversion runs fails it,
-///   unless the file is the same image.
+///   `to` and the policy. Another output that is the input file, through a link, the review
+///   file included, fails the same way, except under keep-both, which moves every output to
+///   the next suffix. Unless replacing, the names are held with empty files before anything
+///   is written, so that another conversion cannot take them. Only an unchanged reservation
+///   can be filled or removed. Images are never replaced (SPEC §9): an image whose name is
+///   taken gets a new name; a name taken while this conversion runs fails it, unless the
+///   file is the same image.
 /// - **PDF.** The document is written first, then the PDF is exported from it with
 ///   `pdf_engine`, else the document's engine, else the profile's, else auto (SPEC §11),
 ///   or rendered from the theme. When the PDF fails, the document stays and the result

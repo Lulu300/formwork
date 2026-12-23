@@ -11,6 +11,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Fixed
 
 - `convert -o report.pdf` without `--to` wrote Markdown or a DOCX into the `.pdf` file. The extension of `-o` (MCP `output` without `formats`) now chooses the format (`.docx`, `.md`, `.markdown`, `.pdf`, `.html`, `.htm`), and an extension that names another format than the file, or `.docm` for a DOCX, fails before anything is written. Any other extension, or none, still works for a DOCX or a Markdown written alone; with a PDF or a web page it is refused, as before.
+- A DOCX with comments or tracked changes was replaced by its own review file when `<name>.review.md` was a link to it and existing files were replaced. The conversion now fails before writing anything.
 
 ### Compatibility
 
