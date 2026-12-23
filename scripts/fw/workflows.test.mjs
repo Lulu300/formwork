@@ -47,8 +47,13 @@ test("the gate always runs and waits for every job, and each job obeys the selec
   for (const file of [ci, windows]) assert.doesNotMatch(file, /continue-on-error/);
 });
 
-test("every workflow with its own Clippy steps runs the commands of checks.mjs", () => {
+test("every workflow with its own Clippy steps runs the commands of checks.mjs, stricter for production code", () => {
   const clippy = suite => commands[suite].map(([command]) => command).filter(command => command.startsWith("cargo clippy"));
+  for (const suite of ["rust", "app"]) {
+    for (const lint of ["unreachable_pub", "clippy::unwrap_used"]) {
+      assert.ok(clippy(suite).some(command => command.split(" -- ")[1].includes("-D " + lint)), suite + " without " + lint);
+    }
+  }
   for (const [file, suites] of [[ci, ["rust", "app"]], [windows, ["rust", "app"]], [macos, ["app"]]]) {
     const run = [...file.matchAll(/^ +(?:- run: )?(cargo clippy .*)$/gm)].map(m => m[1].replace("clippy --locked", "clippy"));
     assert.deepEqual(run, suites.flatMap(clippy).map(command => command.replace("clippy --locked", "clippy")));
