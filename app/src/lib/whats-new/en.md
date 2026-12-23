@@ -14,6 +14,14 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.15.0
+
+- The AI assistant no longer holds on to memory from one conversion to the next, and the app frees more of it after "Check".
+- Converting a document with pictures takes much less processor time.
+- Back in Markdown, Formwork warns you when a picture resized or cropped in Word, or a widened column, cannot keep that setting.
+- A damaged or oversized file no longer crashes the conversion: what is lost is reported.
+- On Windows, replacing a file that another program is reading no longer fails as "read-only".
+
 ## 4.14.0
 
 - The app, the command line and the AI assistant can now do the same things: what one offers, the others offer too.

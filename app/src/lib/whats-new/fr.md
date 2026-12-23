@@ -14,6 +14,14 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.15.0
+
+- L'assistant IA ne garde plus de mémoire d'une conversion à l'autre, et l'application en libère davantage après « Vérifier ».
+- Convertir un document qui contient des images sollicite beaucoup moins le processeur.
+- Au retour en Markdown, Formwork prévient quand une image redimensionnée ou recadrée dans Word, ou une colonne élargie, ne peut pas garder ce réglage.
+- Un fichier abîmé ou démesuré ne fait plus planter la conversion : ce qui est perdu est signalé.
+- Sous Windows, remplacer un fichier qu'un autre programme est en train de lire ne donne plus l'erreur « lecture seule ».
+
 ## 4.14.0
 
 - L'application, la ligne de commande et l'assistant IA savent maintenant faire les mêmes choses : ce que l'un propose, les autres le proposent aussi.

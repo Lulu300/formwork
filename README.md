@@ -7,7 +7,7 @@
 
 Formwork turns Markdown into Word documents that follow your company template, and turns the Word file back into Markdown. It runs on your computer, offline. People use the app, scripts use the CLI, and AI agents use the MCP server.
 
-Version 4.14 gives the app, the command line and the AI assistant the same possibilities: the app edits every field setting and profile option, adds a "New version" button and a version history editor, sets the options of one conversion, shows the document properties a field copies, and checks or inspects a Word template on demand, while the CLI and the assistant gain the profile name and folder settings, the template styles list and the theme tools; a Word file saved by another program gives back its fields, and a cancelled PDF export stops. Version 4.13 makes conversions faster and lighter on memory, keeps the Finder tags, permissions and hard links of the files Formwork rewrites, and keeps the AI assistant responsive during a long export and able to cancel it. Version 4.12 shows each field's default in the form and adds lists with one or several choices, fields with several values and a calendar for dates, lets you delete a profile from the list, shows linked document properties only when they work, right-aligns amounts and keeps a list with its introduction, offers "Comme le modèle" on every layout setting and bakes the table layout into the template, and can have Word fill the table of contents page numbers when the file opens. Version 4.11 lets go of watched folders on Windows when the window is minimized and when a drive is ejected, repairs a template that SharePoint or ONLYOFFICE broke with one click, makes ONLYOFFICE PDFs show the right header fields and pick up new fonts, and gives the CLI and the AI assistant the app's font folders. Version 4.10 follows changes made outside the app at once, makes PDFs through ONLYOFFICE or Euro-Office too, converts drop-down lists in every language of a profile, and gives each document property (company, manager...) its own field. Version 4.9 fills a version table that sits in a Word repeating section (so that Word's + button still adds a row), writes the first of the month as "1er" in French dates, and uses less memory. Version 4.8 shows the progress of an update, tells you what changed once it is installed (in your language), and updates itself on Linux, with a new AppImage. Version 4.7 adds seven layout settings (picture width, alignment and captions, table cell padding and default borders, body text, heading numbering), lets you edit the fixed texts of a Word template line by line, and copies a template from one language to another, all in the app and the CLI. Version 4.6 is the first release on GitHub, and the app now offers updates (see [Updates](#updates)). Version 4.5 added a page break after chosen heading levels (`layout.headings.page_break_after`). It covers:
+Version 4.15 uses much less memory in the AI assistant and less processor time on documents with pictures, warns when a size or a crop set in Word is lost on the way back to Markdown, and withstands damaged or oversized files. Version 4.14 gives the app, the command line and the AI assistant the same possibilities: the app edits every field setting and profile option, adds a "New version" button and a version history editor, sets the options of one conversion, shows the document properties a field copies, and checks or inspects a Word template on demand, while the CLI and the assistant gain the profile name and folder settings, the template styles list and the theme tools; a Word file saved by another program gives back its fields, and a cancelled PDF export stops. Version 4.13 makes conversions faster and lighter on memory, keeps the Finder tags, permissions and hard links of the files Formwork rewrites, and keeps the AI assistant responsive during a long export and able to cancel it. Version 4.12 shows each field's default in the form and adds lists with one or several choices, fields with several values and a calendar for dates, lets you delete a profile from the list, shows linked document properties only when they work, right-aligns amounts and keeps a list with its introduction, offers "Comme le modèle" on every layout setting and bakes the table layout into the template, and can have Word fill the table of contents page numbers when the file opens. Version 4.11 lets go of watched folders on Windows when the window is minimized and when a drive is ejected, repairs a template that SharePoint or ONLYOFFICE broke with one click, makes ONLYOFFICE PDFs show the right header fields and pick up new fonts, and gives the CLI and the AI assistant the app's font folders. Version 4.10 follows changes made outside the app at once, makes PDFs through ONLYOFFICE or Euro-Office too, converts drop-down lists in every language of a profile, and gives each document property (company, manager...) its own field. Version 4.9 fills a version table that sits in a Word repeating section (so that Word's + button still adds a row), writes the first of the month as "1er" in French dates, and uses less memory. Version 4.8 shows the progress of an update, tells you what changed once it is installed (in your language), and updates itself on Linux, with a new AppImage. Version 4.7 adds seven layout settings (picture width, alignment and captions, table cell padding and default borders, body text, heading numbering), lets you edit the fixed texts of a Word template line by line, and copies a template from one language to another, all in the app and the CLI. Version 4.6 is the first release on GitHub, and the app now offers updates (see [Updates](#updates)). Version 4.5 added a page break after chosen heading levels (`layout.headings.page_break_after`). It covers:
 
 - Markdown ⇄ DOCX, with cover page, fields, version table and table of contents filled from the Markdown front matter;
 - the way back: unchanged blocks return as you wrote them, field values edited in Word return to the front matter, and comments and tracked changes go to a review file;
@@ -34,40 +34,40 @@ Version 4.14 gives the app, the command line and the AI assistant the same possi
 
 **macOS (app and CLI).**
 
-1. Download `Formwork-4.14.0-macos-universal.pkg` from the [releases page](https://github.com/Lulu300/formwork/releases/latest). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
+1. Download `Formwork-4.15.0-macos-universal.pkg` from the [releases page](https://github.com/Lulu300/formwork/releases/latest). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
 2. Open it. The package is not signed, so macOS may block it the first time. Then either:
    - open System Settings → Privacy & Security, scroll down and click "Open Anyway"; or
-   - run `xattr -d com.apple.quarantine Formwork-4.14.0-macos-universal.pkg` in a terminal, then open the package again.
+   - run `xattr -d com.apple.quarantine Formwork-4.15.0-macos-universal.pkg` in a terminal, then open the package again.
 3. Follow the installer. It installs `/Applications/Formwork.app`, with the CLI inside it, and `/usr/local/bin/formwork`, a link to that CLI.
 
 Or install from a terminal, which skips the Gatekeeper prompt:
 
 ```sh
-sudo installer -pkg ~/Downloads/Formwork-4.14.0-macos-universal.pkg -target /
+sudo installer -pkg ~/Downloads/Formwork-4.15.0-macos-universal.pkg -target /
 formwork --version
 ```
 
 **Windows (app and CLI).**
 
-1. Download `Formwork-4.14.0-windows-x64-setup.exe` from the [releases page](https://github.com/Lulu300/formwork/releases/latest). It runs on Windows 10 or later, 64-bit.
+1. Download `Formwork-4.15.0-windows-x64-setup.exe` from the [releases page](https://github.com/Lulu300/formwork/releases/latest). It runs on Windows 10 or later, 64-bit.
 2. Open it. The file is not signed, so Microsoft Defender SmartScreen may warn you: click "More info", then "Run anyway".
 3. Follow the installer. It installs Formwork for your account only, without administrator rights, in `%LOCALAPPDATA%\Formwork`, and adds `%LOCALAPPDATA%\Formwork\bin` (the `formwork` CLI) to your user `PATH`.
 4. Open a new terminal to get the `formwork` command: terminals opened before the install keep the old `PATH`.
 
 **Linux (app and CLI).** Debian 12 or later, Ubuntu 22.04 or later, x86_64.
 
-1. Download `formwork_4.14.0_amd64.deb` from the [releases page](https://github.com/Lulu300/formwork/releases/latest).
-2. Run `sudo apt install ./formwork_4.14.0_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
+1. Download `formwork_4.15.0_amd64.deb` from the [releases page](https://github.com/Lulu300/formwork/releases/latest).
+2. Run `sudo apt install ./formwork_4.15.0_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
 
 The `.deb` is not signed: `apt` installs a local file without a signature check, and nothing else warns you. Check the download against its `.sha256` file if you want to be sure.
 
 **Linux, AppImage (app and CLI, from 4.8.0).** The same app in one file, without administrator rights, for any distribution as recent as those above.
 
-1. Download `Formwork-4.14.0-linux-x86_64.AppImage` from the [releases page](https://github.com/Lulu300/formwork/releases/latest).
+1. Download `Formwork-4.15.0-linux-x86_64.AppImage` from the [releases page](https://github.com/Lulu300/formwork/releases/latest).
 2. Move it to a folder of your own under a name that will not change, and make it executable:
    ```sh
    mkdir -p ~/Applications
-   mv Formwork-4.14.0-linux-x86_64.AppImage ~/Applications/Formwork.AppImage
+   mv Formwork-4.15.0-linux-x86_64.AppImage ~/Applications/Formwork.AppImage
    chmod +x ~/Applications/Formwork.AppImage
    ```
 3. Open it from your file manager, or run `~/Applications/Formwork.AppImage`. It needs FUSE, which current desktops have (the `fuse3` package); if it says FUSE is missing, install `fuse3` or run it with `--appimage-extract-and-run`.
@@ -75,7 +75,7 @@ The `.deb` is not signed: `apt` installs a local file without a signature check,
 
 Updates replace the AppImage file in place, so the link and the name stay valid. The AppImage adds no entry to the application menu.
 
-For the CLI alone, download `formwork-4.14.0-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
+For the CLI alone, download `formwork-4.15.0-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
 
 Each file comes with a `.sha256` file on the releases page. To check a download, run `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum -c <file>.sha256` (Linux) or `Get-FileHash <file>` (Windows PowerShell) and compare.
 
@@ -182,9 +182,19 @@ From 4.6, the app checks GitHub for a newer version a few seconds after it start
 
 This check is the only network call Formwork makes. To turn it off, clear Settings → Advanced → Formwork → "Check for updates at start". The CLI and the MCP server never check. Details: [guide](docs/GUIDE.md#updates).
 
+## Upgrading from 4.14
+
+Install 4.15.0 over 4.14.x with the installer of your system, or, from a 4.14 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.15.0 converts back in 4.14.x. 4.15 adds no profile key.
+
+- **After the update**, the "Formwork has been updated" window shows once.
+- **The app and the CLI must be the same version**, as in 4.14: the installers put both in place.
+- **Exit code 2 in scripts.** Reading back a Word file with pictures resized or cropped in Word, or columns resized there, now warns (IMG-02, TBL-06, MER-01), so the command ends with exit code 2 where it gave 0 when nothing else warned.
+- **Damaged files.** A Word file whose XML nests more than 512 levels deep is refused with an error. Markdown lists past 64 levels are flattened with a warning.
+- **Known limits.** Sizes and crops set in Word are not kept in Markdown. With `join: comma`, a new value typed in Word with a comma and a space still reads as two values, with a warning. See the [guide](docs/GUIDE.md#known-limitations).
+
 ## Upgrading from 4.13
 
-Install 4.14.0 over 4.13.x with the installer of your system, or, from a 4.13 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.14.0 converts back in 4.13.x. 4.14 adds no profile key.
+Install 4.15.0 over 4.13.x with the installer of your system, or, from a 4.13 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.15.0 converts back in 4.13.x. 4.14 adds no profile key.
 
 - **After the update**, the "Formwork has been updated" window shows once.
 - **The app and the CLI of 4.14.0 must be the same version.** The app now runs its conversions and previews through the CLI installed with it (the installers put both in place), so without that CLI they stop with an error.
@@ -196,7 +206,7 @@ Install 4.14.0 over 4.13.x with the installer of your system, or, from a 4.13 ap
 
 ## Upgrading from 4.12
 
-Install 4.14.0 over 4.12.x with the installer of your system, or, from a 4.12 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.14.0 converts back in 4.12.x. 4.13 adds no profile key.
+Install 4.15.0 over 4.12.x with the installer of your system, or, from a 4.12 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.15.0 converts back in 4.12.x. 4.13 adds no profile key.
 
 - **After the update**, the "Formwork has been updated" window shows once. Previews and the theme gallery are drawn again once.
 - **Files Formwork rewrites** (write-back, `version bump`, an output replaced with `--force`) keep their permissions and, on macOS and Linux, their extended attributes such as Finder tags. A file that has other hard links is written in place, so the other names see the new content.
@@ -204,7 +214,7 @@ Install 4.14.0 over 4.12.x with the installer of your system, or, from a 4.12 ap
 
 ## Upgrading from 4.11
 
-Install 4.14.0 over 4.11.x with the installer of your system, or, from a 4.11 app, with an update. Your profiles are kept and written back byte for byte: a profile without the new keys loads and saves unchanged. A DOCX made by 4.14.0 converts back in 4.11.x.
+Install 4.15.0 over 4.11.x with the installer of your system, or, from a 4.11 app, with an update. Your profiles are kept and written back byte for byte: a profile without the new keys loads and saves unchanged. A DOCX made by 4.15.0 converts back in 4.11.x.
 
 - **After the update**, the "Formwork has been updated" window shows once.
 - **New profile keys.** Fields take `multiple`, `join` and a list of `options` for any place, the layout takes `tables.align_numbers` and `lists.keep_with_intro`, and the options take `toc_update_on_open`. Formwork 4.11 and older drop them when they save a profile (the 4.11 app also drops the `options` of a field that is not a `choice:`), so keep the 4.12 profile until every editor has 4.12.
@@ -213,7 +223,7 @@ Install 4.14.0 over 4.11.x with the installer of your system, or, from a 4.11 ap
 
 ## Upgrading from 4.10
 
-Install 4.14.0 over 4.10.x with the installer of your system, or, from a 4.10 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.14.0 converts back in 4.10.x. 4.11 adds no profile key.
+Install 4.15.0 over 4.10.x with the installer of your system, or, from a 4.10 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.15.0 converts back in 4.10.x. 4.11 adds no profile key.
 
 - **After the update**, the "Formwork has been updated" window shows once.
 - **Font folders:** the ONLYOFFICE font watch switch and the added folders are now in `config.json`, shared with the CLI and the MCP server; the app moves them on first start and keeps them in `settings.json` too, so 4.10.x keeps its settings. 4.9.x drops `watch_fonts`, `font_folders` and `newer_pdf_engine` from `settings.json` when it saves one that 4.11 or later wrote (`config.json` keeps the font settings), and shows the ONLYOFFICE choice as Automatic.
@@ -223,7 +233,7 @@ Install 4.14.0 over 4.10.x with the installer of your system, or, from a 4.10 ap
 
 ## Upgrading from 4.9
 
-Install 4.14.0 over 4.9.x with the installer of your system, or, from a 4.9 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.14.0 converts back in 4.9.x. 4.10 adds one optional key to a variant, `linked_properties`, which 4.9.x keeps and ignores.
+Install 4.15.0 over 4.9.x with the installer of your system, or, from a 4.9 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.15.0 converts back in 4.9.x. 4.10 adds one optional key to a variant, `linked_properties`, which 4.9.x keeps and ignores.
 
 - **After the update**, the "Formwork has been updated" window shows once.
 - **New profiles** get one optional field for each document property (title, company, manager...), with the template's values as defaults. Existing profiles get none; add the fields in the editor if you want them.
@@ -233,21 +243,21 @@ Install 4.14.0 over 4.9.x with the installer of your system, or, from a 4.9 app,
 
 ## Upgrading from 4.8
 
-Install 4.14.0 over 4.8.x with the installer of your system, or, from a 4.8 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.14.0 converts back in 4.8.x, except that 4.8.x does not read the rows of a version table that sits in a repeating section (they are dropped from `history`, with a WRD-11 warning). 4.9 adds no profile key.
+Install 4.15.0 over 4.8.x with the installer of your system, or, from a 4.8 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.15.0 converts back in 4.8.x, except that 4.8.x does not read the rows of a version table that sits in a repeating section (they are dropped from `history`, with a WRD-11 warning). 4.9 adds no profile key.
 
 - **After the update**, the "Formwork has been updated" window shows once. On a Formwork folder that is empty, nothing is shown: it is a first start.
 - **Version table:** a template whose version table is a Word repeating section now gets one item per `history` entry. Documents made with other templates are unchanged.
 
 ## Upgrading from 4.7
 
-Install 4.14.0 over 4.7.x with the installer of your system, or, from a 4.7 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.14.0 converts back in 4.7.x. 4.8 adds no profile key.
+Install 4.15.0 over 4.7.x with the installer of your system, or, from a 4.7 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.15.0 converts back in 4.7.x. 4.8 adds no profile key.
 
 - **After the update**, the app opens in front and shows a short "Formwork has been updated" window, once. The progress bar and the Linux installs are run by the app you update from, so they start with the update after this one; a 4.7 app on Linux links to the release page.
 - **Linux:** the AppImage is new. An installed `.deb` keeps updating as a `.deb`.
 
 ## Upgrading from 4.6
 
-Install 4.14.0 over 4.6.x with the installer of your system, or, from a 4.6 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.14.0 converts back in 4.6.x. Nothing changes in your documents unless you use a new setting.
+Install 4.15.0 over 4.6.x with the installer of your system, or, from a 4.6 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.15.0 converts back in 4.6.x. Nothing changes in your documents unless you use a new setting.
 
 - **New in a profile:** optional `layout` keys (`tables.cell_padding`, `tables.borders`, `images`, `body`, `headings.numbering`, see the [guide](docs/GUIDE.md#layout)). A profile that does not set them converts as before.
 - **4.6 drops the keys** when it saves a 4.7 profile, as it drops any `layout` key it does not know. Edit such profiles with 4.7.
@@ -256,11 +266,11 @@ Install 4.14.0 over 4.6.x with the installer of your system, or, from a 4.6 app,
 
 ## Upgrading from 4.5
 
-Install 4.14.0 over 4.5.x with the installer of your system, or, from a 4.6 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.14.0 converts back in 4.5.x. 4.6 adds no profile key. The default template and the built-in themes have new colours, so documents made with the default profile look different; profiles made from your own template are unchanged. Releases up to 4.5.0 are on the old releases server only, with their tags on GitHub.
+Install 4.15.0 over 4.5.x with the installer of your system, or, from a 4.6 app, with an update. Your profiles are kept and written back byte for byte, and a DOCX made by 4.15.0 converts back in 4.5.x. 4.6 adds no profile key. The default template and the built-in themes have new colours, so documents made with the default profile look different; profiles made from your own template are unchanged. Releases up to 4.5.0 are on the old releases server only, with their tags on GitHub.
 
 ## Upgrading from 4.4
 
-Install 4.14.0 over 4.4.x with the installer of your system. Your profiles are kept and written back byte for byte, and a DOCX made by 4.14.0 converts back in 4.4.x. Nothing changes in your documents unless you use the new rule.
+Install 4.15.0 over 4.4.x with the installer of your system. Your profiles are kept and written back byte for byte, and a DOCX made by 4.15.0 converts back in 4.4.x. Nothing changes in your documents unless you use the new rule.
 
 - **New in a profile:** one optional key, `layout.headings.page_break_after` (a list of heading levels, see the [guide](docs/GUIDE.md#layout)). A profile that does not set it converts as before.
 - **4.4 drops the key** when it saves a 4.5 profile (4.4 does not know it and keeps no unknown `layout` keys). Edit such profiles with 4.5, or set the key again after a save by 4.4.
@@ -269,7 +279,7 @@ Install 4.14.0 over 4.4.x with the installer of your system. Your profiles are k
 
 ## Upgrading from 4.3
 
-Install 4.14.0 over 4.3.x with the installer of your system. Then:
+Install 4.15.0 over 4.3.x with the installer of your system. Then:
 
 - **Your profiles are kept** and written back byte for byte until you change them. 4.4 adds one optional key, `align_proofing`, in a variant (off when absent, see the [guide](docs/GUIDE.md#one-proofing-language)). 4.3.x reads a profile with it and keeps the key, without using it, so its documents keep the template's proofing languages. A DOCX made by 4.4 converts back in 4.3.x (a list item that starts with a heading or a table comes back there with an LST-04 warning, as any such file does).
 - **New warning on templates:** TPL-14 names the styles of a template that proof in another language than the variant's, when you create a profile, check or replace a template. Nothing changes in your documents unless you turn `align_proofing` on.
@@ -279,7 +289,7 @@ Install 4.14.0 over 4.3.x with the installer of your system. Then:
 
 ## Upgrading from 4.2
 
-Install 4.14.0 over 4.2.x with the installer of your system. Then:
+Install 4.15.0 over 4.2.x with the installer of your system. Then:
 
 - **Your profiles are kept** and nothing changes in their format: 4.3 adds no key and no file to a profile, and writes an untouched 4.2 profile back byte for byte. 4.2.x reads the profiles and the DOCX files made by 4.3.
 - **Same documents, faster.** Markdown to DOCX takes about 40 % less time, `--to docx,pdf,html` parses the Markdown once, and `check` takes about half the time and memory. A DOCX or a profile needs no conversion.
@@ -289,7 +299,7 @@ Install 4.14.0 over 4.2.x with the installer of your system. Then:
 
 ## Upgrading from 4.1
 
-Install 4.14.0 over 4.1.x with the installer of your system. Then:
+Install 4.15.0 over 4.1.x with the installer of your system. Then:
 
 - **Your profiles are kept** and are written back unchanged until you edit them. A profile with a theme keeps its look.
 - **New in a profile:** per language, the `notice`, `cover_note` and `closing` texts, `words` and `typography` of the language's theme override. A 4.2 profile edited with 4.1.x keeps all of them, because 4.1.x keeps the keys it does not know (with an SMP-04 warning); it does not show them. Edit and replace such profiles with 4.2.
@@ -299,7 +309,7 @@ Install 4.14.0 over 4.1.x with the installer of your system. Then:
 
 ## Upgrading from 4.0
 
-Install 4.14.0 over 4.0.x with the installer of your system. Then:
+Install 4.15.0 over 4.0.x with the installer of your system. Then:
 
 - **Your profiles are kept** and work as before. A profile made with 4.0 is not changed until you ask: `formwork profile template mark <id>` (the app's "Marquer les champs") marks its fields, and keeps your template as given in `originals/`. A new profile, a language added with a template and a replaced template are marked by themselves.
 - **A 4.1 profile edited with 4.0.x** keeps its theme, its originals and its marks, because 4.0.x keeps the keys and files it does not know. Its original template, however, is not updated by 4.0.x, so it is stale. Replace the templates of 4.1 profiles with 4.1 only: a 4.0.x replace swaps the template, which loses the marks, and disables the text fields it cannot find. To recover, run `formwork profile template mark <id>` with 4.1: it takes the template as it is for the new original, marks a copy, and lists the fields whose marks are gone (TPL-20, disabled), which you place again.
@@ -309,7 +319,7 @@ Install 4.14.0 over 4.0.x with the installer of your system. Then:
 
 ## Upgrading from 3.0
 
-Install 4.14.0 over 3.0.x with the installer of your system (read the 4.0 section above too). Then:
+Install 4.15.0 over 3.0.x with the installer of your system (read the 4.0 section above too). Then:
 
 - **Your profiles are kept** and read as they are. The new `layout:` part is optional; Formwork 3.0.x converts with such a profile without its layout rules, and drops them if it imports or saves it.
 - **Tables now fit their content**, instead of spanning the page with equal columns, in every profile, so existing documents get new tables at their next conversion. To keep the 3.0 tables, set `layout: { tables: { width: page } }` in the variant (or "Full width" in the app's Layout tab), or convert once with `formwork convert report.md --layout off` (MCP `layout: false`), which skips every layout rule.
