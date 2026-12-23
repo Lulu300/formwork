@@ -11,9 +11,9 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Changed
 
-- The MCP server runs each tool call that reads a document, a template or a whole profile in a helper process, so its memory no longer grows. On the Mac, after 100 conversions of a document with 10 pictures of 700 KB: 7 MB instead of 482 MB. A call takes 5 to 10 ms more. A helper that crashes fails its own call only, and a server that is killed leaves no PDF engine running.
+- The MCP server runs each tool call that reads a document, a template or a whole profile in a helper process, so its memory no longer grows. On the Mac, after 100 conversions of a document with 10 pictures of 700 KB: 7 MB instead of 480 MB. A call takes about 10 ms more. A helper that crashes fails its own call only, and a server that is killed leaves no PDF engine running.
 - A cancelled MCP call also stops the render of a Word preview and the drawing of Mermaid diagrams. A document with diagrams that is not written yet is not written.
-- The app's "Check" runs in the CLI installed with it, as its conversions do.
+- The app's "Check" runs in the CLI installed with it, as its conversions do, so the app no longer keeps its memory: up to 60 MB after one check on the Mac.
 - Converting a document with pictures to or from Word takes much less processor time, most of all on Apple Silicon, and the more so the larger the pictures or the more often one is used.
 
 ### Fixed

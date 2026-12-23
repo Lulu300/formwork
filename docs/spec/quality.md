@@ -24,7 +24,7 @@ The footprint is what Activity Monitor shows. `app-memory.sh` launches the relea
 
 ## What keeps the app light
 
-- Conversions, checks and Word preview renders run in the CLI's `run-job` helper, which keeps their memory out of the app process ([§14](app.md#conversions-run-in-the-cli)).
+- Conversions, checks and Word preview renders run in the CLI's `run-job` helper, which keeps their memory out of the app process ([§14](app.md#conversions-run-in-the-cli)). A check in the app process, as until 4.14, took it from 40 to 98 MB (160 code blocks) or 63 MB (40 pictures); in the helper it adds nothing.
 - Screens mount when first shown. Preview images drop their source when they leave the page or their tab hides.
 - On macOS WebKit uses its document-viewer cache model, a private call looked up at runtime and skipped when missing. Linux sets the same model through WebKitGTK's public API. On Windows, WebView2 lowers its memory use while the window is minimized (`ICoreWebView2_19` memory usage target, skipped on an older runtime).
 - About 15 MB that the web content process keeps after a tour is WebKit's own heap. Unmounting the hidden screens and Settings sections and dropping the font list changed nothing measurable: do not try it again.
@@ -38,10 +38,11 @@ Each tool call runs in a helper process, except the light ones ([§13](mcp.md#ca
 
 | 100 conversions to DOCX | In the server | In helpers |
 |---|---|---|
-| Footprint, 10 pictures | 482 MB | 7 MB |
-| Footprint, 100 pages | 19 MB | 7 MB |
-| Median time, 10 pictures | 55 ms | 61 ms |
+| Footprint, 10 pictures | 480 MB | 7 MB |
+| Footprint, 100 pages | 20 MB | 7 MB |
+| Footprint, 1 page | 11 MB | 7 MB |
+| Median time, 10 pictures | 21 ms | 32 ms |
 | Median time, 100 pages | 16 ms | 25 ms |
-| Median time, 1 page | 7 ms | 15 ms |
+| Median time, 1 page | 7 ms | 16 ms |
 
 Most tools that read a profile with 7 MB of pictures left 500 to 700 MB in the server after 30 calls.

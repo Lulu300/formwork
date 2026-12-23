@@ -282,7 +282,8 @@ async function main() {
     writeFileSync(join(docs, "big.md"), bigDocument(sections));
     const shown = Array.from({ length: 10 }, (_, n) => `picture-${n}.png`);
     shown.forEach((name, n) => writeFileSync(join(docs, name), picture(n + 1)));
-    writeFileSync(join(docs, "pictures.md"), shown.map((name) => `![Noise](${name})\n\n`).join(""));
+    const pictures = shown.map((name) => `![Noise](${name})\n\n`).join("");
+    writeFileSync(join(docs, "pictures.md"), `---\ntitle: Pictures\nlang: en\n---\n\n${pictures}`);
     const record = { cli, sections, cores: cpus().length, loadBefore: load() };
 
     client = new Client(home);
