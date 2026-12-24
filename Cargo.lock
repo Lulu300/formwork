@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "formwork"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "clap",
  "formwork-core",
@@ -1899,7 +1899,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-app"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "fontdb 0.24.0",
  "formwork-core",
@@ -1929,7 +1929,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-core"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "chrono",
  "directories",
@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-docx"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -1979,11 +1979,11 @@ dependencies = [
 
 [[package]]
 name = "formwork-fonts"
-version = "4.15.0"
+version = "4.15.1"
 
 [[package]]
 name = "formwork-html-fonts"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "base64 0.23.1",
  "formwork-fonts",
@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-html-writer"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "base64 0.23.1",
  "formwork-core",
@@ -2010,7 +2010,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-math"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "quick-xml 0.42.0",
  "tempfile",
@@ -2018,7 +2018,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-mermaid"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "formwork-core",
  "merman",
@@ -2030,7 +2030,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-ops"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "chrono",
  "formwork-core",
@@ -2054,7 +2054,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-pdf"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "formwork-core",
  "formwork-docx",
@@ -2073,7 +2073,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-typst-engine"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "fontdb 0.24.0",
  "formwork-core",
@@ -2091,7 +2091,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-typst-writer"
-version = "4.15.0"
+version = "4.15.1"
 dependencies = [
  "base64 0.23.1",
  "formwork-core",

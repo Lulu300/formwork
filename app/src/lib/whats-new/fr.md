@@ -14,6 +14,12 @@ full CHANGELOG.md stays the reference, in English only, on the GitHub release pa
   the app has that version.
 -->
 
+## 4.15.1
+
+- Au moment de convertir, un nom de fichier dont l'extension ne correspond pas au format choisi est signalé tout de suite.
+- Au retour en Markdown, Formwork prévient maintenant aussi quand une seule colonne a été élargie dans Word, et avertit moins souvent pour rien après un fractionnement ou une fusion de cellules.
+- Un document Word ne peut plus être remplacé par son propre fichier de relecture.
+
 ## 4.15.0
 
 - L'assistant IA ne garde plus de mémoire d'une conversion à l'autre, et l'application en libère davantage après « Vérifier ».

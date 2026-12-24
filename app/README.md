@@ -31,4 +31,5 @@ front end the app embeds.
 - `src/lib/convert.ts`, `form-values.ts` and `conversion-result.ts`: Convert screen logic
   without UI (input and output types, form values, existing outputs, result).
 
-The app makes no network calls: system fonts, a strict CSP, no update check.
+The app makes no network calls except the update check, which the user can turn off: system
+fonts and a strict CSP.
